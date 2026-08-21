@@ -1,0 +1,65 @@
+#################################################################
+#								#
+# Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	#
+# All rights reserved.						#
+#								#
+#	This source code contains the intellectual property	#
+#	of its copyright holder(s), and is made available	#
+#	under a license.  If you do not know the terms of	#
+#	the license, please stop and do not read further.	#
+#								#
+#################################################################
+
+load test_helpers
+
+setup() {
+  init_test
+  createdb
+  load_fixture names.sql
+  load_fixture names.zwr
+}
+
+teardown() {
+  corecheck
+}
+
+@test "TAI01 : default octo.conf (autoindex unset) auto-builds an AIM cross reference for a qualifying WHERE clause" {
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names WHERE firstName = 'Zero';
+OCTO
+  echo "# Location of the AIM global, per the AIM cache (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt || true
+  verify_output TAI01 output.txt noinfo nodebug
+}
+
+@test "TAI02 : autoindex = false in octo.conf prevents automatic AIM cross reference creation" {
+  echo 'autoindex = false' > octo.conf
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names WHERE firstName = 'Zero';
+OCTO
+  echo "# AIM cache must have no entry for this column (query still returns correct results via a full scan)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname")' >> output.txt || true
+  verify_output TAI02 output.txt noinfo nodebug
+}
+
+@test "TAI03 : autoindex = false does not prevent explicit CREATE INDEX / DROP INDEX" {
+  echo 'autoindex = false' > octo.conf
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+SELECT * FROM names WHERE firstName = 'Zero';
+DROP INDEX names_firstName;
+OCTO
+  echo "# AIM cache must have no entry left, since the explicitly created index was dropped" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname")' >> output.txt || true
+  verify_output TAI03 output.txt noinfo nodebug
+}
+
+@test "TAI04 : autoindex = true in octo.conf matches the (unset) default behavior" {
+  echo 'autoindex = true' > octo.conf
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names WHERE firstName = 'Zero';
+OCTO
+  echo "# Location of the AIM global, per the AIM cache (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt || true
+  verify_output TAI04 output.txt noinfo nodebug
+}

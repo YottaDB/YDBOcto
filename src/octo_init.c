@@ -582,6 +582,11 @@ int parse_config_file_settings(const char *config_file_name, config_t *config_fi
 		ERROR(ERR_BAD_CONFIG, config_file_name, "tabletype can only take on string values (not integer values)");
 		return 1;
 	}
+	/* Read in "autoindex" setting */
+	if (config_lookup_bool(config_file, "autoindex", &config->autoindex) == CONFIG_FALSE) {
+		CONFIG_ERROR_CHECK(config_file, "autoindex");
+		config->autoindex = TRUE; /* default is autoindex = true (automatic index creation enabled) */
+	}
 #ifndef NDEBUG
 	/* Read in "seedreload" setting */
 	/* Only used for testing */

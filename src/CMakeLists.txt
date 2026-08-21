@@ -205,6 +205,7 @@ add_library(libocto OBJECT
   auto_upgrade_plan_definition_if_needed.c
   auto_upgrade_binary_table_or_view_definition_helper.c
   binary_operation_data_type_check.c
+  build_index_via_aim.c
   check_column_lists_for_type_match.c
   cleanup_tables.c
   compare_column_count_and_column_type_of_tables.c
@@ -231,6 +232,7 @@ add_library(libocto OBJECT
   ensure_seed_objects_are_not_dropped.c
   find_column.c
   find_column_alias_name.c
+  find_index.c
   find_view_or_table.c
   find_function.c
   function_call_data_type_check.c

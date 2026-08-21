@@ -187,6 +187,14 @@ ERR_CANNOT_CREATE_FUNCTION
   Description/Action: This error indicates an attempt to create an already existing function. PSQL Error Code: 42723
 
 ++++++++++++++++++++++++++++
+ERR_CANNOT_CREATE_INDEX
+++++++++++++++++++++++++++++
+
+  Text: Index, Table or View "xxx" already exists
+
+  Description/Action: This error indicates an attempt to create an index whose name is already in use by an existing index, table, or view. PSQL Error Code: 42710
+
+++++++++++++++++++++++++++++
 ERR_CANNOT_CREATE_TABLE
 ++++++++++++++++++++++++++++
 
@@ -209,6 +217,14 @@ ERR_CANNOT_DROP_FUNCTION
   Text: Cannot DROP function xxx: no function defined with given name and parameter types
 
   Description/Action: This error indicates an attempt to drop a non-existent function. PSQL Error Code: 42883
+
++++++++++++++++++++++++++
+ERR_CANNOT_DROP_INDEX
++++++++++++++++++++++++++
+
+  Text: Cannot DROP index "xxx" as it does not exist
+
+  Description/Action: This error indicates an attempt to drop a non-existent index. PSQL Error Code: 42704
 
 +++++++++++++++++++++++++
 ERR_CANNOT_DROP_TABLE
@@ -400,7 +416,7 @@ ERR_DUPLICATE_COLUMN
 
   Text: Column "xxx" specified more than once
 
-  Description/Action: This error is generated when the :code:`CREATE TABLE` or :code:`INSERT INTO` command specifies more than one column with the same column name. Additionally, this error is generated if a :code:`CREATE TABLE` command specifies no columns with the :code:`PRIMARY KEY` or :code:`KEY NUM` keywords and specifies at least one column with the special name :code:`%YO_KEYCOL` which would then collide with the name of the hidden primary key column that Octo internally creates. PSQL Error Code: 42701
+  Description/Action: This error is generated when the :code:`CREATE TABLE` or :code:`INSERT INTO` command specifies more than one column with the same column name, or when :code:`CREATE INDEX` lists the same column more than once in its column list. Additionally, this error is generated if a :code:`CREATE TABLE` command specifies no columns with the :code:`PRIMARY KEY` or :code:`KEY NUM` keywords and specifies at least one column with the special name :code:`%YO_KEYCOL` which would then collide with the name of the hidden primary key column that Octo internally creates. PSQL Error Code: 42701
 
 ++++++++++++++++++++++++
 ERR_DUPLICATE_CONSTRAINT
@@ -641,6 +657,22 @@ ERR_IDENT_LENGTH
   Text: xxx length xxx exceeds max (xxx)
 
   Description/Action: This error indicates that a query attempted to use an identifier (such as a table name) that is longer than the maximum length allowed. PSQL Error Code: 22P02
+
+++++++++++++++++++++++++++
+INFO_INDEX_DOES_NOT_EXIST
+++++++++++++++++++++++++++
+
+  Text: Index "xxx" does not exist, skipping
+
+  Description/Action: This message lets the user know that Octo is skipping the action since the specified index does not exist. PSQL Error Code: 00000
+
+++++++++++++++++++++++++++++++
+INFO_INDEX_DROPPED_WITH_TABLE
+++++++++++++++++++++++++++++++
+
+  Text: Index "xxx" on table "xxx" dropped along with the table
+
+  Description/Action: This message lets the user know that :code:`DROP TABLE` also dropped an index that was created via :code:`CREATE INDEX` on the table. PSQL Error Code: 00000
 
 +++++++++++++++++
 ERR_INIT_SCANNER

@@ -727,8 +727,10 @@ int qualify_check_constraint(SqlStatement *stmt, SqlTable *table, SqlValueType *
 	case update_STATEMENT:
 	case join_STATEMENT:
 	case create_function_STATEMENT:
+	case create_index_STATEMENT:
 	case drop_table_STATEMENT:
 	case drop_view_STATEMENT:
+	case drop_index_STATEMENT:
 	case drop_function_STATEMENT:
 	case truncate_table_STATEMENT:
 	case column_STATEMENT:

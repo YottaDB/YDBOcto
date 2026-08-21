@@ -24,21 +24,96 @@
 
 #include "mmrhash.h"
 
+/* Emits the M routine (_ydboctoX*.m) for a single cross-reference physical plan "cur_plan" (whose outputKey->
+ * is_cross_reference_key is TRUE), and reserves its AIM global's name via a "_ydboctoxrefMetadata" (nmonly=1)
+ * call. This is exactly what "emit_physical_plan()" below has always done, inline, for every cross reference a
+ * query's WHERE clause optimization lazily triggers; it is extracted into this standalone function so that
+ * "build_index_via_aim.c" (CREATE INDEX) can reuse the exact same logic to build a cross reference eagerly,
+ * instead of duplicating it.
+ *
+ * On success, sets "*routine_name_out" to the generated routine name (owned by "memory_chunks"; the caller
+ * must not free it) and returns 0. Returns 1 on failure (an ERROR will already have been issued).
+ */
+int emit_and_reserve_xref_plan(PhysicalPlan *cur_plan, char **routine_name_out) {
+	SqlKey	       *key;
+	SqlValue       *value;
+	char	       *tableName, *columnName, *routine_name;
+	char		plan_name_buffer[MAX_PLAN_NAME_LEN];
+	char		filename[OCTO_PATH_MAX];
+	int		len, status;
+	hash128_state_t state;
+	ydb_string_t	ci_routine_name;
+
+	/* Assert that the logical plan corresponding to the xref physical plan points back to this physical plan.
+	 * This is because duplicate xref plans are avoided in "generate_physical_plan.c".
+	 */
+	assert(cur_plan->lp_select_query->extra_detail.lp_select_query.physical_plan == cur_plan);
+	assert(cur_plan->outputKey && cur_plan->outputKey->is_cross_reference_key);
+	key = cur_plan->outputKey;
+	UNPACK_SQL_STATEMENT(value, key->table->tableName, value);
+	tableName = value->v.reference;
+	UNPACK_SQL_STATEMENT(value, key->column->columnName, value);
+	columnName = value->v.reference;
+	len = snprintf(plan_name_buffer, MAX_PLAN_NAME_LEN, "%s", XREFPLAN_LIT);
+	cur_plan->plan_name = octo_cmalloc(memory_chunks, len + 1);
+	memcpy(cur_plan->plan_name, plan_name_buffer, len);
+	cur_plan->plan_name[len] = '\0';
+
+	HASH128_STATE_INIT(state, 0);
+	ydb_mmrhash_128_ingest(&state, (void *)tableName, strlen(tableName));
+	ydb_mmrhash_128_ingest(&state, (void *)columnName, strlen(columnName));
+	routine_name = octo_cmalloc(memory_chunks, MAX_ROUTINE_LEN + 1); // + 1 needed for null terminator
+	generate_name_type(CrossReference, &state, 0, routine_name, MAX_ROUTINE_LEN + 1);
+	// Copy routine name (starts with %)
+	cur_plan->filename = routine_name;
+	/* The below call updates "filename" to be the full path including "routine_name" at the end */
+	status = get_full_path_of_generated_m_file(filename, sizeof(filename), &routine_name[1]);
+	if (status)
+		return 1;
+	status = emit_physical_or_xref_plan(filename, NULL, tableName, columnName, cur_plan);
+	if (status)
+		return 1;
+
+	/* This calls 'do xrefMetadata@routine_name' to populate AIM xref metadata.
+	 * Sets global variable used in src/m_templates/tmpl_key_source_aim.ctemplate.
+	 * Only called for global tables, as local tables don't use AIM.
+	 */
+	if ('^' == key->xref_prefix[0]) {
+		ci_routine_name.address = routine_name;
+		ci_routine_name.length = strlen(routine_name);
+#ifndef NDEBUG
+		if (config->is_rocto && (NULL != getenv("octo_dbg_cancel_before_xref_metadata"))) {
+			/* Test hook (used by the TCR07 test) that sends this rocto server the signal of a CancelRequest
+			 * right before the call-in below, so that the M code of the call-in is what the job interrupt
+			 * unwinds. A real CancelRequest lands in that window (a few milliseconds) only by chance.
+			 */
+			kill(getpid(), QUERY_CANCEL_SIGNAL);
+		}
+#endif
+		status = ydb_ci("_ydboctoxrefMetadata", &ci_routine_name);
+
+		// Error will be printed out from YDB_ERROR_CHECK, no need to print another error message.
+		if (YDB_OK != status) {
+			YDB_ERROR_CHECK(status);
+			return 1;
+		}
+	}
+	*routine_name_out = routine_name;
+	return 0;
+}
+
 int emit_physical_plan(PhysicalPlan *pplan, char *plan_filename) {
 	int		plan_id, len, fd, status;
 	uint64_t	buffer_index, buffer_len;
 	PhysicalPlan   *cur_plan = pplan, *first_plan, xrefplan, nondeferredplan, deferredplan, *tmp_plan;
 	PhysicalPlan   *prev_plan, *next_plan;
 	char	       *buffer, plan_name_buffer[MAX_PLAN_NAME_LEN];
-	char		filename[OCTO_PATH_MAX];
 	char	       *tableName, *columnName;
 	char	       *tmp_plan_filename = NULL;
 	unsigned int	plan_filename_len;
 	SqlValue       *value;
-	SqlKey	       *key;
 	FILE	       *output_file;
 	char	       *linestart, *lineend;
-	hash128_state_t state;
 	FILE	       *memstream;
 	char	       *outbuf;
 	size_t		outsize;
@@ -114,87 +189,29 @@ int emit_physical_plan(PhysicalPlan *pplan, char *plan_filename) {
 	if (NULL != xrefplan.prev)
 		xrefplan.prev->next = NULL;
 	for (cur_plan = xrefplan.next; NULL != cur_plan; cur_plan = cur_plan->next) {
-		char	    *routine_name;
-		ydb_string_t ci_routine_name;
+		char *routine_name;
 
-		/* Assert that the logical plan corresponding to the xref physical plan points back to this physical plan.
-		 * This is because duplicate xref plans are avoided in "generate_physical_plan.c".
-		 */
-		assert(cur_plan->lp_select_query->extra_detail.lp_select_query.physical_plan == cur_plan);
-		assert(cur_plan->outputKey && cur_plan->outputKey->is_cross_reference_key);
-		key = cur_plan->outputKey;
-		UNPACK_SQL_STATEMENT(value, key->table->tableName, value);
-		tableName = value->v.reference;
-		UNPACK_SQL_STATEMENT(value, key->column->columnName, value);
-		columnName = value->v.reference;
-		len = snprintf(plan_name_buffer, MAX_PLAN_NAME_LEN, "%s", XREFPLAN_LIT);
-		cur_plan->plan_name = octo_cmalloc(memory_chunks, len + 1);
-		memcpy(cur_plan->plan_name, plan_name_buffer, len);
-		cur_plan->plan_name[len] = '\0';
-
-		HASH128_STATE_INIT(state, 0);
-		ydb_mmrhash_128_ingest(&state, (void *)tableName, strlen(tableName));
-		ydb_mmrhash_128_ingest(&state, (void *)columnName, strlen(columnName));
-		routine_name = octo_cmalloc(memory_chunks, MAX_ROUTINE_LEN + 1); // + 1 needed for null terminator
-		generate_name_type(CrossReference, &state, 0, routine_name, MAX_ROUTINE_LEN + 1);
-		// Copy routine name (starts with %)
-		cur_plan->filename = routine_name;
-		/* The below call updates "filename" to be the full path including "routine_name" at the end */
-		status = get_full_path_of_generated_m_file(filename, sizeof(filename), &routine_name[1]);
+		status = emit_and_reserve_xref_plan(cur_plan, &routine_name);
 		if (status) {
 			fclose(memstream);
 			free(outbuf);
 			free(buffer);
 			return 1;
 		}
-		status = emit_physical_or_xref_plan(filename, NULL, tableName, columnName, cur_plan);
-		if (status) {
+		/* A CancelRequest (rocto) that arrives while the M code of the "_ydboctoxrefMetadata" call-in (done in
+		 * "emit_and_reserve_xref_plan()" above) runs unwinds that M code ("zintr^%ydboctoZinterrupt" does a ZGOTO to
+		 * "run^%ydboctoCleanup"), and the call-in still returns YDB_OK. The "location" node that "tmpl_key_source_aim"
+		 * reads when the rest of the plan is generated might then not be set. "ctrlc_pressed" is set whenever a
+		 * CancelRequest (see "cancel_signal_handler()" in "rocto.c") or a Ctrl-C (see "ctrlc_handler()" in "octo.c")
+		 * arrived for this query. The query is not going to run in either case (see the "ctrlc_pressed" check in
+		 * "run_query()"), so stop generating its plan. "run_query()" reports the query as canceled. No plan file has
+		 * been written at this point.
+		 */
+		if (ctrlc_pressed) {
 			fclose(memstream);
 			free(outbuf);
 			free(buffer);
 			return 1;
-		}
-
-		/* This calls 'do xrefMetadata@routine_name' to populate AIM xref metadata.
-		 * Sets global variable used in src/m_templates/tmpl_key_source_aim.ctemplate.
-		 * Only called for global tables, as local tables don't use AIM.
-		 */
-		if ('^' == key->xref_prefix[0]) {
-			ci_routine_name.address = routine_name;
-			ci_routine_name.length = strlen(routine_name);
-#ifndef NDEBUG
-			if (config->is_rocto && (NULL != getenv("octo_dbg_cancel_before_xref_metadata"))) {
-				/* Test hook (used by the TCR07 test) that sends this rocto server the signal of a CancelRequest
-				 * right before the call-in below, so that the M code of the call-in is what the job interrupt
-				 * unwinds. A real CancelRequest lands in that window (a few milliseconds) only by chance.
-				 */
-				kill(getpid(), QUERY_CANCEL_SIGNAL);
-			}
-#endif
-			status = ydb_ci("_ydboctoxrefMetadata", &ci_routine_name);
-
-			// Error will be printed out from YDB_ERROR_CHECK, no need to print another error message.
-			if (YDB_OK != status) {
-				YDB_ERROR_CHECK(status);
-				fclose(memstream);
-				free(outbuf);
-				free(buffer);
-				return 1;
-			}
-			/* A CancelRequest (rocto) that arrives while the M code of the above call-in runs unwinds that M code
-			 * ("zintr^%ydboctoZinterrupt" does a ZGOTO to "run^%ydboctoCleanup"), and the call-in still returns
-			 * YDB_OK. The "location" node that "tmpl_key_source_aim" reads when the rest of the plan is generated
-			 * might then not be set. "ctrlc_pressed" is set whenever a CancelRequest (see "cancel_signal_handler()"
-			 * in "rocto.c") or a Ctrl-C (see "ctrlc_handler()" in "octo.c") arrived for this query. The query is
-			 * not going to run in either case (see the "ctrlc_pressed" check in "run_query()"), so stop generating
-			 * its plan. "run_query()" reports the query as canceled. No plan file has been written at this point.
-			 */
-			if (ctrlc_pressed) {
-				fclose(memstream);
-				free(outbuf);
-				free(buffer);
-				return 1;
-			}
 		}
 	}
 

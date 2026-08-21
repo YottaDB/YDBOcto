@@ -1659,6 +1659,46 @@ Error Case
      A CREATE FUNCTION waits for all other concurrently running queries(SELECT or CREATE TABLE or DROP TABLE) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the CREATE FUNCTION statement.
 
 ---------------
+CREATE INDEX
+---------------
+
+  .. code-block:: SQL
+
+     CREATE INDEX index_name ON table_name (column_name [, column_name ...]);
+
+  The CREATE INDEX statement adds a persistent, named cross reference on one or more columns of an existing table, and gives them a permanent, catalog-tracked identity (unlike Octo's automatic cross references, which are lazily built the first time a matching query needs them, and which are discarded by DISCARD XREFS, see below). Index names share the same namespace as table and view names, so an index cannot have the same name as an existing table, view, or another index.
+
+  When more than one column is listed, CREATE INDEX builds a separate, independent cross reference for each column rather than a single combined multi-column index (because YottaDB's AIM plugin, which Octo's cross references are built on, has no native multi-column index primitive). A query with an :code:`AND`-ed WHERE clause over more than one indexed column still benefits: Octo's optimizer picks whichever of the independent cross references is most useful to narrow the scan, and evaluates the remaining predicate(s) as an ordinary row-level filter.
+
+  An index built by CREATE INDEX precludes any subsequent lazy creation of the underlying cross reference(s) and they are not discarded by DISCARD XREFS; only by DROP INDEX or DROP TABLE. CREATE INDEX may be used multiple times on the same table and column. A column's underlying cross reference is not discarded until the last index referencing that column is dropped.
+
+  Example:
+
+  .. code-block:: SQL
+
+     CREATE INDEX names_firstName ON names (firstName);
+     CREATE INDEX names_fullName ON names (firstName, lastName);
+
+  A column name may not appear more than once in the column list; doing so raises :code:`ERR_DUPLICATE_COLUMN`.
+
+  This phase of :code:`CREATE INDEX` has the following scope limitations:
+
+  - The :code:`GLOBAL` clause (custom storage location for the index's data) is not supported and raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
+  - Expression-based indexes (indexing something other than a plain column) are not yet supported.
+  - Tables backed by a YDB local variable rather than a global variable (for example the :code:`pg_catalog` system
+    tables such as :code:`pg_settings`) are not supported, since these use a structurally different cross-reference
+    mechanism that :code:`CREATE INDEX`'s AIM-based build cannot target; this raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
+
+.. _create-index-error:
+
++++++++++++++
+Error Case
++++++++++++++
+
+  .. note::
+     A CREATE INDEX waits for all other concurrently running queries (e.g. SELECT, INSERT or any DDL) to finish, so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the CREATE INDEX statement. CREATE INDEX keeps that lock while it builds the index, which can take a long time on a large table. Meanwhile, any other query, on any table, waits for it and fails after 10 seconds. Run CREATE INDEX when the database is otherwise idle.
+
+---------------
 CREATE VIEW
 ---------------
 
@@ -1752,7 +1792,9 @@ DISCARD XREFS
      DISCARD XREFS;
      DISCARD XREFS table_name;
 
-  The :code:`DISCARD XREFS` command removes all metadata (cross references and statistics) where as :code:`DISCARD XREFS table_name` does the same but for a specific table. Octo automatically recreates the metadata as needed. Note however, that recreating metadata causes the first query that needs it to run more slowly. See `Indexes`_.
+  :code:`DISCARD XREFS` removes all metadata (cross references and statistics). :code:`DISCARD XREFS table_name` does the same but for a specific table. Octo automatically recreates the metadata as needed. Note however, that recreating metadata causes the first query that needs it to run more slowly. See `Indexes`_.
+
+  DISCARD XREFS does **not** remove an index created via CREATE INDEX; see that command's description for removal of such an index.
 
 -----------------
 DROP TABLE
@@ -1773,6 +1815,10 @@ DROP TABLE
      DROP TABLE Employee;
 
   By default, a :code:`DROP TABLE` statement for a :code:`READWRITE` table drops the table and also kills all underlying global nodes that stored the table data. The optional parameter :code:`KEEPDATA` overrides this behavior, preserving the underlying global nodes regardless of table writability type. :code:`DROP TABLE` statements for :code:`READONLY` tables always preserve the underlying global nodes whether :code:`KEEPDATA` is explicitly specified or not.
+
+.. _drop-table-cascades-to-indexes:
+
+  DROP TABLE cascades to any indexes created on that table via CREATE INDEX: each dependent index is silently dropped along with the table (an :code:`INFO_INDEX_DROPPED_WITH_TABLE` message is emitted at :code:`INFO` log severity level for each one), rather than blocking the DROP TABLE the way a dependent view does. See :ref:`DROP INDEX <drop-index-section>`.
 
 .. _drop-table-error:
 
@@ -1820,6 +1866,37 @@ Error Case
 
   .. note::
      A DROP FUNCTION waits for all other concurrently running queries(SELECT or CREATE TABLE or DROP TABLE) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the DROP FUNCTION statement.
+
+.. _drop-index-section:
+
+--------------
+DROP INDEX
+--------------
+
+  .. code-block:: SQL
+
+     DROP INDEX [IF EXISTS] index_name;
+
+  The DROP INDEX statement removes an index previously created with :code:`CREATE INDEX`, tearing down its underlying cross-reference data (and trigger) along with its catalog entry.
+
+  Where IF EXISTS is supplied to a DROP INDEX statement and the index does not exist, the result is a no-op with no errors. In this case, error type :code:`INFO_INDEX_DOES_NOT_EXIST` is emitted at :code:`INFO` log severity level.
+
+  Example:
+
+  .. code-block:: SQL
+
+     DROP INDEX names_firstName;
+
+  Dropping the underlying table with DROP TABLE also removes any indexes on it; see :ref:`DROP TABLE <drop-table-cascades-to-indexes>`.
+
+.. _drop-index-error:
+
++++++++++++++
+Error Case
++++++++++++++
+
+  .. note::
+     DROP INDEX waits for all other concurrently running queries(SELECT or CREATE TABLE or DROP TABLE) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the DROP INDEX statement.
 
 --------------
 DROP VIEW

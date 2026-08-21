@@ -219,6 +219,8 @@ typedef enum SqlStatementType {
 	truncate_table_STATEMENT,
 	create_view_STATEMENT,
 	drop_view_STATEMENT,
+	create_index_STATEMENT,
+	drop_index_STATEMENT,
 	dynamic_sql_STATEMENT,
 	discard_xrefs_STATEMENT,
 	rollback_STATEMENT,
@@ -951,6 +953,23 @@ typedef struct SqlDropViewStatement {
 	boolean_t	     if_exists_specified;
 } SqlDropViewStatement;
 
+typedef struct SqlCreateIndexStatement {
+	// SqlValue
+	struct SqlStatement *indexName;
+	// SqlValue
+	struct SqlStatement *tableName;
+	// SqlColumnList (multi-column ready; phase 1 enforces length == 1 in C)
+	struct SqlStatement *columns;
+	// SqlValue; GLOBAL clause; NULL in phase 1, rejected if set
+	struct SqlStatement *global_name;
+} SqlCreateIndexStatement;
+
+typedef struct SqlDropIndexStatement {
+	// SqlValue
+	struct SqlStatement *indexName;
+	boolean_t	     if_exists_specified;
+} SqlDropIndexStatement;
+
 typedef struct SqlTruncateTableStatement {
 	// SqlValue
 	struct SqlStatement *tables; // SqlColumnListAlias
@@ -1239,6 +1258,8 @@ typedef struct SqlStatement {
 		struct SqlInsertStatement	 *insert;
 		struct SqlDropTableStatement	 *drop_table;
 		struct SqlDropViewStatement	 *drop_view;
+		struct SqlCreateIndexStatement	 *create_index;
+		struct SqlDropIndexStatement	 *drop_index;
 		struct SqlDropFunctionStatement	 *drop_function;
 		struct SqlTruncateTableStatement *truncate_table;
 		struct SqlValue			 *value;

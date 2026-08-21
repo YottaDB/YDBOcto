@@ -1,0 +1,4 @@
+CREATE INDEX
+DROP TABLE
+# The index must actually be gone now, not merely orphaned
+[ERROR]: ERR_CANNOT_DROP_INDEX: Cannot DROP index "names_firstname" as it does not exist

@@ -117,6 +117,14 @@ tabletype
 
   A :code:`DROP TABLE` command on a :code:`READWRITE` table drops the table as well as kills all underlying global nodes that stored the table data. On the other hand, a :code:`DROP TABLE` command on a :code:`READONLY` table only drops the table and leaves the underlying global nodes that stored the table data untouched.
 
+~~~~~~~~~~~~~~~
+autoindex
+~~~~~~~~~~~~~~~
+
+  The :code:`autoindex` configuration setting, if set to :code:`true` (the default), allows Octo to automatically build an AIM cross reference the first time a qualifying :code:`WHERE` clause is seen on a column that has none yet. Setting it to :code:`false` prevents automatic creation of cross references.
+
+  Setting :code:`autoindex` to :code:`false` does not delete cross references already created; use :code:`DISCARD XREFS` for that. This setting has no effect on explicit :code:`CREATE INDEX` / :code:`DROP INDEX` commands, which continue to work regardless of its value.
+
 ~~~~~~~~~~~~~
 verbosity
 ~~~~~~~~~~~~~

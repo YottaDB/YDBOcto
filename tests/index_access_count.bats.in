@@ -1,0 +1,96 @@
+#################################################################
+#								#
+# Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	#
+# All rights reserved.						#
+#								#
+#	This source code contains the intellectual property	#
+#	of its copyright holder(s), and is made available	#
+#	under a license.  If you do not know the terms of	#
+#	the license, please stop and do not read further.	#
+#								#
+#################################################################
+
+# These tests prove that an indexed lookup is actually faster. But instead of measuring timing,
+# it counts database accesses with $VIEW("GVSTAT",region).
+# The tests do not use a checked-in outref/*.ref file because their result counts vary between
+# builds and fixture setup. This is not constant enough to freeze into a ref file. Instead,
+# assertions are plain comparisons and the measured numbers are sent to stdout.txt for a
+# human to read afterward
+
+load test_helpers
+
+setup() {
+  init_test
+  createdb
+  load_fixture indexbench.sql
+  load_fixture indexbench.zwr
+  # Disable auto-index otherwise it's hard to know when the index exists to test it.
+  echo 'autoindex = false' > octo.conf
+}
+
+teardown() {
+  corecheck
+}
+
+# Sums the significant stats (GET,ORD) from $VIEW("GVSTAT",region) access stats region "$1".
+gvstat_sum() {
+  local region=$1
+  # $VIEW("GVSTAT",...) returns ALL of a region's counters as one comma-separated
+  # "KEY:VALUE,KEY:VALUE,..." string (e.g. "SET:563,KIL:39,GET:3289,...")
+  yottadb -run %XCMD "write \$view(\"gvstat\",\"$region\")" \
+    | awk -F: -v RS=, '$1 ~ /^(GET|ORD)$/ {sum += $2} END {print sum + 0}'
+}
+
+# Runs query "$1" and returns its warm DEFAULT+AIMREG access delta.
+measure_query() {
+  # First do a warm-up run to compile the query's M plan which takes 10x longer than a warm run
+  echo "$1" | octo >/dev/null
+  # Get gvstats before and after for both DEFAULT and AIMREG regions
+  before=$(($(gvstat_sum DEFAULT) + $(gvstat_sum AIMREG)))
+  echo "$1" | octo >/dev/null
+  after=$(($(gvstat_sum DEFAULT) + $(gvstat_sum AIMREG)))
+  echo $((after - before))
+}
+
+@test "TIAC01: indexed lookup on one column is faster than the unindexed baseline" {
+  # indexbench has 2000 rows; firstName='Name00' matches 50 of them (see gen_indexbench.sh).
+  query="SELECT * FROM indexbench WHERE firstName = 'Name00';"
+  # Two independent (each freshly recompiled and warmed, see measure_query) unindexed runs of the
+  # same query should cost about the same. Logged, not hard-asserted, in case some residual
+  # difference is expected even once warm.
+  deltaA1=$(measure_query "$query")
+  octo >/dev/null <<<"CREATE INDEX indexbench_firstName ON indexbench (firstName);"
+  deltaB=$(measure_query "$query")
+  echo "# TIAC01, Scenario 1: unindexed ($deltaA1) is greater effort than indexed ($deltaB)"
+  verify_no_octo_or_ydb_error "stderr.txt"
+  [ "$deltaB" -lt "$deltaA1" ]
+}
+
+@test "TIAC02: indexing either column of an AND-clause is faster than no index at all" {
+  # firstName='Name00' matches 50 rows, lastName='Surname00' matches 47, and both together match
+  # just 2 (see gen_indexbench.sh) -- decorrelated on purpose, so either single index narrows the
+  # scan a lot without narrowing it to the true answer.
+  query="SELECT * FROM indexbench WHERE firstName = 'Name00' AND lastName = 'Surname00';"
+  deltaA=$(measure_query "$query")
+  octo >/dev/null <<<"CREATE INDEX indexbench_firstName ON indexbench (firstName);"
+  deltaB=$(measure_query "$query")
+  # Drop the firstName-only index before building the lastName-only one, so arm C measures
+  # "lastName indexed" in isolation rather than "both indexed"
+  octo >/dev/null <<<"DROP INDEX indexbench_firstName; CREATE INDEX indexbench_lastName ON indexbench (lastName);"
+  deltaC=$(measure_query "$query")
+  echo "# TIAC02, Scenario 2: indexing either column ($deltaB or $deltaC) is faster than no index ($deltaA)"
+
+  # Check only that multi-column lookup is at least as good as any single-column lookup.
+  # A multi-column CREATE INDEX builds one AIM xref per column rather than a true composite index
+  # With the current implementation, a `WHERE col1 AND col2` query will only be as good as a col1 lookup
+  # even if col2 lookup first would be cheaper.
+  # To improve this in Octo, AIM would have to keep a count of primary key refs in its index, which it currently doesn't.
+  octo >/dev/null <<<"DROP INDEX indexbench_lastName; CREATE INDEX indexbench_fullName ON indexbench (firstName, lastName);"
+  deltaD=$(measure_query "$query")
+  worst_single=$(( $deltaB>$deltaC? $deltaB: $deltaC ))
+  echo "# TIAC02, Scenario 3: multi-column indexed lookup ($deltaD) is at least as good as either single column ($deltaB or $deltaC)"
+  verify_no_octo_or_ydb_error "stderr.txt"
+  [ "$deltaB" -lt "$deltaA" ]
+  [ "$deltaC" -lt "$deltaA" ]
+  [ "$deltaD" -le "$worst_single" ]
+}

@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2020-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2020-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -27,6 +27,7 @@ boolean_t match_sql_statement(SqlStatement *stmt, SqlStatement *match_stmt) {
 	SqlJoin		       *match_cur_join, *match_start_join;
 	SqlSelectStatement     *select, *match_select;
 	SqlDropTableStatement  *drop_table, *match_drop_table;
+	SqlDropIndexStatement  *drop_index, *match_drop_index;
 	SqlValue	       *value, *match_value;
 	SqlBinaryOperation     *binary, *match_binary;
 	SqlUnaryOperation      *unary, *match_unary;
@@ -58,6 +59,7 @@ boolean_t match_sql_statement(SqlStatement *stmt, SqlStatement *match_stmt) {
 	switch (stmt->type) {
 	case create_table_STATEMENT:
 	case create_view_STATEMENT:
+	case create_index_STATEMENT:
 	case table_value_STATEMENT:
 		/* This structure never gets copied in "copy_sql_statement.c" so just check if the pointers are identical */
 		ret = (stmt == match_stmt);
@@ -114,6 +116,14 @@ boolean_t match_sql_statement(SqlStatement *stmt, SqlStatement *match_stmt) {
 		ret = match_sql_statement(drop_table->optional_keyword, match_drop_table->optional_keyword);
 		if (!ret)
 			break;
+		break;
+	case drop_index_STATEMENT:
+		UNPACK_SQL_STATEMENT(drop_index, stmt, drop_index);
+		UNPACK_SQL_STATEMENT(match_drop_index, match_stmt, drop_index);
+		ret = match_sql_statement(drop_index->indexName, match_drop_index->indexName);
+		if (!ret)
+			break;
+		ret = (drop_index->if_exists_specified == match_drop_index->if_exists_specified);
 		break;
 	case value_STATEMENT:
 		UNPACK_SQL_STATEMENT(value, stmt, value);

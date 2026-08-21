@@ -260,8 +260,10 @@ int handle_parse(Parse *parse, RoctoSession *session) {
 	case show_STATEMENT:
 	case create_table_STATEMENT:
 	case create_view_STATEMENT:
+	case create_index_STATEMENT:
 	case drop_table_STATEMENT:
 	case drop_view_STATEMENT:
+	case drop_index_STATEMENT:
 	case create_function_STATEMENT:
 	case drop_function_STATEMENT:
 	case begin_STATEMENT:

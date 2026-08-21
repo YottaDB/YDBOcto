@@ -1,0 +1,15 @@
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+# AIM cross reference before CREATE INDEX -- auto-created, unowned (unquoted identifiers fold to lowercase)
+^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
+Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache("names","firstname","index_count")
+# CREATE INDEX must succeed
+CREATE INDEX
+# -vv output must show the existing xref M plan being reused, not a fresh one generated (path stripped for determinism)
+INFO_REUSE_M_PLAN: Using already generated M file [PLANFILE] (to execute SQL query)
+# AIM cross reference after CREATE INDEX must be byte-identical -- same location, not rebuilt
+^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
+# The pre-existing auto xref is now adopted/owned by the new index
+^%ydbAIMOctoCache("names","firstname","index_count")=1

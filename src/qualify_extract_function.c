@@ -372,7 +372,9 @@ int qualify_extract_function(SqlStatement *stmt, SqlTable *table, SqlValueType *
 	case update_STATEMENT:
 	case join_STATEMENT:
 	case create_function_STATEMENT:
+	case create_index_STATEMENT:
 	case drop_table_STATEMENT:
+	case drop_index_STATEMENT:
 	case drop_function_STATEMENT:
 	case truncate_table_STATEMENT:
 	case column_STATEMENT:

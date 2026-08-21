@@ -94,6 +94,9 @@ typedef struct OctoConfig {
 	tabletype_t default_tabletype;			   /* type of table (readonly vs readwrite) assigned to CREATE TABLE
 							    * if not explicitly specified.
 							    */
+	boolean_t   autoindex;				   /* TRUE (the default) allows automatic AIM cross-reference
+							    * creation; FALSE disables it for all tables.
+							    */
 	const char *octo_history;			   /* User supplied and also final parsed location of history */
 	int	    octo_history_max_length;		   /* User supplied */
 #ifndef NDEBUG

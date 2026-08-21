@@ -203,6 +203,10 @@ PhysicalPlan *allocate_physical_plan(LogicalPlan *plan, PhysicalPlanOptions *pla
 // Returns TRUE on success
 int emit_physical_plan(PhysicalPlan *pplan, char *plan_filename);
 
+// Emits and reserves (nmonly=1) a single cross-reference physical plan; see definition for details.
+// Reused by "build_index_via_aim.c" (CREATE INDEX) to build a cross reference eagerly.
+int emit_and_reserve_xref_plan(PhysicalPlan *cur_plan, char **routine_name_out);
+
 // Returns true if the key is a version of this column
 int key_equals_column(SqlKey *key, SqlColumn *column);
 

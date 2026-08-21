@@ -45,6 +45,7 @@ discardALL	;
 	SET srcPlan="" FOR  SET srcPlan=$ORDER(^%ydboctoocto("plandirs",srcPlan))  QUIT:""=srcPlan  DO discardPlan(srcPlan)
 	KILL ^%ydboctoocto("plan_metadata")
 	KILL ^%ydboctoocto("tableplans")
+	KILL ^%ydboctoocto("tablexrefplans")
 	KILL ^%ydboctoocto("viewplans")
 	QUIT
 
@@ -55,36 +56,133 @@ discardXREFS	;
 	QUIT
 
 discardXREFTable(tableName)
-	; Delete all generated cross references, and the triggers that maintain them, associated with columns in "tableName".
+	; Delete all generated cross references, and the triggers that maintain them, associated with columns in "tableName",
+	; except for columns whose AIM entry is still referenced by at least one CREATE INDEX object
+	; (^%ydbAIMOctoCache(tableName,column,"index_count") is set, i.e. its count is nonzero) -- those require an explicit
+	; DROP INDEX/TABLE to remove.
 	; The cross references of a table stored in a global variable are AIM cross references. A table stored in a local
 	; variable (e.g. pg_settings) keeps its cross references in the local variable %ydboctoxref, which lives and dies
 	; with the process, so there is nothing to discard for it here.
 	NEW column
 	; Remove AIM data (xref and triggers) stored in the AIM global
-	DO
-	.  NEW aimgbl,aimgbleref
-	.  SET column="" FOR  SET column=$ORDER(^%ydbAIMOctoCache(tableName,column))  QUIT:""=column  DO
-	. .  SET aimgbleref=$QSUBSCRIPT(^%ydbAIMOctoCache(tableName,column,"location"),-1)
-	. .  SET aimgbl=$QSUBSCRIPT(^%ydbAIMOctoCache(tableName,column,"location"),0)
-	. .  IF ""'=aimgbleref SET aimgbl="^|"""_aimgbleref_"""|"_$ZPIECE(aimgbl,"^",2)
-	. .  ; The AIM global is built in two steps. At plan generation time (emit_physical_plan.c),
-	. .  ; "xrefMetadata" only reserves the AIM global NAME (it calls XREFDATA^%YDBAIM with nmonly=1, so AIM
-	. .  ; itself creates nothing) and records ^%ydbAIMOctoCache(tableName,column,"completed?")=0 along with
-	. .  ; a comment node in the not-yet-existing AIM global. The cross reference proper is built later, at
-	. .  ; query execution time, by "xrefPlan"; only then does AIM set a value at the root of the AIM global.
-	. .  ; Therefore, if the session went away in between (e.g. a client that PREPAREs a query and then
-	. .  ; disconnects before EXECUTE, see the TJC024 subtest), the AIM global has descendants but no value
-	. .  ; at its root. UNXREFDATA^%YDBAIM would do "set gbl=@xrefvar" on that valueless root and issue a
-	. .  ; GVUNDEF error. No cross reference, trigger or ^%ydbAIMDxref entry exists to be removed in that
-	. .  ; case, so KILL the leftover nodes directly instead of asking AIM to undo work it never did.
-	. .  ; A primary key column's cross reference is a subscript cross reference, ^%ydbAIMS* (YDBOcto#660), which
-	. .  ; UNXREFSUB^%YDBAIM removes. All key columns of a table share one when their type agrees, so the second
-	. .  ; one finds it gone: the KILL below then finds nothing.
-	. .  IF $DATA(@aimgbl)#10  DO
-	. . .  IF $EXTRACT($QSUBSCRIPT(^%ydbAIMOctoCache(tableName,column,"location"),0),1,9)="^%ydbAIMS" DO UNXREFSUB^%YDBAIM(aimgbl) IF 1
-	. . .  ELSE  DO UNXREFDATA^%YDBAIM(aimgbl)
-	. .  ELSE  KILL @aimgbl
-	. .  KILL ^%ydbAIMOctoCache(tableName,column)
+	SET column="" FOR  SET column=$ORDER(^%ydbAIMOctoCache(tableName,column))  QUIT:""=column  DO
+	.  QUIT:$DATA(^%ydbAIMOctoCache(tableName,column,"index_count"))
+	.  DO discardXREFAIMData(tableName,column)
+	QUIT
+
+discardXREFColumn(tableName,column)	;
+	; Unconditionally discard the AIM cross reference (trigger + AIM backing global + bookkeeping) for a
+	; single (tableName,column). Called from the C side (run_query.c's release_index())
+	; only once the "index_count" reference count described above has reached zero, i.e. once the last CREATE
+	; INDEX object referencing this column's cross reference has been dropped (or, for a DROP TABLE cascade,
+	; once each of a column's possibly-multiple indexes has been accounted for). Unlike discardXREFTable()'s
+	; loop above, this never skips an entry -- by the time it is called, nothing legitimately owns it any more.
+	DO discardXREFAIMData(tableName,column)
+	QUIT
+
+aimGblFromLocation(location)	;
+	; Given a "^%ydbAIMOctoCache(tableName,column,"location")" value -- an extended reference into one
+	; specific piece/field of an AIM destination global, e.g. "^%ydbAIMDxxx(1)" or an extended-reference
+	; form thereof -- returns the bare destination global name/extended-reference with no further
+	; subscripts, e.g. "^%ydbAIMDxxx". Used by discardXREFAIMData() below to detect when two different
+	; columns' independent cross references have been colocated by AIM into the SAME physical
+	; destination global.
+	NEW gbleref,gbl
+	SET gbleref=$QSUBSCRIPT(location,-1)
+	SET gbl=$QSUBSCRIPT(location,0)
+	IF gbleref'="" SET gbl="^|"""_gbleref_"""|"_$ZPIECE(gbl,"^",2)
+	QUIT gbl
+
+discardXREFAIMData(tableName,column)	;
+	; Remove AIM data (xref and triggers) stored in the AIM global for (tableName,column).
+	NEW aimgbl
+	; A missing "location" node means there is no AIM cross reference left to identify or tear down here --
+	; e.g. bookkeeping left behind by an earlier interrupted CREATE INDEX. Skip straight to this column's own
+	; catalog cleanup below instead of erroring on the undefined read.
+	IF $DATA(^%ydbAIMOctoCache(tableName,column,"location"))#10  DO
+	.  SET aimgbl=$$aimGblFromLocation(^%ydbAIMOctoCache(tableName,column,"location"))
+	.  ; AIM colocates the cross references of more than one column into a SINGLE physical destination
+	.  ; global whenever those columns are separately-delimited pieces of the exact same source-global
+	.  ; node (e.g. a multi-column CREATE INDEX on names.firstName/names.lastName, both pieces of one
+	.  ; ^names(id) node per the DELIMS "|" mapping) -- confirmed by reading _YDBAIM.m's XREFDATA(): the
+	.  ; destination global's name is derived from the source global and key structure, not from which
+	.  ; piece/column is being cross-referenced, so two such columns' "location" values differ only in
+	.  ; their trailing piece-number subscript (e.g. "...(1)" vs "...(2)"), not in the underlying global
+	.  ; itself. UNXREFDATA^%YDBAIM has no notion of removing just one piece's data -- it always deletes
+	.  ; the ENTIRE destination global (confirmed by reading its "unxref" internal tag: "KILL @xrefgbl").
+	.  ; So before tearing down "aimgbl" for "column", check whether any OTHER (table,column) entry in the
+	.  ; AIM cache still points at this same physical global; if so, only remove this column's own
+	.  ; bookkeeping below and leave the shared physical data (and its trigger) alone for the other
+	.  ; column(s) still using it -- it is reclaimed once the last column sharing it is itself discarded.
+	.  NEW otherTable,otherColumn,stillShared
+	.  SET stillShared=0
+	.  SET otherTable="" FOR  SET otherTable=$ORDER(^%ydbAIMOctoCache(otherTable)) QUIT:(otherTable="")!stillShared  DO
+	.  .  SET otherColumn=""
+	.  .  FOR  SET otherColumn=$ORDER(^%ydbAIMOctoCache(otherTable,otherColumn)) QUIT:(otherColumn="")!stillShared  DO
+	.  .  .  QUIT:(otherTable=tableName)&(otherColumn=column)
+	.  .  .  QUIT:'$DATA(^%ydbAIMOctoCache(otherTable,otherColumn,"location"))#10
+	.  .  .  SET:aimgbl=$$aimGblFromLocation(^%ydbAIMOctoCache(otherTable,otherColumn,"location")) stillShared=1
+	.  IF 'stillShared DO
+	.  .  ; The AIM global is built in two steps. At plan generation time (emit_physical_plan.c),
+	.  .  ; "xrefMetadata" only reserves the AIM global NAME (it calls XREFDATA^%YDBAIM with nmonly=1, so AIM
+	.  .  ; itself creates nothing) and records ^%ydbAIMOctoCache(tableName,column,"completed?")=0 along with
+	.  .  ; a comment node in the not-yet-existing AIM global. The cross reference proper is built later, at
+	.  .  ; query execution time, by "xrefPlan"; only then does AIM set a value at the root of the AIM global.
+	.  .  ; Therefore, if the session went away in between (e.g. a client that PREPAREs a query and then
+	.  .  ; disconnects before EXECUTE, see the TJC024 subtest), the AIM global has descendants but no value
+	.  .  ; at its root. UNXREFDATA^%YDBAIM would do "set gbl=@xrefvar" on that valueless root and issue a
+	.  .  ; GVUNDEF error. No cross reference, trigger or ^%ydbAIMDxref entry exists to be removed in that
+	.  .  ; case, so KILL the leftover nodes directly instead of asking AIM to undo work it never did.
+	.  .  ; A primary key column's cross reference is a subscript cross reference, ^%ydbAIMS* (YDBOcto#660), which
+	.  .  ; UNXREFSUB^%YDBAIM removes. All key columns of a table share one when their type agrees. The "stillShared"
+	.  .  ; check above then keeps it until the last of those columns is discarded.
+	.  .  IF $DATA(@aimgbl)#10  DO
+	.  .  .  IF $EXTRACT($QSUBSCRIPT(aimgbl,0),1,9)="^%ydbAIMS" DO UNXREFSUB^%YDBAIM(aimgbl) IF 1
+	.  .  .  ELSE  DO UNXREFDATA^%YDBAIM(aimgbl)
+	.  .  ELSE  KILL @aimgbl
+	; Clean up this xref's ROcto pg_catalog entry, if it has one.
+	; Otherwise the pg_class/pg_index rows leak -- same as a real DROP INDEX without delete_index_from_pg_catalog().
+	; "xref_pgcatalog_oid" is written by lp_synthesize_autoindex_catalog_entry() C function.
+	NEW pgCatalogOid
+	SET pgCatalogOid=$GET(^%ydbAIMOctoCache(tableName,column,"xref_pgcatalog_oid"))
+	IF pgCatalogOid'="" DO
+	.  NEW indexName
+	.  SET indexName=$PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_class",pgCatalogOid)),"|",1)
+	.  KILL ^%ydboctoocto("tables","pg_catalog","pg_class",pgCatalogOid)
+	.  KILL ^%ydboctoocto("tables","pg_catalog","pg_index",pgCatalogOid)
+	.  IF indexName'="" DO
+	.  .  KILL ^%ydboctoschema(indexName,"pg_class")
+	.  .  KILL ^%ydboctoschema(indexName,"pg_index")
+	; This also clears any "index_count" reference count CREATE INDEX may have set beneath this node.
+	; It also clears the "autoindex_name"/"xref_pgcatalog_oid" nodes above.
+	KILL ^%ydbAIMOctoCache(tableName,column)
+	QUIT
+
+discardTablePlans(tableName)	;
+	; Delete all regular _ydboctoP*.m SELECT M plans and their metadata associated with "tableName" --
+	; but not its cross references (see discardXREFTable() and discardTableXREFPlans() for those).
+	;
+	; Used both by DROP TABLE and CREATE/DROP INDEX.
+	; Discarding a plan forces the table's next query to replan against the new index state.
+	NEW planName
+	SET planName="" FOR  SET planName=$ORDER(^%ydboctoocto("tableplans",tableName,planName))  QUIT:""=planName  DO
+	.  DO discardPlan(planName)
+	KILL ^%ydboctoocto("tableplans",tableName)
+	QUIT
+
+discardTableXREFPlans(tableName)	;
+	; Delete all _ydboctoX*.m cross-reference build/metadata routines (one per column with a cross
+	; reference) and their metadata associated with "tableName" -- the routine files themselves, as opposed
+	; to the AIM data/triggers they built (see discardXREFTable() for those).
+	;
+	; Used ONLY by DROP TABLE/DISCARD ALL/DISCARD TABLE (via discardTable()) -- unlike discardTablePlans()
+	; above, CREATE INDEX/DROP INDEX must NOT sweep this list: these routines are not invalidated by a
+	; column gaining or losing an index the way a cached SELECT plan is, so deleting them there would only
+	; force needless regeneration the next time the same column's cross reference is (re)built.
+	NEW planName
+	SET planName="" FOR  SET planName=$ORDER(^%ydboctoocto("tablexrefplans",tableName,planName))  QUIT:""=planName  DO
+	.  DO discardPlan(planName)
+	KILL ^%ydboctoocto("tablexrefplans",tableName)
 	QUIT
 
 discardTable(tableName,tableGVNAME)	;
@@ -95,13 +193,8 @@ discardTable(tableName,tableGVNAME)	;
 	; The second parameter "tableGVNAME ", if defined, indicates this is a call from DROP TABLE. Whereas if it is a
 	; call from DISCARD TABLE or DISCARD ALL, the second parameter would be undefined.
 	; ----------------------------------------------------------------------------
-	; Delete all _ydboctoP*.m and _ydboctoX*.m plans associated with "tableName".
-	; Also delete those database nodes that correspond to the plan metadata of these deleted plans.
-	;
-	NEW planName
-	SET planName="" FOR  SET planName=$ORDER(^%ydboctoocto("tableplans",tableName,planName))  QUIT:""=planName  DO
-	.  DO discardPlan(planName)
-	KILL ^%ydboctoocto("tableplans",tableName)
+	DO discardTablePlans(tableName)
+	DO discardTableXREFPlans(tableName)
 	DO discardXREFTable(tableName)
 	DO:$DATA(tableGVNAME)
 	. ; ----------------------

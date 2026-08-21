@@ -282,8 +282,10 @@ int qualify_view_dependency(SqlStatement *stmt, SqlView *view) {
 		break;
 	case column_STATEMENT:
 	case create_function_STATEMENT:
+	case create_index_STATEMENT:
 	case drop_table_STATEMENT:
 	case drop_view_STATEMENT:
+	case drop_index_STATEMENT:
 	case drop_function_STATEMENT:
 	case truncate_table_STATEMENT:
 	case parameter_type_list_STATEMENT:

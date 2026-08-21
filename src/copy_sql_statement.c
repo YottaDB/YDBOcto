@@ -41,7 +41,7 @@ SqlStatement *copy_sql_statement(SqlStatement *stmt) {
 	if (NULL == stmt)
 		return NULL;
 	// We don't need copy these things because they never get changed
-	if ((create_table_STATEMENT == stmt->type) || (column_STATEMENT == stmt->type))
+	if ((create_table_STATEMENT == stmt->type) || (create_index_STATEMENT == stmt->type) || (column_STATEMENT == stmt->type))
 		return stmt;
 	SQL_STATEMENT(ret, stmt->type);
 	switch (stmt->type) {
@@ -89,6 +89,14 @@ SqlStatement *copy_sql_statement(SqlStatement *stmt) {
 		MALLOC_STATEMENT(ret, drop_table, SqlDropTableStatement);
 		ret->v.drop_table->table_name = copy_sql_statement(drop_table->table_name);
 		ret->v.drop_table->optional_keyword = copy_sql_statement(drop_table->optional_keyword);
+		break;
+	case drop_index_STATEMENT:;
+		SqlDropIndexStatement *drop_index;
+
+		drop_index = stmt->v.drop_index;
+		MALLOC_STATEMENT(ret, drop_index, SqlDropIndexStatement);
+		ret->v.drop_index->indexName = copy_sql_statement(drop_index->indexName);
+		ret->v.drop_index->if_exists_specified = drop_index->if_exists_specified;
 		break;
 	case value_STATEMENT:
 		value = stmt->v.value;

@@ -192,6 +192,13 @@
 #define OCTOLIT_PARAMETERS  "parameters"   /* keep this in sync with PP_PARAMETERS in "template_helpers.h" */
 #define OCTOLIT_ROW_COUNT   "RowCount"	   /* keep this in sync with PP_ROW_COUNT in "template_helpers.h" */
 #define OCTOLIT_XREF_STATUS "xref_status"  /* keep this in sync with PP_XREF_STATUS in "template_helpers.h" */
+#define OCTOLIT_INDEX_COUNT                                                                                       \
+	"index_count" /* ^%ydbAIMOctoCache(table,column,"index_count") = count of CREATE INDEX objects currently  \
+		       * referencing this column's AIM cross reference. Multiple independent indexes on the same  \
+		       * column are allowed (matches PostgreSQL); atomically incremented by CREATE INDEX and      \
+		       * decremented by DROP INDEX (see release_index() in run_query.c).                          \
+		       * The underlying AIM data is only torn down once the count reaches zero. Keep in sync with \
+		       * the same literal string in "src/aux/_ydboctoDiscard.m". */
 #define OCTO_LEFT_JOIN_LIT  "octoLeftJoin" /* keep this in sync with PP_OCTO_LEFT_JOIN in "template_helpers.h" */
 #define OCTO_EXTRACT_LIT    "octoExtract"  /* keep this in sync with PP_OCTO_EXTRACT in "template_helpers.h" */
 #define OCTO_ITERATOR_LIT   "octoIterator" /* keep this in sync with PP_OCTO_ITERATOR in "template_helpers.h" */
@@ -259,8 +266,11 @@
 #define OCTOLIT_T			    "t"
 #define OCTOLIT_TABLEPLANS		    "tableplans"
 #define OCTOLIT_TABLEVIEWDEPENDENCY	    "tableviewdependency"
+#define OCTOLIT_TABLEINDEXDEPENDENCY	    "tableindexdependency"
 #define OCTOLIT_TABLES			    "tables"
 #define OCTOLIT_TABLE			    "TABLE"
+#define OCTOLIT_INDEX			    "INDEX"
+#define OCTOLIT_INDEX_TABLE_NAME	    "table" /* ^%ydboctoschema(index_name,"table") subscript; not like OCTOLIT_TABLE (varname) */
 #define OCTOLIT_TABLE_ID		    "table_id"
 #define OCTOLIT_TABLECONSTRAINT		    "tableconstraint"
 #define OCTOLIT_TAG			    "tag"
@@ -297,6 +307,25 @@
 #define OCTOLIT_AIM_SUB_LOCATION      "location"
 #define OCTOLIT_AIM_SUB_CANCELXREF    "aimXref"
 #define OCTOLIT_XC_PATH		      "xc_path"
+
+/* Max length of a ^%ydbAIMOctoCache(table,column,"location") value, e.g. "^%ydbAIMDXTIlxwLhDMDgDyahUM0VL0(2)" or an
+ * extended reference form thereof.
+ *
+ * strlen("^") + strlen("||") + strlen("\"\"") + PATH_MAX + NAME_MAX + Max length of aim name + strlen("()") + max number
+ * of pieces = 1MB as string (= $length(1024*1024)). This includes the specific characters needed for extended references.
+ */
+#define OCTO_AIM_LOCATION_MAX_LEN (1 + 2 + 2 + PATH_MAX + NAME_MAX + YDB_MAX_IDENT + 2 + INT20_TO_STRING_MAX)
+
+/* A catalog-read description of an index created by CREATE INDEX, as read back by
+ * "find_index()" from "^%ydboctoschema(index_name,...)". An index has one or more columns, each with its own
+ * independent AIM cross reference; "column_names[0..num_columns-1]" holds them in the order they appeared
+ * in the CREATE INDEX column list (catalog subscript "columns",n for n = 1..num_columns).
+ */
+typedef struct IndexDefinition {
+	char table_name[OCTO_MAX_IDENT + 1];
+	int  num_columns;
+	char column_names[MAX_KEY_COUNT][OCTO_MAX_IDENT + 1];
+} IndexDefinition;
 
 /* YDBOcto#929 related macros */
 #define OCTOLIT_YDBOCTO929 "%ydbocto929"
@@ -385,6 +414,8 @@
 #define DROP_TABLE_COMMAND_TAG	    "DROP TABLE"
 #define CREATE_VIEW_COMMAND_TAG	    "CREATE VIEW"
 #define DROP_VIEW_COMMAND_TAG	    "DROP VIEW"
+#define CREATE_INDEX_COMMAND_TAG    "CREATE INDEX"
+#define DROP_INDEX_COMMAND_TAG	    "DROP INDEX"
 #define CREATE_FUNCTION_COMMAND_TAG "CREATE FUNCTION"
 #define DROP_FUNCTION_COMMAND_TAG   "DROP FUNCTION"
 #define TRUNCATE_TABLE_COMMAND_TAG  "TRUNCATE TABLE"
@@ -1015,6 +1046,30 @@ typedef enum DDLDependencyType {
 		STMT = ret;                                                  \
 	}
 
+/* Below parses a create_index_statement SQL grammar component  */
+#define INVOKE_CREATE_INDEX_STATEMENT(STMT, INDEX_NAME, TABLE_NAME, COLUMNS, GLOBAL_NAME) \
+	{                                                                                 \
+		SqlStatement *ret;                                                        \
+		SQL_STATEMENT(ret, create_index_STATEMENT);                               \
+		OCTO_CMALLOC_STRUCT(ret->v.create_index, SqlCreateIndexStatement);        \
+		ret->v.create_index->indexName = INDEX_NAME;                              \
+		ret->v.create_index->tableName = TABLE_NAME;                              \
+		ret->v.create_index->columns = COLUMNS;                                   \
+		ret->v.create_index->global_name = GLOBAL_NAME;                           \
+		STMT = ret;                                                               \
+	}
+
+/* Below parses a drop_index_statement SQL grammar component  */
+#define INVOKE_DROP_INDEX_STATEMENT(STMT, INDEX_NAME, IF_EXISTS_SPECIFIED)     \
+	{                                                                      \
+		SqlStatement *ret;                                             \
+		SQL_STATEMENT(ret, drop_index_STATEMENT);                      \
+		OCTO_CMALLOC_STRUCT(ret->v.drop_index, SqlDropIndexStatement); \
+		ret->v.drop_index->indexName = INDEX_NAME;                     \
+		ret->v.drop_index->if_exists_specified = IF_EXISTS_SPECIFIED;  \
+		STMT = ret;                                                    \
+	}
+
 /* Below parses a drop_behavior SQL grammar component  */
 #define INVOKE_DROP_BEHAVIOR(STMT, KEYWORD)        \
 	{                                          \
@@ -1416,6 +1471,9 @@ PSQL_TypeOid get_psql_type_from_sqlvaluetype(SqlValueType type);
 PSQL_TypeSize get_type_size_from_psql_type(PSQL_TypeOid type);
 SqlStatement *get_deepest_column_alias_stmt(SqlStatement *new_column_alias_stmt, SqlStatement *column_alias_to_cmp_stmt);
 SqlStatement *find_view_or_table(const char *table_name);
+boolean_t     find_index(const char *index_name, IndexDefinition *index_defn_out);
+int	      build_index_via_aim(SqlTable *table, SqlColumn *indexed_column);
+boolean_t     aim_xref_already_built(const char *table_name, const char *column_name);
 SqlFunction  *find_function(const char *function_name, const char *function_hash);
 void	      get_function_name_and_parmtypes(char *ret_buff, int ret_buff_len, char *function_name, SqlStatement *parm_list_stmt);
 int	   drop_schema_from_local_cache(ydb_buffer_t *name_buffer, SqlSchemaType schema_type, ydb_buffer_t *function_hash_buffer);

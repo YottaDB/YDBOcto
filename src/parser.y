@@ -1594,6 +1594,7 @@ sql_schema_statement
 sql_schema_manipulation_statement
   : drop_table_statement { $$ = $drop_table_statement; parse_context->command_tag = drop_table_STATEMENT; }
   | drop_view_statement { $$ = $drop_view_statement; parse_context->command_tag = drop_view_STATEMENT; }
+  | drop_index_statement { $$ = $drop_index_statement; parse_context->command_tag = drop_index_STATEMENT; }
   | drop_function_statement { $$ = $drop_function_statement; parse_context->command_tag = drop_function_STATEMENT; }
   | discard_all_statement { $$ = $discard_all_statement; parse_context->command_tag = discard_all_STATEMENT; }
   | discard_xrefs_statement { $$ = $discard_xrefs_statement; parse_context->command_tag = discard_xrefs_STATEMENT; }
@@ -1602,6 +1603,7 @@ sql_schema_manipulation_statement
 sql_schema_definition_statement
   : table_definition { $$ = $table_definition; parse_context->command_tag = create_table_STATEMENT; }
   | view_definition { $$ = $view_definition; parse_context->command_tag = create_view_STATEMENT; }
+  | create_index_definition { $$ = $create_index_definition; parse_context->command_tag = create_index_STATEMENT; }
   | index_definition { $$ = $index_definition; parse_context->command_tag = index_STATEMENT; }
   | function_definition { $$ = $function_definition; parse_context->command_tag = create_function_STATEMENT; }
   ;
@@ -1657,6 +1659,33 @@ view_definition
 	view->column_name_list = $column_name_list;
 	$$ = create_view_stmt;
        }
+  ;
+
+create_index_definition
+  : CREATE INDEX create_index_name ON create_index_table_name LEFT_PAREN column_name_list RIGHT_PAREN create_index_global_clause {
+      INVOKE_CREATE_INDEX_STATEMENT($$, $create_index_name, $create_index_table_name, $column_name_list, $create_index_global_clause);
+    }
+  ;
+
+create_index_name
+  : qualified_identifier { $$ = $qualified_identifier; }
+  | sql_identifier {
+      $sql_identifier->v.value->type = COLUMN_REFERENCE;
+      $$ = $sql_identifier;
+    }
+  ;
+
+create_index_table_name
+  : qualified_identifier { $$ = $qualified_identifier; }
+  | sql_identifier {
+      $sql_identifier->v.value->type = COLUMN_REFERENCE;
+      $$ = $sql_identifier;
+    }
+  ;
+
+create_index_global_clause
+  : /* Empty */ { $$ = NULL; }
+  | GLOBAL ddl_str_literal_value { $$ = $ddl_str_literal_value; }
   ;
 
 /// TODO: not complete

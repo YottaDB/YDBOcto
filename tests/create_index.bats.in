@@ -1,0 +1,193 @@
+#################################################################
+#								#
+# Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	#
+# All rights reserved.						#
+#								#
+#	This source code contains the intellectual property	#
+#	of its copyright holder(s), and is made available	#
+#	under a license.  If you do not know the terms of	#
+#	the license, please stop and do not read further.	#
+#								#
+#################################################################
+
+load test_helpers
+
+setup() {
+  init_test
+  createdb
+  load_fixture names.sql
+  load_fixture names.zwr
+}
+
+teardown() {
+  corecheck
+}
+
+@test "TCI01 : CREATE INDEX builds an AIM cross reference that correctly maps each firstName to its ids" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+OCTO
+  echo "# Location of the AIM global, per the AIM cache (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt
+  echo "# Contents of the AIM global (fixture has id=0 and id=5 both firstName='Zero', good multi-row coverage)" >> output.txt
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  verify_output TCI01 output.txt noinfo nodebug
+}
+
+@test "TCI02 : CREATE INDEX with a duplicate index name fails" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX names_firstName ON names (lastName);
+OCTO
+  verify_output TCI02 output.txt noinfo nodebug
+}
+
+@test "TCI03 : CREATE INDEX whose name collides with an existing table/view fails" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names ON names (firstName);
+CREATE VIEW namesview AS SELECT * FROM names;
+CREATE INDEX namesview ON names (firstName);
+OCTO
+  verify_output TCI03 output.txt noinfo nodebug
+}
+
+@test "TCI04 : CREATE INDEX ON a nonexistent table fails" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON nosuchtable (firstName);
+OCTO
+  verify_output TCI04 output.txt noinfo nodebug
+}
+
+@test "TCI05 : CREATE INDEX ON a nonexistent column fails" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (nosuchcolumn);
+OCTO
+  verify_output TCI05 output.txt noinfo nodebug
+}
+
+@test "TCI06 : CREATE INDEX with multiple columns builds one independent AIM cross reference per column" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_fullName ON names (firstName, lastName);
+OCTO
+  echo "# Catalog: both columns recorded in order, with the correct count (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_fullname")' >> output.txt
+  echo "# Each column has its own AIM location; here firstName and lastName are both pieces of the same" >> output.txt
+  echo "# ^names(id) node, so AIM colocates their independent cross references as two fields (1 and 2) of" >> output.txt
+  echo "# one shared destination global rather than two separate globals -- still two independent xrefs," >> output.txt
+  echo "# just sharing physical storage the way AIM does for same-node pieces" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","lastname","location")' >> output.txt
+  echo "# Each field correctly maps its own column's values to the table's ids" >> output.txt
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  verify_output TCI06 output.txt noinfo nodebug
+}
+
+@test "TCI07 : CREATE INDEX with a GLOBAL clause is not yet implemented (phase 1)" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (firstName) GLOBAL "^myindex";
+OCTO
+  verify_output TCI07 output.txt noinfo nodebug
+}
+
+@test "TCI08 : a query's results are unchanged by CREATE INDEX on the column it filters on" {
+  echo "# Before CREATE INDEX" > output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+OCTO
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX names_firstName ON names (firstName);
+OCTO
+  echo "# After CREATE INDEX (should be identical results, minus the CREATE INDEX command tag)" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+OCTO
+  verify_output TCI08 output.txt noinfo nodebug
+}
+
+@test "TCI09 : OCTO141 : DISCARD XREFS does not remove an index created via CREATE INDEX" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+DISCARD XREFS names;
+OCTO
+  echo "# The AIM global and catalog entry must both survive DISCARD XREFS" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname")' >> output.txt
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  echo "# DROP INDEX still works and actually removes it afterward" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX names_firstName;
+OCTO
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  verify_output TCI09 output.txt noinfo nodebug
+}
+
+@test "TCI10 : CREATE INDEX on a local-variable-backed table (pg_settings) is not supported" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON pg_settings (name);
+OCTO
+  verify_output TCI10 output.txt noinfo nodebug
+}
+
+@test "TCI11 : CREATE INDEX on a column with an existing auto-created cross reference adopts it instead of rebuilding" {
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+OCTO
+  echo "# AIM cross reference before CREATE INDEX -- auto-created, unowned (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","index_count")' >> output.txt || true
+  octo -vv <<OCTO > cmd_output.txt 2>&1
+CREATE INDEX names_firstName ON names (firstName);
+OCTO
+  echo "# CREATE INDEX must succeed" >> output.txt
+  grep -x "CREATE INDEX" cmd_output.txt >> output.txt
+  echo "# -vv output must show the existing xref M plan being reused, not a fresh one generated (path stripped for determinism)" >> output.txt
+  sed -n 's/.*\(INFO_REUSE_M_PLAN:.*\)/\1/p' cmd_output.txt | sed 's#\[/[^]]*\]#[PLANFILE]#' >> output.txt
+  echo "# AIM cross reference after CREATE INDEX must be byte-identical -- same location, not rebuilt" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt
+  echo "# The pre-existing auto xref is now adopted/owned by the new index" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","index_count")' >> output.txt
+  verify_output TCI11 output.txt noinfo nodebug
+}
+
+@test "TCI12 : CREATE INDEX with the same column listed twice fails" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (firstName, firstName);
+OCTO
+  verify_output TCI12 output.txt noinfo nodebug
+}
+
+@test "TCI13 : DISCARD XREFS does not remove either column's cross reference for a multi-column index" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_fullName ON names (firstName, lastName);
+DISCARD XREFS names;
+OCTO
+  echo "# The catalog entry and the AIM data for both columns must survive DISCARD XREFS (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_fullname")' >> output.txt
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  echo "# DROP INDEX still works and actually removes both underlying cross references afterward" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX names_fullName;
+OCTO
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  verify_output TCI13 output.txt noinfo nodebug
+}
+
+@test "TCI14 : CREATE INDEX discards a previously-cached M plan to make it replan with the new xref" {
+  # autoindex=false so the plan cached below is guaranteed to have no index and not use an index.
+  # Check that CREATE INDEX discards the plan so that it gets recreated to use the new index.
+  echo 'autoindex = false' > octo.conf
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+OCTO
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX names_firstName ON names (firstName);
+OCTO
+  octo -vv <<OCTO > cmd_output.txt 2>&1
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+OCTO
+  echo "# The re-run query must still return correct results" >> output.txt
+  grep -A2 '^id|firstname|lastname' cmd_output.txt >> output.txt
+  echo "# -vv output must NOT show the pre-CREATE-INDEX plan being reused -- CREATE INDEX must have discarded" >> output.txt
+  echo "# it, forcing a fresh plan that reflects the new cross reference (blank means not found, as expected)" >> output.txt
+  sed -n 's/.*\(INFO_REUSE_M_PLAN:.*\)/\1/p' cmd_output.txt | sed 's#\[/[^]]*\]#[PLANFILE]#' >> output.txt
+  verify_output TCI14 output.txt noinfo nodebug
+}

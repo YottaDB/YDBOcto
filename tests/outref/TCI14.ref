@@ -1,0 +1,11 @@
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+CREATE INDEX
+# The re-run query must still return correct results
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+# -vv output must NOT show the pre-CREATE-INDEX plan being reused -- CREATE INDEX must have discarded
+# it, forcing a fresh plan that reflects the new cross reference (blank means not found, as expected)

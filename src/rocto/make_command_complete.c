@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -67,6 +67,14 @@ CommandComplete *make_command_complete(SqlStatementType cmd_type, int32_t row_co
 	case create_view_STATEMENT:
 		assert(MAX_TAG_LEN >= sizeof(CREATE_VIEW_COMMAND_TAG));
 		snprintf(command_tag, MAX_TAG_LEN, CREATE_VIEW_COMMAND_TAG);
+		break;
+	case drop_index_STATEMENT:
+		assert(MAX_TAG_LEN >= sizeof(DROP_INDEX_COMMAND_TAG));
+		snprintf(command_tag, MAX_TAG_LEN, DROP_INDEX_COMMAND_TAG);
+		break;
+	case create_index_STATEMENT:
+		assert(MAX_TAG_LEN >= sizeof(CREATE_INDEX_COMMAND_TAG));
+		snprintf(command_tag, MAX_TAG_LEN, CREATE_INDEX_COMMAND_TAG);
 		break;
 	case drop_function_STATEMENT:
 		assert(MAX_TAG_LEN >= sizeof(DROP_FUNCTION_COMMAND_TAG));

@@ -729,8 +729,10 @@ void *compress_statement_helper(SqlStatement *stmt, char *out, int *out_length, 
 		break;
 	/* The below types are not possible currently in a CREATE TABLE/FUNCTION/VIEW definition */
 	case insert_STATEMENT:
+	case create_index_STATEMENT:
 	case drop_table_STATEMENT:
 	case drop_view_STATEMENT:
+	case drop_index_STATEMENT:
 	case drop_function_STATEMENT:
 	case truncate_table_STATEMENT:
 	case begin_STATEMENT:

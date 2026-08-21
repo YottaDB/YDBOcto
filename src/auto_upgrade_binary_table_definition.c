@@ -79,6 +79,13 @@ int auto_upgrade_binary_table_definition(void) {
 			 */
 			assert(node_value.len_alloc > node_value.len_used); /* Ensure space for null terminator */
 			node_value.buf_addr[node_value.len_used] = '\0';    /* Null terminate string */
+			/* A CREATE INDEX object also gets a bare "^%ydboctoschema(index_name)=OCTOLIT_INDEX" value
+			 * (run_query.c). Like the reverse-lookup case below, it has no DDL text of its own to
+			 * upgrade -- skip it instead of mistaking it for a table (YDBOcto#1141 covered only the
+			 * no-bare-value case; this is the same gap for an index that does have one).
+			 */
+			if (0 == strcmp(node_value.buf_addr, OCTOLIT_INDEX))
+				continue;
 			is_view = (0 == strcmp(node_value.buf_addr, OCTOLIT_VIEW)) ? TRUE : FALSE;
 			break;
 		case YDB_ERR_GVUNDEF:

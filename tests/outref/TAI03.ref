@@ -1,0 +1,8 @@
+CREATE INDEX
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+DROP INDEX
+# AIM cache must have no entry left, since the explicitly created index was dropped
+Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache

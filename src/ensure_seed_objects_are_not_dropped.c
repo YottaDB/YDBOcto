@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2024-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -15,6 +15,11 @@
 #include "octo.h"
 #include "octo_types.h"
 
+/* create_index_STATEMENT/drop_index_STATEMENT are deliberately NOT included below because
+ * there are currently no octo internal tables with indexes created (seeded) at load time
+ * (in octo-seed.sql), so there are no internal indexes yet to protect here against deletion.
+ * Revisit if future code ever creates an seeds an index.
+ */
 #define IS_CREATE_OBJECT_STATEMENT(TYPE) \
 	((create_table_STATEMENT == TYPE) || (create_function_STATEMENT == TYPE) || (create_view_STATEMENT == TYPE))
 #define IS_DROP_OBJECT_STATEMENT(TYPE) \

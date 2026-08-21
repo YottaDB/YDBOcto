@@ -1,0 +1,13 @@
+CREATE INDEX
+CREATE INDEX
+DROP INDEX
+DROP INDEX
+# The shared AIM data must be fully gone now that both indexes are dropped
+# A fresh qualifying WHERE clause on that same column now lazily (re)builds a cross reference, same as if it had never been indexed
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+# The new AIM cache entry has a location (auto-built) but no index_count -- unowned, since no CREATE INDEX built it (unquoted identifiers fold to lowercase)
+^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
+Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache("names","firstname","index_count")

@@ -343,6 +343,23 @@ static boolean_t is_other_bound_of_range(SqlKey *key, LPActionType type, SqlColu
 	return TRUE;
 }
 
+/* Returns whether a table has a cross reference (i.e. "^%ydbAIMOctoCache(table_name,column_name,"completed?")" is 1). */
+boolean_t aim_xref_already_built(const char *table_name, const char *column_name) {
+	ydb_buffer_t aim_cache_global, subs[3], value_buff;
+	char	     value_buff_str[1];
+
+	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
+	YDB_STRING_TO_BUFFER((char *)table_name, &subs[0]);
+	YDB_STRING_TO_BUFFER((char *)column_name, &subs[1]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_COMPLETED, &subs[2]);
+	OCTO_SET_BUFFER(value_buff, value_buff_str);
+	int status = ydb_get_s(&aim_cache_global, 3, &subs[0], &value_buff);
+	if (status != YDB_OK)
+		/* GVUNDEF/LVUNDEF means no cross reference -- the expected case for most columns */
+		return FALSE;
+	return ((value_buff.len_used == 1) && (value_buff_str[0] == '1'));
+}
+
 void lp_optimize_where_multi_equals_ands(LogicalPlan *plan, LogicalPlan *where, SqlTableAlias *right_table_alias,
 					 boolean_t num_outer_joins) {
 	int	    *key_unique_id_array; // keys_unique_id_ordering[unique_id] = index in the ordered list
@@ -859,22 +876,33 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 		if (TRUE == table->has_iterator) {
 			return where;
 		}
-		if (is_like_prefix) {
-			SqlOptionalKeyword *like_source_keyword;
+		if (is_like_prefix || !config->autoindex) {
+			SqlOptionalKeyword *source_keyword;
 
 			/* Same choice of source as the "key->xref_prefix" computation below */
-			like_source_keyword = get_keyword(column, OPTIONAL_GLOBAL);
-			if (NULL == like_source_keyword) {
-				UNPACK_SQL_STATEMENT(like_source_keyword, table->source, keyword);
-			}
-			if ('^' != like_source_keyword->v->v.value->v.string_literal[0]) {
-				/* The column lives in a local variable, so its cross reference would too. That cross reference
+			source_keyword = get_keyword(column, OPTIONAL_GLOBAL);
+			if (source_keyword == NULL)
+				UNPACK_SQL_STATEMENT(source_keyword, table->source, keyword);
+			if (source_keyword->v->v.value->v.string_literal[0] != '^') {
+				/* The column lives in a local variable, so its cross reference would too.
+				 *
+				 * LIKE prefix: That cross reference
 				 * stores a string column value as is, so canonical numbers sort before all other strings there
 				 * as well (see the key column case above). Only an AIM cross reference (of a column in a global)
 				 * stores a string column value as "#"_value, which keeps all values that share a prefix together.
+				 *
+				 * autoindex off: CREATE INDEX only builds xrefs for global-backed columns.
 				 */
 				return where;
 			}
+		}
+		if (FALSE == config->autoindex) {
+			SqlValue *table_name, *column_name;
+
+			UNPACK_SQL_STATEMENT(table_name, table->tableName, value);
+			UNPACK_SQL_STATEMENT(column_name, column->columnName, value);
+			if (!aim_xref_already_built(table_name->v.reference, column_name->v.reference))
+				return where;
 		}
 		key = lp_insert_xref_key(plan, table, column_alias, table_alias);
 		if (NULL == key) {

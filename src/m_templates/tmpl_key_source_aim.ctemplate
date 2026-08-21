@@ -15,10 +15,6 @@
 
 #include "template_helpers.h"
 
-// strlen("^") + strlen("||") + strlen("\"\"") + PATH_MAX + NAME_MAX + Max length of aim name + strlen("()") + max number of pieces = 1MB as string (= $length(1024*1024))
-// This includes the specific characters needed for extended references
-#define AIM_GLOBAL_MAX_LENGTH (1 + 2 + 2 + PATH_MAX + NAME_MAX + YDB_MAX_IDENT + 2 + INT20_TO_STRING_MAX)
-
 /* This template gets the value of global ^%ydbAIMOctoCache("tableName","columnName",OCTOLIT_AIM_SUB_LOCATION)
  * This will look like this: "^%ydbAIMDXTIlxwLhDMDgDyahUM0VL0(2)"
  * But we put in the M source code without the trailing parentheses so that we can add subscripts to it later.
@@ -29,7 +25,7 @@ TEMPLATE(tmpl_key_source_aim, char* tableName, char* columnName) {
 	ydb_buffer_t result;
 	int status;
 
-	OCTO_MALLOC_NULL_TERMINATED_BUFFER(&result, AIM_GLOBAL_MAX_LENGTH);
+	OCTO_MALLOC_NULL_TERMINATED_BUFFER(&result, OCTO_AIM_LOCATION_MAX_LEN);
 
 	// Copy global, tableName, columnName, OCTOLIT_AIM_SUB_LOCATION into AIMOctoCacheGlobal, subs[0], [1], [2] respectively
 	// = ^%ydbAIMOctoCache("tableName","columnName",OCTOLIT_AIM_SUB_LOCATION)

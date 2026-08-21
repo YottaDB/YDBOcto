@@ -20,6 +20,13 @@ verbosity = "ERROR"
  */
 // tabletype = "READWRITE"
 
+/* autoindex=true (the default) allows Octo to automatically build an AIM cross reference the first time a qualifying
+ * WHERE clause is seen on a column with none yet. Setting autoindex=false disables this for all tables. This does not
+ * delete cross references already built; use DISCARD XREFS for that.
+ * Explicit CREATE INDEX / DROP INDEX commands are unaffected either way.
+ */
+// autoindex = true
+
 /* If octo_zroutines is set (default is unset), a process prepends it to ydb_routines (and in turn to $ZROUTINES). As
  * Octo places the M routines generated from SQL queries in the first source directory in $ydb_routines/$ZROUTINES and
  * YottaDB places the object code for M routines as specified by $ZROUTINES, octo_zroutines should not normally be

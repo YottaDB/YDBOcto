@@ -38,6 +38,17 @@ nullparameters(cursorId)
   SET parm="" FOR  SET parm=$ORDER(%ydboctocursor(cursorId,"nullparameters",parm)) QUIT:""=parm  SET %ydboctocursor(cursorId,"parameters",parm)=$ZYSQLNULL
   QUIT
   ;
+xrefBuild(routine) ; Octo entry point (CREATE INDEX) to force the real (nmonly=0) AIM xref build immediately,
+  ; instead of leaving it to whenever a matching query triggers it lazily.
+  ; "routine" is of the same form as in "xrefMetadata" below; see that tag's comment for why the ZLINK is needed.
+  NEW entryref
+  SET entryref="xrefPlan^"_routine
+  ZLINK "_"_$ZEXTRACT(routine,2,31)
+  ; 0 is passed as cursorId here because cursorId is unused for xrefs on globals (only local xrefs use it).
+  ; (see TEMPLATE() comment in src/m_templates/templ_physical_plan.ctemplate)
+  DO @entryref@(0)
+  QUIT
+  ;
 xrefMetadata(routine) ; Octo entry point to get AIM xref metadata before creating xref
   ; The metadata contains the location of the AIM global in
   ; ^%ydbAIMOctoCache(<table>,<column>,"location") so that we can inline it in generated plans.

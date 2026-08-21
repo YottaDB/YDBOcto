@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -41,6 +41,23 @@ drop_view_statement
   | DROP VIEW IF EXISTS sql_identifier {
       $sql_identifier->v.value->type = COLUMN_REFERENCE;
       INVOKE_DROP_VIEW_STATEMENT($$, $sql_identifier, TRUE);
+    }
+  ;
+
+drop_index_statement
+  : DROP INDEX column_name {
+      INVOKE_DROP_INDEX_STATEMENT($$, $column_name, FALSE);
+    }
+  | DROP INDEX sql_identifier {
+      $sql_identifier->v.value->type = COLUMN_REFERENCE;
+      INVOKE_DROP_INDEX_STATEMENT($$, $sql_identifier, FALSE);
+    }
+  | DROP INDEX IF EXISTS column_name {
+      INVOKE_DROP_INDEX_STATEMENT($$, $column_name, TRUE);
+    }
+  | DROP INDEX IF EXISTS sql_identifier {
+      $sql_identifier->v.value->type = COLUMN_REFERENCE;
+      INVOKE_DROP_INDEX_STATEMENT($$, $sql_identifier, TRUE);
     }
   ;
 

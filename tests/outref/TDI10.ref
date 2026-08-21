@@ -1,0 +1,16 @@
+CREATE INDEX
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+DROP INDEX
+# AIM cross reference must be gone immediately after DROP INDEX (unquoted identifiers fold to lowercase)
+Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache
+# The re-run query must still return correct results
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+# -vv output must NOT show the pre-DROP-INDEX plan being reused -- DROP INDEX must have discarded it,
+# forcing a fresh (unindexed) plan (blank means not found, as expected)
+# AIM cross reference must still be gone -- rerunning the query must not silently resurrect it
+Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache("names","firstname")

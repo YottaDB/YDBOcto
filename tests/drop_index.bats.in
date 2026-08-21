@@ -1,0 +1,170 @@
+#################################################################
+#								#
+# Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	#
+# All rights reserved.						#
+#								#
+#	This source code contains the intellectual property	#
+#	of its copyright holder(s), and is made available	#
+#	under a license.  If you do not know the terms of	#
+#	the license, please stop and do not read further.	#
+#								#
+#################################################################
+
+load test_helpers
+
+setup() {
+  init_test
+  createdb
+  load_fixture names.sql
+  load_fixture names.zwr
+}
+
+teardown() {
+  corecheck
+}
+
+@test "TDI01 : DROP INDEX removes the catalog entry and the AIM global" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+DROP INDEX names_firstName;
+OCTO
+  echo "# Catalog entry must be fully gone (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname")' >> output.txt || true
+  echo "# index_count reference count (and the rest of the AIM cache node) must be cleared" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname")' >> output.txt || true
+  echo "# AIM global must be gone" >> output.txt
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  verify_output TDI01 output.txt noinfo nodebug
+}
+
+@test "TDI02 : DROP INDEX of a nonexistent index without IF EXISTS fails" {
+  octo <<OCTO 2>&1 | tee output.txt
+DROP INDEX nosuchindex;
+OCTO
+  verify_output TDI02 output.txt noinfo nodebug
+}
+
+@test "TDI03 : DROP INDEX IF EXISTS of a nonexistent index issues an INFO message, not an error" {
+  octo <<OCTO 2>&1 | tee output.txt
+DROP INDEX IF EXISTS nosuchindex;
+OCTO
+  verify_output TDI03 output.txt noinfo nodebug
+}
+
+@test "TDI04 : DROP TABLE cascades to a dependent index" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+DROP TABLE names;
+OCTO
+  echo "# The index must actually be gone now, not merely orphaned" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX names_firstName;
+OCTO
+  verify_output TDI04 output.txt noinfo nodebug
+}
+
+@test "TDI05 : DROP TABLE cascades to more than one dependent index" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX names_lastName ON names (lastName);
+DROP TABLE names;
+OCTO
+  verify_output TDI05 output.txt noinfo nodebug
+}
+
+@test "TDI06 : two independent CREATE INDEX objects can share one column; the shared AIM data survives until both are dropped" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX names_firstName2 ON names (firstName);
+DROP INDEX names_firstName;
+OCTO
+  echo "# names_firstName2's own catalog entry must be untouched" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname2")' >> output.txt
+  echo "# The shared AIM cache entry must still exist -- one reference (names_firstName2) remains (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","index_count")' >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt
+  echo "# names_firstName's own catalog entry must be gone, but the query it indexed still works via names_firstName2" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+OCTO
+  echo "# Dropping the last remaining index actually tears down the shared AIM data" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX names_firstName2;
+OCTO
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  verify_output TDI06 output.txt noinfo nodebug
+}
+
+@test "TDI07 : DISCARD XREFS still skips a column referenced by an index, even after one of two CREATE INDEXes on it is dropped" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX names_firstName2 ON names (firstName);
+DROP INDEX names_firstName;
+DISCARD XREFS names;
+OCTO
+  echo "# names_firstName2's catalog entry and the shared AIM data must both survive (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname2")' >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","index_count")' >> output.txt
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  echo "# names_firstName2 still works and can still be explicitly dropped afterward" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+DROP INDEX names_firstName2;
+OCTO
+  verify_output TDI07 output.txt noinfo nodebug
+}
+
+@test "TDI08 : automatic (lazy) cross-reference creation resumes for a column once every index built on it has been dropped" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX names_firstName2 ON names (firstName);
+DROP INDEX names_firstName;
+DROP INDEX names_firstName2;
+OCTO
+  echo "# The shared AIM data must be fully gone now that both indexes are dropped" >> output.txt
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  echo "# A fresh qualifying WHERE clause on that same column now lazily (re)builds a cross reference, same as if it had never been indexed" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+OCTO
+  echo "# The new AIM cache entry has a location (auto-built) but no index_count -- unowned, since no CREATE INDEX built it (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","index_count")' >> output.txt || true
+  verify_output TDI08 output.txt noinfo nodebug
+}
+
+@test "TDI09 : DROP INDEX on a multi-column index tears down every underlying AIM cross reference" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_fullName ON names (firstName, lastName);
+DROP INDEX names_fullName;
+OCTO
+  echo "# Catalog entry must be fully gone (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_fullname")' >> output.txt || true
+  echo "# Both columns' index_count reference counts (and the rest of each AIM cache node) must be cleared" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname")' >> output.txt || true
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","lastname")' >> output.txt || true
+  echo "# The underlying AIM data (shared by both columns, since they are pieces of the same node) must be gone" >> output.txt
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  verify_output TDI09 output.txt noinfo nodebug
+}
+
+@test "TDI10 : DROP INDEX discards cached M plan so it doesn't resurrect the dropped xref" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+DROP INDEX names_firstName;
+OCTO
+  echo "# AIM cross reference must be gone immediately after DROP INDEX (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname")' >> output.txt || true
+  octo -vv <<OCTO > cmd_output.txt 2>&1
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+OCTO
+  echo "# The re-run query must still return correct results" >> output.txt
+  grep -A2 '^id|firstname|lastname' cmd_output.txt >> output.txt
+  echo "# -vv output must NOT show the pre-DROP-INDEX plan being reused -- DROP INDEX must have discarded it," >> output.txt
+  echo "# forcing a fresh (unindexed) plan (blank means not found, as expected)" >> output.txt
+  sed -n 's/.*\(INFO_REUSE_M_PLAN:.*\)/\1/p' cmd_output.txt | sed 's#\[/[^]]*\]#[PLANFILE]#' >> output.txt
+  echo "# AIM cross reference must still be gone -- rerunning the query must not silently resurrect it" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname")' >> output.txt || true
+  verify_output TDI10 output.txt noinfo nodebug
+}

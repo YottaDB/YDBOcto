@@ -159,8 +159,15 @@ pg_catalog.pg_total_relation_size|1|1043|23|null|null|null
 pg_catalog.pg_relation_size|1|1043|23|null|null|null
 pg_catalog.pg_get_constraintdef|1|1043|23|null|null|null
 pg_catalog.pg_get_constraintdef|2|1043|23 16|null|null|null
+pg_catalog.pg_get_indexdef|3|1043|23 23 16|null|null|null
 pg_catalog.pg_get_ruledef|1|1043|23|null|null|null
 pg_catalog.pg_get_ruledef|2|1043|23 16|null|null|null
+pg_catalog.array_to_string|2|1043|1043 1043|null|null|null
+pg_catalog.pg_get_statisticsobjdef_columns|1|1043|23|null|null|null
+pg_catalog.quote_ident|1|1043|1043|null|null|null
+pg_catalog.string_agg|2|1043|1043 1043|null|null|null
+pg_catalog.pg_relation_is_publishable|1|16|23|null|null|null
+pg_catalog.pg_relation_is_publishable|1|16|1043|null|null|null
 pg_encoding_to_char|1|1043|23|null|null|null
 pg_is_in_recovery|0|16|null|null|null|null
 pg_is_xlog_replay_paused|0|16|null|null|null|null
@@ -176,11 +183,11 @@ array_upper|2|23|1043 23|null|null|null
 array_upper|2|23|16 23|null|null|null
 generate_series|2|23|23 23|null|null|null
 regclass|1|23|1043|null|null|null
+regclass|1|23|23|null|null|null
+regnamespace|1|23|23|null|null|null
 regproc|1|1043|1043|null|null|null
-format_type|2|1043|23 23|null|null|null
-substring|1|1043|1043|null|null|null
-substring|2|1043|1043 23|null|null|null
-substring|3|1043|1043 23 23|null|null|null
+regtype|1|1043|23|null|null|null
+pg_catalog.format_type|2|1043|23 23|null|null|null
 pg_catalog.pg_get_partkeydef|1|1043|23|null|null|null
 pg_catalog.pg_stat_get_numscans|1|1043|23|null|null|null
 pg_catalog.pg_tablespace_location|1|1043|23|null|null|null
@@ -195,8 +202,19 @@ pg_total_relation_size|1|1043|23|null|null|null
 pg_relation_size|1|1043|23|null|null|null
 pg_get_constraintdef|1|1043|23|null|null|null
 pg_get_constraintdef|2|1043|23 16|null|null|null
+pg_get_indexdef|3|1043|23 23 16|null|null|null
 pg_get_ruledef|1|1043|23|null|null|null
 pg_get_ruledef|2|1043|23 16|null|null|null
+array_to_string|2|1043|1043 1043|null|null|null
+pg_get_statisticsobjdef_columns|1|1043|23|null|null|null
+quote_ident|1|1043|1043|null|null|null
+string_agg|2|1043|1043 1043|null|null|null
+pg_relation_is_publishable|1|16|23|null|null|null
+pg_relation_is_publishable|1|16|1043|null|null|null
+format_type|2|1043|23 23|null|null|null
+substring|1|1043|1043|null|null|null
+substring|2|1043|1043 23|null|null|null
+substring|3|1043|1043 23 23|null|null|null
 pg_get_partkeydef|1|1043|23|null|null|null
 pg_stat_get_numscans|1|1043|23|null|null|null
 pg_tablespace_location|1|1043|23|null|null|null

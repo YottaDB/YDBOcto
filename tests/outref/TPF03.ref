@@ -1,0 +1,22 @@
+
+-- Not crosschecked against real Postgres: like "regtype"/"regproc" (see TTC002/TJC021), Octo's
+-- "regclass" is a simplistic stub, not a real oid-to-name-lookup pseudo-type. This confirms only
+-- that the new INTEGER-argument overload (added for real psql's "\d tablename" "Inherits:"/
+-- child-table queries, which cast "c.oid::pg_catalog.regclass") parses and runs without error,
+-- alongside the pre-existing VARCHAR-argument overload (name -> oid).
+SELECT regclass('pg_catalog.pg_class');
+SELECT regclass(oid) FROM pg_catalog.pg_class WHERE relname = 'pg_class';
+SELECT oid::pg_catalog.regclass FROM pg_catalog.pg_class WHERE relname = 'pg_class';
+OCTO> SELECT regclass('pg_catalog.pg_class');
+regclass
+40
+(1 row)
+OCTO> SELECT regclass(oid) FROM pg_catalog.pg_class WHERE relname = 'pg_class';
+regclass
+672
+(1 row)
+OCTO> SELECT oid::pg_catalog.regclass FROM pg_catalog.pg_class WHERE relname = 'pg_class';
+regclass
+672
+(1 row)
+OCTO> 

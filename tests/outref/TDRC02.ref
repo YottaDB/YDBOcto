@@ -16,6 +16,7 @@ public|pg_catalog.pg_am|table|octo
 public|pg_catalog.pg_attrdef|table|octo
 public|pg_catalog.pg_attribute|table|octo
 public|pg_catalog.pg_class|table|octo
+public|pg_catalog.pg_collation|table|octo
 public|pg_catalog.pg_constraint|table|octo
 public|pg_catalog.pg_conversion|table|octo
 public|pg_catalog.pg_database|table|octo
@@ -27,17 +28,23 @@ public|pg_catalog.pg_inherits|table|octo
 public|pg_catalog.pg_language|table|octo
 public|pg_catalog.pg_namespace|table|octo
 public|pg_catalog.pg_policies|table|octo
+public|pg_catalog.pg_policy|table|octo
 public|pg_catalog.pg_proc|table|octo
+public|pg_catalog.pg_publication|table|octo
+public|pg_catalog.pg_publication_namespace|table|octo
+public|pg_catalog.pg_publication_rel|table|octo
 public|pg_catalog.pg_range|table|octo
 public|pg_catalog.pg_rewrite|table|octo
 public|pg_catalog.pg_roles|table|octo
 public|pg_catalog.pg_settings|table|octo
 public|pg_catalog.pg_shdescription|table|octo
+public|pg_catalog.pg_statistic_ext|table|octo
 public|pg_catalog.pg_tablespace|table|octo
 public|pg_catalog.pg_trigger|table|octo
 public|pg_catalog.pg_type|table|octo
 public|pg_catalog.pg_user|table|octo
 public|pg_class|table|octo
+public|pg_collation|table|octo
 public|pg_constraint|table|octo
 public|pg_conversion|table|octo
 public|pg_database|table|octo
@@ -49,17 +56,22 @@ public|pg_inherits|table|octo
 public|pg_language|table|octo
 public|pg_namespace|table|octo
 public|pg_policies|table|octo
+public|pg_policy|table|octo
 public|pg_proc|table|octo
+public|pg_publication|table|octo
+public|pg_publication_namespace|table|octo
+public|pg_publication_rel|table|octo
 public|pg_range|table|octo
 public|pg_rewrite|table|octo
 public|pg_roles|table|octo
 public|pg_settings|table|octo
 public|pg_shdescription|table|octo
+public|pg_statistic_ext|table|octo
 public|pg_tablespace|table|octo
 public|pg_trigger|table|octo
 public|pg_type|table|octo
 public|pg_user|table|octo
-(56 rows)
+(68 rows)
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
 id|INTEGER||NOT NULL|
@@ -92,6 +104,7 @@ public|pg_catalog.pg_am|table|octo
 public|pg_catalog.pg_attrdef|table|octo
 public|pg_catalog.pg_attribute|table|octo
 public|pg_catalog.pg_class|table|octo
+public|pg_catalog.pg_collation|table|octo
 public|pg_catalog.pg_constraint|table|octo
 public|pg_catalog.pg_conversion|table|octo
 public|pg_catalog.pg_database|table|octo
@@ -103,17 +116,23 @@ public|pg_catalog.pg_inherits|table|octo
 public|pg_catalog.pg_language|table|octo
 public|pg_catalog.pg_namespace|table|octo
 public|pg_catalog.pg_policies|table|octo
+public|pg_catalog.pg_policy|table|octo
 public|pg_catalog.pg_proc|table|octo
+public|pg_catalog.pg_publication|table|octo
+public|pg_catalog.pg_publication_namespace|table|octo
+public|pg_catalog.pg_publication_rel|table|octo
 public|pg_catalog.pg_range|table|octo
 public|pg_catalog.pg_rewrite|table|octo
 public|pg_catalog.pg_roles|table|octo
 public|pg_catalog.pg_settings|table|octo
 public|pg_catalog.pg_shdescription|table|octo
+public|pg_catalog.pg_statistic_ext|table|octo
 public|pg_catalog.pg_tablespace|table|octo
 public|pg_catalog.pg_trigger|table|octo
 public|pg_catalog.pg_type|table|octo
 public|pg_catalog.pg_user|table|octo
 public|pg_class|table|octo
+public|pg_collation|table|octo
 public|pg_constraint|table|octo
 public|pg_conversion|table|octo
 public|pg_database|table|octo
@@ -125,17 +144,22 @@ public|pg_inherits|table|octo
 public|pg_language|table|octo
 public|pg_namespace|table|octo
 public|pg_policies|table|octo
+public|pg_policy|table|octo
 public|pg_proc|table|octo
+public|pg_publication|table|octo
+public|pg_publication_namespace|table|octo
+public|pg_publication_rel|table|octo
 public|pg_range|table|octo
 public|pg_rewrite|table|octo
 public|pg_roles|table|octo
 public|pg_settings|table|octo
 public|pg_shdescription|table|octo
+public|pg_statistic_ext|table|octo
 public|pg_tablespace|table|octo
 public|pg_trigger|table|octo
 public|pg_type|table|octo
 public|pg_user|table|octo
-(56 rows)
+(68 rows)
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected LITERAL
 LINE 31:1: 1;
             ^
@@ -153,6 +177,7 @@ public|pg_catalog.pg_am|table|octo
 public|pg_catalog.pg_attrdef|table|octo
 public|pg_catalog.pg_attribute|table|octo
 public|pg_catalog.pg_class|table|octo
+public|pg_catalog.pg_collation|table|octo
 public|pg_catalog.pg_constraint|table|octo
 public|pg_catalog.pg_conversion|table|octo
 public|pg_catalog.pg_database|table|octo
@@ -164,17 +189,23 @@ public|pg_catalog.pg_inherits|table|octo
 public|pg_catalog.pg_language|table|octo
 public|pg_catalog.pg_namespace|table|octo
 public|pg_catalog.pg_policies|table|octo
+public|pg_catalog.pg_policy|table|octo
 public|pg_catalog.pg_proc|table|octo
+public|pg_catalog.pg_publication|table|octo
+public|pg_catalog.pg_publication_namespace|table|octo
+public|pg_catalog.pg_publication_rel|table|octo
 public|pg_catalog.pg_range|table|octo
 public|pg_catalog.pg_rewrite|table|octo
 public|pg_catalog.pg_roles|table|octo
 public|pg_catalog.pg_settings|table|octo
 public|pg_catalog.pg_shdescription|table|octo
+public|pg_catalog.pg_statistic_ext|table|octo
 public|pg_catalog.pg_tablespace|table|octo
 public|pg_catalog.pg_trigger|table|octo
 public|pg_catalog.pg_type|table|octo
 public|pg_catalog.pg_user|table|octo
 public|pg_class|table|octo
+public|pg_collation|table|octo
 public|pg_constraint|table|octo
 public|pg_conversion|table|octo
 public|pg_database|table|octo
@@ -186,14 +217,19 @@ public|pg_inherits|table|octo
 public|pg_language|table|octo
 public|pg_namespace|table|octo
 public|pg_policies|table|octo
+public|pg_policy|table|octo
 public|pg_proc|table|octo
+public|pg_publication|table|octo
+public|pg_publication_namespace|table|octo
+public|pg_publication_rel|table|octo
 public|pg_range|table|octo
 public|pg_rewrite|table|octo
 public|pg_roles|table|octo
 public|pg_settings|table|octo
 public|pg_shdescription|table|octo
+public|pg_statistic_ext|table|octo
 public|pg_tablespace|table|octo
 public|pg_trigger|table|octo
 public|pg_type|table|octo
 public|pg_user|table|octo
-(56 rows)
+(68 rows)

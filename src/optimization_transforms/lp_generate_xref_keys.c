@@ -250,7 +250,10 @@ LogicalPlan *lp_generate_xref_keys(LogicalPlan *plan, SqlTable *table, SqlColumn
 	// Scan through and replace the table
 	table_join = lp_get_table_join(plan);
 	while (NULL != table_join) {
-		assert(LP_TABLE_VALUE != table_join->v.lp_default.operand[0]->type); /* Caller should have ensured this */
+		/* A join member here can be an LP_TABLE_VALUE, e.g. from VALUES() or UNNEST(). That's fine even
+		 * when "table_alias" itself isn't one (the caller already checked). Skip it like any non-match
+		 * below; only an LP_TABLE member can ever match "table_alias".
+		 */
 		if (table_join->v.lp_default.operand[0]->type == LP_TABLE) {
 			GET_LP(lp_table_alias, table_join, 0, LP_TABLE);
 			if (lp_table_alias->v.lp_table.table_alias->unique_id == table_alias->unique_id)

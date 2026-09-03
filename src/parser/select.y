@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -355,6 +355,14 @@ table_reference
   | sql_identifier_minus_a_few correlation_specification {
 	$sql_identifier_minus_a_few->v.value->type = COLUMN_REFERENCE;
 	INVOKE_TABLE_REFERENCE($$, $sql_identifier_minus_a_few, $correlation_specification, plan_id);
+    }
+  | qualified_cast_type_prefix UNNEST LEFT_PAREN value_expression RIGHT_PAREN correlation_specification {
+	/* Octo does not implement real SQL array types, so it cannot evaluate a genuine "unnest(array)" table
+	 * function. See "unnest_table_reference()" for why folding this to a fixed, single-NULL-row result is
+	 * safe for every known caller (psql "\d tablename" query). "$value_expression" (the array being
+	 * "unnested") is deliberately unused -- there is no real array to iterate over.
+	 */
+	INVOKE_UNNEST_TABLE_REFERENCE($$, $correlation_specification, plan_id);
     }
   ;
 

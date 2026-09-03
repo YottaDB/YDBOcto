@@ -63,12 +63,14 @@ OCTO> select regclass(NULL);
 regclass
 
 (1 row)
-[ERROR]: ERR_UNKNOWN_FUNCTION: No function regclass defined with given parameter types (INTEGER)
 OCTO> select 1::regclass;
-[ERROR]: ERR_UNKNOWN_FUNCTION: No function regclass defined with given parameter types (INTEGER)
-LINE 8:1: select regclass(1);
-                 ^^^^^^^^
+regclass
+1
+(1 row)
 OCTO> select regclass(1);
+regclass
+1
+(1 row)
 [ERROR]: ERR_UNKNOWN_FUNCTION: No function regclass defined with given parameter types (NUMERIC)
 OCTO> select 1.1::regclass;
 [ERROR]: ERR_UNKNOWN_FUNCTION: No function regclass defined with given parameter types (NUMERIC)
@@ -97,7 +99,7 @@ OCTO> select '"public"."NAMES"'::regclass;
 [ERROR]: ERR_UNKNOWN_TABLE: Unknown table: "public"."NAMES"
 OCTO> select 'pg_class'::regclass;
 regclass
-609
+672
 (1 row)
 OCTO> select 'pg_catalog."pg_class"'::regclass;
 regclass
@@ -105,7 +107,7 @@ regclass
 (1 row)
 OCTO> select '"PG_CATALOG"."pg_class"'::regclass;
 regclass
-609
+672
 (1 row)
 OCTO> select '"pg_catalog"."pg_class"'::regclass;
 regclass
@@ -134,6 +136,7 @@ table_cat|table_schem|table_name|table_type|remarks|type_cat|type_schem|type_nam
 |public|pg_catalog.pg_attrdef|TABLE||||||
 |public|pg_catalog.pg_attribute|TABLE||||||
 |public|pg_catalog.pg_class|TABLE||||||
+|public|pg_catalog.pg_collation|TABLE||||||
 |public|pg_catalog.pg_constraint|TABLE||||||
 |public|pg_catalog.pg_conversion|TABLE||||||
 |public|pg_catalog.pg_database|TABLE||||||
@@ -145,17 +148,23 @@ table_cat|table_schem|table_name|table_type|remarks|type_cat|type_schem|type_nam
 |public|pg_catalog.pg_language|TABLE||||||
 |public|pg_catalog.pg_namespace|TABLE||||||
 |public|pg_catalog.pg_policies|TABLE||||||
+|public|pg_catalog.pg_policy|TABLE||||||
 |public|pg_catalog.pg_proc|TABLE||||||
+|public|pg_catalog.pg_publication|TABLE||||||
+|public|pg_catalog.pg_publication_namespace|TABLE||||||
+|public|pg_catalog.pg_publication_rel|TABLE||||||
 |public|pg_catalog.pg_range|TABLE||||||
 |public|pg_catalog.pg_rewrite|TABLE||||||
 |public|pg_catalog.pg_roles|TABLE||||||
 |public|pg_catalog.pg_settings|TABLE||||||
 |public|pg_catalog.pg_shdescription|TABLE||||||
+|public|pg_catalog.pg_statistic_ext|TABLE||||||
 |public|pg_catalog.pg_tablespace|TABLE||||||
 |public|pg_catalog.pg_trigger|TABLE||||||
 |public|pg_catalog.pg_type|TABLE||||||
 |public|pg_catalog.pg_user|TABLE||||||
 |public|pg_class|TABLE||||||
+|public|pg_collation|TABLE||||||
 |public|pg_constraint|TABLE||||||
 |public|pg_conversion|TABLE||||||
 |public|pg_database|TABLE||||||
@@ -167,17 +176,22 @@ table_cat|table_schem|table_name|table_type|remarks|type_cat|type_schem|type_nam
 |public|pg_language|TABLE||||||
 |public|pg_namespace|TABLE||||||
 |public|pg_policies|TABLE||||||
+|public|pg_policy|TABLE||||||
 |public|pg_proc|TABLE||||||
+|public|pg_publication|TABLE||||||
+|public|pg_publication_namespace|TABLE||||||
+|public|pg_publication_rel|TABLE||||||
 |public|pg_range|TABLE||||||
 |public|pg_rewrite|TABLE||||||
 |public|pg_roles|TABLE||||||
 |public|pg_settings|TABLE||||||
 |public|pg_shdescription|TABLE||||||
+|public|pg_statistic_ext|TABLE||||||
 |public|pg_tablespace|TABLE||||||
 |public|pg_trigger|TABLE||||||
 |public|pg_type|TABLE||||||
 |public|pg_user|TABLE||||||
-(54 rows)
+(66 rows)
 OCTO> SELECT NULL AS PROCEDURE_CAT, n.nspname AS PROCEDURE_SCHEM, p.proname AS PROCEDURE_NAME, NULL, NULL, NULL, d.description AS REMARKS, 2 AS PROCEDURE_TYPE,  p.proname || '_' || p.oid AS SPECIFIC_NAME  FROM pg_catalog.pg_namespace n, pg_catalog.pg_proc p  LEFT JOIN pg_catalog.pg_description d ON (p.oid=d.objoid)  LEFT JOIN pg_catalog.pg_class c ON (d.classoid=c.oid AND c.relname='pg_proc')  LEFT JOIN pg_catalog.pg_namespace pn ON (c.relnamespace=pn.oid AND pn.nspname='pg_catalog')  WHERE p.pronamespace=n.oid  AND p.prokind='p' ORDER BY PROCEDURE_SCHEM, PROCEDURE_NAME, p.oid::text;
 procedure_cat|procedure_schem|procedure_name|???|???|???|remarks|procedure_type|specific_name
 (0 rows)

@@ -253,6 +253,13 @@
 #define OCTOLIT_PG_ATTRIBUTE		    "pg_attribute"
 #define OCTOLIT_PG_CATALOG		    "pg_catalog"
 #define OCTOLIT_PG_CLASS		    "pg_class"
+#define OCTOLIT_PG_INDEX		    "pg_index"
+#define OCTOLIT_PG_AM			    "pg_am"
+/* defsuffix: ^%ydboctoocto("tables","pg_catalog","pg_index",oid,"defsuffix") is the
+ * precomputed tail "USING btree (col1, col2)" of the output of pg_get_indexdef() for this index.
+ * It is stashed at CREATE INDEX time so pgGetIndexDef^%ydboctopgfunctions
+ * never has to decode indkey/pg_attribute back into column names. */
+#define OCTOLIT_PG_INDEX_DEFSUFFIX	    "defsuffix"
 #define OCTOLIT_PG_SETTINGS		    "pg_settings"
 #define OCTOLIT_PLANDIRS		    "plandirs"
 #define OCTOLIT_PLANFMT			    "planfmt"
@@ -306,6 +313,19 @@
 #define OCTOLIT_AIM_SUB_COMPLETED     "completed?"
 #define OCTOLIT_AIM_SUB_LOCATION      "location"
 #define OCTOLIT_AIM_SUB_CANCELXREF    "aimXref"
+/* autoindex_name: ^%ydbAIMOctoCache(table,column,"autoindex_name") is Octo's synthesized display name for "\d tablename"
+ * for auto-created AIM xrefs on (table,column). It is generated once, the first time such an xref is displayed,
+ * by "lp_optimize_where_multi_equals_ands.c". It is independent of OCTOLIT_AIM_SUB_XREF_PGCATALOG_OID below:
+ * each synthesized name goes into its own storage, generated at a different point (display time vs. xref-build time).
+ */
+#define OCTOLIT_AIM_SUB_AUTOINDEX_NAME "autoindex_name"
+/* xref_pgcatalog_oid: ^%ydbAIMOctoCache(table,column,"xref_pgcatalog_oid") an oid of pg_class/pg_index (same oid for both).
+ * The oid is of the catalog row that rocto "\d" needs to show an auto-created AIM xref on (table,column).
+ * It is written once, the first time such an xref is built, by "lp_optimize_where_multi_equals_ands.c".
+ * Its presence also means "already cataloged" to that same code, since it runs on every qualifying query,
+ * not just the first.
+ */
+#define OCTOLIT_AIM_SUB_XREF_PGCATALOG_OID "xref_pgcatalog_oid"
 #define OCTOLIT_XC_PATH		      "xc_path"
 
 /* Max length of a ^%ydbAIMOctoCache(table,column,"location") value, e.g. "^%ydbAIMDXTIlxwLhDMDgDyahUM0VL0(2)" or an
@@ -492,7 +512,7 @@ typedef struct IndexDefinition {
 /* The below macro needs to be manually bumped if there is a non-cosmetic change to octo-seed.sql or code/gvn change that helps
  * octo-seed.sql objects not to be dropped (src/ensure_seed_objects_are_not_dropped.c)
  */
-#define FMT_SEED_DEFINITION 13
+#define FMT_SEED_DEFINITION 14
 
 #define FMT_SEED_DEFINITION_OCTO929                                                 \
 	7 /* The value of FMT_SEED_DEFINITION when YDBOcto#929 changes were merged. \
@@ -745,6 +765,24 @@ typedef enum DDLDependencyType {
 		status = regex_specification(STMT, OP0, OP1, IS_REGEX_LIKE_OR_SIMILAR, IS_SENSITIVE, IS_NOT); \
 		if (0 != status)                                                                              \
 			YYABORT;                                                                              \
+	}
+
+/* Validates the "OPERATOR(schema.op)" schema qualifier. See validate_operator_schema(). */
+#define INVOKE_VALIDATE_OPERATOR_SCHEMA(SCHEMA_VALUE_STMT)              \
+	{                                                               \
+		if (validate_operator_schema(SCHEMA_VALUE_STMT) != 0) { \
+			yyerror(&yyloc, NULL, NULL, NULL, NULL, NULL);  \
+			YYERROR;                                        \
+		}                                                       \
+	}
+
+/* Validates the "::schema.typename" cast schema qualifier. See validate_cast_type_schema(). */
+#define INVOKE_VALIDATE_TYPE_SCHEMA(SCHEMA_VALUE_STMT)                   \
+	{                                                                \
+		if (validate_cast_type_schema(SCHEMA_VALUE_STMT) != 0) { \
+			yyerror(&yyloc, NULL, NULL, NULL, NULL, NULL);   \
+			YYERROR;                                         \
+		}                                                        \
 	}
 
 #define INVOKE_PARSE_LITERAL_TO_PARAMETER(PARSE_CONTEXT, VALUE_STMT, UPDATE_EXISTING)            \
@@ -1009,6 +1047,14 @@ typedef enum DDLDependencyType {
 			YYERROR;                                                               \
 		}                                                                              \
 		STMT = ret;                                                                    \
+	}
+
+/* Below parses the "UNNEST(...)" alternative of the table_reference SQL grammar component */
+#define INVOKE_UNNEST_TABLE_REFERENCE(STMT, CORRELATION_SPECIFICATION, PLAN_ID)   \
+	{                                                                         \
+		SqlStatement *ret;                                                \
+		ret = unnest_table_reference(CORRELATION_SPECIFICATION, PLAN_ID); \
+		STMT = ret;                                                       \
 	}
 
 /* Below parses a derived_table SQL grammar component  */
@@ -1575,6 +1621,9 @@ int   store_table_or_view_in_pg_class(SqlStatement *table_or_view_stmt, ydb_buff
 int   store_view_dependencies(char *view_name, ydb_buffer_t *view_name_buffer);
 int   store_table_dependencies(SqlTable *table, char *table_name, ydb_buffer_t *table_name_buffer);
 int   delete_table_or_view_from_pg_class(ydb_buffer_t *table_name_buffer);
+int   store_index_in_pg_catalog(const char *index_name, SqlTable *table, boolean_t is_unique, SqlColumn **columns, int num_columns,
+				long long *oid_out);
+int   delete_index_from_pg_catalog(const char *index_name);
 void  cleanup_tables(void);
 int   store_function_in_pg_proc(SqlFunction *function, char *function_hash);
 int   delete_function_from_pg_proc(ydb_buffer_t *function_name_buffer, ydb_buffer_t *function_hash_buffer);
@@ -1629,6 +1678,7 @@ SqlStatement *view_definition(SqlStatement *create_view_stmt, ParseContext *pars
 SqlStatement *table_expression(SqlStatement *from, SqlStatement *where, SqlStatement *group_by, SqlStatement *having);
 SqlStatement *table_reference(SqlStatement *column_name, SqlStatement *correlation_specification, int *plan_id,
 			      boolean_t only_table_possible);
+SqlStatement *unnest_table_reference(SqlStatement *correlation_specification, int *plan_id);
 SqlStatement *function_definition(SqlStatement *identifier, SqlStatement *function_parameter_type_list, SqlStatement *data_type,
 				  SqlStatement *m_function, boolean_t if_not_exists_specified);
 SqlStatement *drop_function(SqlStatement *identifier, SqlStatement *function_parameter_type_list, boolean_t if_exists_specified);
@@ -1640,6 +1690,9 @@ int  compare_column_count_and_column_type_of_tables(SqlColumnAlias *first_column
 int  validate_table_asterisk_binary_operation(SqlBinaryOperation *binary, SqlValueType orig_child_type[2],
 					      ParseContext *parse_context);
 int  validate_global_keyword(SqlOptionalKeyword *keyword, SqlTable *table, int max_key, boolean_t is_table);
+int  is_valid_pg_catalog_schema(char *schema_name);
+int  validate_operator_schema(SqlStatement *schema_value_stmt);
+int  validate_cast_type_schema(SqlStatement *schema_value_stmt);
 int  validate_start_end_keyword(SqlOptionalKeyword *keyword, SqlTable *table, SqlColumn *cur_column);
 int  validate_date_time_value(char **literal_ptr, SqlValueType date_time_type, OptionalKeyword internal_format, char *text_format);
 int  set_date_time_format_from_datestyle(char *date_style_value);

@@ -191,3 +191,79 @@ OCTO
   sed -n 's/.*\(INFO_REUSE_M_PLAN:.*\)/\1/p' cmd_output.txt | sed 's#\[/[^]]*\]#[PLANFILE]#' >> output.txt
   verify_output TCI14 output.txt noinfo nodebug
 }
+
+@test "TCI15 : \d tablename lists a single-column index by CREATE INDEX" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+\d names
+OCTO
+  verify_output TCI15 output.txt noinfo nodebug
+}
+
+@test "TCI16 : \d tablename lists a multi-column index, both columns and locations" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_fullName ON names (firstName, lastName);
+\d names
+OCTO
+  verify_output TCI16 output.txt noinfo nodebug
+}
+
+@test "TCI17 : \d tablename lists an auto-index (AIM xref) under a synthesized name" {
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+\d names
+OCTO
+  echo "# Same synthesized name shows up again -- persisted, not re-derived" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT * FROM names WHERE lastName = 'One' ORDER BY id;
+\d names
+OCTO
+  verify_output TCI17 output.txt noinfo nodebug
+}
+
+@test "TCI18 : \d tablename lists both indexes by CREATE INDEX and auto-xref, header printed once" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+\d names
+OCTO
+  verify_output TCI18 output.txt noinfo nodebug
+}
+
+@test "TCI19 : auto-xref name-collision creates non-colliding synthesized name" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE TABLE names_lastname_autoindex (id INTEGER PRIMARY KEY);
+SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+\d names
+OCTO
+  verify_output TCI19 output.txt noinfo nodebug
+}
+
+@test "TCI20 : DROP INDEX removes the corresponding line from a subsequent \d tablename" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+\d names
+OCTO
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX names_firstName;
+\d names
+OCTO
+  verify_output TCI20 output.txt noinfo nodebug
+}
+
+
+@test "TCI21 : DROP TABLE leaves no orphaned pg_class/pg_index for an auto-index" {
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+OCTO
+  echo "# Before DROP TABLE: the auto-xref's pg_class/pg_index rows exist (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'set oid=$GET(^%ydbAIMOctoCache("names","lastname","xref_pgcatalog_oid")) zwrite ^%ydboctoocto("tables","pg_catalog","pg_class",oid)' >> output.txt
+  yottadb -run %XCMD 'set oid=$GET(^%ydbAIMOctoCache("names","lastname","xref_pgcatalog_oid")) zwrite ^%ydboctoocto("tables","pg_catalog","pg_index",oid)' >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP TABLE names;
+OCTO
+  echo "# After DROP TABLE: no pg_class/pg_index row remains for that oid" >> output.txt
+  $ydb_dist/mupip extract post_drop.ext
+  grep -i "names_lastname_autoindex" post_drop.ext >> output.txt || echo "# (none found, as expected)" >> output.txt
+  verify_output TCI21 output.txt noinfo nodebug
+}

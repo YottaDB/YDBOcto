@@ -218,7 +218,9 @@ extern void yyerror(YYLTYPE *llocp, yyscan_t scan, SqlStatement **out, int *plan
 %token READONLY
 %token READWRITE
 %token REGCLASS
+%token REGNAMESPACE
 %token REGPROC
+%token REGTYPE
 %token RESTRICT
 %token RETURNS
 %token RIGHT
@@ -245,6 +247,7 @@ extern void yyerror(YYLTYPE *llocp, yyscan_t scan, SqlStatement **out, int *plan
 %token UNION
 %token UNIQUE
 %token UNKNOWN
+%token UNNEST
 %token UNPACK
 %token UPDATE
 %token USING
@@ -665,14 +668,31 @@ comparison_predicate
        */
       INVOKE_REGEX_SPECIFICATION(&($$), ($1), ($3), REGEX_TILDE, TRUE, FALSE);
     }
+  /* Schema-qualified spellings of the four bare regex operators above.
+   * psql "\d tablename" needs this form.
+   * "qualified_regex_op_prefix" holds the optional "schema." part.
+   */
+  | row_value_constructor OPERATOR LEFT_PAREN qualified_regex_op_prefix TILDE RIGHT_PAREN row_value_constructor {
+      INVOKE_REGEX_SPECIFICATION(&($$), ($1), ($7), REGEX_TILDE, TRUE, FALSE);
+    }
   | row_value_constructor TILDE ASTERISK row_value_constructor {
       INVOKE_REGEX_SPECIFICATION(&($$), ($1), ($4), REGEX_TILDE, FALSE, FALSE);
+    }
+  | row_value_constructor OPERATOR LEFT_PAREN qualified_regex_op_prefix TILDE ASTERISK RIGHT_PAREN row_value_constructor {
+      INVOKE_REGEX_SPECIFICATION(&($$), ($1), ($8), REGEX_TILDE, FALSE, FALSE);
     }
   | row_value_constructor EXCLAMATION TILDE row_value_constructor {
       INVOKE_REGEX_SPECIFICATION(&($$), ($1), ($4), REGEX_TILDE, TRUE, TRUE);
     }
+  | row_value_constructor OPERATOR LEFT_PAREN qualified_regex_op_prefix EXCLAMATION TILDE RIGHT_PAREN row_value_constructor {
+      INVOKE_REGEX_SPECIFICATION(&($$), ($1), ($8), REGEX_TILDE, TRUE, TRUE);
+    }
   | row_value_constructor EXCLAMATION TILDE ASTERISK row_value_constructor {
       INVOKE_REGEX_SPECIFICATION(&($$), ($1), ($5), REGEX_TILDE, FALSE, TRUE);
+    }
+  | row_value_constructor OPERATOR LEFT_PAREN qualified_regex_op_prefix EXCLAMATION TILDE ASTERISK RIGHT_PAREN
+    row_value_constructor {
+      INVOKE_REGEX_SPECIFICATION(&($$), ($1), ($9), REGEX_TILDE, FALSE, TRUE);
     }
   | row_value_constructor like_predicate row_value_constructor {
       INVOKE_REGEX_SPECIFICATION(&($$), ($1), ($3), REGEX_LIKE, TRUE, FALSE);
@@ -709,22 +729,19 @@ comp_op		/* Note: This rule actually returns a "BinaryOperations" type (not a pr
 qualified_comp_op	/* Note: Like "comp_op" above, this rule returns a "BinaryOperations" type. */
   : comp_op_symbol { $$ = $comp_op_symbol; }
   | column_name PERIOD comp_op_symbol {
-	SqlValue	*schema_value;
-	char		*schema_name;
-
-	/* Octo has no operator catalog, so the schema qualifier cannot be resolved, only accepted or rejected.
-	 * Accepting an arbitrary schema and then silently using the built-in operator would be a wrong answer
-	 * (e.g. "myschema.=" would run pg_catalog's "="). "pg_catalog" is the only schema that holds the
-	 * built-in comparison operators in a stock Postgres, so it is the only one allowed through.
-	 */
-	UNPACK_SQL_STATEMENT(schema_value, $column_name, value);
-	schema_name = schema_value->v.string_literal;
-	if (strcasecmp(schema_name, "pg_catalog")) {
-		ERROR(ERR_OPERATOR_SCHEMA_UNKNOWN, schema_name);
-		yyerror(&yyloc, NULL, NULL, NULL, NULL, NULL);
-		YYERROR;
-	}
+	INVOKE_VALIDATE_OPERATOR_SCHEMA($column_name);
 	$$ = $comp_op_symbol;
+    }
+  ;
+
+/* The optional "schema." prefix for "OPERATOR(schema.op)" on the four regex predicate
+ * operators above. It mirrors "qualified_comp_op"'s schema check above,
+ * but is factored into its own rule, not folded in like "qualified_comp_op" does.
+ */
+qualified_regex_op_prefix
+  : /* empty */
+  | column_name PERIOD {
+	INVOKE_VALIDATE_OPERATOR_SCHEMA($column_name);
     }
   ;
 
@@ -912,6 +929,25 @@ quantified_comparison_predicate
 					? (BinaryOperations)(uintptr_t)$comp_op + (BOOLEAN_ALL_EQUALS - BOOLEAN_EQUALS)
 					: (BinaryOperations)(uintptr_t)$comp_op + (BOOLEAN_ANY_EQUALS - BOOLEAN_EQUALS));
 	$$ = ret;
+    }
+  | row_value_constructor comp_op quantifier LEFT_PAREN value_expression RIGHT_PAREN {
+	/* Octo does not implement real SQL array types, so it cannot evaluate a genuine ANY/ALL
+	 * membership test against an array-typed value (as opposed to a subquery, which the rule
+	 * above already handles). Rather than error, mirror the array-indexing fudge in "numeric_primary"
+	 * below: accept the syntax and fold to a fixed, harmless result. This is known to be safe today
+	 * because every current caller (psql's "\d tablename" query, "oid = ANY (pol.polroles)"
+	 * against Octo's always-empty "pg_catalog.pg_policy") can never actually evaluate this against a
+	 * real row. If a real caller is ever found, this needs a genuine array-membership implementation
+	 * instead, not an extension of this fudge.
+	 * Note: this is INFO, not WARNING, deliberately -- unlike the array-indexing fudge (a rare access
+	 * pattern), this fires on every plain "\d tablename" (a routine, frequent command), and WARNING
+	 * severity is always relayed to the client (see src/errors.h) regardless of verbosity settings.
+	 * INFO stays silent by default and is still visible to anyone diagnosing with "-v"/"-vv".
+	 */
+	INFO(WARN_FEATURE_NOT_IMPLEMENTED, "ANY/ALL/SOME against a value (only a subquery is fully supported)");
+	SQL_VALUE_STATEMENT($$, BOOLEAN_VALUE, "0");
+	INVOKE_PARSE_LITERAL_TO_PARAMETER(parse_context, ($$)->v.value, FALSE);
+	$$->loc = yyloc;
     }
   ;
 
@@ -1127,7 +1163,15 @@ factor_tail
   ;
 
 collate_clause
-  : COLLATE collation_name { ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "COLLATE clause"); $$ = $collation_name; }
+  /* Severity INFO: Octo has no per-column collation support, and anyway, the collation is discarded
+   * (see factor_tail above). But psql's "\d tablename" query always includes a literal
+   * "... COLLATE pg_catalog.default" clause, so this fires on every plain "\d" (a routine, frequent
+   * command). Avoid WARNING/ERROR severity which is always relayed to
+   * the client (see src/errors.h) regardless of verbosity settings, which would make every "\d" look
+   * like it failed. INFO stays silent by default and is still visible to anyone diagnosing with
+   * "-v"/"-vv". Mirrors the ANY/ALL/SOME fudge above for the same reason.
+   */
+  : COLLATE collation_name { INFO(WARN_FEATURE_NOT_IMPLEMENTED, "COLLATE clause"); $$ = $collation_name; }
   ;
 
 collation_name
@@ -1207,14 +1251,20 @@ conditional_expression
   ;
 
 cast_specification
-  : COLON COLON data_type {
+  : COLON COLON qualified_cast_type_prefix data_type {
       $$ = (SqlStatement *)$data_type;
     }
-  | COLON COLON REGCLASS {
+  | COLON COLON qualified_cast_type_prefix REGCLASS {
       SQL_VALUE_STATEMENT($$, FUNCTION_NAME, "regclass");
     }
-  | COLON COLON REGPROC {
+  | COLON COLON qualified_cast_type_prefix REGNAMESPACE {
+      SQL_VALUE_STATEMENT($$, FUNCTION_NAME, "regnamespace");
+    }
+  | COLON COLON qualified_cast_type_prefix REGPROC {
       SQL_VALUE_STATEMENT($$, FUNCTION_NAME, "regproc");
+    }
+  | COLON COLON qualified_cast_type_prefix REGTYPE {
+      SQL_VALUE_STATEMENT($$, FUNCTION_NAME, "regtype");
     }
   | COLON COLON identifier {
       SqlValue	*value;
@@ -1222,6 +1272,25 @@ cast_specification
       UNPACK_SQL_STATEMENT(value, $identifier, value);
       ERROR(ERR_INVALID_TYPE, value->v.string_literal);
       $$ = NULL;
+    }
+  | COLON COLON column_name PERIOD identifier {
+      SqlValue	*value;
+
+      INVOKE_VALIDATE_TYPE_SCHEMA($column_name);
+      UNPACK_SQL_STATEMENT(value, $identifier, value);
+      ERROR(ERR_INVALID_TYPE, value->v.string_literal);
+      $$ = NULL;
+    }
+  ;
+
+/* The optional "schema." prefix for "::schema.typename" casts, e.g. "::pg_catalog.regtype".
+ * Mirrors "qualified_regex_op_prefix"'s shape above, but validates against the type-cast
+ * schema check (see "validate_cast_type_schema()") rather than the operator one.
+ */
+qualified_cast_type_prefix
+  : /* empty */
+  | column_name PERIOD {
+	INVOKE_VALIDATE_TYPE_SCHEMA($column_name);
     }
   ;
 

@@ -241,7 +241,10 @@ int save_yylloc_first_line;
 (?i:READONLY) { return READONLY; }
 (?i:READWRITE) { return READWRITE; }
 (?i:REGCLASS) { return REGCLASS; }
+(?i:REGNAMESPACE) { return REGNAMESPACE; }
 (?i:REGPROC) { return REGPROC; }
+(?i:REGTYPE) { return REGTYPE; }
+(?i:UNNEST) { return UNNEST; }
 (?i:RESTRICT) { return RESTRICT; }
 (?i:RETURNS) { return RETURNS; }
 (?i:RIGHT) { return RIGHT; }

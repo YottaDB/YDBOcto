@@ -15,6 +15,33 @@
 #include "octo.h"
 #include "octo_type_check.h"
 
+/* Checks whether "text" is exactly what the lexer's own unquoted-literal rules ("src/lexer.l") would have
+ * lexed as an INTEGER_LITERAL or a NUMERIC_LITERAL, i.e. digits only, or digits with a single '.' among them.
+ * Returns INTEGER_LITERAL / NUMERIC_LITERAL accordingly, or UNKNOWN_SqlValueType if "text" is neither
+ * (e.g. it has a sign, a second '.', or a non-digit character).
+ */
+static SqlValueType numeric_literal_type_of_string(const char *text) {
+	const char *ptr;
+	boolean_t   seen_digit, seen_dot;
+
+	seen_digit = FALSE;
+	seen_dot = FALSE;
+	for (ptr = text; *ptr != '\0'; ptr++)
+		if (isdigit((unsigned char)*ptr))
+			seen_digit = TRUE;
+		else if (*ptr == '.' && !seen_dot)
+			seen_dot = TRUE;
+		else
+			return UNKNOWN_SqlValueType;
+	/* Empty string. In practice a quoted '' literal is parsed as NUL_VALUE, not STRING_LITERAL,
+	 * so this function should not normally be invoked with an empty "text". Treat it as "not numeric"
+	 * regardless, to be safe.
+	 */
+	if (!seen_digit && !seen_dot)
+		return UNKNOWN_SqlValueType;
+	return (seen_dot ? NUMERIC_LITERAL : INTEGER_LITERAL);
+}
+
 /* This function does type checking of the input binary operation "binary" and issues errors as appropriate.
  * Additional input parameters "child_type[0]" and "child_type[1]" hold the type of the 2 binary operands.
  * Output parameter "type" holds the type of the result of the binary operation at function return.
@@ -504,6 +531,66 @@ int binary_operation_data_type_check(SqlBinaryOperation *binary, SqlValueType ch
 				}
 				// Cast the new types set and let code at the end take care of error issue if any
 				CAST_AMBIGUOUS_TYPES(child_type[0], child_type[1], result, parse_context);
+			}
+		}
+		if (!result && (child_type[0] != child_type[1])) {
+			/* Coerce a quoted numeric-looking string literal (e.g. '955') to match an INTEGER_LITERAL/
+			 * NUMERIC_LITERAL operand it is being compared against, mirroring how real Postgres resolves
+			 * its pseudo-type `unknown` for a quoted literal against the type it is compared to. Restricted
+			 * to the plain two-operand comparison operators (not IN/ANY/ALL, which need per-item handling).
+			 */
+			boolean_t is_plain_comparison;
+			switch (binary->operation) {
+			case BOOLEAN_IS:
+			case BOOLEAN_IS_NOT:
+			case BOOLEAN_EQUALS:
+			case BOOLEAN_NOT_EQUALS:
+			case BOOLEAN_LESS_THAN:
+			case BOOLEAN_GREATER_THAN:
+			case BOOLEAN_LESS_THAN_OR_EQUALS:
+			case BOOLEAN_GREATER_THAN_OR_EQUALS:
+				is_plain_comparison = TRUE;
+				break;
+			default:
+				is_plain_comparison = FALSE;
+				break;
+			}
+			if (is_plain_comparison) {
+				int str_idx, num_idx;
+
+				if ((child_type[0] == STRING_LITERAL)
+				    && ((child_type[1] == INTEGER_LITERAL) || (child_type[1] == NUMERIC_LITERAL))) {
+					str_idx = 0;
+					num_idx = 1;
+				} else if ((child_type[1] == STRING_LITERAL)
+					   && ((child_type[0] == INTEGER_LITERAL) || (child_type[0] == NUMERIC_LITERAL))) {
+					str_idx = 1;
+					num_idx = 0;
+				} else {
+					str_idx = -1;
+					num_idx = -1;
+				}
+				if (str_idx != -1 && binary->operands[str_idx]->type == value_STATEMENT) {
+					SqlValue *value;
+					UNPACK_SQL_STATEMENT(value, binary->operands[str_idx], value);
+					if (value->type == STRING_LITERAL) {
+						SqlValueType numeric_type, target_type;
+
+						numeric_type = numeric_literal_type_of_string(value->v.string_literal);
+						target_type = child_type[num_idx];
+						/* An INTEGER_LITERAL-shaped string (no '.') is valid input for either an
+						 * INTEGER or a NUMERIC target (mirrors int4in()/numeric_in() both accepting
+						 * plain digits). A NUMERIC_LITERAL-shaped string (has a '.') is only valid
+						 * input for a NUMERIC target -- int4in() itself rejects a decimal point, so
+						 * e.g. '1.0' against an INTEGER column stays a mismatch, same as real Postgres.
+						 */
+						if ((numeric_type == INTEGER_LITERAL)
+						    || ((numeric_type == NUMERIC_LITERAL) && (target_type == NUMERIC_LITERAL))) {
+							value->type = numeric_type;
+							child_type[str_idx] = target_type;
+						}
+					}
+				}
 			}
 		}
 		if (IS_DATE_TIME_TYPE(child_type[0]) && (IS_DATE_TIME_TYPE(child_type[1]))) {

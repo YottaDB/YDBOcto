@@ -810,6 +810,17 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 										 query_lock, &cursor_ydb_buff);
 					}
 
+					/* Remove this dependent index's pg_catalog rows too.
+					 * Otherwise dropping the table would leak its pg_class/pg_index rows.
+					 * Must run before the "^%ydboctoschema(dep_index_name)" KILL just below.
+					 * That KILL (YDB_DEL_TREE) wipes out the cross references this call needs.
+					 * It needs them to find the oid to clean up.
+					 */
+					status = delete_index_from_pg_catalog(idx_dep_subs[2].buf_addr);
+					if (status)
+						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
+									      &cursor_ydb_buff);
+
 					YDB_STRING_TO_BUFFER(idx_dep_subs[2].buf_addr, &dep_index_name_buff2);
 					status = ydb_delete_s(&schema_global, 1, &dep_index_name_buff2, YDB_DEL_TREE);
 					CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
@@ -1279,6 +1290,17 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 					any_column_actually_discarded = TRUE;
 			}
 
+			/* Remove this index's pg_catalog (pg_class/pg_index) rows, if any.
+			 * See "delete_index_from_pg_catalog.c".
+			 * Must run before the "^%ydboctoschema(index_name)" KILL just below.
+			 * That KILL (YDB_DEL_TREE) wipes out the cross references this call needs.
+			 * It needs them to find the oid to clean up.
+			 * After that KILL, the pg_class/pg_index rows would be unreachable and leak forever.
+			 */
+			status = delete_index_from_pg_catalog(indexname);
+			if (status)
+				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
+
 			/* KILL ^%ydboctoschema(index_name) */
 			YDB_STRING_TO_BUFFER(indexname, &idx_name_buff);
 			status = ydb_delete_s(&schema_global, 1, &idx_name_buff, YDB_DEL_TREE);
@@ -1489,6 +1511,12 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
 								 &cursor_ydb_buff);
 			}
+
+			/* Populate ROcto's pg_catalog (pg_class/pg_index) so psql's "\d tablename" can show this index */
+			status = store_index_in_pg_catalog(indexname, idx_table, FALSE /* is_unique: no CREATE UNIQUE INDEX yet */,
+							   columns, num_columns, NULL);
+			if (status)
+				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 
 			/* Discard the table's cached M plans, but only if a column's AIM xref was rebuilt above.
 			 * Without this, a plan would never benefit from the new cross reference.

@@ -47,3 +47,17 @@ teardown() {
 	verify_output TAO04 output.txt noinfo
 }
 
+@test "TAO05 : #141 : ANY/ALL/SOME against a plain value (not just a subquery) parses and folds to FALSE" {
+	# Default (non-verbose) run: confirms the fudge is silent by default -- its diagnostic is logged at
+	# INFO severity specifically so it does NOT show up on every plain "\d tablename" (see src/parser.y).
+	load_fixture TAO05.sql subtest novv
+	verify_output TAO05 output.txt noinfo
+}
+
+@test "TAO06 : #141 : the ANY/ALL/SOME-against-a-value fudge's diagnostic is still visible with -vv" {
+	# Same queries as TAO05, but run verbose (no "novv", no "noinfo") to pin that the INFO-severity
+	# diagnostic TAO05 confirms is silent by default is still discoverable by anyone who asks for it.
+	load_fixture TAO05.sql subtest
+	verify_output TAO06 output.txt
+}
+

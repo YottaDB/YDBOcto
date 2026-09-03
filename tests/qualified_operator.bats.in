@@ -94,3 +94,25 @@ teardown() {
 @test "TQO011 : #1141 : \"operator\" is not a reserved word and remains usable as an identifier" {
 	run_query_in_octo_and_postgres_and_crosscheck_multiple_queries names TQO011.sql roctoflags=-aw
 }
+
+# TQO012-TQO015 : #1141 : OPERATOR(schema.op) extended to the four regex operators
+# ("~", "~*", "!~", "!~*"). Real psql's own "\d"/"\dt"/"\di"/... query always
+# schema-qualifies "~" this way, so it needs this support. Mirrors TQO002-TQO004's
+# comparison-operator coverage.
+
+@test "TQO012 : #1141 : All four regex operators are accepted inside OPERATOR(pg_catalog.op)" {
+	run_query_in_octo_and_postgres_and_crosscheck_multiple_queries names TQO012.sql
+}
+
+@test "TQO013 : #1141 : Bare and qualified forms of regex op select the same rows" {
+	# Each query is the symmetric difference of the two forms of one operator. All of them return 0 rows.
+	run_query_in_octo_and_postgres_and_crosscheck_multiple_queries names TQO013.sql
+}
+
+@test "TQO014 : #1141 : The schema name is optional for regex operators" {
+	run_query_in_octo_and_postgres_and_crosscheck_multiple_queries names TQO014.sql
+}
+
+@test "TQO015 : #1141 : OPERATOR() is case/whitespace insensitive for regex operators" {
+	run_query_in_octo_and_postgres_and_crosscheck_multiple_queries names TQO015.sql
+}

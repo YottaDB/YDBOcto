@@ -13,6 +13,7 @@ public|pg_catalog.pg_am|table|octo
 public|pg_catalog.pg_attrdef|table|octo
 public|pg_catalog.pg_attribute|table|octo
 public|pg_catalog.pg_class|table|octo
+public|pg_catalog.pg_collation|table|octo
 public|pg_catalog.pg_constraint|table|octo
 public|pg_catalog.pg_conversion|table|octo
 public|pg_catalog.pg_database|table|octo
@@ -24,17 +25,23 @@ public|pg_catalog.pg_inherits|table|octo
 public|pg_catalog.pg_language|table|octo
 public|pg_catalog.pg_namespace|table|octo
 public|pg_catalog.pg_policies|table|octo
+public|pg_catalog.pg_policy|table|octo
 public|pg_catalog.pg_proc|table|octo
+public|pg_catalog.pg_publication|table|octo
+public|pg_catalog.pg_publication_namespace|table|octo
+public|pg_catalog.pg_publication_rel|table|octo
 public|pg_catalog.pg_range|table|octo
 public|pg_catalog.pg_rewrite|table|octo
 public|pg_catalog.pg_roles|table|octo
 public|pg_catalog.pg_settings|table|octo
 public|pg_catalog.pg_shdescription|table|octo
+public|pg_catalog.pg_statistic_ext|table|octo
 public|pg_catalog.pg_tablespace|table|octo
 public|pg_catalog.pg_trigger|table|octo
 public|pg_catalog.pg_type|table|octo
 public|pg_catalog.pg_user|table|octo
 public|pg_class|table|octo
+public|pg_collation|table|octo
 public|pg_constraint|table|octo
 public|pg_conversion|table|octo
 public|pg_database|table|octo
@@ -46,17 +53,22 @@ public|pg_inherits|table|octo
 public|pg_language|table|octo
 public|pg_namespace|table|octo
 public|pg_policies|table|octo
+public|pg_policy|table|octo
 public|pg_proc|table|octo
+public|pg_publication|table|octo
+public|pg_publication_namespace|table|octo
+public|pg_publication_rel|table|octo
 public|pg_range|table|octo
 public|pg_rewrite|table|octo
 public|pg_roles|table|octo
 public|pg_settings|table|octo
 public|pg_shdescription|table|octo
+public|pg_statistic_ext|table|octo
 public|pg_tablespace|table|octo
 public|pg_trigger|table|octo
 public|pg_type|table|octo
 public|pg_user|table|octo
-(56 rows)
+(68 rows)
 # Do a \d <tablename> for each <tablename> identified in the above [\d] output.
 # We expect to see the [Global:] line for each table show a gvn with a terminating right paren.
 # We include the entire output in the reference file just in case it helps identify other regressions
@@ -282,6 +294,22 @@ relpartbound|VARCHAR|||
 oid|INTEGER||NOT NULL|
 Indexes:
     "pg_catalog.pg_class_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_class",oid)
+Table "pg_catalog.pg_collation" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_collation",oid) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+oid|INTEGER||NOT NULL|
+collname|VARCHAR||NOT NULL|
+collnamespace|INTEGER||NOT NULL|
+collowner|INTEGER||NOT NULL|
+collprovider|VARCHAR||NOT NULL|
+collisdeterministic|BOOLEAN||NOT NULL|
+collencoding|INTEGER||NOT NULL|
+collcollate|VARCHAR|||
+collctype|VARCHAR|||
+colliculocale|VARCHAR|||
+collicurules|VARCHAR|||
+collversion|VARCHAR|||
+Indexes:
+    "pg_catalog.pg_collation_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_collation",oid)
 Table "pg_catalog.pg_constraint" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_constraint",oid : Type = READONLY
 Column|Type|Collation|Nullable|Default
 conname|VARCHAR|||
@@ -399,6 +427,7 @@ Column|Type|Collation|Nullable|Default
 inhrelid|INTEGER||NOT NULL|
 inhparent|INTEGER|||
 inhseqno|INTEGER||NOT NULL|
+inhdetachpending|BOOLEAN|||
 Indexes:
     "pg_catalog.pg_inherits_pkey" PRIMARY KEY CONSTRAINT, Column(s) (inhrelid, inhseqno), Global: ^%ydboctoocto("tables","pg_catalog","pg_inherits",inhrelid,inhseqno)
 Table "pg_catalog.pg_language" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_language",oid) : Type = READONLY
@@ -434,6 +463,18 @@ qual|VARCHAR|||
 with_check|VARCHAR|||
 Indexes:
     "pg_catalog.pg_policies_pkey" PRIMARY KEY CONSTRAINT, Column(s) (schemaname, tablename), Global: ^%ydboctoocto("tables","pg_catalog","pg_policies",schemaname,tablename)
+Table "pg_catalog.pg_policy" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_policy",oid) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+oid|INTEGER||NOT NULL|
+polname|VARCHAR||NOT NULL|
+polrelid|INTEGER||NOT NULL|
+polcmd|VARCHAR||NOT NULL|
+polpermissive|BOOLEAN||NOT NULL|
+polroles|VARCHAR||NOT NULL|
+polqual|VARCHAR|||
+polwithcheck|VARCHAR|||
+Indexes:
+    "pg_catalog.pg_policy_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_policy",oid)
 Table "pg_catalog.pg_proc" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_proc",oid) : Type = READONLY
 Column|Type|Collation|Nullable|Default
 proname|VARCHAR|||
@@ -467,6 +508,35 @@ proacl|VARCHAR|||
 oid|INTEGER||NOT NULL|
 Indexes:
     "pg_catalog.pg_proc_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_proc",oid)
+Table "pg_catalog.pg_publication" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_publication",oid) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+oid|INTEGER||NOT NULL|
+pubname|VARCHAR||NOT NULL|
+pubowner|INTEGER||NOT NULL|
+puballtables|BOOLEAN||NOT NULL|
+pubinsert|BOOLEAN||NOT NULL|
+pubupdate|BOOLEAN||NOT NULL|
+pubdelete|BOOLEAN||NOT NULL|
+pubtruncate|BOOLEAN||NOT NULL|
+pubviaroot|BOOLEAN||NOT NULL|
+Indexes:
+    "pg_catalog.pg_publication_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_publication",oid)
+Table "pg_catalog.pg_publication_namespace" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_publication_namespace",oid) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+oid|INTEGER||NOT NULL|
+pnpubid|INTEGER||NOT NULL|
+pnnspid|INTEGER||NOT NULL|
+Indexes:
+    "pg_catalog.pg_publication_namespace_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_publication_namespace",oid)
+Table "pg_catalog.pg_publication_rel" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_publication_rel",oid) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+oid|INTEGER||NOT NULL|
+prpubid|INTEGER||NOT NULL|
+prrelid|INTEGER||NOT NULL|
+prqual|VARCHAR|||
+prattrs|VARCHAR|||
+Indexes:
+    "pg_catalog.pg_publication_rel_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_publication_rel",oid)
 Table "pg_catalog.pg_range" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_range",rngtypid) : Type = READONLY
 Column|Type|Collation|Nullable|Default
 rngsubtype|INTEGER|||
@@ -534,6 +604,19 @@ description|VARCHAR|||
 spcoptions|VARCHAR|||
 Indexes:
     "pg_catalog.pg_shdescription_pkey" PRIMARY KEY CONSTRAINT, Column(s) (objoid, classoid), Global: ^%ydboctoocto("tables","pg_catalog","pg_shdescription",objoid,classoid)
+Table "pg_catalog.pg_statistic_ext" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_statistic_ext",oid) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+oid|INTEGER||NOT NULL|
+stxrelid|INTEGER||NOT NULL|
+stxname|VARCHAR||NOT NULL|
+stxnamespace|INTEGER||NOT NULL|
+stxowner|INTEGER||NOT NULL|
+stxstattarget|INTEGER||NOT NULL|
+stxkeys|VARCHAR||NOT NULL|
+stxkind|VARCHAR||NOT NULL|
+stxexprs|VARCHAR|||
+Indexes:
+    "pg_catalog.pg_statistic_ext_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_statistic_ext",oid)
 Table "pg_catalog.pg_tablespace" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_tablespace",oid) : Type = READONLY
 Column|Type|Collation|Nullable|Default
 oid|INTEGER||NOT NULL|
@@ -651,6 +734,22 @@ relpartbound|VARCHAR|||
 oid|INTEGER||NOT NULL|
 Indexes:
     "pg_class_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_class",oid)
+Table "pg_collation" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_collation",oid) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+oid|INTEGER||NOT NULL|
+collname|VARCHAR||NOT NULL|
+collnamespace|INTEGER||NOT NULL|
+collowner|INTEGER||NOT NULL|
+collprovider|VARCHAR||NOT NULL|
+collisdeterministic|BOOLEAN||NOT NULL|
+collencoding|INTEGER||NOT NULL|
+collcollate|VARCHAR|||
+collctype|VARCHAR|||
+colliculocale|VARCHAR|||
+collicurules|VARCHAR|||
+collversion|VARCHAR|||
+Indexes:
+    "pg_collation_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_collation",oid)
 Table "pg_constraint" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_constraint",oid : Type = READONLY
 Column|Type|Collation|Nullable|Default
 conname|VARCHAR|||
@@ -768,6 +867,7 @@ Column|Type|Collation|Nullable|Default
 inhrelid|INTEGER||NOT NULL|
 inhparent|INTEGER|||
 inhseqno|INTEGER||NOT NULL|
+inhdetachpending|BOOLEAN|||
 Indexes:
     "pg_inherits_pkey" PRIMARY KEY CONSTRAINT, Column(s) (inhrelid, inhseqno), Global: ^%ydboctoocto("tables","pg_catalog","pg_inherits",inhrelid,inhseqno)
 Table "pg_language" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_language",oid) : Type = READONLY
@@ -803,6 +903,18 @@ qual|VARCHAR|||
 with_check|VARCHAR|||
 Indexes:
     "pg_policies_pkey" PRIMARY KEY CONSTRAINT, Column(s) (schemaname, tablename), Global: ^%ydboctoocto("tables","pg_catalog","pg_policies",schemaname,tablename)
+Table "pg_policy" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_policy",oid) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+oid|INTEGER||NOT NULL|
+polname|VARCHAR||NOT NULL|
+polrelid|INTEGER||NOT NULL|
+polcmd|VARCHAR||NOT NULL|
+polpermissive|BOOLEAN||NOT NULL|
+polroles|VARCHAR||NOT NULL|
+polqual|VARCHAR|||
+polwithcheck|VARCHAR|||
+Indexes:
+    "pg_policy_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_policy",oid)
 Table "pg_proc" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_proc",oid) : Type = READONLY
 Column|Type|Collation|Nullable|Default
 proname|VARCHAR|||
@@ -836,6 +948,35 @@ proacl|VARCHAR|||
 oid|INTEGER||NOT NULL|
 Indexes:
     "pg_proc_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_proc",oid)
+Table "pg_publication" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_publication",oid) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+oid|INTEGER||NOT NULL|
+pubname|VARCHAR||NOT NULL|
+pubowner|INTEGER||NOT NULL|
+puballtables|BOOLEAN||NOT NULL|
+pubinsert|BOOLEAN||NOT NULL|
+pubupdate|BOOLEAN||NOT NULL|
+pubdelete|BOOLEAN||NOT NULL|
+pubtruncate|BOOLEAN||NOT NULL|
+pubviaroot|BOOLEAN||NOT NULL|
+Indexes:
+    "pg_publication_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_publication",oid)
+Table "pg_publication_namespace" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_publication_namespace",oid) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+oid|INTEGER||NOT NULL|
+pnpubid|INTEGER||NOT NULL|
+pnnspid|INTEGER||NOT NULL|
+Indexes:
+    "pg_publication_namespace_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_publication_namespace",oid)
+Table "pg_publication_rel" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_publication_rel",oid) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+oid|INTEGER||NOT NULL|
+prpubid|INTEGER||NOT NULL|
+prrelid|INTEGER||NOT NULL|
+prqual|VARCHAR|||
+prattrs|VARCHAR|||
+Indexes:
+    "pg_publication_rel_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_publication_rel",oid)
 Table "pg_range" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_range",rngtypid) : Type = READONLY
 Column|Type|Collation|Nullable|Default
 rngsubtype|INTEGER|||
@@ -903,6 +1044,19 @@ description|VARCHAR|||
 spcoptions|VARCHAR|||
 Indexes:
     "pg_shdescription_pkey" PRIMARY KEY CONSTRAINT, Column(s) (objoid, classoid), Global: ^%ydboctoocto("tables","pg_catalog","pg_shdescription",objoid,classoid)
+Table "pg_statistic_ext" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_statistic_ext",oid) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+oid|INTEGER||NOT NULL|
+stxrelid|INTEGER||NOT NULL|
+stxname|VARCHAR||NOT NULL|
+stxnamespace|INTEGER||NOT NULL|
+stxowner|INTEGER||NOT NULL|
+stxstattarget|INTEGER||NOT NULL|
+stxkeys|VARCHAR||NOT NULL|
+stxkind|VARCHAR||NOT NULL|
+stxexprs|VARCHAR|||
+Indexes:
+    "pg_statistic_ext_pkey" PRIMARY KEY CONSTRAINT, Column(s) (oid), Global: ^%ydboctoocto("tables","pg_catalog","pg_statistic_ext",oid)
 Table "pg_tablespace" stored in Global: ^%ydboctoocto("tables","pg_catalog","pg_tablespace",oid) : Type = READONLY
 Column|Type|Collation|Nullable|Default
 oid|INTEGER||NOT NULL|

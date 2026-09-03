@@ -196,6 +196,7 @@ pg_catalog.pg_am|public|r
 pg_catalog.pg_attrdef|public|r
 pg_catalog.pg_attribute|public|r
 pg_catalog.pg_class|public|r
+pg_catalog.pg_collation|public|r
 pg_catalog.pg_constraint|public|r
 pg_catalog.pg_conversion|public|r
 pg_catalog.pg_database|public|r
@@ -207,17 +208,23 @@ pg_catalog.pg_inherits|public|r
 pg_catalog.pg_language|public|r
 pg_catalog.pg_namespace|public|r
 pg_catalog.pg_policies|public|r
+pg_catalog.pg_policy|public|r
 pg_catalog.pg_proc|public|r
+pg_catalog.pg_publication|public|r
+pg_catalog.pg_publication_namespace|public|r
+pg_catalog.pg_publication_rel|public|r
 pg_catalog.pg_range|public|r
 pg_catalog.pg_rewrite|public|r
 pg_catalog.pg_roles|public|r
 pg_catalog.pg_settings|public|r
 pg_catalog.pg_shdescription|public|r
+pg_catalog.pg_statistic_ext|public|r
 pg_catalog.pg_tablespace|public|r
 pg_catalog.pg_trigger|public|r
 pg_catalog.pg_type|public|r
 pg_catalog.pg_user|public|r
 pg_class|public|r
+pg_collation|public|r
 pg_constraint|public|r
 pg_conversion|public|r
 pg_database|public|r
@@ -229,12 +236,17 @@ pg_inherits|public|r
 pg_language|public|r
 pg_namespace|public|r
 pg_policies|public|r
+pg_policy|public|r
 pg_proc|public|r
+pg_publication|public|r
+pg_publication_namespace|public|r
+pg_publication_rel|public|r
 pg_range|public|r
 pg_rewrite|public|r
 pg_roles|public|r
 pg_settings|public|r
 pg_shdescription|public|r
+pg_statistic_ext|public|r
 pg_tablespace|public|r
 pg_trigger|public|r
 pg_type|public|r
@@ -242,7 +254,7 @@ pg_user|public|r
 products|public|r
 shippers|public|r
 suppliers|public|r
-(64 rows)
+(76 rows)
 [ WARN]: WARN_FEATURE_NOT_IMPLEMENTED: Feature not implemented but some of its usages are allowed: arrays
 OCTO> select
 	ta.attname,

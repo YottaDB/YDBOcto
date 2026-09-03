@@ -78,6 +78,7 @@ pass|VARCHAR(64)||NOT NULL|
 Indexes:
     "user1_username_key" UNIQUE CONSTRAINT, Column(s) (username), Global ^%ydboctoUoJMBP6gLVMGwUFSYYcKI1B
     "user1_email_key" UNIQUE CONSTRAINT, Column(s) (email), Global ^%ydboctoU2tuomEAySubezrd0DoxaEI
+    "user1_id_autoindex" btree (id), Global ^%ydbAIMDcqM3wyy1nonOgk78QWnr6K(1)
 OCTO> DROP TABLE user1;
 DROP TABLE
 OCTO> 
@@ -158,6 +159,7 @@ service_id|VARCHAR(64)||NOT NULL|
 url|VARCHAR(512)||NOT NULL|
 Indexes:
     "unique_subscriptions" UNIQUE CONSTRAINT, Column(s) (user_id, service_id, url), Global ^%ydboctoUAmZMXJ5Co5UNpwPQfk5TL5
+    "subscriptions_uid_autoindex" btree (uid), Global ^%ydbAIMDgbF8nFfQCu1Rm059a76QDE(1)
 OCTO> DROP TABLE IF EXISTS subscriptions;
 DROP TABLE
 OCTO> 

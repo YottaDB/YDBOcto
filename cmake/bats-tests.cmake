@@ -173,6 +173,7 @@ if("${FULL_TEST_SUITE}")
 		ADD_BATS_TEST(psql_connection)
 		ADD_BATS_TEST(cancel_request)
 		ADD_BATS_TEST(permissions)
+		ADD_BATS_TEST(rocto_describe_indexes)
 	endif()
 
 	# These tests require Postgres running

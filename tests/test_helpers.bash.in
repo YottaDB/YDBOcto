@@ -806,7 +806,11 @@ verify_plans_xrefs_gvns_triggers() {
 	echo "# Verify db nodes for plans that are reusable (i.e. do not need to be regenerated)" >> $referencefile
 	grep -w "plan_metadata.*output_key" $mupipextractfile >> $referencefile || true
 	echo "# Verify db nodes correctly represent cross-references" >> $referencefile
-	grep "^\^%ydbAIM" $mupipextractfile >> $referencefile || true
+	# "xref_pgcatalog_oid" comes from a shared, ever-incrementing global counter (see OCTOLIT_OID),
+	# so its exact value drifts whenever anything earlier in the same db draws a new oid.
+	# Normalize it here so this reference file does not depend on that unrelated global state.
+	grep "^\^%ydbAIM" $mupipextractfile | sed 's/"xref_pgcatalog_oid")="[0-9]*"/"xref_pgcatalog_oid")="OID"/' \
+		>> $referencefile || true
 	echo "# Verify db nodes correctly represent src/obj dirs of generated plans (including xref plans)" >> $referencefile
 	grep "plandirs" $mupipextractfile >> $referencefile || true
 	echo "# Verify currently installed triggers" >> $referencefile

@@ -166,8 +166,15 @@ pg_catalog.pg_total_relation_size|1|1043|23
 pg_catalog.pg_relation_size|1|1043|23
 pg_catalog.pg_get_constraintdef|1|1043|23
 pg_catalog.pg_get_constraintdef|2|1043|23 16
+pg_catalog.pg_get_indexdef|3|1043|23 23 16
 pg_catalog.pg_get_ruledef|1|1043|23
 pg_catalog.pg_get_ruledef|2|1043|23 16
+pg_catalog.array_to_string|2|1043|1043 1043
+pg_catalog.pg_get_statisticsobjdef_columns|1|1043|23
+pg_catalog.quote_ident|1|1043|1043
+pg_catalog.string_agg|2|1043|1043 1043
+pg_catalog.pg_relation_is_publishable|1|16|23
+pg_catalog.pg_relation_is_publishable|1|16|1043
 pg_encoding_to_char|1|1043|23
 pg_is_in_recovery|0|16|
 pg_is_xlog_replay_paused|0|16|
@@ -183,11 +190,11 @@ array_upper|2|23|1043 23
 array_upper|2|23|16 23
 generate_series|2|23|23 23
 regclass|1|23|1043
+regclass|1|23|23
+regnamespace|1|23|23
 regproc|1|1043|1043
-format_type|2|1043|23 23
-substring|1|1043|1043
-substring|2|1043|1043 23
-substring|3|1043|1043 23 23
+regtype|1|1043|23
+pg_catalog.format_type|2|1043|23 23
 pg_catalog.pg_get_partkeydef|1|1043|23
 pg_catalog.pg_stat_get_numscans|1|1043|23
 pg_catalog.pg_tablespace_location|1|1043|23
@@ -202,12 +209,23 @@ pg_total_relation_size|1|1043|23
 pg_relation_size|1|1043|23
 pg_get_constraintdef|1|1043|23
 pg_get_constraintdef|2|1043|23 16
+pg_get_indexdef|3|1043|23 23 16
 pg_get_ruledef|1|1043|23
 pg_get_ruledef|2|1043|23 16
+array_to_string|2|1043|1043 1043
+pg_get_statisticsobjdef_columns|1|1043|23
+quote_ident|1|1043|1043
+string_agg|2|1043|1043 1043
+pg_relation_is_publishable|1|16|23
+pg_relation_is_publishable|1|16|1043
+format_type|2|1043|23 23
+substring|1|1043|1043
+substring|2|1043|1043 23
+substring|3|1043|1043 23 23
 pg_get_partkeydef|1|1043|23
 pg_stat_get_numscans|1|1043|23
 pg_tablespace_location|1|1043|23
-(202 rows)
+(220 rows)
 OCTO> SELECT proname,pronargs,prorettype,proargtypes FROM pg_proc;
 proname|pronargs|prorettype|proargtypes
 abs|1|1700|1700
@@ -371,8 +389,15 @@ pg_catalog.pg_total_relation_size|1|1043|23
 pg_catalog.pg_relation_size|1|1043|23
 pg_catalog.pg_get_constraintdef|1|1043|23
 pg_catalog.pg_get_constraintdef|2|1043|23 16
+pg_catalog.pg_get_indexdef|3|1043|23 23 16
 pg_catalog.pg_get_ruledef|1|1043|23
 pg_catalog.pg_get_ruledef|2|1043|23 16
+pg_catalog.array_to_string|2|1043|1043 1043
+pg_catalog.pg_get_statisticsobjdef_columns|1|1043|23
+pg_catalog.quote_ident|1|1043|1043
+pg_catalog.string_agg|2|1043|1043 1043
+pg_catalog.pg_relation_is_publishable|1|16|23
+pg_catalog.pg_relation_is_publishable|1|16|1043
 pg_encoding_to_char|1|1043|23
 pg_is_in_recovery|0|16|
 pg_is_xlog_replay_paused|0|16|
@@ -388,11 +413,11 @@ array_upper|2|23|1043 23
 array_upper|2|23|16 23
 generate_series|2|23|23 23
 regclass|1|23|1043
+regclass|1|23|23
+regnamespace|1|23|23
 regproc|1|1043|1043
-format_type|2|1043|23 23
-substring|1|1043|1043
-substring|2|1043|1043 23
-substring|3|1043|1043 23 23
+regtype|1|1043|23
+pg_catalog.format_type|2|1043|23 23
 pg_catalog.pg_get_partkeydef|1|1043|23
 pg_catalog.pg_stat_get_numscans|1|1043|23
 pg_catalog.pg_tablespace_location|1|1043|23
@@ -407,10 +432,21 @@ pg_total_relation_size|1|1043|23
 pg_relation_size|1|1043|23
 pg_get_constraintdef|1|1043|23
 pg_get_constraintdef|2|1043|23 16
+pg_get_indexdef|3|1043|23 23 16
 pg_get_ruledef|1|1043|23
 pg_get_ruledef|2|1043|23 16
+array_to_string|2|1043|1043 1043
+pg_get_statisticsobjdef_columns|1|1043|23
+quote_ident|1|1043|1043
+string_agg|2|1043|1043 1043
+pg_relation_is_publishable|1|16|23
+pg_relation_is_publishable|1|16|1043
+format_type|2|1043|23 23
+substring|1|1043|1043
+substring|2|1043|1043 23
+substring|3|1043|1043 23 23
 pg_get_partkeydef|1|1043|23
 pg_stat_get_numscans|1|1043|23
 pg_tablespace_location|1|1043|23
-(202 rows)
+(220 rows)
 OCTO> 

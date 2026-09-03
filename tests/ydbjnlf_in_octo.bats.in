@@ -45,11 +45,14 @@ teardown() {
 	echo '# Run queries on journal files' | tee -a output.txt
 	load_fixture TYIO01.sql subtest novv
 	if [[ @DISABLE_INSTALL@ == "ON" ]]; then
-		# YDBOcto#1052 changes set ^%ydboctoocto("xc_path") only when DISABLE_INSTALL is ON.
-		# Account for that by updating the reference file by 1
+		# YDBOcto!1565(a3267bd1) changes set ^%ydboctoocto("xc_path") only when DISABLE_INSTALL is ON. That extra global
+		# SET shifts a later block split, so PBLK/SET (and the YDBJNLFTYPE5 op list/count) move by 1 each.
+		# Account for that by patching a copy of the reference file rather than maintaining two copies.
 		mkdir -p outref
 		cp @PROJECT_SOURCE_DIR@/tests/outref/TYIO01.ref outref/TYIO01.ref
-		sed -i 's/octo_region_label|SET|5760/octo_region_label|SET|5761/' outref/TYIO01.ref
+		sed -i -e 's/octo_region_label|PBLK|17/octo_region_label|PBLK|16/' \
+			-e 's/octo_region_label|SET|6368/octo_region_label|SET|6369/' outref/TYIO01.ref
+		sed -z -i 's/PBLK\n(21 rows)/(20 rows)/' outref/TYIO01.ref
 	fi
 	verify_output TYIO01 output.txt
 }

@@ -176,3 +176,9 @@ teardown() {
 	load_fixture TCT022_errors.sql subtest novv
 	verify_output TCT022_errors output.txt
 }
+
+@test "TCT023 : coerce a quoted numeric-string literal against an INTEGER column, without an explicit CAST" {
+	run_query_in_octo_and_postgres_and_crosscheck_multiple_queries names TCT023.sql
+	load_fixture TCT023_errors.sql subtest novv
+	verify_output TCT023_errors output.txt
+}

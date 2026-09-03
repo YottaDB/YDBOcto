@@ -12,8 +12,73 @@
 
 #include <stdio.h>
 #include <assert.h>
+#include <string.h>
 
 #include "octo.h"
+
+/* Prints the shared "Indexes:\n" header exactly once.
+ * It prints the first time any of the three index-listing sections has an entry.
+ *
+ * Uses a function-local "static" instead of threading a pointer through every caller.
+ * "describe_table_or_view_name()" is never reentered while a call is in progress, so this is safe.
+ *
+ * Call with "memstream" NULL once, at the start of each "\d tablename" call.
+ * That resets any state left over from a previous call, and prints nothing.
+ * Call with a real "memstream" from each section that may need the header.
+ */
+static void print_indexes_header(FILE *memstream) {
+	static boolean_t indexes_header_printed = FALSE;
+
+	if (memstream == NULL) {
+		indexes_header_printed = FALSE;
+		return;
+	}
+	if (!indexes_header_printed) {
+		fprintf(memstream, "Indexes:\n");
+		indexes_header_printed = TRUE;
+	}
+}
+
+/* Renders one "psql"-style line of the "Indexes:" section:
+ *	"name" btree (col1, col2), Global ^loc1, ^loc2
+ * Used for a CREATE INDEX-created index. Also used for an auto-created (unowned) AIM
+ * cross reference, called with num_columns 1.
+ *
+ * "btree" is a fixed literal. Octo has exactly one underlying index mechanism, AIM.
+ * The trailing "Global ..." list is genuine Octo-specific info about which physical
+ * global(s) back this index. Real PostgreSQL's "\d" has no such field. This is
+ * Octo's own report, not real "psql"'s, so it is appended anyway.
+ *
+ * Prints the shared "Indexes:\n" header first, via print_indexes_header().
+ */
+static void print_index_entry(FILE *memstream, const char *table_name, const char *index_name,
+			      char column_names[][OCTO_MAX_IDENT + 1], int num_columns) {
+	print_indexes_header(memstream);
+	fprintf(memstream, "    \"%s\" btree (", index_name);
+	for (int i = 0; i < num_columns; i++)
+		fprintf(memstream, "%s%s", (i == 0) ? "" : ", ", column_names[i]);
+	fprintf(memstream, "), Global ");
+	for (int i = 0; i < num_columns; i++) {
+		ydb_buffer_t aim_cache_global, subs[3], loc_buff;
+		char	    *loc_buff_str;
+		int	     status;
+
+		loc_buff_str = (char *)malloc(OCTO_AIM_LOCATION_MAX_LEN + 1);
+		YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
+		YDB_STRING_TO_BUFFER((char *)table_name, &subs[0]);
+		YDB_STRING_TO_BUFFER(column_names[i], &subs[1]);
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_LOCATION, &subs[2]);
+		loc_buff.buf_addr = loc_buff_str;
+		loc_buff.len_alloc = OCTO_AIM_LOCATION_MAX_LEN;
+		loc_buff.len_used = 0;
+		status = ydb_get_s(&aim_cache_global, 3, &subs[0], &loc_buff);
+		YDB_ERROR_CHECK(status);
+		loc_buff_str[(status == YDB_OK) ? loc_buff.len_used : 0] = '\0';
+		fprintf(memstream, "%s%s", (i == 0) ? "" : ", ", loc_buff_str);
+		free(loc_buff_str);
+	}
+	fprintf(memstream, "\n");
+}
 
 /* This function implements the "\d tablename" and "\d viewname" command at the OCTO> prompt.
  *
@@ -207,11 +272,15 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 		cur_column = cur_column->next;
 	} while (cur_column != start_column);
 
-	/* Next output UNIQUE constraints (if any) */
+	/* Next output UNIQUE constraints (if any), CREATE INDEX-created indexes, and auto-created (unowned) AIM cross
+	 * references. All three sections share one "Indexes:\n" header.
+	 * It prints exactly once, by whichever section has an entry first.
+	 */
 	boolean_t first_unique_constraint;
 	char	 *buffer, *buffer_orig, **buff_ptr;
 	int	  buffer_size, status;
 
+	print_indexes_header(NULL); /* reset any state left over from a previous "\d" call */
 	buffer_orig = NULL;
 	first_unique_constraint = TRUE;
 	cur_column = start_column;
@@ -233,8 +302,8 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 				/* Note: Below comment is needed to avoid gcc [-Wimplicit-fallthrough=] warning */
 				/* fall through */
 			case UNIQUE_CONSTRAINT:;
+				print_indexes_header(memstream);
 				if (first_unique_constraint) {
-					fprintf(memstream, "Indexes:\n");
 					buffer_size = OCTO_INIT_BUFFER_LEN;
 					buffer = (char *)malloc(sizeof(char) * buffer_size);
 					buffer_orig = buffer;
@@ -292,6 +361,74 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 	if (NULL != buffer_orig) {
 		free(buffer_orig);
 		buffer_orig = NULL;
+	}
+
+	/* Next output CREATE INDEX-created indexes (if any) */
+	ydb_buffer_t octo_global, idx_dep_subs[3];
+	char	     dep_index_name_buff[OCTO_MAX_IDENT + 1];
+
+	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &idx_dep_subs[0]);
+	YDB_STRING_TO_BUFFER(tablename, &idx_dep_subs[1]);
+	OCTO_SET_NULL_TERMINATED_BUFFER(idx_dep_subs[2], dep_index_name_buff);
+	for (;;) {
+		IndexDefinition index_defn;
+		boolean_t	found;
+
+		status = ydb_subscript_next_s(&octo_global, 3, &idx_dep_subs[0], &idx_dep_subs[2]);
+		if (status == YDB_ERR_NODEEND)
+			break;
+		YDB_ERROR_CHECK(status);
+		if (status != YDB_OK)
+			break;
+		dep_index_name_buff[idx_dep_subs[2].len_used] = '\0';
+
+		found = find_index(dep_index_name_buff, &index_defn);
+		assert(found);
+		if (!found)
+			continue; /* Should not happen; skip defensively */
+		print_index_entry(memstream, index_defn.table_name, dep_index_name_buff, index_defn.column_names,
+				  index_defn.num_columns);
+	}
+
+	/* Next output auto-created indexes (unowned AIM cross references), if any. */
+	ydb_buffer_t aim_cache_global, subs[3];
+	char	     column_buff[OCTO_MAX_IDENT + 1];
+
+	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
+	YDB_STRING_TO_BUFFER(tablename, &subs[0]);
+	OCTO_SET_NULL_TERMINATED_BUFFER(subs[1], column_buff);
+	for (;;) {
+		unsigned int data_ret;
+		ydb_buffer_t name_buff;
+		char	     name_buff_str[OCTO_MAX_IDENT + 1];
+		char	     col_names_arr[1][OCTO_MAX_IDENT + 1];
+
+		status = ydb_subscript_next_s(&aim_cache_global, 2, &subs[0], &subs[1]);
+		if (status == YDB_ERR_NODEEND)
+			break;
+		YDB_ERROR_CHECK(status);
+		if (status != YDB_OK)
+			break;
+		column_buff[subs[1].len_used] = '\0';
+
+		/* Skip a column already listed above (owned by at least one CREATE INDEX object) */
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX_COUNT, &subs[2]);
+		status = ydb_data_s(&aim_cache_global, 3, &subs[0], &data_ret);
+		YDB_ERROR_CHECK(status);
+		if ((status == YDB_OK) && (data_ret != 0))
+			continue;
+
+		/* Read the synthesized display name. If absent, it hasn't finished building so skip */
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_AUTOINDEX_NAME, &subs[2]);
+		OCTO_SET_NULL_TERMINATED_BUFFER(name_buff, name_buff_str);
+		status = ydb_get_s(&aim_cache_global, 3, &subs[0], &name_buff);
+		if (status != YDB_OK)
+			continue;
+		name_buff_str[name_buff.len_used] = '\0';
+
+		memcpy(col_names_arr[0], column_buff, sizeof(column_buff));
+		print_index_entry(memstream, tablename, name_buff_str, col_names_arr, 1);
 	}
 
 	/* Next output CHECK constraints (if any) */

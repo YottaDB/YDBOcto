@@ -263,6 +263,7 @@ table_cat|table_schem|table_name|table_type|remarks|type_cat|type_schem|type_nam
 |public|pg_catalog.pg_attrdef|TABLE||||||
 |public|pg_catalog.pg_attribute|TABLE||||||
 |public|pg_catalog.pg_class|TABLE||||||
+|public|pg_catalog.pg_collation|TABLE||||||
 |public|pg_catalog.pg_constraint|TABLE||||||
 |public|pg_catalog.pg_conversion|TABLE||||||
 |public|pg_catalog.pg_database|TABLE||||||
@@ -274,17 +275,23 @@ table_cat|table_schem|table_name|table_type|remarks|type_cat|type_schem|type_nam
 |public|pg_catalog.pg_language|TABLE||||||
 |public|pg_catalog.pg_namespace|TABLE||||||
 |public|pg_catalog.pg_policies|TABLE||||||
+|public|pg_catalog.pg_policy|TABLE||||||
 |public|pg_catalog.pg_proc|TABLE||||||
+|public|pg_catalog.pg_publication|TABLE||||||
+|public|pg_catalog.pg_publication_namespace|TABLE||||||
+|public|pg_catalog.pg_publication_rel|TABLE||||||
 |public|pg_catalog.pg_range|TABLE||||||
 |public|pg_catalog.pg_rewrite|TABLE||||||
 |public|pg_catalog.pg_roles|TABLE||||||
 |public|pg_catalog.pg_settings|TABLE||||||
 |public|pg_catalog.pg_shdescription|TABLE||||||
+|public|pg_catalog.pg_statistic_ext|TABLE||||||
 |public|pg_catalog.pg_tablespace|TABLE||||||
 |public|pg_catalog.pg_trigger|TABLE||||||
 |public|pg_catalog.pg_type|TABLE||||||
 |public|pg_catalog.pg_user|TABLE||||||
 |public|pg_class|TABLE||||||
+|public|pg_collation|TABLE||||||
 |public|pg_constraint|TABLE||||||
 |public|pg_conversion|TABLE||||||
 |public|pg_database|TABLE||||||
@@ -296,15 +303,20 @@ table_cat|table_schem|table_name|table_type|remarks|type_cat|type_schem|type_nam
 |public|pg_language|TABLE||||||
 |public|pg_namespace|TABLE||||||
 |public|pg_policies|TABLE||||||
+|public|pg_policy|TABLE||||||
 |public|pg_proc|TABLE||||||
+|public|pg_publication|TABLE||||||
+|public|pg_publication_namespace|TABLE||||||
+|public|pg_publication_rel|TABLE||||||
 |public|pg_range|TABLE||||||
 |public|pg_rewrite|TABLE||||||
 |public|pg_roles|TABLE||||||
 |public|pg_settings|TABLE||||||
 |public|pg_shdescription|TABLE||||||
+|public|pg_statistic_ext|TABLE||||||
 |public|pg_tablespace|TABLE||||||
 |public|pg_trigger|TABLE||||||
 |public|pg_type|TABLE||||||
 |public|pg_user|TABLE||||||
-(56 rows)
+(68 rows)
 [ INFO] PATH:LINENUM DATE TIME: INFO_EXECUTION_DONE: SQL query/command execution complete

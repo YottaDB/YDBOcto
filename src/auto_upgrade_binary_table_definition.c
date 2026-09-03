@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2020-2023 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2020-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -88,12 +88,33 @@ int auto_upgrade_binary_table_definition(void) {
 				continue;
 			is_view = (0 == strcmp(node_value.buf_addr, OCTOLIT_VIEW)) ? TRUE : FALSE;
 			break;
-		case YDB_ERR_GVUNDEF:
-			/* This code block is retained to facilitate older implementation of auto-upgrade logic
-			 * where ^%ydboctoschema(name)="table" or ^%ydboctoschema(name)="view" didn't exist.
-			 * In this case nodes of the following form will exist ^%ydboctoschema(table_name,OCTOLIT_TEXT),
-			 * invoke the helper with the `table_name` and it will take care of the upgrade.
+		case YDB_ERR_GVUNDEF:;
+			/* No bare value here. This can mean an old, pre-fragmentation table: a
+			 * ^%ydboctoschema(name,OCTOLIT_TEXT) or, older still, ^%ydboctoschema(name,OCTOLIT_T)
+			 * node exists instead. Invoking the helper with `table_name` handles that upgrade.
+			 *
+			 * Or it can be an index's reverse-lookup entry:
+			 * ^%ydboctoschema(index_name,OCTOLIT_PG_CLASS/OCTOLIT_PG_INDEX). That's written by
+			 * "store_index_in_pg_catalog.c". An index has no DDL text of its own to upgrade. Skip
+			 * it instead of mistaking it for a legacy table (YDBOcto#1141).
+			 *
+			 * A real table also gets an unrelated OCTOLIT_PG_CLASS subnode of its own (OID bookkeeping),
+			 * so presence of that subnode alone can't distinguish the two cases.
 			 */
+			ydb_buffer_t text_subs[2];
+			unsigned int text_data_ret;
+
+			text_subs[0] = table_subs[0];
+			YDB_LITERAL_TO_BUFFER(OCTOLIT_TEXT, &text_subs[1]);
+			status = ydb_data_s(&schema_global, 2, &text_subs[0], &text_data_ret);
+			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, table_buff, NULL, FALSE, NULL);
+			if (!text_data_ret) {
+				YDB_LITERAL_TO_BUFFER(OCTOLIT_T, &text_subs[1]);
+				status = ydb_data_s(&schema_global, 2, &text_subs[0], &text_data_ret);
+				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, table_buff, NULL, FALSE, NULL);
+			}
+			if (!text_data_ret)
+				continue;
 			is_view = FALSE;
 			break;
 		default:

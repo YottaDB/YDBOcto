@@ -165,8 +165,15 @@ pg_catalog.pg_total_relation_size|varchar
 pg_catalog.pg_relation_size|varchar
 pg_catalog.pg_get_constraintdef|varchar
 pg_catalog.pg_get_constraintdef|varchar
+pg_catalog.pg_get_indexdef|varchar
 pg_catalog.pg_get_ruledef|varchar
 pg_catalog.pg_get_ruledef|varchar
+pg_catalog.array_to_string|varchar
+pg_catalog.pg_get_statisticsobjdef_columns|varchar
+pg_catalog.quote_ident|varchar
+pg_catalog.string_agg|varchar
+pg_catalog.pg_relation_is_publishable|bool
+pg_catalog.pg_relation_is_publishable|bool
 pg_encoding_to_char|varchar
 pg_is_in_recovery|bool
 pg_is_xlog_replay_paused|bool
@@ -182,11 +189,11 @@ array_upper|int4
 array_upper|int4
 generate_series|int4
 regclass|int4
+regclass|int4
+regnamespace|int4
 regproc|varchar
-format_type|varchar
-substring|varchar
-substring|varchar
-substring|varchar
+regtype|varchar
+pg_catalog.format_type|varchar
 pg_catalog.pg_get_partkeydef|varchar
 pg_catalog.pg_stat_get_numscans|varchar
 pg_catalog.pg_tablespace_location|varchar
@@ -201,10 +208,21 @@ pg_total_relation_size|varchar
 pg_relation_size|varchar
 pg_get_constraintdef|varchar
 pg_get_constraintdef|varchar
+pg_get_indexdef|varchar
 pg_get_ruledef|varchar
 pg_get_ruledef|varchar
+array_to_string|varchar
+pg_get_statisticsobjdef_columns|varchar
+quote_ident|varchar
+string_agg|varchar
+pg_relation_is_publishable|bool
+pg_relation_is_publishable|bool
+format_type|varchar
+substring|varchar
+substring|varchar
+substring|varchar
 pg_get_partkeydef|varchar
 pg_stat_get_numscans|varchar
 pg_tablespace_location|varchar
-(202 rows)
+(220 rows)
 OCTO> 

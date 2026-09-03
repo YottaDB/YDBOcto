@@ -215,6 +215,7 @@ add_library(libocto OBJECT
   copy_sql_statement.c
   create_cursor.c
   decompress_statement.c
+  delete_index_from_pg_catalog.c
   delete_table_or_view_from_pg_class.c
   delete_function_from_pg_proc.c
   describe_table_or_view_name.c
@@ -367,7 +368,10 @@ add_library(libocto OBJECT
   parser/table_definition.c
   parser/table_expression.c
   parser/table_reference.c
+  parser/unnest_table_reference.c
+  parser/validate_cast_type_schema.c
   parser/validate_global_keyword.c
+  parser/validate_operator_schema.c
   parser/validate_start_end_keyword.c
   parser/validate_iterator_keyword.c
   parser/validate_query_expression.c
@@ -409,6 +413,7 @@ add_library(libocto OBJECT
   store_function_definition.c
   store_function_dependencies.c
   store_function_in_pg_proc.c
+  store_index_in_pg_catalog.c
   store_plandirs_gvn.c
   store_table_definition.c
   store_table_or_view_in_pg_class.c

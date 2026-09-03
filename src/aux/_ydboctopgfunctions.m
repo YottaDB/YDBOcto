@@ -1,6 +1,6 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;								;
-; Copyright (c) 2019-2024 YottaDB LLC and/or its subsidiaries.	;
+; Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	;
 ; All rights reserved.						;
 ;								;
 ;	This source code contains the intellectual property	;
@@ -12,6 +12,16 @@
 
 pgArrayLower(array,dimension) ; TODO this is just a placeholder
 	QUIT 0
+
+pgArrayToString(arr,delim)
+	; Approximates Postgres's array_to_string(anyarray, text). Octo has no real array type -- ARRAY(subquery)
+	; already renders as a brace-delimited, comma-joined string (e.g. "{a,b,c}"), so this just strips the outer
+	; braces. Does NOT re-join with "delim" (the caller-supplied delimiter is ignored) since Octo's caller
+	; ("\d tablename"'s policy-list query, against an always-empty pg_policy) only ever passes an empty array
+	; ("{}" -> ""), for which no re-delimiting is observable either way. A real implementation would need to
+	; split on Octo's own "," separator and rejoin with "delim" -- not done here as it's dead code for now.
+	QUIT:'$ZYISSQLNULL(arr) $ZEXTRACT(arr,2,$LENGTH(arr)-1)
+	QUIT arr
 
 pgArrayUpper(array,dimension) ; TODO this is just a placeholder
 	QUIT 0
@@ -102,7 +112,7 @@ setConfig(setting,value,local)
 pgRegClass(tablename)
 	; -------------------------------------------------------------------------------------------------------------
 	; This is a simplistic implementation of "::regclass" that enabled SquirrelSQL to work with JDBC driver 42.6.0.
-	; The full fledged implementation will have to wait for YDBOcto#967.
+	; The fully-fledged implementation will have to wait for YDBOcto#967.
 	; -------------------------------------------------------------------------------------------------------------
 	QUIT:$ZYISSQLNULL(tablename) $ZYSQLNULL
 	; Given a "tablename" argument, we need to find its corresponding OID.
@@ -119,14 +129,44 @@ pgRegClass(tablename)
 	.	ZMESSAGE %ydboctoerror("UNKNOWNTABLE")
 	QUIT oid
 
+pgRegClassOid(oid)
+	; -------------------------------------------------------------------------------------------------------------
+	; This is "::regclass" in the OID -> regclass direction (the opposite direction from pgRegClass(), which goes
+	; name -> OID). Unlike "regtype", real Postgres's "regclass" pseudo-type IS an OID at the binary/storage level
+	; -- it only *displays* differently (as the relation's name) when further cast to ::text. Since Octo has no
+	; table-inheritance/partitioning support (see "src/*.c" -- nothing ever INSERTs into "pg_inherits"), the only
+	; caller of this overload (psql's "\d tablename" query for "Inherits:"/child tables) always queries an
+	; empty "pg_inherits", so this is dead code in practice. Return the OID unchanged; a real name lookup can be
+	; added later if necessary (mirroring pgRegClass()'s own reverse direction, scanning "^%ydboctoschema")
+	; -------------------------------------------------------------------------------------------------------------
+	QUIT oid
+
+pgRegNamespace(oid)
+	; -------------------------------------------------------------------------------------------------------------
+	; "::regnamespace" in the OID direction -- same identity-function reasoning as pgRegClassOid() above (regnamespace
+	; IS an oid at the storage level; only ::text formats it as a name). Dead code in practice: the only caller
+	; (psql's "\d tablename" query for extended-statistics objects) always queries an empty "pg_statistic_ext"
+	; (see octo-seed.sql), so this never actually runs against real data.
+	; -------------------------------------------------------------------------------------------------------------
+	QUIT oid
+
 pgRegProc(procname)
 	; -------------------------------------------------------------------------------------------------------------
 	; This is a simplistic implementation of "::regproc" that enabled SquirrelSQL to work with JDBC driver 42.6.0.
-	; The full fledged implementation will have to wait for YDBOcto#967.
+	; The fully-fledged implementation will have to wait for YDBOcto#967.
 	; -------------------------------------------------------------------------------------------------------------
 	; For now we return the procedure/function name as is. This simplistic approach is good enough for right now.
 	; Will need to revisit it if/when the need arises.
 	QUIT procname
+
+pgRegType(typeoid)
+	; -------------------------------------------------------------------------------------------------------------
+	; This is a simplistic implementation of "::regtype" sufficient for real psql's "\d tablename" query, which
+	; casts "reloftype::regtype::text" -- Octo never populates "reloftype" with anything but 0 (no "CREATE TABLE
+	; OF type" support), so this branch is dead code in practice, but implementat it since it's just as easy as
+	; a stub. The fully-fledged implementation will have to wait for YDBOcto#967.
+	; -------------------------------------------------------------------------------------------------------------
+	QUIT $$pgFormatType^%ydboctopgfunctions(typeoid,$ZYSQLNULL)
 
 pgFormatType(typeoid,typemod)
 	; This implements the "format_type(typeoid,typemod)" function.
@@ -179,6 +219,30 @@ pgGetConstraintDef(constraintoid,pretty)	; TODO this is just a placeholder
 	; Octo currently returns the empty string for the constraint definition.
 	QUIT ""
 
+pgGetIndexDef(indexrelid,colno,pretty)	;
+	; This implements the "pg_catalog.pg_get_indexdef()" function.
+	; See https://pgpedia.info/p/pg_get_indexdef.html for more details.
+	; Octo only supports the whole-index form (colno=0, or NULL).
+	; That's all "\d tablename" ever requests.
+	; A per-column call (colno>0, used by e.g. pg_dump) is not implemented.
+	QUIT:'$ZYISSQLNULL(colno)&(colno'=0) $ZYSQLNULL
+	; Look up the index's own pg_class row for its name.
+	; Also look up its pg_index row. It has indrelid and the precomputed "USING btree (...)" tail
+	; written by store_index_in_pg_catalog().
+	NEW indexclassrow,indexrow,indrelid,tableclassrow,indexname,tablename,defsuffix
+	SET indexclassrow=$GET(^%ydboctoocto("tables","pg_catalog","pg_class",indexrelid))
+	QUIT:indexclassrow="" $ZYSQLNULL
+	SET indexrow=$GET(^%ydboctoocto("tables","pg_catalog","pg_index",indexrelid))
+	QUIT:indexrow="" $ZYSQLNULL
+	SET indexname=$PIECE(indexclassrow,"|",1)
+	SET indrelid=$PIECE(indexrow,"|",2)
+	; Look up the target table's pg_class row, for its name, via indrelid.
+	SET tableclassrow=$GET(^%ydboctoocto("tables","pg_catalog","pg_class",indrelid))
+	QUIT:tableclassrow="" $ZYSQLNULL
+	SET tablename=$PIECE(tableclassrow,"|",1)
+	SET defsuffix=$GET(^%ydboctoocto("tables","pg_catalog","pg_index",indexrelid,"defsuffix"))
+	QUIT "CREATE INDEX "_indexname_" ON "_tablename_defsuffix
+
 pgSubString(str,start,len)	;
 	; This implements the Postgres "substring" function.
 	; See https://www.postgresql.org/docs/9.1/functions-string.html for more details.
@@ -213,4 +277,35 @@ pgGetRuleDef(ruleoid,pretty)	; TODO this is just a placeholder
 	; See https://pgpedia.info/p/pg_get_ruledef.html for more details.
 	; Octo currently returns the empty string for the rule definition.
 	QUIT ""
+
+pgGetStatisticsObjDefColumns(stxoid)
+	; This implements "pg_catalog.pg_get_statisticsobjdef_columns()", used by psql's "\d tablename"
+	; 'extended-statistics-objects' query. Dead code in practice: Octo has no CREATE STATISTICS support, so
+	; "pg_catalog.pg_statistic_ext" (this function's only caller) is always empty.
+	QUIT ""
+
+pgRelationIsPublishable(oid)
+	; This implements "pg_catalog.pg_relation_is_publishable()", used by psql's "\d tablename"
+	; 'publications' query. Octo has no CREATE PUBLICATION support, so nothing is ever publishable.
+	QUIT 0
+
+pgQuoteIdent(str)
+	; This implements "pg_catalog.quote_ident()", used (as "quote_ident(attname)") by psql's "\d tablename"
+	; 'extended-statistics-objects' query, itself only ever reached via the "unnest_table_reference()" fudge
+	; (src/parser/unnest_table_reference.c) that guarantees this is never actually called against a real row
+	; (dead code). A real implementation would wrap "str" in double quotes when it isn't already a valid plain
+	; identifier (mixed case, special characters, a reserved word, etc.); not done here since no known caller
+	; can observe the difference.
+	QUIT str
+
+pgStringAgg(val,delim)
+	; This implements "pg_catalog.string_agg()", used by psql's "\d tablename" 'extended-statistics-objects'
+	; query. Postgres's "string_agg" is an aggregate (no GROUP BY needed: one output row per query, NULL
+	; if there were no input rows); Octo instead registers it here as an ordinary two-argument function, which
+	; is enough for its only known caller: the "unnest_table_reference()" fudge (src/parser/unnest_table_reference.c)
+	; guarantees the "FROM pg_catalog.unnest(...) JOIN pg_catalog.pg_attribute ..." this is called over always
+	; has zero rows, so this is never actually invoked (dead code) -- there is no aggregation to get wrong.
+	; Do NOT reuse this for a real "string_agg(...) ... GROUP BY ..." usage; it has none of the real aggregate's
+	; multi-row semantics.
+	QUIT val
 

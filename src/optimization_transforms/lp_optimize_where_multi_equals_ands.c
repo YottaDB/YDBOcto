@@ -360,6 +360,117 @@ boolean_t aim_xref_already_built(const char *table_name, const char *column_name
 	return ((value_buff.len_used == 1) && (value_buff_str[0] == '1'));
 }
 
+/* Returns TRUE if "^%ydbAIMOctoCache(table_name,column_name,SUBSCRIPT)" exists (has a value and/or a subtree). */
+static boolean_t aim_cache_sub_exists(const char *table_name, const char *column_name, const char *aim_sub) {
+	ydb_buffer_t aim_cache_global, subs[3];
+	unsigned int data_ret;
+
+	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
+	YDB_STRING_TO_BUFFER((char *)table_name, &subs[0]);
+	YDB_STRING_TO_BUFFER((char *)column_name, &subs[1]);
+	YDB_STRING_TO_BUFFER((char *)aim_sub, &subs[2]);
+	int status = ydb_data_s(&aim_cache_global, 3, &subs[0], &data_ret);
+	YDB_ERROR_CHECK(status);
+	return (status == YDB_OK && data_ret != 0);
+}
+
+/* Returns whether "column"'s physical storage global is one of Octo's own catalog/seed tables.
+ * That's pg_catalog.*, information_schema.*, and a few other tables that auto_load_octo_seed.c creates.
+ */
+static boolean_t lp_table_is_octo_catalog_table(SqlTable *table, SqlColumn *column) {
+	SqlOptionalKeyword *source_keyword;
+
+	source_keyword = get_keyword(column, OPTIONAL_GLOBAL);
+	if (source_keyword == NULL)
+		UNPACK_SQL_STATEMENT(source_keyword, table->source, keyword);
+	char  *global_name = source_keyword->v->v.value->v.string_literal;
+	size_t octo_global_len = strlen(config->global_names.octo);
+	/* Uses the same "GLOBAL" resolution lp_generate_xref_plan() and CREATE INDEX use. */
+	return (strncmp(global_name, config->global_names.octo, octo_global_len) == 0);
+}
+
+/* Give an AIM xref a synthesized, collision-checked display name and pg_catalog entry.
+ * The same name is used for both octo and rocto. The name is stored in:
+ *   - "^%ydbAIMOctoCache(table,column,"autoindex_name")" -- native Octo's own "\d tablename" display name for this
+ *     xref (see "describe_table_or_view_name.c").
+ *   - "^%ydbAIMOctoCache(table,column,"xref_pgcatalog_oid")" -- the pg_class/pg_index oid ROcto's "\d" needs for
+ *     the same xref (see "store_index_in_pg_catalog.c").
+ * This runs after an AIM xref is freshly built, or after adopting one.
+ * Does nothing if its "already done" node exists (cheap).
+ */
+static void lp_synthesize_autoindex_catalog_entry(SqlTable *table, SqlColumn *column) {
+	SqlValue *table_name_val, *column_name_val;
+	char	 *table_name, *column_name;
+
+	UNPACK_SQL_STATEMENT(table_name_val, table->tableName, value);
+	UNPACK_SQL_STATEMENT(column_name_val, column->columnName, value);
+	table_name = table_name_val->v.reference;
+	column_name = column_name_val->v.reference;
+	if (aim_cache_sub_exists(table_name, column_name, OCTOLIT_INDEX_COUNT))
+		/* Already owned by a CREATE INDEX object so already has a real name and catalog entry */
+		return;
+
+	boolean_t need_autoindex_name, need_pgcatalog_oid;
+	need_autoindex_name = !aim_cache_sub_exists(table_name, column_name, OCTOLIT_AIM_SUB_AUTOINDEX_NAME);
+	need_pgcatalog_oid = !aim_cache_sub_exists(table_name, column_name, OCTOLIT_AIM_SUB_XREF_PGCATALOG_OID);
+	if (!need_autoindex_name && !need_pgcatalog_oid)
+		return;
+
+	char	     synth_name[OCTO_MAX_IDENT + 1];
+	ydb_buffer_t aim_cache_global, subs[3], name_buff;
+
+	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
+	YDB_STRING_TO_BUFFER(table_name, &subs[0]);
+	YDB_STRING_TO_BUFFER(column_name, &subs[1]);
+	if (need_autoindex_name) {
+		/* Synthesize a fresh name: "<table>_<column>_autoindex", appending 1..n to avoid collisions. */
+		int suffix = 0;
+		for (;;) {
+			int n;
+			if (suffix == 0)
+				n = snprintf(synth_name, sizeof(synth_name), "%s_%s_autoindex", table_name, column_name);
+			else
+				n = snprintf(synth_name, sizeof(synth_name), "%s_%s_autoindex%d", table_name, column_name, suffix);
+			UNUSED(n);
+			if ((find_view_or_table(synth_name) == NULL) && !find_index(synth_name, NULL))
+				break;
+			suffix++;
+		}
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_AUTOINDEX_NAME, &subs[2]);
+		YDB_STRING_TO_BUFFER(synth_name, &name_buff);
+		int status = ydb_set_s(&aim_cache_global, 3, &subs[0], &name_buff);
+		YDB_ERROR_CHECK(status);
+	} else {
+		/* Column already has a synthesized name -- read it back and use the same name. */
+		ydb_buffer_t read_buff;
+
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_AUTOINDEX_NAME, &subs[2]);
+		OCTO_SET_NULL_TERMINATED_BUFFER(read_buff, synth_name);
+		int status = ydb_get_s(&aim_cache_global, 3, &subs[0], &read_buff);
+		YDB_ERROR_CHECK(status);
+		if (status != YDB_OK)
+			return;
+		synth_name[read_buff.len_used] = '\0';
+	}
+
+	if (need_pgcatalog_oid) {
+		long long new_oid;
+		int	  status = store_index_in_pg_catalog(synth_name, table, FALSE /* is_unique */, &column, 1, &new_oid);
+		if (status != 0)
+			return;
+
+		char oid_str[INT64_TO_STRING_MAX];
+		int  oid_len = snprintf(oid_str, sizeof(oid_str), "%lld", new_oid);
+		assert((int)sizeof(oid_str) > oid_len);
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_XREF_PGCATALOG_OID, &subs[2]);
+		ydb_buffer_t oid_buff;
+		oid_buff.buf_addr = oid_str;
+		oid_buff.len_alloc = oid_buff.len_used = oid_len;
+		status = ydb_set_s(&aim_cache_global, 3, &subs[0], &oid_buff);
+		YDB_ERROR_CHECK(status);
+	}
+}
+
 void lp_optimize_where_multi_equals_ands(LogicalPlan *plan, LogicalPlan *where, SqlTableAlias *right_table_alias,
 					 boolean_t num_outer_joins) {
 	int	    *key_unique_id_array; // keys_unique_id_ordering[unique_id] = index in the ordered list
@@ -908,6 +1019,11 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 		if (NULL == key) {
 			return where;
 		}
+		/* Octo's own pg_catalog/information_schema tables are ordinary GLOBAL-backed tables too,
+		 * but should not show as indexes in "\d pg_class" or ROcto's pg_catalog. So suppress them.
+		 */
+		if (!lp_table_is_octo_catalog_table(table, column))
+			lp_synthesize_autoindex_catalog_entry(table, column);
 	}
 	/* The comparison as it applies to the key: "5 > id" bounds "id" as "id < 5" does */
 	LPActionType fixed_type;

@@ -621,10 +621,31 @@ CREATE FUNCTION pg_catalog.pg_get_constraintdef(INTEGER) RETURNS VARCHAR AS $$pg
 CREATE FUNCTION pg_catalog.pg_get_constraintdef(INTEGER, BOOLEAN) RETURNS VARCHAR AS $$pgGetConstraintDef^%ydboctopgfunctions;
 
 /* Note: Need an empty line after each pg_catalog. function. See comment before pg_catalog.pg_table_is_visible for more detail. */
+CREATE FUNCTION pg_catalog.pg_get_indexdef(INTEGER, INTEGER, BOOLEAN) RETURNS VARCHAR AS $$pgGetIndexDef^%ydboctopgfunctions;
+
+/* Note: Need an empty line after each pg_catalog. function. See comment before pg_catalog.pg_table_is_visible for more detail. */
 CREATE FUNCTION pg_catalog.pg_get_ruledef(INTEGER) RETURNS VARCHAR AS $$pgGetRuleDef^%ydboctopgfunctions;
 
 /* Note: Need an empty line after each pg_catalog. function. See comment before pg_catalog.pg_table_is_visible for more detail. */
 CREATE FUNCTION pg_catalog.pg_get_ruledef(INTEGER, BOOLEAN) RETURNS VARCHAR AS $$pgGetRuleDef^%ydboctopgfunctions;
+
+/* Note: Need an empty line after each pg_catalog. function. See comment before pg_catalog.pg_table_is_visible for more detail. */
+CREATE FUNCTION pg_catalog.array_to_string(VARCHAR, VARCHAR) RETURNS VARCHAR AS $$pgArrayToString^%ydboctopgfunctions;
+
+/* Note: Need an empty line after each pg_catalog. function. See comment before pg_catalog.pg_table_is_visible for more detail. */
+CREATE FUNCTION pg_catalog.pg_get_statisticsobjdef_columns(INTEGER) RETURNS VARCHAR AS $$pgGetStatisticsObjDefColumns^%ydboctopgfunctions;
+
+/* Note: Need an empty line after each pg_catalog. function. See comment before pg_catalog.pg_table_is_visible for more detail. */
+CREATE FUNCTION pg_catalog.quote_ident(VARCHAR) RETURNS VARCHAR AS $$pgQuoteIdent^%ydboctopgfunctions;
+
+/* Note: Need an empty line after each pg_catalog. function. See comment before pg_catalog.pg_table_is_visible for more detail. */
+CREATE FUNCTION pg_catalog.string_agg(VARCHAR, VARCHAR) RETURNS VARCHAR AS $$pgStringAgg^%ydboctopgfunctions;
+
+/* Note: Need an empty line after each pg_catalog. function. See comment before pg_catalog.pg_table_is_visible for more detail. */
+CREATE FUNCTION pg_catalog.pg_relation_is_publishable(INTEGER) RETURNS BOOLEAN AS $$pgRelationIsPublishable^%ydboctopgfunctions;
+
+/* Note: Need an empty line after each pg_catalog. function. See comment before pg_catalog.pg_table_is_visible for more detail. */
+CREATE FUNCTION pg_catalog.pg_relation_is_publishable(VARCHAR) RETURNS BOOLEAN AS $$pgRelationIsPublishable^%ydboctopgfunctions;
 
 /* Until pg_database is fully implemented (#417) this will always return "SQL_ASCII" */
 CREATE FUNCTION pg_encoding_to_char(INTEGER) RETURNS VARCHAR AS $$pgEncodingToChar^%ydboctopgfunctions;
@@ -652,8 +673,11 @@ CREATE FUNCTION array_upper(BOOLEAN, INT) RETURNS INT AS $$pgArrayLower^%ydbocto
 CREATE FUNCTION generate_series(INT, INT) RETURNS INT AS $$pgGenerateSeries^%ydboctopgfunctions;
 
 CREATE FUNCTION regclass(VARCHAR) RETURNS INTEGER AS $$pgRegClass^%ydboctopgfunctions;
+CREATE FUNCTION regclass(INTEGER) RETURNS INTEGER AS $$pgRegClassOid^%ydboctopgfunctions;
+CREATE FUNCTION regnamespace(INTEGER) RETURNS INTEGER AS $$pgRegNamespace^%ydboctopgfunctions;
 CREATE FUNCTION regproc(VARCHAR) RETURNS VARCHAR AS $$pgRegProc^%ydboctopgfunctions;
-CREATE FUNCTION format_type(INTEGER, INTEGER) RETURNS VARCHAR AS $$pgFormatType^%ydboctopgfunctions;
+CREATE FUNCTION regtype(INTEGER) RETURNS VARCHAR AS $$pgRegType^%ydboctopgfunctions;
+CREATE FUNCTION pg_catalog.format_type(INTEGER, INTEGER) RETURNS VARCHAR AS $$pgFormatType^%ydboctopgfunctions;
 CREATE FUNCTION substring(VARCHAR) RETURNS VARCHAR AS $$pgSubString^%ydboctopgfunctions;
 CREATE FUNCTION substring(VARCHAR, INTEGER) RETURNS VARCHAR AS $$pgSubString^%ydboctopgfunctions;
 CREATE FUNCTION substring(VARCHAR, INTEGER, INTEGER) RETURNS VARCHAR AS $$pgSubString^%ydboctopgfunctions;
@@ -826,6 +850,7 @@ CREATE TABLE pg_catalog.pg_inherits(
 	inhrelid INTEGER,
 	inhparent INTEGER,
 	inhseqno INT4,
+	inhdetachpending BOOLEAN,	-- Octo has no partitioning support, so this is always NULL/false in practice
 	PRIMARY KEY(inhrelid, inhseqno)
 ) GLOBAL "^%ydboctoocto(""tables"",""pg_catalog"",""pg_inherits"",keys(""inhrelid""),keys(""inhseqno""))" READONLY;
 
@@ -843,6 +868,22 @@ CREATE TABLE pg_catalog.pg_policies(
 	with_check VARCHAR,
 	PRIMARY KEY(schemaname, tablename)
 ) GLOBAL "^%ydboctoocto(""tables"",""pg_catalog"",""pg_policies"",keys(""schemaname""),keys(""tablename""))" READONLY;
+
+/* See https://www.postgresql.org/docs/current/catalog-pg-policy.html for more details.
+ * Octo currently maintains this as an empty table. "pg_catalog.pg_policies" above is a
+ * view over this table, but "\d tablename" queries this raw table directly instead.
+ */
+CREATE TABLE pg_catalog.pg_policy(
+	oid INTEGER NOT NULL,
+	polname VARCHAR NOT NULL,
+	polrelid INTEGER NOT NULL,
+	polcmd CHAR NOT NULL,
+	polpermissive BOOLEAN NOT NULL,
+	polroles VARCHAR NOT NULL,	-- oid[] in Postgres but approximated with VARCHAR in Octo
+	polqual VARCHAR,		-- pg_node_tree in Postgres but approximated with VARCHAR in Octo
+	polwithcheck VARCHAR,		-- pg_node_tree in Postgres but approximated with VARCHAR in Octo
+	PRIMARY KEY(oid)
+) GLOBAL "^%ydboctoocto(""tables"",""pg_catalog"",""pg_policy"",keys(""oid""))" READONLY;
 
 /* See https://www.postgresql.org/docs/current/catalog-pg-rewrite.html for more details.
  * Octo currently maintains this as an empty table.
@@ -918,4 +959,77 @@ CREATE TABLE pg_catalog.pg_language(
 	lanacl VARCHAR,			-- aclitem[] in Postgres but approximated with VARCHAR in Octo
 	PRIMARY KEY(oid)
 ) GLOBAL "^%ydboctoocto(""tables"",""pg_catalog"",""pg_language"",keys(""oid""))" READONLY;
+
+/* See https://www.postgresql.org/docs/current/catalog-pg-collation.html for more details.
+ * Octo currently maintains this as an empty table for \d support
+ */
+CREATE TABLE pg_catalog.pg_collation(
+	oid INTEGER NOT NULL,
+	collname VARCHAR NOT NULL,
+	collnamespace INTEGER NOT NULL,
+	collowner INTEGER NOT NULL,
+	collprovider CHAR NOT NULL,
+	collisdeterministic BOOLEAN NOT NULL,
+	collencoding INTEGER NOT NULL,
+	collcollate VARCHAR,
+	collctype VARCHAR,
+	colliculocale VARCHAR,
+	collicurules VARCHAR,
+	collversion VARCHAR,
+	PRIMARY KEY(oid)
+) GLOBAL "^%ydboctoocto(""tables"",""pg_catalog"",""pg_collation"",keys(""oid""))" READONLY;
+
+/* See https://www.postgresql.org/docs/current/catalog-pg-statistic-ext.html for more details.
+ * Octo currently maintains this as an empty table for \d support (no CREATE STATISTICS support).
+ */
+CREATE TABLE pg_catalog.pg_statistic_ext(
+	oid INTEGER NOT NULL,
+	stxrelid INTEGER NOT NULL,
+	stxname VARCHAR NOT NULL,
+	stxnamespace INTEGER NOT NULL,
+	stxowner INTEGER NOT NULL,
+	stxstattarget INTEGER NOT NULL,
+	stxkeys VARCHAR NOT NULL,	-- int2vector in Postgres but approximated with VARCHAR in Octo
+	stxkind VARCHAR NOT NULL,	-- "char"[] in Postgres but approximated with VARCHAR in Octo
+	stxexprs VARCHAR,		-- pg_node_tree in Postgres but approximated with VARCHAR in Octo
+	PRIMARY KEY(oid)
+) GLOBAL "^%ydboctoocto(""tables"",""pg_catalog"",""pg_statistic_ext"",keys(""oid""))" READONLY;
+
+/* See https://www.postgresql.org/docs/current/catalog-pg-publication.html for more details.
+ * Octo currently maintains this as an empty table for \d support (no CREATE PUBLICATION support).
+ */
+CREATE TABLE pg_catalog.pg_publication(
+	oid INTEGER NOT NULL,
+	pubname VARCHAR NOT NULL,
+	pubowner INTEGER NOT NULL,
+	puballtables BOOLEAN NOT NULL,
+	pubinsert BOOLEAN NOT NULL,
+	pubupdate BOOLEAN NOT NULL,
+	pubdelete BOOLEAN NOT NULL,
+	pubtruncate BOOLEAN NOT NULL,
+	pubviaroot BOOLEAN NOT NULL,
+	PRIMARY KEY(oid)
+) GLOBAL "^%ydboctoocto(""tables"",""pg_catalog"",""pg_publication"",keys(""oid""))" READONLY;
+
+/* See https://www.postgresql.org/docs/current/catalog-pg-publication-namespace.html for more details.
+ * Octo currently maintains this as an empty table for \d support (no CREATE PUBLICATION support).
+ */
+CREATE TABLE pg_catalog.pg_publication_namespace(
+	oid INTEGER NOT NULL,
+	pnpubid INTEGER NOT NULL,
+	pnnspid INTEGER NOT NULL,
+	PRIMARY KEY(oid)
+) GLOBAL "^%ydboctoocto(""tables"",""pg_catalog"",""pg_publication_namespace"",keys(""oid""))" READONLY;
+
+/* See https://www.postgresql.org/docs/current/catalog-pg-publication-rel.html for more details.
+ * Octo currently maintains this as an empty table for \d support (no CREATE PUBLICATION support).
+ */
+CREATE TABLE pg_catalog.pg_publication_rel(
+	oid INTEGER NOT NULL,
+	prpubid INTEGER NOT NULL,
+	prrelid INTEGER NOT NULL,
+	prqual VARCHAR,		-- pg_node_tree in Postgres but approximated with VARCHAR in Octo
+	prattrs VARCHAR,	-- int2vector in Postgres but approximated with VARCHAR in Octo
+	PRIMARY KEY(oid)
+) GLOBAL "^%ydboctoocto(""tables"",""pg_catalog"",""pg_publication_rel"",keys(""oid""))" READONLY;
 

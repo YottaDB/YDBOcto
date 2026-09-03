@@ -330,10 +330,24 @@ OCTO> drop function `pg_catalog.pg_get_constraintdef`(INTEGER);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_get_constraintdef" is disallowed as it is a system object
 OCTO> drop function `pg_catalog.pg_get_constraintdef`(INTEGER, BOOLEAN);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_get_constraintdef" is disallowed as it is a system object
+OCTO> drop function `pg_catalog.pg_get_indexdef`(INTEGER, INTEGER, BOOLEAN);
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_get_indexdef" is disallowed as it is a system object
 OCTO> drop function `pg_catalog.pg_get_ruledef`(INTEGER);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_get_ruledef" is disallowed as it is a system object
 OCTO> drop function `pg_catalog.pg_get_ruledef`(INTEGER, BOOLEAN);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_get_ruledef" is disallowed as it is a system object
+OCTO> drop function `pg_catalog.array_to_string`(VARCHAR, VARCHAR);
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.array_to_string" is disallowed as it is a system object
+OCTO> drop function `pg_catalog.pg_get_statisticsobjdef_columns`(INTEGER);
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_get_statisticsobjdef_columns" is disallowed as it is a system object
+OCTO> drop function `pg_catalog.quote_ident`(VARCHAR);
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.quote_ident" is disallowed as it is a system object
+OCTO> drop function `pg_catalog.string_agg`(VARCHAR, VARCHAR);
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.string_agg" is disallowed as it is a system object
+OCTO> drop function `pg_catalog.pg_relation_is_publishable`(INTEGER);
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_relation_is_publishable" is disallowed as it is a system object
+OCTO> drop function `pg_catalog.pg_relation_is_publishable`(VARCHAR);
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_relation_is_publishable" is disallowed as it is a system object
 OCTO> drop function pg_encoding_to_char(INTEGER);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_encoding_to_char" is disallowed as it is a system object
 OCTO> drop function pg_is_in_recovery();
@@ -364,10 +378,16 @@ OCTO> drop function generate_series(INT, INT);
 [ERROR]: ERR_INVALID_DROP: Dropping "generate_series" is disallowed as it is a system object
 OCTO> drop function regclass(VARCHAR);
 [ERROR]: ERR_INVALID_DROP: Dropping "regclass" is disallowed as it is a system object
+OCTO> drop function regclass(INTEGER);
+[ERROR]: ERR_INVALID_DROP: Dropping "regclass" is disallowed as it is a system object
+OCTO> drop function regnamespace(INTEGER);
+[ERROR]: ERR_INVALID_DROP: Dropping "regnamespace" is disallowed as it is a system object
 OCTO> drop function regproc(VARCHAR);
 [ERROR]: ERR_INVALID_DROP: Dropping "regproc" is disallowed as it is a system object
-OCTO> drop function format_type(INTEGER, INTEGER);
-[ERROR]: ERR_INVALID_DROP: Dropping "format_type" is disallowed as it is a system object
+OCTO> drop function regtype(INTEGER);
+[ERROR]: ERR_INVALID_DROP: Dropping "regtype" is disallowed as it is a system object
+OCTO> drop function `pg_catalog.format_type`(INTEGER, INTEGER);
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.format_type" is disallowed as it is a system object
 OCTO> drop function substring(VARCHAR);
 [ERROR]: ERR_INVALID_DROP: Dropping "substring" is disallowed as it is a system object
 OCTO> drop function substring(VARCHAR, INTEGER);
@@ -402,10 +422,26 @@ OCTO> drop function pg_get_constraintdef(INTEGER);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_get_constraintdef" is disallowed as it is a system object
 OCTO> drop function pg_get_constraintdef(INTEGER, BOOLEAN);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_get_constraintdef" is disallowed as it is a system object
+OCTO> drop function pg_get_indexdef(INTEGER, INTEGER, BOOLEAN);
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_get_indexdef" is disallowed as it is a system object
 OCTO> drop function pg_get_ruledef(INTEGER);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_get_ruledef" is disallowed as it is a system object
 OCTO> drop function pg_get_ruledef(INTEGER, BOOLEAN);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_get_ruledef" is disallowed as it is a system object
+OCTO> drop function array_to_string(VARCHAR, VARCHAR);
+[ERROR]: ERR_INVALID_DROP: Dropping "array_to_string" is disallowed as it is a system object
+OCTO> drop function pg_get_statisticsobjdef_columns(INTEGER);
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_get_statisticsobjdef_columns" is disallowed as it is a system object
+OCTO> drop function quote_ident(VARCHAR);
+[ERROR]: ERR_INVALID_DROP: Dropping "quote_ident" is disallowed as it is a system object
+OCTO> drop function string_agg(VARCHAR, VARCHAR);
+[ERROR]: ERR_INVALID_DROP: Dropping "string_agg" is disallowed as it is a system object
+OCTO> drop function pg_relation_is_publishable(INTEGER);
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_relation_is_publishable" is disallowed as it is a system object
+OCTO> drop function pg_relation_is_publishable(VARCHAR);
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_relation_is_publishable" is disallowed as it is a system object
+OCTO> drop function format_type(INTEGER, INTEGER);
+[ERROR]: ERR_INVALID_DROP: Dropping "format_type" is disallowed as it is a system object
 OCTO> drop function pg_get_partkeydef(INTEGER);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_get_partkeydef" is disallowed as it is a system object
 OCTO> drop function pg_stat_get_numscans(INTEGER);
@@ -460,6 +496,8 @@ OCTO> drop table pg_catalog.pg_inherits;
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_inherits" is disallowed as it is a system object
 OCTO> drop table pg_catalog.pg_policies;
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_policies" is disallowed as it is a system object
+OCTO> drop table pg_catalog.pg_policy;
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_policy" is disallowed as it is a system object
 OCTO> drop table pg_catalog.pg_rewrite;
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_rewrite" is disallowed as it is a system object
 OCTO> drop table pg_catalog.pg_conversion;
@@ -468,6 +506,16 @@ OCTO> drop table pg_catalog.pg_aggregate;
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_aggregate" is disallowed as it is a system object
 OCTO> drop table pg_catalog.pg_language;
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_language" is disallowed as it is a system object
+OCTO> drop table pg_catalog.pg_collation;
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_collation" is disallowed as it is a system object
+OCTO> drop table pg_catalog.pg_statistic_ext;
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_statistic_ext" is disallowed as it is a system object
+OCTO> drop table pg_catalog.pg_publication;
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_publication" is disallowed as it is a system object
+OCTO> drop table pg_catalog.pg_publication_namespace;
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_publication_namespace" is disallowed as it is a system object
+OCTO> drop table pg_catalog.pg_publication_rel;
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_publication_rel" is disallowed as it is a system object
 OCTO> drop table pg_namespace ;
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_namespace" is disallowed as it is a system object
 OCTO> drop table pg_type ;
@@ -514,6 +562,8 @@ OCTO> drop table pg_inherits;
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_inherits" is disallowed as it is a system object
 OCTO> drop table pg_policies;
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_policies" is disallowed as it is a system object
+OCTO> drop table pg_policy;
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_policy" is disallowed as it is a system object
 OCTO> drop table pg_rewrite;
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_rewrite" is disallowed as it is a system object
 OCTO> drop table pg_conversion;
@@ -522,4 +572,14 @@ OCTO> drop table pg_aggregate;
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_aggregate" is disallowed as it is a system object
 OCTO> drop table pg_language;
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_language" is disallowed as it is a system object
+OCTO> drop table pg_collation;
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_collation" is disallowed as it is a system object
+OCTO> drop table pg_statistic_ext;
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_statistic_ext" is disallowed as it is a system object
+OCTO> drop table pg_publication;
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_publication" is disallowed as it is a system object
+OCTO> drop table pg_publication_namespace;
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_publication_namespace" is disallowed as it is a system object
+OCTO> drop table pg_publication_rel;
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_publication_rel" is disallowed as it is a system object
 OCTO> 

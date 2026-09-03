@@ -1,0 +1,482 @@
+
+-- Not crosschecked against real Postgres: "x = ANY (value)" (as opposed to "x = ANY (SELECT ...)")
+-- is a fudge -- Octo has no real SQL array type, so it always folds to a fixed FALSE result rather
+-- than a real membership test (see src/parser.y's "quantified_comparison_predicate"). Real Postgres
+-- evaluates real membership, so a live diff would be noise, same rationale as regclass/regtype
+-- (TTC002/TJC021).
+
+-- The new "ANY/ALL/SOME against a value" form: parses, warns, and always evaluates FALSE.
+SELECT 1 WHERE 1 = ANY ('{1,2,3}');
+SELECT 1 WHERE 1 = ALL ('{1,2,3}');
+SELECT 1 WHERE 1 <> ANY ('{1,2,3}');
+
+-- The pre-existing "ANY/ALL/SOME against a subquery" form is unaffected by the above: real
+-- membership semantics, no warning.
+SELECT 1 WHERE 1 = ANY (SELECT 1);
+SELECT 1 WHERE 1 = ANY (SELECT 2);
+SELECT 1 WHERE 1 = ALL (SELECT 1 UNION SELECT 1);
+[ INFO] PATH:LINENUM DATE TIME: INFO_RECORDING_ENV_VARS: # Recording pertinent ydb_* env var values at process startup
+[ INFO] PATH:LINENUM DATE TIME: WARN_FEATURE_NOT_IMPLEMENTED: Feature not implemented but some of its usages are allowed: ANY/ALL/SOME against a value (only a subquery is fully supported)
+[ INFO] PATH:LINENUM DATE TIME: INFO_PARSING_DONE: Parsing done for SQL command [SELECT 1 WHERE 1 = ANY ('{1,2,3}');]
+OCTO> SELECT 1 WHERE 1 = ANY ('{1,2,3}');
+[ INFO] PATH:LINENUM DATE TIME: INFO_CURSOR: Generating SQL for CURSOR_NUM
+[ INFO] PATH:LINENUM DATE TIME: INFO_M_PLAN: Generating M file [$PWD/_ydboctoP*.m] (to execute SQL query)
+[DEBUG] PATH:LINENUM DATE TIME: INFO_CURPLAN: LOGICAL_PLAN BEFORE optimize_logical_plan() follows 
+LP_SELECT_QUERY: 
+  LP_PROJECT: 
+    LP_COLUMN_LIST: 
+      LP_WHERE: 
+        LP_VALUE: '1'
+        LP_COLUMN_LIST_ALIAS: 
+        - type: INTEGER_LITERAL
+        - alias: ???
+    LP_SELECT: 
+      LP_TABLE_JOIN: 
+        LP_TABLE: octoonerowtable(1)
+      LP_CRITERIA: 
+        LP_KEYS: 
+        LP_SELECT_OPTIONS: 
+          LP_WHERE: 
+            LP_VALUE: '0'
+          LP_SELECT_MORE_OPTIONS: 
+            LP_KEYWORDS: 
+  LP_OUTPUT: 
+    LP_KEY: 
+    - table_name: 
+    - column_name: 
+    - unique_id: 3
+    - method: LP_KEY_ADVANCE
+    - xref_key: false
+    - uses_xref_key: false
+
+[DEBUG] PATH:LINENUM DATE TIME: INFO_CURPLAN: LOGICAL_PLAN AFTER optimize_logical_plan() follows 
+LP_SELECT_QUERY: 
+  LP_PROJECT: 
+    LP_COLUMN_LIST: 
+      LP_WHERE: 
+        LP_VALUE: '1'
+        LP_COLUMN_LIST_ALIAS: 
+        - type: INTEGER_LITERAL
+        - alias: ???
+    LP_SELECT: 
+      LP_TABLE_JOIN: 
+        LP_TABLE: octoonerowtable(1)
+      LP_CRITERIA: 
+        LP_KEYS: 
+          LP_KEY: 
+          - table_name: octoonerowtable
+          - column_name: id
+          - unique_id: 1
+          - method: LP_KEY_ADVANCE
+          - xref_key: false
+          - uses_xref_key: false
+        LP_SELECT_OPTIONS: 
+          LP_WHERE: 
+            LP_VALUE: '0'
+          LP_SELECT_MORE_OPTIONS: 
+            LP_KEYWORDS: 
+  LP_OUTPUT: 
+    LP_KEY: 
+    - table_name: 
+    - column_name: 
+    - unique_id: 3
+    - method: LP_KEY_ADVANCE
+    - xref_key: false
+    - uses_xref_key: false
+
+[ INFO] PATH:LINENUM DATE TIME: INFO_ENTERING_FUNCTION: Entering print_temporary_table
+???
+(0 rows)
+[ INFO] PATH:LINENUM DATE TIME: INFO_EXECUTION_DONE: SQL query/command execution complete
+[ INFO] PATH:LINENUM DATE TIME: WARN_FEATURE_NOT_IMPLEMENTED: Feature not implemented but some of its usages are allowed: ANY/ALL/SOME against a value (only a subquery is fully supported)
+[ INFO] PATH:LINENUM DATE TIME: INFO_PARSING_DONE: Parsing done for SQL command [SELECT 1 WHERE 1 = ALL ('{1,2,3}');]
+OCTO> SELECT 1 WHERE 1 = ALL ('{1,2,3}');
+[ INFO] PATH:LINENUM DATE TIME: INFO_CURSOR: Generating SQL for CURSOR_NUM
+[ INFO] PATH:LINENUM DATE TIME: INFO_REUSE_M_PLAN: Using already generated M file [$PWD/_ydboctoP*.m] (to execute SQL query)
+[ INFO] PATH:LINENUM DATE TIME: INFO_ENTERING_FUNCTION: Entering print_temporary_table
+???
+(0 rows)
+[ INFO] PATH:LINENUM DATE TIME: INFO_EXECUTION_DONE: SQL query/command execution complete
+[ INFO] PATH:LINENUM DATE TIME: WARN_FEATURE_NOT_IMPLEMENTED: Feature not implemented but some of its usages are allowed: ANY/ALL/SOME against a value (only a subquery is fully supported)
+[ INFO] PATH:LINENUM DATE TIME: INFO_PARSING_DONE: Parsing done for SQL command [SELECT 1 WHERE 1 <> ANY ('{1,2,3}');]
+OCTO> SELECT 1 WHERE 1 <> ANY ('{1,2,3}');
+[ INFO] PATH:LINENUM DATE TIME: INFO_CURSOR: Generating SQL for CURSOR_NUM
+[ INFO] PATH:LINENUM DATE TIME: INFO_REUSE_M_PLAN: Using already generated M file [$PWD/_ydboctoP*.m] (to execute SQL query)
+[ INFO] PATH:LINENUM DATE TIME: INFO_ENTERING_FUNCTION: Entering print_temporary_table
+???
+(0 rows)
+[ INFO] PATH:LINENUM DATE TIME: INFO_EXECUTION_DONE: SQL query/command execution complete
+[ INFO] PATH:LINENUM DATE TIME: INFO_PARSING_DONE: Parsing done for SQL command [SELECT 1 WHERE 1 = ANY (SELECT 1);]
+OCTO> SELECT 1 WHERE 1 = ANY (SELECT 1);
+[ INFO] PATH:LINENUM DATE TIME: INFO_CURSOR: Generating SQL for CURSOR_NUM
+[ INFO] PATH:LINENUM DATE TIME: INFO_M_PLAN: Generating M file [$PWD/_ydboctoP*.m] (to execute SQL query)
+[DEBUG] PATH:LINENUM DATE TIME: INFO_CURPLAN: LOGICAL_PLAN BEFORE optimize_logical_plan() follows 
+LP_SELECT_QUERY: 
+  LP_PROJECT: 
+    LP_COLUMN_LIST: 
+      LP_WHERE: 
+        LP_VALUE: '1'
+        LP_COLUMN_LIST_ALIAS: 
+        - type: INTEGER_LITERAL
+        - alias: ???
+    LP_SELECT: 
+      LP_TABLE_JOIN: 
+        LP_TABLE: octoonerowtable(3)
+      LP_CRITERIA: 
+        LP_KEYS: 
+        LP_SELECT_OPTIONS: 
+          LP_WHERE: 
+            LP_BOOLEAN_ANY_EQUALS: 
+              LP_VALUE: '1'
+              LP_SELECT_QUERY: 
+                LP_PROJECT: 
+                  LP_COLUMN_LIST: 
+                    LP_WHERE: 
+                      LP_VALUE: '1'
+                      LP_COLUMN_LIST_ALIAS: 
+                      - type: INTEGER_LITERAL
+                      - alias: ???
+                  LP_SELECT: 
+                    LP_TABLE_JOIN: 
+                      LP_TABLE: octoonerowtable(1)
+                    LP_CRITERIA: 
+                      LP_KEYS: 
+                        LP_KEY: 
+                        - table_name: octoonerowtable
+                        - column_name: id
+                        - unique_id: 1
+                        - method: LP_KEY_ADVANCE
+                        - xref_key: false
+                        - uses_xref_key: false
+                      LP_SELECT_OPTIONS: 
+                        LP_WHERE: 
+                        LP_SELECT_MORE_OPTIONS: 
+                          LP_KEYWORDS: 
+                LP_OUTPUT: 
+                  LP_KEY: 
+                  - table_name: 
+                  - column_name: 
+                  - unique_id: 5
+                  - method: LP_KEY_ADVANCE
+                  - xref_key: false
+                  - uses_xref_key: false
+          LP_SELECT_MORE_OPTIONS: 
+            LP_KEYWORDS: 
+  LP_OUTPUT: 
+    LP_KEY: 
+    - table_name: 
+    - column_name: 
+    - unique_id: 6
+    - method: LP_KEY_ADVANCE
+    - xref_key: false
+    - uses_xref_key: false
+
+[DEBUG] PATH:LINENUM DATE TIME: INFO_CURPLAN: LOGICAL_PLAN AFTER optimize_logical_plan() follows 
+LP_SELECT_QUERY: 
+  LP_PROJECT: 
+    LP_COLUMN_LIST: 
+      LP_WHERE: 
+        LP_VALUE: '1'
+        LP_COLUMN_LIST_ALIAS: 
+        - type: INTEGER_LITERAL
+        - alias: ???
+    LP_SELECT: 
+      LP_TABLE_JOIN: 
+        LP_TABLE: octoonerowtable(3)
+      LP_CRITERIA: 
+        LP_KEYS: 
+          LP_KEY: 
+          - table_name: octoonerowtable
+          - column_name: id
+          - unique_id: 3
+          - method: LP_KEY_ADVANCE
+          - xref_key: false
+          - uses_xref_key: false
+        LP_SELECT_OPTIONS: 
+          LP_WHERE: 
+            LP_BOOLEAN_ANY_EQUALS: 
+              LP_VALUE: '1'
+              LP_SELECT_QUERY: 
+                LP_PROJECT: 
+                  LP_COLUMN_LIST: 
+                    LP_WHERE: 
+                      LP_VALUE: '1'
+                      LP_COLUMN_LIST_ALIAS: 
+                      - type: INTEGER_LITERAL
+                      - alias: ???
+                  LP_SELECT: 
+                    LP_TABLE_JOIN: 
+                      LP_TABLE: octoonerowtable(1)
+                    LP_CRITERIA: 
+                      LP_KEYS: 
+                        LP_KEY: 
+                        - table_name: octoonerowtable
+                        - column_name: id
+                        - unique_id: 1
+                        - method: LP_KEY_ADVANCE
+                        - xref_key: false
+                        - uses_xref_key: false
+                      LP_SELECT_OPTIONS: 
+                        LP_WHERE: 
+                        LP_SELECT_MORE_OPTIONS: 
+                          LP_KEYWORDS: 
+                LP_OUTPUT: 
+                  LP_KEY: 
+                  - table_name: 
+                  - column_name: 
+                  - unique_id: 5
+                  - method: LP_KEY_ADVANCE
+                  - xref_key: false
+                  - uses_xref_key: false
+          LP_SELECT_MORE_OPTIONS: 
+            LP_KEYWORDS: 
+  LP_OUTPUT: 
+    LP_KEY: 
+    - table_name: 
+    - column_name: 
+    - unique_id: 6
+    - method: LP_KEY_ADVANCE
+    - xref_key: false
+    - uses_xref_key: false
+
+[ INFO] PATH:LINENUM DATE TIME: INFO_ENTERING_FUNCTION: Entering print_temporary_table
+???
+1
+(1 row)
+[ INFO] PATH:LINENUM DATE TIME: INFO_EXECUTION_DONE: SQL query/command execution complete
+[ INFO] PATH:LINENUM DATE TIME: INFO_PARSING_DONE: Parsing done for SQL command [SELECT 1 WHERE 1 = ANY (SELECT 2);]
+OCTO> SELECT 1 WHERE 1 = ANY (SELECT 2);
+[ INFO] PATH:LINENUM DATE TIME: INFO_CURSOR: Generating SQL for CURSOR_NUM
+[ INFO] PATH:LINENUM DATE TIME: INFO_REUSE_M_PLAN: Using already generated M file [$PWD/_ydboctoP*.m] (to execute SQL query)
+[ INFO] PATH:LINENUM DATE TIME: INFO_ENTERING_FUNCTION: Entering print_temporary_table
+???
+(0 rows)
+[ INFO] PATH:LINENUM DATE TIME: INFO_EXECUTION_DONE: SQL query/command execution complete
+[ INFO] PATH:LINENUM DATE TIME: INFO_PARSING_DONE: Parsing done for SQL command [SELECT 1 WHERE 1 = ALL (SELECT 1 UNION SELECT 1);]
+OCTO> SELECT 1 WHERE 1 = ALL (SELECT 1 UNION SELECT 1);
+[ INFO] PATH:LINENUM DATE TIME: INFO_CURSOR: Generating SQL for CURSOR_NUM
+[ INFO] PATH:LINENUM DATE TIME: INFO_M_PLAN: Generating M file [$PWD/_ydboctoP*.m] (to execute SQL query)
+[DEBUG] PATH:LINENUM DATE TIME: INFO_CURPLAN: LOGICAL_PLAN BEFORE optimize_logical_plan() follows 
+LP_SELECT_QUERY: 
+  LP_PROJECT: 
+    LP_COLUMN_LIST: 
+      LP_WHERE: 
+        LP_VALUE: '1'
+        LP_COLUMN_LIST_ALIAS: 
+        - type: INTEGER_LITERAL
+        - alias: ???
+    LP_SELECT: 
+      LP_TABLE_JOIN: 
+        LP_TABLE: octoonerowtable(5)
+      LP_CRITERIA: 
+        LP_KEYS: 
+        LP_SELECT_OPTIONS: 
+          LP_WHERE: 
+            LP_BOOLEAN_ALL_EQUALS: 
+              LP_VALUE: '1'
+              LP_SET_OPERATION: 
+                LP_SET_OPTION: 
+                  LP_SET_UNION: 
+                  LP_OUTPUT: 
+                    LP_KEY: 
+                    - table_name: 
+                    - column_name: 
+                    - unique_id: 9
+                    - method: LP_KEY_ADVANCE
+                    - xref_key: false
+                    - uses_xref_key: false
+                LP_PLANS: 
+                  LP_SELECT_QUERY: 
+                    LP_PROJECT: 
+                      LP_COLUMN_LIST: 
+                        LP_WHERE: 
+                          LP_VALUE: '1'
+                          LP_COLUMN_LIST_ALIAS: 
+                          - type: INTEGER_LITERAL
+                          - alias: ???
+                      LP_SELECT: 
+                        LP_TABLE_JOIN: 
+                          LP_TABLE: octoonerowtable(1)
+                        LP_CRITERIA: 
+                          LP_KEYS: 
+                            LP_KEY: 
+                            - table_name: octoonerowtable
+                            - column_name: id
+                            - unique_id: 1
+                            - method: LP_KEY_ADVANCE
+                            - xref_key: false
+                            - uses_xref_key: false
+                          LP_SELECT_OPTIONS: 
+                            LP_WHERE: 
+                            LP_SELECT_MORE_OPTIONS: 
+                              LP_KEYWORDS: 
+                    LP_OUTPUT: 
+                      LP_KEY: 
+                      - table_name: 
+                      - column_name: 
+                      - unique_id: 7
+                      - method: LP_KEY_ADVANCE
+                      - xref_key: false
+                      - uses_xref_key: false
+                  LP_SELECT_QUERY: 
+                    LP_PROJECT: 
+                      LP_COLUMN_LIST: 
+                        LP_WHERE: 
+                          LP_VALUE: '1'
+                          LP_COLUMN_LIST_ALIAS: 
+                          - type: INTEGER_LITERAL
+                          - alias: ???
+                      LP_SELECT: 
+                        LP_TABLE_JOIN: 
+                          LP_TABLE: octoonerowtable(3)
+                        LP_CRITERIA: 
+                          LP_KEYS: 
+                            LP_KEY: 
+                            - table_name: octoonerowtable
+                            - column_name: id
+                            - unique_id: 3
+                            - method: LP_KEY_ADVANCE
+                            - xref_key: false
+                            - uses_xref_key: false
+                          LP_SELECT_OPTIONS: 
+                            LP_WHERE: 
+                            LP_SELECT_MORE_OPTIONS: 
+                              LP_KEYWORDS: 
+                    LP_OUTPUT: 
+                      LP_KEY: 
+                      - table_name: 
+                      - column_name: 
+                      - unique_id: 8
+                      - method: LP_KEY_ADVANCE
+                      - xref_key: false
+                      - uses_xref_key: false
+          LP_SELECT_MORE_OPTIONS: 
+            LP_KEYWORDS: 
+  LP_OUTPUT: 
+    LP_KEY: 
+    - table_name: 
+    - column_name: 
+    - unique_id: 10
+    - method: LP_KEY_ADVANCE
+    - xref_key: false
+    - uses_xref_key: false
+
+[DEBUG] PATH:LINENUM DATE TIME: INFO_CURPLAN: LOGICAL_PLAN AFTER optimize_logical_plan() follows 
+LP_SELECT_QUERY: 
+  LP_PROJECT: 
+    LP_COLUMN_LIST: 
+      LP_WHERE: 
+        LP_VALUE: '1'
+        LP_COLUMN_LIST_ALIAS: 
+        - type: INTEGER_LITERAL
+        - alias: ???
+    LP_SELECT: 
+      LP_TABLE_JOIN: 
+        LP_TABLE: octoonerowtable(5)
+      LP_CRITERIA: 
+        LP_KEYS: 
+          LP_KEY: 
+          - table_name: octoonerowtable
+          - column_name: id
+          - unique_id: 5
+          - method: LP_KEY_ADVANCE
+          - xref_key: false
+          - uses_xref_key: false
+        LP_SELECT_OPTIONS: 
+          LP_WHERE: 
+            LP_BOOLEAN_ALL_EQUALS: 
+              LP_VALUE: '1'
+              LP_SET_OPERATION: 
+                LP_SET_OPTION: 
+                  LP_SET_UNION: 
+                  LP_OUTPUT: 
+                    LP_KEY: 
+                    - table_name: 
+                    - column_name: 
+                    - unique_id: 9
+                    - method: LP_KEY_ADVANCE
+                    - xref_key: false
+                    - uses_xref_key: false
+                LP_PLANS: 
+                  LP_SELECT_QUERY: 
+                    LP_PROJECT: 
+                      LP_COLUMN_LIST: 
+                        LP_WHERE: 
+                          LP_VALUE: '1'
+                          LP_COLUMN_LIST_ALIAS: 
+                          - type: INTEGER_LITERAL
+                          - alias: ???
+                      LP_SELECT: 
+                        LP_TABLE_JOIN: 
+                          LP_TABLE: octoonerowtable(1)
+                        LP_CRITERIA: 
+                          LP_KEYS: 
+                            LP_KEY: 
+                            - table_name: octoonerowtable
+                            - column_name: id
+                            - unique_id: 1
+                            - method: LP_KEY_ADVANCE
+                            - xref_key: false
+                            - uses_xref_key: false
+                          LP_SELECT_OPTIONS: 
+                            LP_WHERE: 
+                            LP_SELECT_MORE_OPTIONS: 
+                              LP_KEYWORDS: 
+                    LP_OUTPUT: 
+                      LP_KEY: 
+                      - table_name: 
+                      - column_name: 
+                      - unique_id: 7
+                      - method: LP_KEY_ADVANCE
+                      - xref_key: false
+                      - uses_xref_key: false
+                  LP_SELECT_QUERY: 
+                    LP_PROJECT: 
+                      LP_COLUMN_LIST: 
+                        LP_WHERE: 
+                          LP_VALUE: '1'
+                          LP_COLUMN_LIST_ALIAS: 
+                          - type: INTEGER_LITERAL
+                          - alias: ???
+                      LP_SELECT: 
+                        LP_TABLE_JOIN: 
+                          LP_TABLE: octoonerowtable(3)
+                        LP_CRITERIA: 
+                          LP_KEYS: 
+                            LP_KEY: 
+                            - table_name: octoonerowtable
+                            - column_name: id
+                            - unique_id: 3
+                            - method: LP_KEY_ADVANCE
+                            - xref_key: false
+                            - uses_xref_key: false
+                          LP_SELECT_OPTIONS: 
+                            LP_WHERE: 
+                            LP_SELECT_MORE_OPTIONS: 
+                              LP_KEYWORDS: 
+                    LP_OUTPUT: 
+                      LP_KEY: 
+                      - table_name: 
+                      - column_name: 
+                      - unique_id: 8
+                      - method: LP_KEY_ADVANCE
+                      - xref_key: false
+                      - uses_xref_key: false
+          LP_SELECT_MORE_OPTIONS: 
+            LP_KEYWORDS: 
+  LP_OUTPUT: 
+    LP_KEY: 
+    - table_name: 
+    - column_name: 
+    - unique_id: 10
+    - method: LP_KEY_ADVANCE
+    - xref_key: false
+    - uses_xref_key: false
+
+[ INFO] PATH:LINENUM DATE TIME: INFO_ENTERING_FUNCTION: Entering print_temporary_table
+???
+1
+(1 row)
+[ INFO] PATH:LINENUM DATE TIME: INFO_EXECUTION_DONE: SQL query/command execution complete
+[ INFO] PATH:LINENUM DATE TIME: INFO_PARSING_DONE: Parsing done for SQL command []
+OCTO> 

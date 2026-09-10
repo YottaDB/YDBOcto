@@ -132,6 +132,20 @@ void *compress_statement_helper(SqlStatement *stmt, char *out, int *out_length, 
 		CALL_COMPRESS_HELPER(r, view->viewName, new_view->viewName, out, out_length);
 		CALL_COMPRESS_HELPER(r, view->src_table_alias_stmt, new_view->src_table_alias_stmt, out, out_length);
 		break;
+	case create_index_STATEMENT:;
+		SqlCreateIndexStatement *create_index, *new_create_index;
+
+		UNPACK_SQL_STATEMENT(create_index, stmt, create_index);
+		if (out != NULL) {
+			new_create_index = ((void *)&out[*out_length]);
+			memcpy(new_create_index, create_index, sizeof(SqlCreateIndexStatement));
+		}
+		*out_length += sizeof(SqlCreateIndexStatement);
+		CALL_COMPRESS_HELPER(r, create_index->indexName, new_create_index->indexName, out, out_length);
+		CALL_COMPRESS_HELPER(r, create_index->tableName, new_create_index->tableName, out, out_length);
+		CALL_COMPRESS_HELPER(r, create_index->columns, new_create_index->columns, out, out_length);
+		CALL_COMPRESS_HELPER(r, create_index->global_name, new_create_index->global_name, out, out_length);
+		break;
 	case table_alias_STATEMENT:;
 		SqlTableAlias *table_alias, *new_table_alias;
 		UNPACK_SQL_STATEMENT(table_alias, stmt, table_alias);
@@ -729,7 +743,6 @@ void *compress_statement_helper(SqlStatement *stmt, char *out, int *out_length, 
 		break;
 	/* The below types are not possible currently in a CREATE TABLE/FUNCTION/VIEW definition */
 	case insert_STATEMENT:
-	case create_index_STATEMENT:
 	case drop_table_STATEMENT:
 	case drop_view_STATEMENT:
 	case drop_index_STATEMENT:

@@ -799,8 +799,11 @@ verify_plans_xrefs_gvns_triggers() {
 	echo "# Verify how many queries created new plans" >> $referencefile
 	grep "execute SQL query" $queryoutputfile >> $referencefile || true
 	$ydb_dist/mupip extract $mupipextractfile
-	echo "# Verify db nodes correctly represent tables and plans (including xref plans) that rely on them" >> $referencefile
+	echo "# Verify db nodes correctly represent tables and plans that rely on them" >> $referencefile
 	grep -w "tableplans" $mupipextractfile | grep -vw output_columns >> $referencefile || true
+	echo "# Verify db nodes correctly represent tables and cross-reference build/metadata routines that rely" >> $referencefile
+	echo "# on them (a separate gvn from \"tableplans\" above -- see OCTOLIT_TABLEXREFPLANS in octo.h for why)" >> $referencefile
+	grep -w "tablexrefplans" $mupipextractfile >> $referencefile || true
 	echo "# Verify db nodes correctly represent functions and plans that rely on them" >> $referencefile
 	grep -w "plan_metadata" $mupipextractfile | grep -w "functions" >> $referencefile || true
 	echo "# Verify db nodes for plans that are reusable (i.e. do not need to be regenerated)" >> $referencefile

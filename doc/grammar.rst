@@ -1666,7 +1666,7 @@ CREATE INDEX
 
      CREATE INDEX index_name ON table_name (column_name [, column_name ...]);
 
-  The CREATE INDEX statement adds a persistent, named cross reference on one or more columns of an existing table, and gives them a permanent, catalog-tracked identity (unlike Octo's automatic cross references, which are lazily built the first time a matching query needs them, and which are discarded by DISCARD XREFS, see below). Index names share the same namespace as table and view names, so an index cannot have the same name as an existing table, view, or another index.
+  The CREATE INDEX statement adds a persistent, named cross reference on one or more columns of an existing table, and gives them a permanent, catalog-tracked identity (unlike Octo's automatic cross references, which are lazily built the first time a matching query needs them, and which are discarded by DISCARD XREFS, see below). Index names share the same namespace as table and view names, so an index cannot have the same name as an existing table, view, or another index; doing so raises :code:`ERR_CANNOT_CREATE_INDEX`.
 
   When more than one column is listed, CREATE INDEX builds a separate, independent cross reference for each column rather than a single combined multi-column index (because YottaDB's AIM plugin, which Octo's cross references are built on, has no native multi-column index primitive). A query with an :code:`AND`-ed WHERE clause over more than one indexed column still benefits: Octo's optimizer picks whichever of the independent cross references is most useful to narrow the scan, and evaluates the remaining predicate(s) as an ordinary row-level filter.
 
@@ -1681,13 +1681,37 @@ CREATE INDEX
 
   A column name may not appear more than once in the column list; doing so raises :code:`ERR_DUPLICATE_COLUMN`.
 
-  This phase of :code:`CREATE INDEX` has the following scope limitations:
+  A column list element may also be an expression rather than a plain column name, as long as the expression reads at most one column of the table (YottaDB's AIM plugin, which the index is built on, watches a single column's raw value per cross reference). The expression is recomputed automatically on every :code:`INSERT`, :code:`UPDATE`, or :code:`DELETE`, via AIM's own trigger maintenance, so the index stays correct with no separate maintenance step. Aggregate functions and subqueries may not appear in the expression. Nor may the expression read a column defined via `Extracting a character range (SUBSTR)`_, or a column read through more than one level of PIECE (a piece of a piece, see `Extracting a nested piece (DELIMS / PIECES)`_). Errors for these conditions are: :code:`ERR_EXPRESSION_ONE_COLUMN_ONLY`, :code:`ERR_EXPRESSION_NO_AGGREGATE`, and :code:`ERR_EXPRESSION_NO_SUBQUERY`.
+
+  Example:
+
+  .. code-block:: SQL
+
+     CREATE INDEX names_isAdult ON names (age >= 18);
+
+  This is what psql sees over ROcto's wire protocol, using ``\d``:
+
+  .. code-block:: bash
+
+     psql> \d names
+                     Table "public.names"
+       Column   |    Type     | Collation | Nullable | Default
+     ------------+-------------+-----------+----------+---------
+      id         | integer     |           | not null |
+      firstname  | varchar(30) |           |          |
+      lastname   | varchar(30) |           |          |
+      age        | integer     |           |          |
+     Indexes:
+         "names_pkey" PRIMARY KEY, btree (id)
+         "names_isadult" btree (age >= 18)
+
+  :code:`CREATE INDEX` has the following limitations:
 
   - The :code:`GLOBAL` clause (custom storage location for the index's data) is not supported and raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
-  - Expression-based indexes (indexing something other than a plain column) are not yet supported.
   - Tables backed by a YDB local variable rather than a global variable (for example the :code:`pg_catalog` system
     tables such as :code:`pg_settings`) are not supported, since these use a structurally different cross-reference
     mechanism that :code:`CREATE INDEX`'s AIM-based build cannot target; this raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
+  - Expression length (in :code:`\d tablename` and in :code:`pg_get_indexdef()`) is limited to 511 characters; exceeding it raises :code:`ERR_INDEX_EXPRESSION_TOO_LONG`.
 
 .. _create-index-error:
 
@@ -1879,7 +1903,7 @@ DROP INDEX
 
   The DROP INDEX statement removes an index previously created with :code:`CREATE INDEX`, tearing down its underlying cross-reference data (and trigger) along with its catalog entry.
 
-  Where IF EXISTS is supplied to a DROP INDEX statement and the index does not exist, the result is a no-op with no errors. In this case, error type :code:`INFO_INDEX_DOES_NOT_EXIST` is emitted at :code:`INFO` log severity level.
+  Where IF EXISTS is supplied to a DROP INDEX statement and the index does not exist, the result is a no-op with no errors. In this case, error type :code:`INFO_INDEX_DOES_NOT_EXIST` is emitted at :code:`INFO` log severity level. Without :code:`IF EXISTS`, dropping an index that does not exist raises :code:`ERR_CANNOT_DROP_INDEX` instead.
 
   Example:
 

@@ -1,0 +1,11 @@
+CREATE INDEX
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "idx1" btree (lastname, concat(firstName, '!')), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2), ^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(1)
+# lastName's own AIM location is untouched by the expression element sharing the same statement
+^%ydbAIMOctoCache("names","lastname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)"

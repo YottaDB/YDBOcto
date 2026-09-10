@@ -7,5 +7,8 @@ CREATE INDEX
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
-# -vv output must NOT show the pre-CREATE-INDEX plan being reused -- CREATE INDEX must have discarded
-# it, forcing a fresh plan that reflects the new cross reference (blank means not found, as expected)
+# -vv output must NOT show the pre-CREATE-INDEX SELECT plan (a _ydboctoP*.m file) being reused --
+# CREATE INDEX must have discarded it, forcing a fresh plan that reflects the new cross reference
+# (blank means not found, as expected). Deliberately narrowed to _ydboctoP*.m: a _ydboctoX*.m reuse
+# line is expected here too (the xref build/metadata routine CREATE INDEX just generated, correctly
+# reused rather than rebuilt) and is not what this check is about.

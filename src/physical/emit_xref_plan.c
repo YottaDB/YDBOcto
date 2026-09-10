@@ -82,14 +82,20 @@ int emit_xref_plan(char *plan_filename, char *tableName, char *columnName, Physi
 	fclose(output_file);
 
 	/* Record the fact that an xref plan got generated for this TABLE so we will know to delete this plan
-	 * when a DROP TABLE or CREATE TABLE or DISCARD ALL is done.
+	 * when a DROP TABLE or CREATE TABLE or DISCARD ALL is done. Deliberately "tablexrefplans", not
+	 * "tableplans": the latter is also swept by CREATE INDEX/DROP INDEX (see run_query.c's
+	 * "_ydboctoDiscardTablePlans" call) to force a table's SELECT plans to replan against new index state --
+	 * this xref build/metadata routine is not one of those disposable SELECT plans (nothing about it goes
+	 * stale just because the table gained or lost an index), so it must not be swept by that same call, or
+	 * CREATE INDEX on an already-indexed column would regenerate it every time instead of reusing it (see
+	 * "discardTableXREFPlans()" in "src/aux/_ydboctoDiscard.m" for the matching DROP TABLE/DISCARD ALL side).
 	 */
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &table_buff[0]);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEPLANS, &table_buff[1]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEXREFPLANS, &table_buff[1]);
 	YDB_STRING_TO_BUFFER(tableName, &table_buff[2]);
 	YDB_STRING_TO_BUFFER(plan_filename, &table_buff[3]);
 	/* Store gvn that links plan and this table.
-	 * Same as SET ^%ydboctoocto("tableplans",TABLENAME,"_ydbocto*.m")=""
+	 * Same as SET ^%ydboctoocto("tablexrefplans",TABLENAME,"_ydbocto*.m")=""
 	 */
 	status = ydb_set_s(&table_buff[0], 3, &table_buff[1], NULL);
 	YDB_ERROR_CHECK(status);

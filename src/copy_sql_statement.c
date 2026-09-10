@@ -36,6 +36,11 @@ SqlStatement *copy_sql_statement(SqlStatement *stmt) {
 	SqlCaseBranchStatement *cur_cas_branch, *start_cas_branch, *new_cas_branch;
 	SqlFunctionCall	       *function_call;
 	SqlAggregateFunction   *aggregate_function;
+	SqlCoalesceCall	       *coalesce_call;
+	SqlGreatest	       *greatest_call;
+	SqlLeast	       *least_call;
+	SqlNullIf	       *null_if;
+	SqlArray	       *array;
 	int			len;
 
 	if (NULL == stmt)
@@ -307,6 +312,41 @@ SqlStatement *copy_sql_statement(SqlStatement *stmt) {
 		MALLOC_STATEMENT(ret, function_call, SqlFunctionCall);
 		ret->v.function_call->function_name = copy_sql_statement(function_call->function_name);
 		ret->v.function_call->parameters = copy_sql_statement(function_call->parameters);
+		/* Share (not deep-copy) the resolved function definition, if this call has already been qualified --
+		 * it is immutable lookup data, not part of the parse tree shape. Copying only "stmt"'s own type,
+		 * NULL beforehand, is fine too: every existing caller of "copy_sql_statement()" (VIEW dependency/SELECT
+		 * list duplication) always operates before qualification, so "function_schema" was always NULL there
+		 * anyway. Needed so "lp_generate_where()" (which dereferences "function_schema" for every function
+		 * call) still works on a copy taken after qualification -- see
+		 * "build_index_column_expression_routine()".
+		 */
+		ret->v.function_call->function_schema = function_call->function_schema;
+		break;
+	case coalesce_STATEMENT:
+		UNPACK_SQL_STATEMENT(coalesce_call, stmt, coalesce);
+		MALLOC_STATEMENT(ret, coalesce, SqlCoalesceCall);
+		ret->v.coalesce->arguments = copy_sql_statement(coalesce_call->arguments);
+		break;
+	case greatest_STATEMENT:
+		UNPACK_SQL_STATEMENT(greatest_call, stmt, greatest);
+		MALLOC_STATEMENT(ret, greatest, SqlGreatest);
+		ret->v.greatest->arguments = copy_sql_statement(greatest_call->arguments);
+		break;
+	case least_STATEMENT:
+		UNPACK_SQL_STATEMENT(least_call, stmt, least);
+		MALLOC_STATEMENT(ret, least, SqlLeast);
+		ret->v.least->arguments = copy_sql_statement(least_call->arguments);
+		break;
+	case null_if_STATEMENT:
+		UNPACK_SQL_STATEMENT(null_if, stmt, null_if);
+		MALLOC_STATEMENT(ret, null_if, SqlNullIf);
+		ret->v.null_if->left = copy_sql_statement(null_if->left);
+		ret->v.null_if->right = copy_sql_statement(null_if->right);
+		break;
+	case array_STATEMENT:
+		UNPACK_SQL_STATEMENT(array, stmt, array);
+		MALLOC_STATEMENT(ret, array, SqlArray);
+		ret->v.array->argument = copy_sql_statement(array->argument);
 		break;
 	case aggregate_function_STATEMENT:
 		UNPACK_SQL_STATEMENT(aggregate_function, stmt, aggregate_function);

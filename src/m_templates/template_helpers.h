@@ -367,7 +367,7 @@ TEMPLATE(tmpl_piece_of_piece_open, SqlStatement *piece_list);
 TEMPLATE(tmpl_piece_of_piece_close, SqlStatement *delim_list, SqlStatement *piece_list);
 TEMPLATE(tmpl_substr_close, char *substr_spec);
 TEMPLATE(tmpl_xref_type_transform, SqlTable *table, SqlColumn *column, boolean_t needs_anchor, boolean_t is_multi_level_piece,
-	 char *outer_spec, char *substr_spec);
+	 char *outer_spec, char *substr_spec, char *index_column_expression_routine);
 TEMPLATE(tmpl_duplication_check, PhysicalPlan *pplan);
 TEMPLATE(tmpl_set_duplication_check, PhysicalPlan *pplan, int dot_count);
 TEMPLATE(tmpl_order_by_key, int num_cols);

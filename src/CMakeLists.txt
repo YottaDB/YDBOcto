@@ -206,6 +206,7 @@ add_library(libocto OBJECT
   auto_upgrade_binary_table_or_view_definition_helper.c
   binary_operation_data_type_check.c
   build_index_via_aim.c
+  build_index_column_expression_routine.c
   check_column_lists_for_type_match.c
   cleanup_tables.c
   compare_column_count_and_column_type_of_tables.c
@@ -258,6 +259,7 @@ add_library(libocto OBJECT
   get_keyword_name.c
   get_keyword_from_keywords.c
   get_mem_usage.c
+  get_source_text_for_loc.c
   get_mval_len.c
   get_num_cols_in_table_alias.c
   get_column_global_key_prefix.c
@@ -398,6 +400,7 @@ add_library(libocto OBJECT
   process_table_asterisk_cla.c
   qualify_check_constraint.c
   qualify_column_name.c
+  qualify_create_index.c
   qualify_extract_function.c
   qualify_query.c
   qualify_statement.c

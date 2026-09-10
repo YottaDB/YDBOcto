@@ -785,10 +785,15 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				idx_dep_subs[2].len_alloc
 				    = sizeof(dep_index_name_buff) - 1; /* reserve 1 byte for null terminator */
 				idx_dep_subs[2].len_used = 0;
+				/* "IndexDefinition" is large (its "column_names"/"cache_keys" arrays are sized for the worst
+				 * case of MAX_KEY_COUNT columns each up to OCTO_MAX_INDEX_COLUMN_TEXT bytes long); allocate the
+				 * one instance this loop needs once, on the heap, and reuse it each iteration, rather than a
+				 * fresh stack copy per dependent index.
+				 */
+				IndexDefinition *dep_index_defn = octo_cmalloc(memory_chunks, sizeof(IndexDefinition));
 				for (;;) {
-					IndexDefinition dep_index_defn;
-					boolean_t	found;
-					ydb_buffer_t	dep_index_name_buff2;
+					boolean_t    found;
+					ydb_buffer_t dep_index_name_buff2;
 
 					status = ydb_subscript_next_s(&idx_octo_global, 3, &idx_dep_subs[0], &idx_dep_subs[2]);
 					if (status == YDB_ERR_NODEEND)
@@ -797,14 +802,14 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 									 &cursor_ydb_buff);
 					idx_dep_subs[2].buf_addr[idx_dep_subs[2].len_used] = '\0';
 
-					found = find_index(idx_dep_subs[2].buf_addr, &dep_index_defn);
+					found = find_index(idx_dep_subs[2].buf_addr, dep_index_defn);
 					assert(found);
 					if (!found)
 						continue; /* Should not happen; skip defensively */
 					/* Release each column's ref count and at 0 discard the xref */
-					for (int col = 0; col < dep_index_defn.num_columns; col++) {
+					for (int col = 0; col < dep_index_defn->num_columns; col++) {
 						boolean_t unused_discarded;
-						status = release_index(dep_index_defn.table_name, dep_index_defn.column_names[col],
+						status = release_index(dep_index_defn->table_name, dep_index_defn->cache_keys[col],
 								       &unused_discarded);
 						CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer,
 										 query_lock, &cursor_ydb_buff);
@@ -1260,13 +1265,18 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		if (drop_index_STATEMENT == result_type) {
 			SqlDropIndexStatement *drop_index;
 			char		      *indexname;
-			IndexDefinition	       index_defn;
 			ydb_buffer_t	       idx_name_buff, idx_table_buff;
+
+			/* "IndexDefinition" is large (its "column_names"/"cache_keys" arrays are sized for the worst
+			 * case of MAX_KEY_COUNT columns each up to OCTO_MAX_INDEX_COLUMN_TEXT bytes long); allocate it
+			 * on the heap rather than as a stack local.
+			 */
+			IndexDefinition *index_defn = octo_cmalloc(memory_chunks, sizeof(IndexDefinition));
 
 			UNPACK_SQL_STATEMENT(drop_index, result, drop_index);
 			UNPACK_SQL_STATEMENT(value, drop_index->indexName, value);
 			indexname = value->v.reference;
-			if (!find_index(indexname, &index_defn)) {
+			if (!find_index(indexname, index_defn)) {
 				if (!drop_index->if_exists_specified) {
 					ERROR(ERR_CANNOT_DROP_INDEX, indexname);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
@@ -1279,11 +1289,11 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				}
 			}
 			/* Release each column's ref count and at 0 discard the xref */
-			YDB_STRING_TO_BUFFER(index_defn.table_name, &idx_table_buff);
+			YDB_STRING_TO_BUFFER(index_defn->table_name, &idx_table_buff);
 			boolean_t any_column_actually_discarded = FALSE;
-			for (int col = 0; col < index_defn.num_columns; col++) {
+			for (int col = 0; col < index_defn->num_columns; col++) {
 				boolean_t column_discarded;
-				status = release_index(index_defn.table_name, index_defn.column_names[col], &column_discarded);
+				status = release_index(index_defn->table_name, index_defn->cache_keys[col], &column_discarded);
 				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
 								 &cursor_ydb_buff);
 				if (column_discarded)
@@ -1334,7 +1344,17 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			SqlStatement		*table_or_view_stmt;
 			SqlTable		*idx_table;
 			SqlColumn		*columns[MAX_KEY_COUNT];
-			char			*column_names[MAX_KEY_COUNT];
+			/* "display_texts[i]" is what "\d tablename"/pg_catalog show for list element i: a plain column's
+			 * own name, or an expression element's sliced source text. "cache_keys[i]" is the key used to
+			 * address Octo's own AIM bookkeeping ("^%ydbAIMOctoCache(table,KEY,...)") for that same element:
+			 * identical to "display_texts[i]" for a plain column, or the generated transform routine's name
+			 * for an expression element. See comments on "SqlKey.index_column_expression_routine"
+			 * (logical_plan.h) for why an expression element needs a cache key distinct from its display
+			 * text.
+			 */
+			char			*display_texts[MAX_KEY_COUNT];
+			char			*cache_keys[MAX_KEY_COUNT];
+			boolean_t		 is_expression[MAX_KEY_COUNT];
 			int			 num_columns, col_i;
 			ydb_buffer_t		 idx_name_buff, idx_tablename_buff, val_buff;
 
@@ -1375,28 +1395,39 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			cur_cl = start_cl;
 			num_columns = 0;
 			do {
-				SqlValue	   *col_name_value;
-				char		   *columnname;
 				SqlOptionalKeyword *source_keyword;
+				boolean_t	    cur_is_expression;
 
 				if (num_columns >= MAX_KEY_COUNT) {
 					ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX with more than MAX_KEY_COUNT columns");
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}
-				UNPACK_SQL_STATEMENT(col_name_value, cur_cl->value, value);
-				columnname = col_name_value->v.string_literal;
-				columns[num_columns] = find_column(columnname, idx_table);
-				if (columns[num_columns] == NULL) {
-					ERROR(ERR_TABLE_UNKNOWN_COLUMN_NAME, columnname, idx_tablename);
+				/* Validates this list element (plain column or expression) against "idx_table": resolves
+				 * every column reference it contains, and rejects an expression that reads zero or
+				 * two-or-more distinct columns, an aggregate function, or a subquery.
+				 */
+				if (qualify_create_index_expression(cur_cl->value, idx_table, &columns[num_columns]))
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
-				}
-				for (col_i = 0; col_i < num_columns; col_i++) {
-					if (columns[col_i] == columns[num_columns]) {
-						ERROR(ERR_DUPLICATE_COLUMN, columnname);
-						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
-									      &cursor_ydb_buff);
+				cur_is_expression = (cur_cl->value->type != value_STATEMENT)
+						    || (cur_cl->value->v.value->type != COLUMN_REFERENCE);
+				is_expression[num_columns] = cur_is_expression;
+				/* A duplicate PLAIN column reference (e.g. "ON t(a, a)") is rejected as redundant. Two
+				 * different expressions on the same underlying column (e.g. "ON t(a, upper(a))") are not
+				 * duplicates -- each is its own independent AIM cross reference -- so the check below only
+				 * ever fires between two plain-column elements.
+				 */
+				if (!cur_is_expression) {
+					for (col_i = 0; col_i < num_columns; col_i++) {
+						if (!is_expression[col_i] && columns[col_i] == columns[num_columns]) {
+							SqlValue *col_name_value;
+
+							UNPACK_SQL_STATEMENT(col_name_value, cur_cl->value, value);
+							ERROR(ERR_DUPLICATE_COLUMN, col_name_value->v.string_literal);
+							CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer,
+										      query_lock, &cursor_ydb_buff);
+						}
 					}
 				}
 				/* CREATE INDEX is only supported on GLOBAL-backed tables. Local-variable-backed tables
@@ -1413,10 +1444,54 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}
-				column_names[num_columns] = columnname;
+				if (cur_is_expression) {
+					/* Check expression length */
+					char *routine_name;
+
+					char  *source_text = get_source_text_for_loc(&cur_cl->value->loc);
+					size_t source_text_len = strlen(source_text);
+					if (OCTO_MAX_INDEX_COLUMN_TEXT < source_text_len) {
+						ERROR(ERR_INDEX_EXPRESSION_TOO_LONG, (int)source_text_len,
+						      OCTO_MAX_INDEX_COLUMN_TEXT);
+						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
+									      &cursor_ydb_buff);
+					}
+					if (build_index_column_expression_routine(idx_table, columns[num_columns], cur_cl->value,
+										  &routine_name))
+						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
+									      &cursor_ydb_buff);
+					display_texts[num_columns] = source_text;
+					cache_keys[num_columns] = routine_name;
+				} else {
+					SqlValue *col_name_value;
+
+					UNPACK_SQL_STATEMENT(col_name_value, cur_cl->value, value);
+					display_texts[num_columns] = col_name_value->v.string_literal;
+					cache_keys[num_columns] = col_name_value->v.string_literal;
+				}
 				num_columns++;
 				cur_cl = cur_cl->next;
 			} while (cur_cl != start_cl);
+
+			/* Persist the qualified statement's AST so an expression column's transform routine can be
+			 * regenerated later (e.g. after an upgrade wipes the generated M code) -- only when at least
+			 * one list element is a real expression. A plain-column-only index is already fully captured by
+			 * the flat "columns"/"cachekeys" metadata written below; persisting it a second time here would
+			 * add compress_statement() work and catalog storage for no benefit.
+			 */
+			boolean_t any_expression_column = FALSE;
+			for (col_i = 0; col_i < num_columns; col_i++)
+				if (is_expression[col_i])
+					any_expression_column = TRUE;
+			if (any_expression_column) {
+				compress_statement(result, &spcfc_buffer, &length, FALSE);
+				YDB_STRING_TO_BUFFER(indexname, &idx_name_buff);
+				status = store_table_definition(&idx_name_buff, spcfc_buffer, length, FALSE);
+				free(spcfc_buffer);
+				spcfc_buffer = NULL;
+				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
+								 &cursor_ydb_buff);
+			}
 
 			/* Build one independent AIM cross reference per column -- N independent single-column AIM
 			 * cross references per index, since AIM has no native multi-column index primitive.
@@ -1424,12 +1499,13 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 */
 			boolean_t any_column_freshly_built = FALSE;
 			for (col_i = 0; col_i < num_columns; col_i++) {
-				if (!aim_xref_already_built(idx_tablename, column_names[col_i]))
+				if (!aim_xref_already_built(idx_tablename, cache_keys[col_i]))
 					any_column_freshly_built = TRUE;
 				/* Run the following regardless of the above because it does its own already_built
 				 * check and outputs INFO_REUSE_M_PLAN message which test TCI11 uses
 				 */
-				status = build_index_via_aim(idx_table, columns[col_i]);
+				status = build_index_via_aim(idx_table, columns[col_i],
+							     is_expression[col_i] ? cache_keys[col_i] : NULL);
 				if (status) {
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
@@ -1457,7 +1533,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			status = ydb_set_s(&schema_global, 2, &schema_subs[0], &idx_tablename_buff);
 			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 
-			/* ^%ydboctoschema(index_name,"columns",n) = column_name, for n = 1..num_columns */
+			/* ^%ydboctoschema(index_name,"columns",n) = column display text, for n = 1..num_columns */
 			YDB_LITERAL_TO_BUFFER(OCTOLIT_COLUMNS, &schema_subs[1]);
 			for (col_i = 0; col_i < num_columns; col_i++) {
 				ydb_buffer_t col_num_buff, col_name_buff;
@@ -1467,13 +1543,32 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				col_num_buff.len_alloc = sizeof(col_num_buff_str);
 				col_num_buff.len_used = snprintf(col_num_buff_str, sizeof(col_num_buff_str), "%d", col_i + 1);
 				schema_subs[2] = col_num_buff;
-				YDB_STRING_TO_BUFFER(column_names[col_i], &col_name_buff);
+				YDB_STRING_TO_BUFFER(display_texts[col_i], &col_name_buff);
+				status = ydb_set_s(&schema_global, 3, &schema_subs[0], &col_name_buff);
+				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
+								 &cursor_ydb_buff);
+			}
+
+			/* ^%ydboctoschema(index_name,"cachekeys",n) = AIM bookkeeping key, for n = 1..num_columns -- see
+			 * comments on "IndexDefinition.cache_keys" (octo.h).
+			 */
+			YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX_CACHEKEYS, &schema_subs[1]);
+			for (col_i = 0; col_i < num_columns; col_i++) {
+				ydb_buffer_t col_num_buff, col_name_buff;
+				char	     col_num_buff_str[INT32_TO_STRING_MAX + 1];
+
+				col_num_buff.buf_addr = col_num_buff_str;
+				col_num_buff.len_alloc = sizeof(col_num_buff_str);
+				col_num_buff.len_used = snprintf(col_num_buff_str, sizeof(col_num_buff_str), "%d", col_i + 1);
+				schema_subs[2] = col_num_buff;
+				YDB_STRING_TO_BUFFER(cache_keys[col_i], &col_name_buff);
 				status = ydb_set_s(&schema_global, 3, &schema_subs[0], &col_name_buff);
 				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
 								 &cursor_ydb_buff);
 			}
 
 			/* ^%ydboctoschema(index_name,"columns") = num_columns (count) */
+			YDB_LITERAL_TO_BUFFER(OCTOLIT_COLUMNS, &schema_subs[1]);
 			char count_buff_str[INT32_TO_STRING_MAX + 1];
 			val_buff.buf_addr = count_buff_str;
 			val_buff.len_alloc = sizeof(count_buff_str);
@@ -1502,7 +1597,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				char	     new_count_buff_str[INT32_TO_STRING_MAX + 1];
 
 				YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
-				YDB_STRING_TO_BUFFER(column_names[col_i], &col_name_buff);
+				YDB_STRING_TO_BUFFER(cache_keys[col_i], &col_name_buff);
 				owned_subs[0] = idx_tablename_buff;
 				owned_subs[1] = col_name_buff;
 				YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX_COUNT, &owned_subs[2]);
@@ -1514,7 +1609,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 
 			/* Populate ROcto's pg_catalog (pg_class/pg_index) so psql's "\d tablename" can show this index */
 			status = store_index_in_pg_catalog(indexname, idx_table, FALSE /* is_unique: no CREATE UNIQUE INDEX yet */,
-							   columns, num_columns, NULL);
+							   columns, display_texts, is_expression, num_columns, NULL);
 			if (status)
 				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 

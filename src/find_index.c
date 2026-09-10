@@ -80,7 +80,7 @@ boolean_t find_index(const char *index_name, IndexDefinition *index_defn_out) {
 	index_defn_out->num_columns = (int)strtol(count_buff_str, NULL, 10);
 	assert(index_defn_out->num_columns > 0 && index_defn_out->num_columns <= MAX_KEY_COUNT);
 
-	/* ^%ydboctoschema(index_name,"columns",n) = column_name, for n = 1..num_columns */
+	/* ^%ydboctoschema(index_name,"columns",n) = column display text, for n = 1..num_columns */
 	for (int col = 0; col < index_defn_out->num_columns; col++) {
 		ydb_buffer_t col_num_buff;
 		char	     col_num_buff_str[INT32_TO_STRING_MAX + 1];
@@ -89,12 +89,33 @@ boolean_t find_index(const char *index_name, IndexDefinition *index_defn_out) {
 		col_num_buff.len_alloc = sizeof(col_num_buff_str);
 		col_num_buff.len_used = snprintf(col_num_buff_str, sizeof(col_num_buff_str), "%d", col + 1);
 		subs[2] = col_num_buff;
-		OCTO_SET_NULL_TERMINATED_BUFFER(detail_buff, index_defn_out->column_names[col]);
+		detail_buff.buf_addr = index_defn_out->column_names[col];
+		detail_buff.len_alloc = sizeof(index_defn_out->column_names[col]) - 1;
 		status = ydb_get_s(&schema_global, 3, &subs[0], &detail_buff);
 		YDB_ERROR_CHECK(status);
 		if (status != YDB_OK)
 			return FALSE;
 		index_defn_out->column_names[col][detail_buff.len_used] = '\0';
+	}
+
+	/* ^%ydboctoschema(index_name,"cachekeys",n) = AIM bookkeeping key, for n = 1..num_columns -- see comments on
+	 * "IndexDefinition.cache_keys" (octo.h).
+	 */
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX_CACHEKEYS, &subs[1]);
+	for (int col = 0; col < index_defn_out->num_columns; col++) {
+		ydb_buffer_t col_num_buff;
+		char	     col_num_buff_str[INT32_TO_STRING_MAX + 1];
+
+		col_num_buff.buf_addr = col_num_buff_str;
+		col_num_buff.len_alloc = sizeof(col_num_buff_str);
+		col_num_buff.len_used = snprintf(col_num_buff_str, sizeof(col_num_buff_str), "%d", col + 1);
+		subs[2] = col_num_buff;
+		OCTO_SET_NULL_TERMINATED_BUFFER(detail_buff, index_defn_out->cache_keys[col]);
+		status = ydb_get_s(&schema_global, 3, &subs[0], &detail_buff);
+		YDB_ERROR_CHECK(status);
+		if (status != YDB_OK)
+			return FALSE;
+		index_defn_out->cache_keys[col][detail_buff.len_used] = '\0';
 	}
 	return TRUE;
 }

@@ -478,6 +478,15 @@ typedef struct SqlKey {
 					     * "fixed_to_value_type" (LP_BOOLEAN_LESS_THAN or LP_BOOLEAN_LESS_THAN_OR_EQUALS for
 					     * LP_BOOLEAN_GREATER_THAN, and so on). Uninitialized if "fixed_to_value2" is NULL.
 					     */
+	/* Non-NULL only for a cross-reference output key built for a CREATE INDEX expression column (an "index_elem_list"
+	 * element that is not a plain column reference). Names the generated, persistent M routine
+	 * ("build_index_column_expression_routine()") that computes the indexed value from the raw column value.
+	 * "column" above still names the underlying column AIM watches/reads -- this field only supplies the transform.
+	 * It also stands in for "column"'s name wherever Octo's own AIM bookkeeping ("^%ydbAIMOctoCache(table,KEY,...)",
+	 * and the cross-reference routine's own generated name) needs a key that uniquely identifies this particular expression,
+	 * since two different expressions can target the same real column. NULL for a plain non-expression column index.
+	 */
+	char *index_column_expression_routine;
 } SqlKey;
 
 /* Like PhysicalPlanOptions, the below struct provides a convenient way to pass options to subplans
@@ -577,7 +586,7 @@ LogicalPlan *lp_join_where(LogicalPlan *where1, LogicalPlan *where2);
 // Returns a new logical plan representing the boolean structure from stmt
 LogicalPlan *lp_generate_where(SqlStatement *stmt, SqlStatement *root_stmt);
 // Given a column and a table, generates a cross reference plan and returns it
-LogicalPlan *lp_generate_xref_plan(SqlTable *table, SqlColumn *column, int unique_id);
+LogicalPlan *lp_generate_xref_plan(SqlTable *table, SqlColumn *column, int unique_id, char *index_column_expression_routine);
 /**
  * Returns the keys corresponding to the cross reference for column in table (the cross reference key first), and updates
  * the LP_TABLE_JOIN of plan to include the plan which needs to be execute to generate the cross

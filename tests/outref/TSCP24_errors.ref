@@ -114,11 +114,15 @@ OCTO> select 'test' || +abs('test') from names;
 LINE 21:1: select null || +(select 1) from names;
                   ^^^^
 [ERROR]: ERR_TYPE_NOT_COMPATIBLE: Type INTEGER not compatible for || operator
+LINE 21:1: select null || +(select 1) from names;
+                          ^^^^^^^^^^^
 OCTO> select null || +(select 1) from names;
 [ERROR]: ERR_TYPE_NOT_COMPATIBLE: Type INTEGER not compatible for || operator
 LINE 22:1: select null || -(select 1) from names;
                   ^^^^
 [ERROR]: ERR_TYPE_NOT_COMPATIBLE: Type INTEGER not compatible for || operator
+LINE 22:1: select null || -(select 1) from names;
+                          ^^^^^^^^^^^
 OCTO> select null || -(select 1) from names;
 [ERROR]: ERR_UNKNOWN_FUNCTION: No function abs defined with given parameter types (VARCHAR)
 LINE 24:1: select 'test' || +abs('12') from names;

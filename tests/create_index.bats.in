@@ -186,9 +186,12 @@ SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
 OCTO
   echo "# The re-run query must still return correct results" >> output.txt
   grep -A2 '^id|firstname|lastname' cmd_output.txt >> output.txt
-  echo "# -vv output must NOT show the pre-CREATE-INDEX plan being reused -- CREATE INDEX must have discarded" >> output.txt
-  echo "# it, forcing a fresh plan that reflects the new cross reference (blank means not found, as expected)" >> output.txt
-  sed -n 's/.*\(INFO_REUSE_M_PLAN:.*\)/\1/p' cmd_output.txt | sed 's#\[/[^]]*\]#[PLANFILE]#' >> output.txt
+  echo "# -vv output must NOT show the pre-CREATE-INDEX SELECT plan (a _ydboctoP*.m file) being reused --" >> output.txt
+  echo "# CREATE INDEX must have discarded it, forcing a fresh plan that reflects the new cross reference" >> output.txt
+  echo "# (blank means not found, as expected). Deliberately narrowed to _ydboctoP*.m: a _ydboctoX*.m reuse" >> output.txt
+  echo "# line is expected here too (the xref build/metadata routine CREATE INDEX just generated, correctly" >> output.txt
+  echo "# reused rather than rebuilt) and is not what this check is about." >> output.txt
+  sed -n 's/.*\(INFO_REUSE_M_PLAN:.*_ydboctoP[^]]*\.m.*\)/\1/p' cmd_output.txt | sed 's#\[/[^]]*\]#[PLANFILE]#' >> output.txt
   verify_output TCI14 output.txt noinfo nodebug
 }
 
@@ -251,6 +254,100 @@ OCTO
   verify_output TCI20 output.txt noinfo nodebug
 }
 
+
+@test "TCI22 : CREATE INDEX on an expression referencing a column not on the table fails" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (substring(nosuchcolumn));
+OCTO
+  verify_output TCI22 output.txt noinfo nodebug
+}
+
+@test "TCI23 : CREATE INDEX on an expression referencing two columns in one list element fails" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (firstName || lastName);
+OCTO
+  verify_output TCI23 output.txt noinfo nodebug
+}
+
+@test "TCI24 : CREATE INDEX on a constant expression with no column reference fails" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names ('constant');
+OCTO
+  verify_output TCI24 output.txt noinfo nodebug
+}
+
+@test "TCI25 : CREATE INDEX on an expression containing an aggregate function fails" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (COUNT(firstName));
+OCTO
+  verify_output TCI25 output.txt noinfo nodebug
+}
+
+@test "TCI26 : CREATE INDEX on an expression containing a subquery fails" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (firstName || (SELECT lastName FROM names LIMIT 1));
+OCTO
+  verify_output TCI26 output.txt noinfo nodebug
+}
+
+@test "TCI27 : CREATE INDEX on an expression builds an AIM cross reference with the computed value" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (concat(firstName, '!'));
+OCTO
+  echo "# The AIM cache key for an expression column is the generated transform routine's name, not the real" >> output.txt
+  echo "# column name -- look it up from the catalog first (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'set k=$get(^%ydboctoschema("idx1","cachekeys",1)) zwrite ^%ydbAIMOctoCache("names",k,"location")' >> output.txt
+  echo "# Contents of the AIM global: each firstName suffixed with '!' by the expression, not the raw column value" >> output.txt
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  verify_output TCI27 output.txt noinfo nodebug
+}
+
+@test "TCI28 : updating a row recomputes an expression index's AIM entry via AIM's own trigger maintenance" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (concat(firstName, '!'));
+UPDATE names SET firstName = 'Neo' WHERE id = 0;
+OCTO
+  echo "# id=0's old entry ('Zero!') is gone; the new computed value ('Neo!') is present, with no CREATE INDEX rerun" >> output.txt
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  verify_output TCI28 output.txt noinfo nodebug
+}
+
+@test "TCI29 : CREATE INDEX with a mixed plain-column and expression list builds one independent xref per element" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (lastName, concat(firstName, '!'));
+\d names
+OCTO
+  echo "# lastName's own AIM location is untouched by the expression element sharing the same statement" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","lastname","location")' >> output.txt
+  verify_output TCI29 output.txt noinfo nodebug
+}
+
+@test "TCI30 : \d tablename shows an expression index's source text as its column" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (concat(firstName, '!'));
+\d names
+OCTO
+  verify_output TCI30 output.txt noinfo nodebug
+}
+
+@test "TCI31 : DROP INDEX on an expression index releases its AIM cross reference" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (concat(firstName, '!'));
+DROP INDEX idx1;
+\d names
+OCTO
+  echo "# The AIM cache entry (keyed by the transform routine name) is gone -- release_index() discarded it" >> output.txt
+  yottadb -run %XCMD 'write $order(^%ydbAIMOctoCache("names",""))_"",!' >> output.txt
+  verify_output TCI31 output.txt noinfo nodebug
+}
+
+@test "TCI32 : CREATE INDEX on an expression whose source text exceeds the display-text limit fails" {
+  long_string=$(printf 'a%.0s' $(seq 1 520))
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (concat('$long_string', firstName));
+OCTO
+  verify_output TCI32 output.txt noinfo nodebug
+}
 
 @test "TCI21 : DROP TABLE leaves no orphaned pg_class/pg_index for an auto-index" {
   octo <<OCTO 2>&1 | tee output.txt

@@ -231,10 +231,14 @@ OCTO> select * from names where 1 = 'f';
 [ERROR]: ERR_TYPE_MISMATCH: Type mismatch: left INTEGER, right VARCHAR
 LINE 10:1: select 1 = case true when false then 't' when true then 'f' end;
                   ^
+LINE 10:1: select 1 = case true when false then 't' when true then 'f' end;
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 OCTO> select 1 = case true when false then 't' when true then 'f' end;
 [ERROR]: ERR_TYPE_MISMATCH: Type mismatch: left INTEGER, right VARCHAR
 LINE 11:1: ...able TBT13 (id integer, CHECK (1 = case true when false then 't...
                                              ^
+LINE 11:1: ...ECK (1 = case true when false then 't' when true then 'f' end));
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 OCTO> create table TBT13 (id integer, CHECK (1 = case true when false then 't' when true then 'f' end));
 [ERROR]: ERR_TYPE_MISMATCH: Type mismatch: left BOOLEAN, right VARCHAR
 LINE 12:1: select false in (values ('f'),('f'));
@@ -547,6 +551,8 @@ OCTO> select true = case true when false then '' end;
 [ERROR]: ERR_TYPE_MISMATCH: Type mismatch: left BOOLEAN, right VARCHAR
 LINE 133:1: select true = case true when false then '' else 't' end;
                    ^^^^
+LINE 133:1: select true = case true when false then '' else 't' end;
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 OCTO> select true = case true when false then '' else 't' end;
 OCTO> select true = case true when false then '' when null then null end;
 ???

@@ -93,6 +93,15 @@ void *decompress_statement_helper(SqlStatement *stmt, char *out, int out_length)
 		CALL_DECOMPRESS_HELPER(view->viewName, out, out_length);
 		CALL_DECOMPRESS_HELPER(view->src_table_alias_stmt, out, out_length);
 		break;
+	case create_index_STATEMENT:;
+		SqlCreateIndexStatement *create_index;
+
+		UNPACK_SQL_STATEMENT(create_index, stmt, create_index);
+		CALL_DECOMPRESS_HELPER(create_index->indexName, out, out_length);
+		CALL_DECOMPRESS_HELPER(create_index->tableName, out, out_length);
+		CALL_DECOMPRESS_HELPER(create_index->columns, out, out_length);
+		CALL_DECOMPRESS_HELPER(create_index->global_name, out, out_length);
+		break;
 	case table_alias_STATEMENT:;
 		SqlTableAlias *table_alias;
 		UNPACK_SQL_STATEMENT(table_alias, stmt, table_alias);
@@ -490,7 +499,6 @@ void *decompress_statement_helper(SqlStatement *stmt, char *out, int out_length)
 		break;
 	/* The below types are not possible currently in a CREATE TABLE definition */
 	case insert_STATEMENT:
-	case create_index_STATEMENT:
 	case drop_table_STATEMENT:
 	case drop_view_STATEMENT:
 	case drop_index_STATEMENT:

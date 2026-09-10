@@ -27,17 +27,19 @@ _ydboctoX*.o
 [ INFO] PATH:LINENUM DATE TIME: INFO_M_PLAN: Generating M file [$PWD/_ydboctoP*.m] (to execute SQL query)
 [ INFO] PATH:LINENUM DATE TIME: INFO_M_PLAN: Generating M file [$PWD/_ydboctoP*.m] (to execute SQL query)
 [ INFO] PATH:LINENUM DATE TIME: INFO_M_PLAN: Generating M file [$PWD/_ydboctoP*.m] (to execute SQL query)
-# Verify db nodes correctly represent tables and plans (including xref plans) that rely on them
+# Verify db nodes correctly represent tables and plans that rely on them
 ^%ydboctoocto("tableplans","customers","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","customers","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","customers","$PWD/_ydboctoP*.m")=""
-^%ydboctoocto("tableplans","customers","$PWD/_ydboctoX*.m")=""
 ^%ydboctoocto("tableplans","orders","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","orders","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","orders","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","orders","$PWD/_ydboctoP*.m")=""
-^%ydboctoocto("tableplans","orders","$PWD/_ydboctoX*.m")=""
-^%ydboctoocto("tableplans","orders","$PWD/_ydboctoX*.m")=""
+# Verify db nodes correctly represent tables and cross-reference build/metadata routines that rely
+# on them (a separate gvn from "tableplans" above -- see OCTOLIT_TABLEXREFPLANS in octo.h for why)
+^%ydboctoocto("tablexrefplans","customers","$PWD/_ydboctoX*.m")=""
+^%ydboctoocto("tablexrefplans","orders","$PWD/_ydboctoX*.m")=""
+^%ydboctoocto("tablexrefplans","orders","$PWD/_ydboctoX*.m")=""
 # Verify db nodes correctly represent functions and plans that rely on them
 # Verify db nodes for plans that are reusable (i.e. do not need to be regenerated)
 ^%ydboctoocto("plan_metadata","$PWD/_ydboctoP*.m","output_key")="3"
@@ -324,11 +326,13 @@ _ydboctoP*.o
 _ydboctoX*.m
 _ydboctoX*.o
 # Verify how many queries created new plans
-# Verify db nodes correctly represent tables and plans (including xref plans) that rely on them
+# Verify db nodes correctly represent tables and plans that rely on them
 ^%ydboctoocto("tableplans","customers","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","customers","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","customers","$PWD/_ydboctoP*.m")=""
-^%ydboctoocto("tableplans","customers","$PWD/_ydboctoX*.m")=""
+# Verify db nodes correctly represent tables and cross-reference build/metadata routines that rely
+# on them (a separate gvn from "tableplans" above -- see OCTOLIT_TABLEXREFPLANS in octo.h for why)
+^%ydboctoocto("tablexrefplans","customers","$PWD/_ydboctoX*.m")=""
 # Verify db nodes correctly represent functions and plans that rely on them
 # Verify db nodes for plans that are reusable (i.e. do not need to be regenerated)
 ^%ydboctoocto("plan_metadata","$PWD/_ydboctoP*.m","output_key")="3"
@@ -451,17 +455,19 @@ _ydboctoX*.o
 [ INFO] PATH:LINENUM DATE TIME: INFO_M_PLAN: Generating M file [$PWD/_ydboctoP*.m] (to execute SQL query)
 [ INFO] PATH:LINENUM DATE TIME: INFO_REUSE_M_PLAN: Using already generated M file [$PWD/_ydboctoP*.m] (to execute SQL query)
 [ INFO] PATH:LINENUM DATE TIME: INFO_REUSE_M_PLAN: Using already generated M file [$PWD/_ydboctoP*.m] (to execute SQL query)
-# Verify db nodes correctly represent tables and plans (including xref plans) that rely on them
+# Verify db nodes correctly represent tables and plans that rely on them
 ^%ydboctoocto("tableplans","customers","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","customers","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","customers","$PWD/_ydboctoP*.m")=""
-^%ydboctoocto("tableplans","customers","$PWD/_ydboctoX*.m")=""
 ^%ydboctoocto("tableplans","orders","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","orders","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","orders","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","orders","$PWD/_ydboctoP*.m")=""
-^%ydboctoocto("tableplans","orders","$PWD/_ydboctoX*.m")=""
-^%ydboctoocto("tableplans","orders","$PWD/_ydboctoX*.m")=""
+# Verify db nodes correctly represent tables and cross-reference build/metadata routines that rely
+# on them (a separate gvn from "tableplans" above -- see OCTOLIT_TABLEXREFPLANS in octo.h for why)
+^%ydboctoocto("tablexrefplans","customers","$PWD/_ydboctoX*.m")=""
+^%ydboctoocto("tablexrefplans","orders","$PWD/_ydboctoX*.m")=""
+^%ydboctoocto("tablexrefplans","orders","$PWD/_ydboctoX*.m")=""
 # Verify db nodes correctly represent functions and plans that rely on them
 # Verify db nodes for plans that are reusable (i.e. do not need to be regenerated)
 ^%ydboctoocto("plan_metadata","$PWD/_ydboctoP*.m","output_key")="3"

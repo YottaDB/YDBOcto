@@ -1,0 +1,348 @@
+/****************************************************************
+ *								*
+ * Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	*
+ * All rights reserved.						*
+ *								*
+ *	This source code contains the intellectual property	*
+ *	of its copyright holder(s), and is made available	*
+ *	under a license.  If you do not know the terms of	*
+ *	the license, please stop and do not read further.	*
+ *								*
+ ****************************************************************/
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <assert.h>
+#include <unistd.h>
+#include <errno.h>
+
+#include "octo.h"
+#include "octo_types.h"
+#include "logical_plan.h"
+#include "physical_plan.h"
+#include "template_helpers.h"
+
+#include "mmrhash.h"
+
+/* M local variable name used inside the generated routine for its one raw incoming parameter. Only ever
+ * referenced inside that one generated routine (never anywhere else), so a plain, readable name is fine -- no
+ * "%ydbocto" collision-avoidance prefix needed (contrast "PP_VAL"'s comment in template_helpers.h, which is
+ * about code that can run alongside arbitrary user M code; this routine never does).
+ */
+#define INDEX_COL_EXPR_RAW_VALUE_LABEL "rawValue"
+
+/* Fixed M entrypoint tag for the generated routine, matching what "tmpl_xref_type_transform.ctemplate"'s
+ * expression branch calls ("$$XFORM^<routine_name>(...)"). A fixed tag (rather than the routine name itself,
+ * which "get_full_path_of_generated_m_file()" already needs for the file's own top label) keeps the two files
+ * this feature emits/refers to unambiguous: the top-of-file label matches the file name (M convention, and what
+ * the M compiler expects to find first), "XFORM" is the callable entrypoint beneath it.
+ */
+#define INDEX_COL_EXPR_ENTRY_LABEL "XFORM"
+
+/* Recursively replaces the single COLUMN_REFERENCE leaf inside "*stmt_ptr" with "column_alias_stmt". Mirrors the
+ * traversal shape of "qualify_create_index_expression_helper()" (src/qualify_create_index.c), which has already
+ * confirmed (before this is ever called) that the expression contains exactly one distinct column reference and
+ * none of the node types that would make this unreachable (aggregates, subqueries). Operates on a private copy
+ * of the expression (see "build_index_column_expression_routine()" below), not the AST as persisted to the
+ * catalog, which stays in its portable, pre-rewrite shape.
+ */
+static void substitute_column_reference(SqlStatement **stmt_ptr, SqlStatement *column_alias_stmt) {
+	SqlStatement *stmt;
+
+	stmt = *stmt_ptr;
+	if (stmt == NULL)
+		return;
+	switch (stmt->type) {
+	case value_STATEMENT:;
+		SqlValue *value;
+
+		UNPACK_SQL_STATEMENT(value, stmt, value);
+		switch (value->type) {
+		case CALCULATED_VALUE:
+			substitute_column_reference(&value->v.calculated, column_alias_stmt);
+			break;
+		case COERCE_TYPE:
+			substitute_column_reference(&value->v.coerce_target, column_alias_stmt);
+			break;
+		case COLUMN_REFERENCE:
+			*stmt_ptr = column_alias_stmt;
+			break;
+		default:
+			/* A literal or function name: reads no column, nothing to substitute. */
+			break;
+		}
+		break;
+	case binary_STATEMENT:;
+		SqlBinaryOperation *binary;
+
+		UNPACK_SQL_STATEMENT(binary, stmt, binary);
+		substitute_column_reference(&binary->operands[0], column_alias_stmt);
+		substitute_column_reference(&binary->operands[1], column_alias_stmt);
+		break;
+	case unary_STATEMENT:;
+		SqlUnaryOperation *unary;
+
+		UNPACK_SQL_STATEMENT(unary, stmt, unary);
+		substitute_column_reference(&unary->operand, column_alias_stmt);
+		break;
+	case array_STATEMENT:;
+		SqlArray *array;
+
+		UNPACK_SQL_STATEMENT(array, stmt, array);
+		substitute_column_reference(&array->argument, column_alias_stmt);
+		break;
+	case function_call_STATEMENT:;
+		SqlFunctionCall *fc;
+
+		UNPACK_SQL_STATEMENT(fc, stmt, function_call);
+		substitute_column_reference(&fc->parameters, column_alias_stmt);
+		break;
+	case coalesce_STATEMENT:;
+		SqlCoalesceCall *coalesce_call;
+
+		UNPACK_SQL_STATEMENT(coalesce_call, stmt, coalesce);
+		substitute_column_reference(&coalesce_call->arguments, column_alias_stmt);
+		break;
+	case greatest_STATEMENT:;
+		SqlGreatest *greatest_call;
+
+		UNPACK_SQL_STATEMENT(greatest_call, stmt, greatest);
+		substitute_column_reference(&greatest_call->arguments, column_alias_stmt);
+		break;
+	case least_STATEMENT:;
+		SqlLeast *least_call;
+
+		UNPACK_SQL_STATEMENT(least_call, stmt, least);
+		substitute_column_reference(&least_call->arguments, column_alias_stmt);
+		break;
+	case null_if_STATEMENT:;
+		SqlNullIf *null_if;
+
+		UNPACK_SQL_STATEMENT(null_if, stmt, null_if);
+		substitute_column_reference(&null_if->left, column_alias_stmt);
+		substitute_column_reference(&null_if->right, column_alias_stmt);
+		break;
+	case cas_STATEMENT:;
+		SqlCaseStatement *cas;
+
+		UNPACK_SQL_STATEMENT(cas, stmt, cas);
+		substitute_column_reference(&cas->value, column_alias_stmt);
+		substitute_column_reference(&cas->branches, column_alias_stmt);
+		substitute_column_reference(&cas->optional_else, column_alias_stmt);
+		break;
+	case cas_branch_STATEMENT:;
+		SqlCaseBranchStatement *cas_branch, *cur_branch;
+
+		UNPACK_SQL_STATEMENT(cas_branch, stmt, cas_branch);
+		cur_branch = cas_branch;
+		do {
+			substitute_column_reference(&cur_branch->value, column_alias_stmt);
+			substitute_column_reference(&cur_branch->condition, column_alias_stmt);
+			cur_branch = cur_branch->next;
+		} while (cur_branch != cas_branch);
+		break;
+	case column_list_STATEMENT:;
+		SqlColumnList *column_list, *cur_column_list;
+
+		UNPACK_SQL_STATEMENT(column_list, stmt, column_list);
+		cur_column_list = column_list;
+		do {
+			substitute_column_reference(&cur_column_list->value, column_alias_stmt);
+			cur_column_list = cur_column_list->next;
+		} while (cur_column_list != column_list);
+		break;
+	default:
+		/* Unreachable: "qualify_create_index_expression()" already rejected every other node type
+		 * (aggregates, subqueries) that could appear in an "index_elem_list" expression.
+		 */
+		assert(FALSE);
+		break;
+	}
+}
+
+/* Builds "*routine_name_out" (a generated, persistent M routine) that computes an expression column's indexed
+ * value from the underlying column's one raw piece/node value -- see comments on
+ * "SqlKey.index_column_expression_routine" (logical_plan.h) and "tmpl_xref_type_transform.ctemplate"'s
+ * expression branch for how it gets called from AIM's XREFDATA "transform" argument.
+ *
+ * "table"/"column" is the single real column "qualify_create_index_expression()" resolved for "expr". "expr" is
+ * that same list element's original, unqualified-shape expression (still holding a plain COLUMN_REFERENCE, not
+ * yet rewritten) -- typically "cur_cl->value" straight out of the parser. This function works on a private copy
+ * of "expr" (see "copy_sql_statement()" below), so the caller's own "expr" is left untouched and can still be
+ * persisted in its portable, original shape.
+ *
+ * Deliberately out of scope (rejected with ERR_FEATURE_NOT_IMPLEMENTED): a PIECE/SUBSTR "column". Composing
+ * their outer-piece/$EXTRACT extraction correctly inside a freshly generated routine (on top of the date/bool
+ * conversion below) is real additional complexity for a narrower case; the plain/DATE/TIME/BOOLEAN column cases
+ * this function does support already cover the common CREATE INDEX expression use case.
+ *
+ * Returns 0 on success (with "*routine_name_out" set to the routine name, owned by "memory_chunks") or 1 on
+ * failure (an ERROR will already have been issued).
+ */
+int build_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out) {
+	SqlStatement   *expr_copy, *table_alias_stmt, *column_alias_stmt;
+	SqlTableAlias  *table_alias;
+	SqlColumnAlias *column_alias;
+	LogicalPlan    *expr_lp;
+	PhysicalPlan	dummy_pplan;
+	char	       *buffer, *routine_name, *source_text;
+	FILE	       *memstream, *output_file;
+	char	       *outbuf;
+	size_t		outsize;
+	uint64_t	buffer_len, buffer_index;
+	char		filename[OCTO_PATH_MAX];
+	hash128_state_t state;
+	boolean_t	is_date_col, is_bool_col;
+	int		fd, status;
+
+	{
+		/* Every plain column -- not just one with an explicit PIECE/DELIMS clause -- carries an OPTIONAL_PIECE
+		 * keyword: "add_optional_piece_keyword_to_sql_column()" gives every CREATE TABLE column a default one
+		 * (its ordinal position) unless the column overrides it. AIM extracts that single piece natively via
+		 * XREFDATA's own delim/piece arguments -- completely independent of any transform function -- so an
+		 * ordinary single-piece column needs no special handling here at all; "rawValue" below already holds
+		 * exactly that extracted piece. Only a chained/multi-level PIECE (YDBOcto#1108, a "value_list_STATEMENT"
+		 * keyword value instead of a plain one) needs its OUTER levels composed via a transform function
+		 * (PieceOfPieceXform normally), which this function does not yet do -- reject that narrower case only.
+		 */
+		SqlOptionalKeyword *piece_keyword;
+
+		piece_keyword = get_keyword(column, OPTIONAL_PIECE);
+		if ((piece_keyword != NULL && piece_keyword->v->type == value_list_STATEMENT)
+		    || get_keyword(column, OPTIONAL_SUBSTR) != NULL) {
+			ERROR(ERR_FEATURE_NOT_IMPLEMENTED,
+			      "CREATE INDEX on an expression referencing a multi-level PIECE or SUBSTR column");
+			return 1;
+		}
+	}
+	is_date_col = (!table->readwrite && IS_DATE_TIME_DATA_TYPE(column->data_type_struct.data_type));
+	is_bool_col = (!table->readwrite && column->data_type_struct.data_type == BOOLEAN_TYPE);
+
+	/* Build a synthetic "column_alias_STATEMENT" wrapping "column" -- the same throwaway-alias pattern
+	 * "lp_generate_xref_plan()" already builds (src/optimization_transforms/lp_generate_xref_plan.c:55-61) --
+	 * labeled so "lp_generate_where()" produces a labeled LP_COLUMN_ALIAS leaf (see "tmpl_print_expression
+	 * .ctemplate"'s check for "index_column_expression_label").
+	 */
+	SQL_STATEMENT(table_alias_stmt, table_alias_STATEMENT);
+	MALLOC_STATEMENT(table_alias_stmt, table_alias, SqlTableAlias);
+	UNPACK_SQL_STATEMENT(table_alias, table_alias_stmt, table_alias);
+	PACK_SQL_STATEMENT(table_alias->table, table, create_table);
+	table_alias->unique_id = get_new_plan_unique_id();
+	table_alias->alias = table->tableName;
+
+	SQL_STATEMENT(column_alias_stmt, column_alias_STATEMENT);
+	MALLOC_STATEMENT(column_alias_stmt, column_alias, SqlColumnAlias);
+	UNPACK_SQL_STATEMENT(column_alias, column_alias_stmt, column_alias);
+	PACK_SQL_STATEMENT(column_alias->column, column, column);
+	column_alias->table_alias_stmt = table_alias_stmt;
+	column_alias->index_column_expression_label = INDEX_COL_EXPR_RAW_VALUE_LABEL;
+
+	expr_copy = copy_sql_statement(expr);
+	substitute_column_reference(&expr_copy, column_alias_stmt);
+	expr_lp = lp_generate_where(expr_copy, NULL);
+
+	memset(&dummy_pplan, 0, sizeof(PhysicalPlan));
+	buffer_len = INIT_M_ROUTINE_LENGTH;
+	buffer = calloc(buffer_len, sizeof(char));
+	buffer_index = 0;
+
+	/* Compute a routine name unique per (table, real column, expression source text): the same expression on
+	 * two different tables/columns must not collide, and -- per comments on
+	 * "SqlKey.index_column_expression_routine" -- two different expressions on the SAME column must not
+	 * collide either.
+	 */
+	source_text = get_source_text_for_loc(&expr->loc);
+	{
+		SqlValue *value;
+		char	 *table_name_str, *column_name_str;
+
+		UNPACK_SQL_STATEMENT(value, table->tableName, value);
+		table_name_str = value->v.reference;
+		UNPACK_SQL_STATEMENT(value, column->columnName, value);
+		column_name_str = value->v.reference;
+
+		HASH128_STATE_INIT(state, 0);
+		ydb_mmrhash_128_ingest(&state, (void *)table_name_str, strlen(table_name_str));
+		ydb_mmrhash_128_ingest(&state, (void *)column_name_str, strlen(column_name_str));
+		ydb_mmrhash_128_ingest(&state, (void *)source_text, strlen(source_text));
+	}
+	routine_name = octo_cmalloc(memory_chunks, MAX_ROUTINE_LEN + 1);
+	generate_name_type(CrossReference, &state, 0, routine_name, MAX_ROUTINE_LEN + 1);
+
+	status = get_full_path_of_generated_m_file(filename, sizeof(filename), &routine_name[1]);
+	if (status) {
+		free(buffer);
+		return 1;
+	}
+
+	memstream = open_memstream(&outbuf, &outsize);
+	if (memstream == NULL) {
+		ERROR(ERR_SYSCALL_WITH_ARG, "open_memstream()", errno, strerror(errno), "memstream");
+		free(buffer);
+		return 1;
+	}
+	fprintf(memstream,
+		";; This is a generated file; do not modify.\n"
+		";; %s\n;; Generated M code computes the CREATE INDEX expression column value for: %s\n;; %s\n",
+		HYPHEN_LINE, source_text, HYPHEN_LINE);
+	fprintf(memstream, "%s(%s)\n", INDEX_COL_EXPR_ENTRY_LABEL, INDEX_COL_EXPR_RAW_VALUE_LABEL);
+	if (is_date_col) {
+		fprintf(memstream, " SET %s=$$Transform2UnixTime^%%ydboctoplanhelpers(%s", INDEX_COL_EXPR_RAW_VALUE_LABEL,
+			INDEX_COL_EXPR_RAW_VALUE_LABEL);
+		buffer_index = 0;
+		tmpl_print_date_time_to_unix_time_args(&buffer, &buffer_len, &buffer_index,
+						       get_sqlvaluetype_from_sqldatatype(column->data_type_struct.data_type, FALSE),
+						       column->data_type_struct.format, FALSE, FALSE);
+		fprintf(memstream, "%s)\n", buffer);
+	} else if (is_bool_col) {
+		fprintf(memstream, " SET %s=$$ForceBoolean^%%ydboctoplanhelpers(%s)\n", INDEX_COL_EXPR_RAW_VALUE_LABEL,
+			INDEX_COL_EXPR_RAW_VALUE_LABEL);
+	} /* else: no conversion needed -- the raw value is already in its usable form */
+	buffer_index = 0;
+	tmpl_print_expression(&buffer, &buffer_len, &buffer_index, expr_lp, &dummy_pplan, 0, 0);
+	fprintf(memstream, " QUIT %s\n", buffer);
+	free(buffer);
+	fclose(memstream);
+
+	output_file = fopen(filename, "w");
+	if (output_file == NULL) {
+		ERROR(ERR_SYSCALL_WITH_ARG, "fopen()", errno, strerror(errno), filename);
+		free(outbuf);
+		return 1;
+	}
+	SAFE_PRINTF(fprintf, output_file, NULL, NULL, "%s", outbuf);
+	free(outbuf);
+	fd = fileno(output_file);
+	fsync(fd);
+	fclose(output_file);
+
+	/* Track this generated file under "tablexrefplans", the same gvn "emit_xref_plan()" uses for the outer xref
+	 * build/metadata routine -- NOT "tableplans" (see comments on OCTOLIT_TABLEXREFPLANS in octo.h for why): that
+	 * one is also swept by CREATE INDEX/DROP INDEX's own "_ydboctoDiscardTablePlans" call, and AIM's own trigger
+	 * holds a permanent, standing reference to this file ("$$XFORM^<this routine>") for as long as the cross
+	 * reference exists, so deleting it out from under a live trigger would break every future
+	 * INSERT/UPDATE/DELETE against the table with a ZLINKFILE error. "tablexrefplans" is swept only by DROP
+	 * TABLE/DISCARD ALL/DISCARD TABLE (see "discardTableXREFPlans()" in "src/aux/_ydboctoDiscard.m"), which is
+	 * exactly when this file should go away.
+	 */
+	{
+		ydb_buffer_t table_buff[4];
+		SqlValue    *value;
+
+		YDB_STRING_TO_BUFFER(config->global_names.octo, &table_buff[0]);
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEXREFPLANS, &table_buff[1]);
+		UNPACK_SQL_STATEMENT(value, table->tableName, value);
+		YDB_STRING_TO_BUFFER(value->v.reference, &table_buff[2]);
+		YDB_STRING_TO_BUFFER(filename, &table_buff[3]);
+		status = ydb_set_s(&table_buff[0], 3, &table_buff[1], NULL);
+		YDB_ERROR_CHECK(status);
+		if (status != YDB_OK)
+			return 1;
+		status = store_plandirs_gvn(filename);
+		if (status)
+			return 1;
+	}
+	*routine_name_out = routine_name;
+	return 0;
+}

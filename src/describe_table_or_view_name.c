@@ -49,10 +49,17 @@ static void print_indexes_header(FILE *memstream) {
  * global(s) back this index. Real PostgreSQL's "\d" has no such field. This is
  * Octo's own report, not real "psql"'s, so it is appended anyway.
  *
+ * "column_names[i]" is the DISPLAY text for column i (a plain column's own name, or an expression element's
+ * sliced source text). "cache_keys[i]" is the AIM bookkeeping key used to look up its "Global" location --
+ * identical to "column_names[i]" for a plain column, but a distinct, real-column-name-shaped string for an
+ * expression element (see comments on "SqlKey.index_column_expression_routine" in logical_plan.h and on
+ * "IndexDefinition.cache_keys" in octo.h for why these two can differ).
+ *
  * Prints the shared "Indexes:\n" header first, via print_indexes_header().
  */
 static void print_index_entry(FILE *memstream, const char *table_name, const char *index_name,
-			      char column_names[][OCTO_MAX_IDENT + 1], int num_columns) {
+			      char column_names[][OCTO_MAX_INDEX_COLUMN_TEXT + 1], char cache_keys[][OCTO_MAX_IDENT + 1],
+			      int num_columns) {
 	print_indexes_header(memstream);
 	fprintf(memstream, "    \"%s\" btree (", index_name);
 	for (int i = 0; i < num_columns; i++)
@@ -66,7 +73,7 @@ static void print_index_entry(FILE *memstream, const char *table_name, const cha
 		loc_buff_str = (char *)malloc(OCTO_AIM_LOCATION_MAX_LEN + 1);
 		YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
 		YDB_STRING_TO_BUFFER((char *)table_name, &subs[0]);
-		YDB_STRING_TO_BUFFER(column_names[i], &subs[1]);
+		YDB_STRING_TO_BUFFER(cache_keys[i], &subs[1]);
 		YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_LOCATION, &subs[2]);
 		loc_buff.buf_addr = loc_buff_str;
 		loc_buff.len_alloc = OCTO_AIM_LOCATION_MAX_LEN;
@@ -371,9 +378,13 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &idx_dep_subs[0]);
 	YDB_STRING_TO_BUFFER(tablename, &idx_dep_subs[1]);
 	OCTO_SET_NULL_TERMINATED_BUFFER(idx_dep_subs[2], dep_index_name_buff);
+	/* "IndexDefinition" is large (its "column_names"/"cache_keys" arrays are sized for the worst case of
+	 * MAX_KEY_COUNT columns each up to OCTO_MAX_INDEX_COLUMN_TEXT bytes long); allocate the one instance this
+	 * loop needs once, on the heap, and reuse it each iteration, rather than a fresh stack copy per index.
+	 */
+	IndexDefinition *index_defn = octo_cmalloc(memory_chunks, sizeof(IndexDefinition));
 	for (;;) {
-		IndexDefinition index_defn;
-		boolean_t	found;
+		boolean_t found;
 
 		status = ydb_subscript_next_s(&octo_global, 3, &idx_dep_subs[0], &idx_dep_subs[2]);
 		if (status == YDB_ERR_NODEEND)
@@ -383,12 +394,12 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 			break;
 		dep_index_name_buff[idx_dep_subs[2].len_used] = '\0';
 
-		found = find_index(dep_index_name_buff, &index_defn);
+		found = find_index(dep_index_name_buff, index_defn);
 		assert(found);
 		if (!found)
 			continue; /* Should not happen; skip defensively */
-		print_index_entry(memstream, index_defn.table_name, dep_index_name_buff, index_defn.column_names,
-				  index_defn.num_columns);
+		print_index_entry(memstream, index_defn->table_name, dep_index_name_buff, index_defn->column_names,
+				  index_defn->cache_keys, index_defn->num_columns);
 	}
 
 	/* Next output auto-created indexes (unowned AIM cross references), if any. */
@@ -402,7 +413,8 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 		unsigned int data_ret;
 		ydb_buffer_t name_buff;
 		char	     name_buff_str[OCTO_MAX_IDENT + 1];
-		char	     col_names_arr[1][OCTO_MAX_IDENT + 1];
+		char	     col_name_buff[OCTO_MAX_INDEX_COLUMN_TEXT + 1];
+		char	     cache_key_buff[OCTO_MAX_IDENT + 1];
 
 		status = ydb_subscript_next_s(&aim_cache_global, 2, &subs[0], &subs[1]);
 		if (status == YDB_ERR_NODEEND)
@@ -427,8 +439,9 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 			continue;
 		name_buff_str[name_buff.len_used] = '\0';
 
-		memcpy(col_names_arr[0], column_buff, sizeof(column_buff));
-		print_index_entry(memstream, tablename, name_buff_str, col_names_arr, 1);
+		memcpy(col_name_buff, column_buff, sizeof(column_buff));
+		memcpy(cache_key_buff, column_buff, sizeof(column_buff));
+		print_index_entry(memstream, tablename, name_buff_str, &col_name_buff, &cache_key_buff, 1);
 	}
 
 	/* Next output CHECK constraints (if any) */

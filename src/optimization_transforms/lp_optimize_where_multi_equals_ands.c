@@ -455,7 +455,11 @@ static void lp_synthesize_autoindex_catalog_entry(SqlTable *table, SqlColumn *co
 
 	if (need_pgcatalog_oid) {
 		long long new_oid;
-		int	  status = store_index_in_pg_catalog(synth_name, table, FALSE /* is_unique */, &column, 1, &new_oid);
+
+		char	 *column_display_text = column_name;
+		boolean_t is_expression = FALSE;
+		int status = store_index_in_pg_catalog(synth_name, table, FALSE /* is_unique */, &column, &column_display_text,
+						       &is_expression, 1, &new_oid);
 		if (status != 0)
 			return;
 

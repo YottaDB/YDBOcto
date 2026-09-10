@@ -52,6 +52,14 @@ TEMPLATE(tmpl_print_expression, LogicalPlan *plan, PhysicalPlan *pplan, int dot_
 	m_operator = NULL;
 	coerce_to_numeric = FALSE;
 	plan_type = plan->type;
+	if (plan_type == LP_COLUMN_ALIAS && plan->v.lp_column_alias.column_alias->index_column_expression_label) {
+		/* This leaf is the one raw parameter of a CREATE INDEX expression transform routine (see
+		 * "build_index_column_expression_routine()"): print the labeled M variable directly instead of the
+		 * normal cursor-dependent column lookup below, which this standalone routine has no cursor to drive.
+		 */
+		%{}{{ plan->v.lp_column_alias.column_alias->index_column_expression_label }}{}%
+		return;
+	}
 	// Before trying to print the column reference or an expression see if grouped data can be made use of
 	if ((LP_COLUMN_ALIAS == plan_type) || (LP_DERIVED_COLUMN == plan_type)) {
 		if ((LP_COLUMN_ALIAS == plan_type) && (NULL != plan->extra_detail.lp_column_alias.derived_column)) {

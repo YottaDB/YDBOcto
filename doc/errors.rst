@@ -658,6 +658,38 @@ ERR_IDENT_LENGTH
 
   Description/Action: This error indicates that a query attempted to use an identifier (such as a table name) that is longer than the maximum length allowed. PSQL Error Code: 22P02
 
+++++++++++++++++++++++++++++++
+ERR_EXPRESSION_ONE_COLUMN_ONLY
+++++++++++++++++++++++++++++++
+
+  Text: An index expression must reference exactly one column
+
+  Description/Action: This error is generated when a :code:`CREATE INDEX` list element is an expression that reads either no column (e.g. a constant) or two or more distinct columns of the target table. YottaDB's AIM plugin builds an index by watching a single column's raw value, so an expression column must read exactly one column. PSQL Error Code: 42704
+
+++++++++++++++++++++++++++++
+ERR_EXPRESSION_NO_AGGREGATE
+++++++++++++++++++++++++++++
+
+  Text: Aggregate functions are not allowed in an index expression
+
+  Description/Action: This error is generated when a :code:`CREATE INDEX` list element expression uses an aggregate function to access more than one row. Aggregate functions are not valid in an index expression. PSQL Error Code: 42704
+
+++++++++++++++++++++++++++
+ERR_EXPRESSION_NO_SUBQUERY
+++++++++++++++++++++++++++
+
+  Text: Subqueries are not allowed in an index expression
+
+  Description/Action: This error is generated when a :code:`CREATE INDEX` list element expression contains a subquery. Subqueries are not valid in an index expression. PSQL Error Code: 42704
+
++++++++++++++++++++++++++++++++
+ERR_INDEX_EXPRESSION_TOO_LONG
++++++++++++++++++++++++++++++++
+
+  Text: Index expression length xxx exceeds max (xxx)
+
+  Description/Action: This error is generated when a :code:`CREATE INDEX` column expression's own source text is longer than 511 characters. Shorten the expression. PSQL Error Code: 42601
+
 ++++++++++++++++++++++++++
 INFO_INDEX_DOES_NOT_EXIST
 ++++++++++++++++++++++++++

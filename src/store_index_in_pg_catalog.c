@@ -62,12 +62,17 @@
  * pg_index row, at:
  *	^%ydboctoocto("tables","pg_catalog","pg_index",oid,"defsuffix")
  *
+ * 'column_display_text[0..num_columns-1]' holds the text to render for each column in the "USING btree (...)"
+ * defsuffix tail: a plain column's own name, or (when 'is_expression[col_i]' is TRUE) an expression list
+ * element's sliced source text. An expression element's 'pg_index.indkey' entry is 0 (Postgres's convention for
+ * "this is an expression, not a plain column"), not a real attnum.
+ *
  * Return 0 on success, nonzero on failure (an error is already logged via ERROR()/YDB_ERROR_CHECK before
  * returning). 'oid_out' (if not NULL) receives the new pg_class/pg_index oid.
  * One oid serves both rows, same as a table/view's own row.
  */
-int store_index_in_pg_catalog(const char *index_name, SqlTable *table, boolean_t is_unique, SqlColumn **columns, int num_columns,
-			      long long *oid_out) {
+int store_index_in_pg_catalog(const char *index_name, SqlTable *table, boolean_t is_unique, SqlColumn **columns,
+			      char **column_display_text, boolean_t *is_expression, int num_columns, long long *oid_out) {
 	ydb_buffer_t	 *pg_class, *pg_index, *oid_buffer;
 	ydb_buffer_t	  buffer_b;
 	char		  buffer[BUFFER_SIZE];
@@ -89,7 +94,7 @@ int store_index_in_pg_catalog(const char *index_name, SqlTable *table, boolean_t
 		attnum = 1;
 		do {
 			for (col_i = 0; col_i < num_columns; col_i++) {
-				if (columns[col_i] == cur_column)
+				if (!is_expression[col_i] && (columns[col_i] == cur_column))
 					attnums[col_i] = attnum;
 			}
 			cur_column = cur_column->next;
@@ -108,7 +113,7 @@ int store_index_in_pg_catalog(const char *index_name, SqlTable *table, boolean_t
 	 */
 	indkey_str_size = num_columns * INT32_TO_STRING_MAX + 1;
 	indkey_str = (char *)malloc(indkey_str_size);
-	defsuffix_str_size = (int)strlen(" USING btree ()") + num_columns * (OCTO_MAX_IDENT + 2) + 1;
+	defsuffix_str_size = (int)strlen(" USING btree ()") + num_columns * (OCTO_MAX_INDEX_COLUMN_TEXT + 2) + 1;
 	defsuffix_str = (char *)malloc(defsuffix_str_size);
 	{
 		char *indkey_ptr, *defsuffix_ptr;
@@ -124,16 +129,13 @@ int store_index_in_pg_catalog(const char *index_name, SqlTable *table, boolean_t
 		defsuffix_ptr += n;
 		defsuffix_remaining -= n;
 		for (col_i = 0; col_i < num_columns; col_i++) {
-			SqlValue *col_name_value;
-
-			UNPACK_SQL_STATEMENT(col_name_value, columns[col_i]->columnName, value);
 			n = snprintf(indkey_ptr, indkey_remaining, "%s%d", (col_i == 0) ? "" : " ", attnums[col_i]);
 			if (n >= indkey_remaining)
 				goto snprintf_overflow;
 			indkey_ptr += n;
 			indkey_remaining -= n;
 			n = snprintf(defsuffix_ptr, defsuffix_remaining, "%s%s", (col_i == 0) ? "" : ", ",
-				     col_name_value->v.string_literal);
+				     column_display_text[col_i]);
 			if (n >= defsuffix_remaining)
 				goto snprintf_overflow;
 			defsuffix_ptr += n;

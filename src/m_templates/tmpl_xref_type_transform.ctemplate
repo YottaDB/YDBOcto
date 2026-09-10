@@ -22,6 +22,10 @@
  * A column is indexed directly (no transform), by a coercion AIM applies itself, or through a single AIM
  * transformation function that composes everything AIM must apply so that it indexes the same value the read-side
  * plans look up (AIM allows only ONE transform per index, which is why the composing cases chain):
+ *	- expression (CREATE INDEX on an expression column): the single named, generated
+ *	  routine "index_column_expression_routine" (see "build_index_column_expression_routine()"). That
+ *	  routine already composes any of the column's own date/boolean/string conversion below internally, at
+ *	  its labeled leaf -- so none of the other branches below run for an expression column.
  *	- piece-of-piece (chained DELIMS/PIECES, YDBOcto#1108): "PieceOfPieceXform" applies the outer piece
  *	  levels ("outer_spec"), then the column's date/boolean/numeric/string conversion, then (for a
  *	  DELIMS/PIECES + SUBSTR column) the "substr_spec" $EXTRACT range.
@@ -49,7 +53,7 @@
  * nmonly=1 call (and cached for the read-side plan) hashes the type/transform.
  */
 TEMPLATE(tmpl_xref_type_transform, SqlTable *table, SqlColumn *column, boolean_t needs_anchor, \
-	 boolean_t is_multi_level_piece, char *outer_spec, char *substr_spec) {
+	 boolean_t is_multi_level_piece, char *outer_spec, char *substr_spec, char *index_column_expression_routine) {
 	boolean_t	is_column_string_type;
 	boolean_t	is_date_col;
 	boolean_t	is_bool_col;
@@ -74,7 +78,19 @@ TEMPLATE(tmpl_xref_type_transform, SqlTable *table, SqlColumn *column, boolean_t
 	is_numeric_col = (!table->readwrite && ((INTEGER_TYPE == data_type) || (NUMERIC_TYPE == data_type))
 			  && !IS_KEY_COLUMN(column));
 
-	if (is_multi_level_piece || (NULL != substr_spec) || is_date_col || is_bool_col) {
+	if (index_column_expression_routine != NULL) {
+		/* CREATE INDEX on an expression: the transform is always our one generated routine, regardless of the
+		 * underlying column's own piece/substr/date/bool shape (that conversion, if any, already happened
+		 * inside the routine itself -- see "build_index_column_expression_routine()").
+		 * Type 6 (transform + decoupled record anchor) or 2 (transform only), as for any other transform.
+		 */
+		if (needs_anchor) {
+			%{}6,{}%
+		} else {
+			%{}2,{}%
+		}
+		%{}"$$XFORM^{{ index_column_expression_routine }}()"{}%
+	} else if (is_multi_level_piece || substr_spec != NULL || is_date_col || is_bool_col) {
 		/* Transform-function index: type 6 (transform + decoupled record anchor) or 2 (transform only). */
 		if (needs_anchor) {
 			%{}6,{}%

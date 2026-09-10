@@ -149,6 +149,10 @@ OCTO
 }
 
 @test "TDI10 : DROP INDEX discards cached M plan so it doesn't resurrect the dropped xref" {
+  # autoindex is turned off so Octo's own lazy cross-reference feature (independent of CREATE INDEX/DROP
+  # INDEX, and never invalidated by them -- see discardTableXREFPlans() in _ydboctoDiscard.m) does not
+  # reuse its own xref-computation routine for this WHERE clause and confound the plan-cache assertion below.
+  echo 'autoindex = false' > octo.conf
   octo <<OCTO 2>&1 | tee output.txt
 CREATE INDEX names_firstName ON names (firstName);
 SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;

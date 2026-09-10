@@ -202,3 +202,14 @@ OCTO
   run_psql $test_port TRDI08.sql 2>&1 | tee output.txt
   verify_output TRDI08 output.txt noinfo nodebug
 }
+
+@test "TRDI09 : CREATE INDEX on an expression shows its source text, not a real column, in pg_get_indexdef()" {
+  # indkey's entry is 0 for an expression element (Postgres's convention for "not a plain column"), and the
+  # "USING btree (...)" tail is the expression's own sliced source text -- confirmed here by pg_get_indexdef(),
+  # the same catalog-only path TRDI01-06 use to isolate this from psql-client-version-dependent formatting.
+  run_psql $test_port <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (concat(firstName, '!'));
+$(index_query names)
+OCTO
+  verify_output TRDI09 output.txt noinfo nodebug
+}

@@ -13,4 +13,4 @@ id|firstname|lastname
 # -vv output must NOT show the pre-DROP-INDEX plan being reused -- DROP INDEX must have discarded it,
 # forcing a fresh (unindexed) plan (blank means not found, as expected)
 # AIM cross reference must still be gone -- rerunning the query must not silently resurrect it
-Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache("names","firstname")
+Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache

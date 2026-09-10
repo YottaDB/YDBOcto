@@ -27,7 +27,7 @@ _ydboctoP*.o
 [ INFO] PATH:LINENUM DATE TIME: INFO_M_PLAN: Generating M file [$PWD/_ydboctoP*.m] (to execute SQL query)
 [ INFO] PATH:LINENUM DATE TIME: INFO_M_PLAN: Generating M file [$PWD/_ydboctoP*.m] (to execute SQL query)
 [ INFO] PATH:LINENUM DATE TIME: INFO_M_PLAN: Generating M file [$PWD/_ydboctoP*.m] (to execute SQL query)
-# Verify db nodes correctly represent tables and plans (including xref plans) that rely on them
+# Verify db nodes correctly represent tables and plans that rely on them
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
@@ -36,6 +36,8 @@ _ydboctoP*.o
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
+# Verify db nodes correctly represent tables and cross-reference build/metadata routines that rely
+# on them (a separate gvn from "tableplans" above -- see OCTOLIT_TABLEXREFPLANS in octo.h for why)
 # Verify db nodes correctly represent functions and plans that rely on them
 ^%ydboctoocto("functions","absf","%ydboctoFp4Bl71cdwVMnOEy435VRD0","plan_metadata","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("functions","absf","%ydboctoFp4Bl71cdwVMnOEy435VRD0","plan_metadata","$PWD/_ydboctoP*.m")=""
@@ -79,7 +81,7 @@ _ydboctoP*.o
 _ydboctoP*.m
 _ydboctoP*.o
 # Verify how many queries created new plans
-# Verify db nodes correctly represent tables and plans (including xref plans) that rely on them
+# Verify db nodes correctly represent tables and plans that rely on them
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
@@ -88,6 +90,8 @@ _ydboctoP*.o
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
+# Verify db nodes correctly represent tables and cross-reference build/metadata routines that rely
+# on them (a separate gvn from "tableplans" above -- see OCTOLIT_TABLEXREFPLANS in octo.h for why)
 # Verify db nodes correctly represent functions and plans that rely on them
 ^%ydboctoocto("functions","absf","%ydboctoFp4Bl71cdwVMnOEy435VRD0","plan_metadata","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("functions","absf","%ydboctoFp4Bl71cdwVMnOEy435VRD0","plan_metadata","$PWD/_ydboctoP*.m")=""
@@ -131,7 +135,7 @@ _ydboctoP*.o
 [ INFO] PATH:LINENUM DATE TIME: INFO_REUSE_M_PLAN: Using already generated M file [$PWD/_ydboctoP*.m] (to execute SQL query)
 [ INFO] PATH:LINENUM DATE TIME: INFO_M_PLAN: Generating M file [$PWD/_ydboctoP*.m] (to execute SQL query)
 [ INFO] PATH:LINENUM DATE TIME: INFO_M_PLAN: Generating M file [$PWD/_ydboctoP*.m] (to execute SQL query)
-# Verify db nodes correctly represent tables and plans (including xref plans) that rely on them
+# Verify db nodes correctly represent tables and plans that rely on them
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
@@ -146,6 +150,8 @@ _ydboctoP*.o
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("tableplans","names","$PWD/_ydboctoP*.m")=""
+# Verify db nodes correctly represent tables and cross-reference build/metadata routines that rely
+# on them (a separate gvn from "tableplans" above -- see OCTOLIT_TABLEXREFPLANS in octo.h for why)
 # Verify db nodes correctly represent functions and plans that rely on them
 ^%ydboctoocto("functions","absf","%ydboctoFp4Bl71cdwVMnOEy435VRD0","plan_metadata","$PWD/_ydboctoP*.m")=""
 ^%ydboctoocto("functions","absf","%ydboctoFp4Bl71cdwVMnOEy435VRD0","plan_metadata","$PWD/_ydboctoP*.m")=""

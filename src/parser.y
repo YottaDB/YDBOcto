@@ -60,6 +60,7 @@ typedef void* yyscan_t;
       MALLOC_STATEMENT(stmt, kind, SqlType);        \
       UNPACK_SQL_STATEMENT(unpacked, stmt, kind);   \
       value->v.calculated = stmt;                   \
+      ret->loc = yyloc;                             \
 }
 
 /* RET is variable where a pointer to the allocated keyword_STATEMENT structure is placed.
@@ -1088,6 +1089,7 @@ numeric_value_expression
       ($$)->v.binary->operation = ADDITION;
       ($$)->v.binary->operands[0] = ($1);
       ($$)->v.binary->operands[1] = ($term);
+      ($$)->loc = @$;
     }
   | numeric_value_expression MINUS term {
       SQL_STATEMENT($$, binary_STATEMENT);
@@ -1095,6 +1097,7 @@ numeric_value_expression
       ($$)->v.binary->operation = SUBTRACTION;
       ($$)->v.binary->operands[0] = ($1);
       ($$)->v.binary->operands[1] = ($term);
+      ($$)->loc = @$;
     }
   | numeric_value_expression OVER partition_by_clause {
       // We use WARNING and not ERROR below because some SquirrelSQL queries fail otherwise
@@ -1111,6 +1114,7 @@ term
       ($$)->v.binary->operation = MULTIPLICATION;
       ($$)->v.binary->operands[0] = ($1);
       ($$)->v.binary->operands[1] = ($factor);
+      ($$)->loc = @$;
     }
   | term SOLIDUS factor {
       SQL_STATEMENT($$, binary_STATEMENT);
@@ -1118,6 +1122,7 @@ term
       ($$)->v.binary->operation = DIVISION;
       ($$)->v.binary->operands[0] = ($1);
       ($$)->v.binary->operands[1] = ($factor);
+      ($$)->loc = @$;
     }
   | term PERCENT factor {
       SQL_STATEMENT($$, binary_STATEMENT);
@@ -1125,6 +1130,7 @@ term
       ($$)->v.binary->operation = MODULO;
       ($$)->v.binary->operands[0] = ($1);
       ($$)->v.binary->operands[1] = ($factor);
+      ($$)->loc = @$;
     }
   | term concatenation_operator factor {
       SQL_STATEMENT($$, binary_STATEMENT);
@@ -1132,6 +1138,7 @@ term
       ($$)->v.binary->operation = CONCAT;
       ($$)->v.binary->operands[0] = ($1);
       ($$)->v.binary->operands[1] = ($factor);
+      ($$)->loc = @$;
     }
   ;
 
@@ -1147,12 +1154,14 @@ factor
       MALLOC_STATEMENT($$, unary, SqlUnaryOperation);
       ($$)->v.unary->operation = FORCE_NUM;
       ($$)->v.unary->operand = ($numeric_primary);
+      ($$)->loc = @$;
     }
   | MINUS numeric_primary factor_tail {
       SQL_STATEMENT($$, unary_STATEMENT);
       MALLOC_STATEMENT($$, unary, SqlUnaryOperation);
       ($$)->v.unary->operation = NEGATIVE;
       ($$)->v.unary->operand = ($numeric_primary);
+      ($$)->loc = @$;
     }
   | numeric_primary factor_tail { $$ = $numeric_primary; }
   ;
@@ -1313,6 +1322,7 @@ simple_case
       cas->value = $value_expression;
       cas->branches = $simple_when_clause;
       cas->optional_else = $optional_else_clause;
+      ($$)->loc = @$;
     }
   | CASE simple_when_clause optional_else_clause END {
       SQL_STATEMENT($$, cas_STATEMENT);
@@ -1322,6 +1332,7 @@ simple_case
       cas->value = NULL;
       cas->branches = $simple_when_clause;
       cas->optional_else = $optional_else_clause;
+      ($$)->loc = @$;
     }
   ;
 
@@ -1731,9 +1742,25 @@ view_definition
   ;
 
 create_index_definition
-  : CREATE INDEX create_index_name ON create_index_table_name LEFT_PAREN column_name_list RIGHT_PAREN create_index_global_clause {
-      INVOKE_CREATE_INDEX_STATEMENT($$, $create_index_name, $create_index_table_name, $column_name_list, $create_index_global_clause);
+  : CREATE INDEX create_index_name ON create_index_table_name LEFT_PAREN index_elem_list RIGHT_PAREN create_index_global_clause {
+      INVOKE_CREATE_INDEX_STATEMENT($$, $create_index_name, $create_index_table_name, $index_elem_list, $create_index_global_clause);
     }
+  ;
+
+/* Each element is either a plain column reference or an expression that reads exactly one column of the
+ * target table (validated later by "qualify_create_index_expression()", not here) -- built on "value_expression",
+ * the same expression entry point the SELECT list uses, rather than on "column_name_list" (a plain-identifier-only
+ * production shared with several unrelated statements that must not be modified in place for this).
+ */
+index_elem_list
+  : value_expression index_elem_list_tail {
+	$$ = create_sql_column_list($value_expression, $index_elem_list_tail, &yyloc);
+    }
+  ;
+
+index_elem_list_tail
+  : /* Empty */ { $$ = NULL; }
+  | COMMA index_elem_list { $$ = $index_elem_list; }
   ;
 
 create_index_name

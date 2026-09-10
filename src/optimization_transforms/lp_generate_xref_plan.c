@@ -21,7 +21,7 @@
 
 #define CARET_CHAR '^'
 
-LogicalPlan *lp_generate_xref_plan(SqlTable *table, SqlColumn *column, int unique_id) {
+LogicalPlan *lp_generate_xref_plan(SqlTable *table, SqlColumn *column, int unique_id, char *index_column_expression_routine) {
 	LogicalPlan	   *root, *project, *output, *column_list, *select, *cur, *lp_cla;
 	LogicalPlan	   *table_join, *criteria, *lp_key, *lp_table;
 	LogicalPlan	   *select_options, *select_more_options, *lp_keywords;
@@ -47,6 +47,7 @@ LogicalPlan *lp_generate_xref_plan(SqlTable *table, SqlColumn *column, int uniqu
 	}
 	lp_key->v.lp_key.key->xref_prefix
 	    = (CARET_CHAR == (source_keyword->v->v.value->v.string_literal[0]) ? PP_GLOBAL_PREFIX : PP_LOCAL_PREFIX);
+	lp_key->v.lp_key.key->index_column_expression_routine = index_column_expression_routine;
 
 	MALLOC_LP(column_list, project->v.lp_default.operand[0], LP_COLUMN_LIST);
 	MALLOC_LP(select, project->v.lp_default.operand[1], LP_SELECT);

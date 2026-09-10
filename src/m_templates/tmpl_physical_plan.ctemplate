@@ -160,8 +160,18 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 		column = pplan->outputKey->column;
 		UNPACK_SQL_STATEMENT(value, pplan->outputKey->table->tableName, value);
 		tableName = value->v.reference;
-		UNPACK_SQL_STATEMENT (value, pplan->outputKey->column->columnName, value);
-		columnName = value->v.reference;
+		if (pplan->outputKey->index_column_expression_routine != NULL) {
+			/* CREATE INDEX on an expression: use the generated transform routine's (unique per expression) name
+			 * as the AIM bookkeeping key everywhere below instead of the real column's name, so that two
+			 * different expressions on the same real column get independent cache entries. See comments on
+			 * "SqlKey.index_column_expression_routine" (logical_plan.h). The real "column" above is still used
+			 * for the actual AIM source (delim/piece/keywords) since that is what AIM must read from.
+			 */
+			columnName = pplan->outputKey->index_column_expression_routine;
+		} else {
+			UNPACK_SQL_STATEMENT (value, pplan->outputKey->column->columnName, value);
+			columnName = value->v.reference;
+		}
 
 		// Get Piece
 		keyword = get_keyword(column, OPTIONAL_PIECE);
@@ -320,7 +330,7 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 				%{}`n{{ PLAN_LINE_START }}{}%
 				%{}NEW aimglobal SET aimglobal=$$XREFSUB^%%YDBAIM(base,.subs,snum,0,1,0,{}%
 				/* The type and transformation function as for a column without a record anchor (XREFSUB has none) */
-				TMPL(tmpl_xref_type_transform, table, column, FALSE, FALSE, NULL, NULL);
+				TMPL(tmpl_xref_type_transform, table, column, FALSE, FALSE, NULL, NULL, NULL);
 				if (needs_anchor) {
 					/* The depth follows the comment: replace the call's closing ")" emitted above */
 					(*buffer_index)--;
@@ -362,7 +372,8 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 			/* Add the AIM metadata type, the transformation-function argument (if any) and the
 			 * record anchor arguments (if needed), then close the XREFDATA call.
 			 */
-			TMPL(tmpl_xref_type_transform, table, column, needs_anchor, is_multi_level_piece, outer_spec, substr_spec);
+			TMPL(tmpl_xref_type_transform, table, column, needs_anchor, is_multi_level_piece, outer_spec, substr_spec,
+			     pplan->outputKey->index_column_expression_routine);
 			}
 			%{}`n{{ PLAN_LINE_START }}{}%
 			%{}; Now that xref building is complete, cleanup saved cancel related state information{}%
@@ -419,7 +430,7 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 				%{}`n{{ PLAN_LINE_START }}{}%
 				%{}NEW aimglobal SET aimglobal=$$XREFSUB^%%YDBAIM(base,.subs,snum,1,1,0,{}%
 				/* The type and transformation function as for a column without a record anchor (XREFSUB has none) */
-				TMPL(tmpl_xref_type_transform, table, column, FALSE, FALSE, NULL, NULL);
+				TMPL(tmpl_xref_type_transform, table, column, FALSE, FALSE, NULL, NULL, NULL);
 				if (needs_anchor) {
 					/* The depth follows the comment: replace the call's closing ")" emitted above */
 					(*buffer_index)--;
@@ -452,7 +463,8 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 			%{},1,0,1,0,{}%
 			// Same type + transform as the nmonly=0 build call above (one template keeps them in sync; the
 			// AIM global name returned by this nmonly=1 call, and cached for the read-side plan, hashes them).
-			TMPL(tmpl_xref_type_transform, table, column, needs_anchor, is_multi_level_piece, outer_spec, substr_spec);
+			TMPL(tmpl_xref_type_transform, table, column, needs_anchor, is_multi_level_piece, outer_spec, substr_spec,
+			     pplan->outputKey->index_column_expression_routine);
 			}
 			%{}`n{{ PLAN_LINE_START }}{}%
 			if (is_key_column) {

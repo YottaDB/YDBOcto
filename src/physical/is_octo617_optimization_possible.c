@@ -233,7 +233,7 @@ boolean_t is_octo617_optimization_possible(PhysicalPlan *pplan) {
 				SqlTableAlias *table_alias;
 				UNPACK_SQL_STATEMENT(table_alias, column_alias->table_alias_stmt, table_alias);
 				af->extra_detail.lp_aggregate_function.octo617_xref_plan
-				    = lp_generate_xref_plan(table, aggr_column, table_alias->unique_id);
+				    = lp_generate_xref_plan(table, aggr_column, table_alias->unique_id, NULL);
 			} else {
 				if (NULL != get_keyword(key_column, OPTIONAL_END)) {
 					/* It is not easy to support END with YDBOcto#617 optimization because it is a boolean

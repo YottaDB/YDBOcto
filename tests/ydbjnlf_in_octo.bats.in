@@ -45,13 +45,16 @@ teardown() {
 	echo '# Run queries on journal files' | tee -a output.txt
 	load_fixture TYIO01.sql subtest novv
 	if [[ @DISABLE_INSTALL@ == "ON" ]]; then
-		# YDBOcto!1565(a3267bd1) changes set ^%ydboctoocto("xc_path") only when DISABLE_INSTALL is ON. That extra global
-		# SET shifts a later block split, so PBLK/SET (and the YDBJNLFTYPE5 op list/count) move by 1 each.
-		# Account for that by patching a copy of the reference file rather than maintaining two copies.
+		# YDBOcto!1565(a3267bd1) sets ^%ydboctoocto("xc_path") only when DISABLE_INSTALL is ON. That is exactly one
+		# extra global SET, so add 1 to the SET count of the reference file, whatever it currently is. A change to
+		# "octo-seed.sql" moves that count, and this line then needs no edit.
+		# The extra SET also shifts a later block split, so there is one PBLK record fewer.
+		# Account for both by patching a copy of the reference file rather than maintaining two copies.
 		mkdir -p outref
 		cp @PROJECT_SOURCE_DIR@/tests/outref/TYIO01.ref outref/TYIO01.ref
-		sed -i -e 's/octo_region_label|PBLK|17/octo_region_label|PBLK|16/' \
-			-e 's/octo_region_label|SET|6388/octo_region_label|SET|6389/' outref/TYIO01.ref
+		awk 'BEGIN{FS=OFS="|"} $1=="octo_region_label" && $2=="SET" {$3+=1} {print}' outref/TYIO01.ref > outref/TYIO01.ref.tmp
+		mv outref/TYIO01.ref.tmp outref/TYIO01.ref
+		sed -i -e 's/octo_region_label|PBLK|17/octo_region_label|PBLK|16/' outref/TYIO01.ref
 		sed -z -i 's/PBLK\n(21 rows)/(20 rows)/' outref/TYIO01.ref
 	fi
 	verify_output TYIO01 output.txt

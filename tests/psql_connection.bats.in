@@ -654,7 +654,7 @@ OCTO
 	verify_output TPC032 output.txt nodebug psql
 }
 
-# TPC033-TPC043 check that ROcto's pg_catalog shows indexes the way real psql's "\d tablename" queries them.
+# TPC033-TPC044 check that ROcto's pg_catalog shows indexes the way real psql's "\d tablename" queries them.
 # They cover both CREATE INDEX-created indexes and automatically created (unowned) AIM cross references.
 #
 # Real psql (PG 10+) issues nine hidden queries for a plain "\d tablename", as "psql -E" shows.
@@ -819,4 +819,18 @@ run_psql_echo_fixture() {
 	#: Expect both lists to have the same three names, in the same order
 	log eval 'cmp -s rocto_names.txt octo_names.txt && echo "Same: yes" || echo "Same: no"'
 	verify_output TPC043 output.txt noinfo nodebug
+}
+
+@test "TPC044 : pg_get_indexdef() with a column number or the oid alone, and pg_get_expr(indexprs), as DBeaver calls them" {
+	# psql's "\d" only uses the whole-index form (colno=0). DBeaver's Indexes tab reads an expression column
+	# both ways below, and pgjdbc's getIndexInfo() calls the per-column form for every column.
+	restart_rocto_allowing_schema_changes
+	log_source_data ^names
+	#: Index a column, an expression, and a column with an expression that contains the "|" of Octo's stored rows.
+	#: Call pg_get_indexdef() for column 1 of each. Expect the column name, or the expression in canonical form.
+	#: Call it for column 2 of the last index, and for a column past the last one. Expect the expression, then NULL.
+	#: Call it with the oid alone, as DBeaver's index DDL tab does. Expect the CREATE INDEX text.
+	#: Then read indexprs through pg_get_expr(). Expect NULL for the index with no expression.
+	log run_psql_echo_fixture TPC044.sql
+	verify_output TPC044 output.txt noinfo nodebug
 }

@@ -625,6 +625,11 @@ CREATE FUNCTION pg_catalog.pg_get_constraintdef(INTEGER, BOOLEAN) RETURNS VARCHA
 /* Note: Need an empty line after each pg_catalog. function. See comment before pg_catalog.pg_table_is_visible for more detail. */
 CREATE FUNCTION pg_catalog.pg_get_indexdef(INTEGER, INTEGER, BOOLEAN) RETURNS VARCHAR AS $$pgGetIndexDef^%ydboctopgfunctions;
 
+/* The one-argument form returns the CREATE INDEX text, as a column number of 0 does. DBeaver's index DDL tab calls it.
+ * Note: Need an empty line after each pg_catalog. function. See comment before pg_catalog.pg_table_is_visible for more detail.
+ */
+CREATE FUNCTION pg_catalog.pg_get_indexdef(INTEGER) RETURNS VARCHAR AS $$pgGetIndexDef^%ydboctopgfunctions;
+
 /* Note: Need an empty line after each pg_catalog. function. See comment before pg_catalog.pg_table_is_visible for more detail. */
 CREATE FUNCTION pg_catalog.pg_get_ruledef(INTEGER) RETURNS VARCHAR AS $$pgGetRuleDef^%ydboctopgfunctions;
 
@@ -732,7 +737,8 @@ CREATE TABLE pg_catalog.pg_index (
 	indcollation INTEGER,		-- This is an array field (oidvector type)
 	indclass INTEGER,		-- This is an array field (oidvector type)
 	indoption INTEGER,		-- This is an array field (int2vector type)
-	indexprs VARCHAR,	 	-- This is an `expression tree` field (pg_node_tree type)
+	-- This is an `expression tree` field (pg_node_tree type). Octo shows the text of the expression columns instead.
+	indexprs VARCHAR EXTRACT "$$indexprs^%ydboctoIndex(keys(""oid""))",
 	indpred	VARCHAR,	 	-- This is an `expression tree` field (pg_node_tree type)
 	oid INTEGER primary key
 ) GLOBAL "^%ydboctoocto(""tables"",""pg_catalog"",""pg_index"",keys(""oid""))" READONLY;

@@ -162,6 +162,7 @@ pg_catalog.pg_relation_size|1|1043|23|null|null|null
 pg_catalog.pg_get_constraintdef|1|1043|23|null|null|null
 pg_catalog.pg_get_constraintdef|2|1043|23 16|null|null|null
 pg_catalog.pg_get_indexdef|3|1043|23 23 16|null|null|null
+pg_catalog.pg_get_indexdef|1|1043|23|null|null|null
 pg_catalog.pg_get_ruledef|1|1043|23|null|null|null
 pg_catalog.pg_get_ruledef|2|1043|23 16|null|null|null
 pg_catalog.array_to_string|2|1043|1043 1043|null|null|null
@@ -205,6 +206,7 @@ pg_relation_size|1|1043|23|null|null|null
 pg_get_constraintdef|1|1043|23|null|null|null
 pg_get_constraintdef|2|1043|23 16|null|null|null
 pg_get_indexdef|3|1043|23 23 16|null|null|null
+pg_get_indexdef|1|1043|23|null|null|null
 pg_get_ruledef|1|1043|23|null|null|null
 pg_get_ruledef|2|1043|23 16|null|null|null
 array_to_string|2|1043|1043 1043|null|null|null

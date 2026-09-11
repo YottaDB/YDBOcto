@@ -169,6 +169,7 @@ pg_catalog.pg_relation_size|1|1043|23
 pg_catalog.pg_get_constraintdef|1|1043|23
 pg_catalog.pg_get_constraintdef|2|1043|23 16
 pg_catalog.pg_get_indexdef|3|1043|23 23 16
+pg_catalog.pg_get_indexdef|1|1043|23
 pg_catalog.pg_get_ruledef|1|1043|23
 pg_catalog.pg_get_ruledef|2|1043|23 16
 pg_catalog.array_to_string|2|1043|1043 1043
@@ -212,6 +213,7 @@ pg_relation_size|1|1043|23
 pg_get_constraintdef|1|1043|23
 pg_get_constraintdef|2|1043|23 16
 pg_get_indexdef|3|1043|23 23 16
+pg_get_indexdef|1|1043|23
 pg_get_ruledef|1|1043|23
 pg_get_ruledef|2|1043|23 16
 array_to_string|2|1043|1043 1043
@@ -227,7 +229,7 @@ substring|3|1043|1043 23 23
 pg_get_partkeydef|1|1043|23
 pg_stat_get_numscans|1|1043|23
 pg_tablespace_location|1|1043|23
-(222 rows)
+(224 rows)
 OCTO> SELECT proname,pronargs,prorettype,proargtypes FROM pg_proc;
 proname|pronargs|prorettype|proargtypes
 abs|1|1700|1700
@@ -394,6 +396,7 @@ pg_catalog.pg_relation_size|1|1043|23
 pg_catalog.pg_get_constraintdef|1|1043|23
 pg_catalog.pg_get_constraintdef|2|1043|23 16
 pg_catalog.pg_get_indexdef|3|1043|23 23 16
+pg_catalog.pg_get_indexdef|1|1043|23
 pg_catalog.pg_get_ruledef|1|1043|23
 pg_catalog.pg_get_ruledef|2|1043|23 16
 pg_catalog.array_to_string|2|1043|1043 1043
@@ -437,6 +440,7 @@ pg_relation_size|1|1043|23
 pg_get_constraintdef|1|1043|23
 pg_get_constraintdef|2|1043|23 16
 pg_get_indexdef|3|1043|23 23 16
+pg_get_indexdef|1|1043|23
 pg_get_ruledef|1|1043|23
 pg_get_ruledef|2|1043|23 16
 array_to_string|2|1043|1043 1043
@@ -452,5 +456,5 @@ substring|3|1043|1043 23 23
 pg_get_partkeydef|1|1043|23
 pg_stat_get_numscans|1|1043|23
 pg_tablespace_location|1|1043|23
-(222 rows)
+(224 rows)
 OCTO> 

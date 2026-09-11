@@ -23,7 +23,7 @@ pgCurrentSchemas(implicit) QUIT ""	; stub
 pgEncodingToChar(encnum) QUIT "SQL_ASCII"	; Until pg_database is fully implemented (YDBOcto#417)
 pgGenerateSeries(start,stop) QUIT 0	; stub
 pgGetConstraintDef(constraintoid,pretty) QUIT ""	; stub
-pgGetExpr(a,b,c,d,e,f) QUIT ""	; stub
+pgGetExpr(nodetree,b,c,d,e,f) QUIT nodetree	; Octo stores the text itself where PostgreSQL stores a node tree (see indexprs^%ydboctoIndex)
 pgGetPartKeyDef(tableoid) QUIT $ZYSQLNULL	; No partitioned tables
 pgGetRuleDef(ruleoid,pretty) QUIT ""	; stub
 pgGetUserById(a) QUIT "octo"	; The only role
@@ -163,21 +163,27 @@ pgFormatType(typeoid,typemod)
 
 pgGetIndexDef(indexrelid,colno,pretty)	; Implement pg_catalog.pg_get_indexdef()
 	; See https://pgpedia.info/p/pg_get_indexdef.html for more details.
-	; Octo only supports the whole-index form (colno=0, or NULL).
-	; That's all "\d tablename" ever requests.
-	; A per-column call (colno>0, used by e.g. pg_dump) is not implemented.
-	QUIT:'$ZYISSQLNULL(colno)&(colno'=0) $ZYSQLNULL
+	; The whole-index form (colno=0, NULL, or not passed) returns the CREATE INDEX text. "\d tablename" passes 0.
+	; DBeaver's index DDL tab passes the oid alone.
+	; The per-column form (colno>0) returns the display text of that one column: its name, or its expression.
+	; DBeaver's Indexes tab calls it for an expression column, and pgjdbc's getIndexInfo() for every column.
+	; A colno past the last column returns NULL, as in PostgreSQL.
 	; A NULL oid names no index. It cannot be a subscript below (ZYSQLNULLNOTVALID). A LEFT JOIN on "pg_index" passes
 	; one for each row that has no index.
 	QUIT:$ZYISSQLNULL(indexrelid) $ZYSQLNULL
 	; Look up the index's own pg_class row for its name, and its pg_index row for indrelid.
 	; The "USING btree (...)" tail comes from the index record, via defSuffix^%ydboctoIndex.
-	NEW indexclassrow,indexrow,indrelid,tableclassrow,indexname,tablename
+	NEW indexclassrow,indexrow,indrelid,tableclassrow,indexname,tablename,columntext
+	SET:'$DATA(colno) colno=0	; pg_get_indexdef(oid)
 	SET indexclassrow=$GET(^%ydboctoocto("tables","pg_catalog","pg_class",indexrelid))
 	QUIT:indexclassrow="" $ZYSQLNULL
 	SET indexrow=$GET(^%ydboctoocto("tables","pg_catalog","pg_index",indexrelid))
 	QUIT:indexrow="" $ZYSQLNULL
 	SET indexname=$PIECE(indexclassrow,"|",1)
+	; Both forms read the display text from the index record, so they cannot disagree
+	IF '$ZYISSQLNULL(colno)&(colno'=0) DO  QUIT columntext
+	. SET columntext=$GET(^%ydboctoschema(indexname,"columns",colno))
+	. SET:""=columntext columntext=$ZYSQLNULL
 	SET indrelid=$PIECE(indexrow,"|",2)
 	; Look up the target table's pg_class row, for its name, via indrelid.
 	SET tableclassrow=$GET(^%ydboctoocto("tables","pg_catalog","pg_class",indrelid))

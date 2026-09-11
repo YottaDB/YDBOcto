@@ -1,0 +1,66 @@
+# TPC044 : pg_get_indexdef() with a column number or the oid alone, and pg_get_expr(indexprs), as DBeaver calls them
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Index a column, an expression, and a column with an expression that contains the "|" of Octo's stored rows.
+# Call pg_get_indexdef() for column 1 of each. Expect the column name, or the expression in canonical form.
+# Call it for column 2 of the last index, and for a column past the last one. Expect the expression, then NULL.
+# Call it with the oid alone, as DBeaver's index DDL tab does. Expect the CREATE INDEX text.
+# Then read indexprs through pg_get_expr(). Expect NULL for the index with no expression.
+CREATE INDEX names_lastName ON names (lastName);
+CREATE INDEX
+CREATE INDEX names_expr ON names (concat(firstName, '!'));
+CREATE INDEX
+CREATE INDEX names_two ON names (lastName, (firstName || '|'));
+CREATE INDEX
+SELECT pg_get_indexdef(oid, 1, true) FROM pg_catalog.pg_class WHERE relname = 'names_lastname';
+ pg_get_indexdef 
+-----------------
+ lastname
+(1 row)
+
+SELECT pg_get_indexdef(oid, 1, true) FROM pg_catalog.pg_class WHERE relname = 'names_expr';
+    pg_get_indexdef     
+------------------------
+ concat(firstname, '!')
+(1 row)
+
+SELECT pg_get_indexdef(oid, 1, true) FROM pg_catalog.pg_class WHERE relname = 'names_two';
+ pg_get_indexdef 
+-----------------
+ lastname
+(1 row)
+
+SELECT pg_get_indexdef(oid, 2, true) FROM pg_catalog.pg_class WHERE relname = 'names_two';
+  pg_get_indexdef   
+--------------------
+ (firstname || '|')
+(1 row)
+
+SELECT pg_get_indexdef(oid, 3, true) FROM pg_catalog.pg_class WHERE relname = 'names_two';
+ pg_get_indexdef 
+-----------------
+ 
+(1 row)
+
+SELECT pg_catalog.pg_get_indexdef(oid) FROM pg_catalog.pg_class WHERE relname = 'names_two';
+                         pg_catalog.pg_get_indexdef                         
+----------------------------------------------------------------------------
+ CREATE INDEX names_two ON names USING btree (lastname, (firstname || '|'))
+(1 row)
+
+SELECT c.relname, i.indkey, pg_catalog.pg_get_expr(i.indexprs, i.indrelid, true) AS expr
+FROM pg_catalog.pg_class c, pg_catalog.pg_index i
+WHERE i.indexrelid = c.oid AND c.relname LIKE 'names\_%' ORDER BY 1;
+    relname     | indkey |          expr          
+----------------+--------+------------------------
+ names_expr     |      0 | concat(firstname, '!')
+ names_lastname |      3 | 
+ names_two      |    3 0 | (firstname || '|')
+(3 rows)
+

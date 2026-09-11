@@ -336,6 +336,8 @@ OCTO> drop function `pg_catalog.pg_get_constraintdef`(INTEGER, BOOLEAN);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_get_constraintdef" is disallowed as it is a system object
 OCTO> drop function `pg_catalog.pg_get_indexdef`(INTEGER, INTEGER, BOOLEAN);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_get_indexdef" is disallowed as it is a system object
+OCTO> drop function `pg_catalog.pg_get_indexdef`(INTEGER);
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_get_indexdef" is disallowed as it is a system object
 OCTO> drop function `pg_catalog.pg_get_ruledef`(INTEGER);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_catalog.pg_get_ruledef" is disallowed as it is a system object
 OCTO> drop function `pg_catalog.pg_get_ruledef`(INTEGER, BOOLEAN);
@@ -427,6 +429,8 @@ OCTO> drop function pg_get_constraintdef(INTEGER);
 OCTO> drop function pg_get_constraintdef(INTEGER, BOOLEAN);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_get_constraintdef" is disallowed as it is a system object
 OCTO> drop function pg_get_indexdef(INTEGER, INTEGER, BOOLEAN);
+[ERROR]: ERR_INVALID_DROP: Dropping "pg_get_indexdef" is disallowed as it is a system object
+OCTO> drop function pg_get_indexdef(INTEGER);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_get_indexdef" is disallowed as it is a system object
 OCTO> drop function pg_get_ruledef(INTEGER);
 [ERROR]: ERR_INVALID_DROP: Dropping "pg_get_ruledef" is disallowed as it is a system object

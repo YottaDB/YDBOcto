@@ -11,10 +11,10 @@ regclass
 (1 row)
 OCTO> SELECT regclass(oid) FROM pg_catalog.pg_class WHERE relname = 'pg_class';
 regclass
-674
+675
 (1 row)
 OCTO> SELECT oid::pg_catalog.regclass FROM pg_catalog.pg_class WHERE relname = 'pg_class';
 regclass
-674
+675
 (1 row)
 OCTO> 

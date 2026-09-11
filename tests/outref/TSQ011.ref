@@ -168,6 +168,7 @@ pg_catalog.pg_relation_size|varchar
 pg_catalog.pg_get_constraintdef|varchar
 pg_catalog.pg_get_constraintdef|varchar
 pg_catalog.pg_get_indexdef|varchar
+pg_catalog.pg_get_indexdef|varchar
 pg_catalog.pg_get_ruledef|varchar
 pg_catalog.pg_get_ruledef|varchar
 pg_catalog.array_to_string|varchar
@@ -211,6 +212,7 @@ pg_relation_size|varchar
 pg_get_constraintdef|varchar
 pg_get_constraintdef|varchar
 pg_get_indexdef|varchar
+pg_get_indexdef|varchar
 pg_get_ruledef|varchar
 pg_get_ruledef|varchar
 array_to_string|varchar
@@ -226,5 +228,5 @@ substring|varchar
 pg_get_partkeydef|varchar
 pg_stat_get_numscans|varchar
 pg_tablespace_location|varchar
-(222 rows)
+(224 rows)
 OCTO> 

@@ -26,6 +26,7 @@
 ;   ^%ydboctoocto("tableindexdependency",table,name)
 ; These are stored, as SQL reads the pg_catalog rows directly, and a table's indexes must be found without a scan.
 ; pg_get_indexdef()'s "USING btree (...)" text is not stored. defSuffix() builds it from the record on each call.
+; Nor is the "indexprs" column of pg_index, which indexprs() builds the same way.
 ; Each function an expression index uses also gets two entries, written and deleted in that same transaction.
 ; Example, where "ACNPAD" is the function name, "%ydboctoFN..." its hash, and "gsimple_pad" an index on table "gsimple":
 ;   ^%ydboctoocto("functionindexdependency","ACNPAD","%ydboctoFNxK2...","gsimple_pad")="gsimple"
@@ -169,6 +170,21 @@ defSuffix(indexName)	; Return the "USING btree (...)" tail that pg_get_indexdef(
 	FOR num=1:1:^%ydboctoschema(indexName,"columns")  DO
 	. SET suffix=suffix_$SELECT(num=1:"",1:", ")_^%ydboctoschema(indexName,"columns",num)
 	QUIT suffix_")"
+
+indexprs(oid)	; Return the text of the expression columns of an index, for the "indexprs" column of "pg_catalog.pg_index"
+	; PostgreSQL holds a node tree there, which pg_get_expr() turns into text. Octo has no such format, so the column
+	; holds the text itself, and pgGetExpr^%ydboctopgfunctions returns it as is. DBeaver's Indexes tab reads it this way.
+	; A column is an expression when its "indkey" entry is 0. Their texts are joined with ", ", in column order.
+	; An index with no expression column returns NULL, as in PostgreSQL.
+	; Building it on each call means it cannot disagree with the record, and an expression may contain the "|" that
+	; delimits the stored row. It also serves an index made before this column was filled in.
+	NEW indexName,indkey,exprs,num
+	SET indexName=$PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_class",oid)),"|",1)
+	SET indkey=$PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_index",oid)),"|",15)
+	SET exprs=""
+	FOR num=1:1:$LENGTH(indkey," ")  DO:0=$PIECE(indkey," ",num)
+	. SET exprs=exprs_$SELECT(""=exprs:"",1:", ")_$GET(^%ydboctoschema(indexName,"columns",num))
+	QUIT $SELECT(""=exprs:$ZYSQLNULL,1:exprs)
 
 setColumnText(indexName,num,text)	; Set the display text of column "num" of an index record
 	; Called by a plan-format upgrade (refresh_index_display_text() C function), when Octo prints an expression differently.

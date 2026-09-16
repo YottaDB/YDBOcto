@@ -142,7 +142,7 @@ default_region_label|SET|27
 octo_region_label|KILL|40
 octo_region_label|TCOM|62
 octo_region_label|TSET|62
-octo_region_label|SET|6368
+octo_region_label|SET|6386
 (17 rows)
 OCTO> SELECT RECTYPE, TBLTYPE FROM YDBJNLFRECTYPE;
 rectype|tbltype
@@ -1578,7 +1578,9 @@ SET|^%ydboctoocto|^%ydboctoocto("oid")|"1377"
 SET|^%ydboctoocto|^%ydboctoocto("oid")|"1378"
 SET|^%ydboctoocto|^%ydboctoocto("oid")|"1379"
 SET|^%ydboctoocto|^%ydboctoocto("oid")|"1380"
-(1380 rows)
+SET|^%ydboctoocto|^%ydboctoocto("oid")|"1381"
+SET|^%ydboctoocto|^%ydboctoocto("oid")|"1382"
+(1382 rows)
 OCTO> SELECT op FROM YDBJNLFTYPE10;
 op
 PINI

@@ -1,0 +1,15 @@
+
+-- Octo treats the empty string '' the same as NULL (see src/octo_types.h NUL_VALUE), so unlike
+-- real Postgres, upper('')/lower('') return NULL here. Verified against a static reference
+-- instead of crosschecked against Postgres, matching the REPLACE() precedent in TSCP29_empty_string.
+select upper('');
+select lower('');
+OCTO> select upper('');
+upper
+
+(1 row)
+OCTO> select lower('');
+lower
+
+(1 row)
+OCTO> 

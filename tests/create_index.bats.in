@@ -349,6 +349,20 @@ OCTO
   verify_output TCI32 output.txt noinfo nodebug
 }
 
+@test "TCI33 : CREATE INDEX on an expression using upper() builds an AIM cross reference with the upper-cased value" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx ON names (upper(firstName));
+\d names
+OCTO
+  echo "# The AIM cache key for an expression column is the generated transform routine's name, not the real" >> output.txt
+  echo "# column name -- look it up from the catalog first (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'set k=$get(^%ydboctoschema("idx","cachekeys",1)) zwrite ^%ydbAIMOctoCache("names",k,"location")' >> output.txt
+  echo "# Contents of the AIM global: each firstName upper-cased by the expression. Confirms UPPER() as a SQL" >> output.txt
+  echo "# data function doesn't collide with Octo's own identifier-folding (TOLOWER/TOUPPER in src/octo.h)" >> output.txt
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  verify_output TCI33 output.txt noinfo nodebug
+}
+
 @test "TCI21 : DROP TABLE leaves no orphaned pg_class/pg_index for an auto-index" {
   octo <<OCTO 2>&1 | tee output.txt
 SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;

@@ -100,3 +100,13 @@ DAYFROMDATE(date)
 	; here -- just extract the day field and strip any leading zero.
 	quit:$ZYISSQLNULL(date) $ZYSQLNULL
 	quit +$piece(date,"-",3)
+
+LOWER(str)
+	; Implements the SQL LOWER function (returns `str` with all characters converted to lower case)
+	quit:$ZYISSQLNULL(str) $ZYSQLNULL
+	quit $ZCONVERT(str,"L")
+
+UPPER(str)
+	; Implements the SQL UPPER function (returns `str` with all characters converted to upper case)
+	quit:$ZYISSQLNULL(str) $ZYSQLNULL
+	quit $ZCONVERT(str,"U")

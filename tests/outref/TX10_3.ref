@@ -46,7 +46,7 @@ id|firstname|lastname
 ^%ydbAIMOctoCache("names","lastname","autoindex_name")="names_lastname_autoindex"
 ^%ydbAIMOctoCache("names","lastname","completed?")=1
 ^%ydbAIMOctoCache("names","lastname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)"
-^%ydbAIMOctoCache("names","lastname","xref_pgcatalog_oid")=1090
+^%ydbAIMOctoCache("names","lastname","xref_pgcatalog_oid")=1092
 # 3. Discard xrefs using Octo command
  --> DISCARD all xrefs
 # 4. Verify all xrefs are deleted (i.e. no cross references are seen)
@@ -171,11 +171,11 @@ customer_id|first_name|last_name|email|address|city|state|zipcode
 ^%ydbAIMOctoCache("customers","first_name","autoindex_name")="customers_first_name_autoindex"
 ^%ydbAIMOctoCache("customers","first_name","completed?")=1
 ^%ydbAIMOctoCache("customers","first_name","location")="^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(1)"
-^%ydbAIMOctoCache("customers","first_name","xref_pgcatalog_oid")=1105
+^%ydbAIMOctoCache("customers","first_name","xref_pgcatalog_oid")=1107
 ^%ydbAIMOctoCache("customers","last_name","autoindex_name")="customers_last_name_autoindex"
 ^%ydbAIMOctoCache("customers","last_name","completed?")=1
 ^%ydbAIMOctoCache("customers","last_name","location")="^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(2)"
-^%ydbAIMOctoCache("customers","last_name","xref_pgcatalog_oid")=1106
+^%ydbAIMOctoCache("customers","last_name","xref_pgcatalog_oid")=1108
 ^%ydbAIMOctoCache("names","firstname","completed?")=1
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
 ^%ydbAIMOctoCache("names","lastname","completed?")=1
@@ -212,11 +212,11 @@ customer_id|first_name|last_name|email|address|city|state|zipcode
 ^%ydbAIMOctoCache("customers","first_name","autoindex_name")="customers_first_name_autoindex"
 ^%ydbAIMOctoCache("customers","first_name","completed?")=1
 ^%ydbAIMOctoCache("customers","first_name","location")="^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(1)"
-^%ydbAIMOctoCache("customers","first_name","xref_pgcatalog_oid")=1105
+^%ydbAIMOctoCache("customers","first_name","xref_pgcatalog_oid")=1107
 ^%ydbAIMOctoCache("customers","last_name","autoindex_name")="customers_last_name_autoindex"
 ^%ydbAIMOctoCache("customers","last_name","completed?")=1
 ^%ydbAIMOctoCache("customers","last_name","location")="^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(2)"
-^%ydbAIMOctoCache("customers","last_name","xref_pgcatalog_oid")=1106
+^%ydbAIMOctoCache("customers","last_name","xref_pgcatalog_oid")=1108
 # 5. Re-Run SQL query to re-generate xrefs
 id|firstname|lastname
 0|Zero|Cool
@@ -284,11 +284,11 @@ id|firstname|lastname
 ^%ydbAIMOctoCache("customers","first_name","autoindex_name")="customers_first_name_autoindex"
 ^%ydbAIMOctoCache("customers","first_name","completed?")=1
 ^%ydbAIMOctoCache("customers","first_name","location")="^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(1)"
-^%ydbAIMOctoCache("customers","first_name","xref_pgcatalog_oid")=1105
+^%ydbAIMOctoCache("customers","first_name","xref_pgcatalog_oid")=1107
 ^%ydbAIMOctoCache("customers","last_name","autoindex_name")="customers_last_name_autoindex"
 ^%ydbAIMOctoCache("customers","last_name","completed?")=1
 ^%ydbAIMOctoCache("customers","last_name","location")="^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(2)"
-^%ydbAIMOctoCache("customers","last_name","xref_pgcatalog_oid")=1106
+^%ydbAIMOctoCache("customers","last_name","xref_pgcatalog_oid")=1108
 ^%ydbAIMOctoCache("names","firstname","completed?")=1
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
 ^%ydbAIMOctoCache("names","lastname","completed?")=1

@@ -141,11 +141,13 @@ date_to_zut|int4
 timestamp_to_zut|int4
 dayofmonth|int4
 dayofmonth|int4
+lower|varchar
 lpad|varchar
 lpad|varchar
 replace|varchar
 row_number|int4
 set_config|varchar
+upper|varchar
 version|varchar
 pg_catalog.pg_table_is_visible|bool
 pg_catalog.pg_get_userbyid|varchar
@@ -224,5 +226,5 @@ substring|varchar
 pg_get_partkeydef|varchar
 pg_stat_get_numscans|varchar
 pg_tablespace_location|varchar
-(220 rows)
+(222 rows)
 OCTO> 

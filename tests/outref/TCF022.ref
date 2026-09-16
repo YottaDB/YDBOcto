@@ -142,11 +142,13 @@ date_to_zut|1|23|1082
 timestamp_to_zut|1|23|1114
 dayofmonth|1|23|1082
 dayofmonth|1|23|1043
+lower|1|1043|1043
 lpad|2|1043|1043 23
 lpad|3|1043|1043 23 1043
 replace|3|1043|1043 1043 1043
 row_number|0|23|
 set_config|3|1043|1043 1043 16
+upper|1|1043|1043
 version|0|1043|
 pg_catalog.pg_table_is_visible|1|16|23
 pg_catalog.pg_get_userbyid|1|1043|23
@@ -225,7 +227,7 @@ substring|3|1043|1043 23 23
 pg_get_partkeydef|1|1043|23
 pg_stat_get_numscans|1|1043|23
 pg_tablespace_location|1|1043|23
-(220 rows)
+(222 rows)
 OCTO> SELECT proname,pronargs,prorettype,proargtypes FROM pg_proc;
 proname|pronargs|prorettype|proargtypes
 abs|1|1700|1700
@@ -365,11 +367,13 @@ date_to_zut|1|23|1082
 timestamp_to_zut|1|23|1114
 dayofmonth|1|23|1082
 dayofmonth|1|23|1043
+lower|1|1043|1043
 lpad|2|1043|1043 23
 lpad|3|1043|1043 23 1043
 replace|3|1043|1043 1043 1043
 row_number|0|23|
 set_config|3|1043|1043 1043 16
+upper|1|1043|1043
 version|0|1043|
 pg_catalog.pg_table_is_visible|1|16|23
 pg_catalog.pg_get_userbyid|1|1043|23
@@ -448,5 +452,5 @@ substring|3|1043|1043 23 23
 pg_get_partkeydef|1|1043|23
 pg_stat_get_numscans|1|1043|23
 pg_tablespace_location|1|1043|23
-(220 rows)
+(222 rows)
 OCTO> 

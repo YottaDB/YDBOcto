@@ -51,7 +51,7 @@ teardown() {
 		mkdir -p outref
 		cp @PROJECT_SOURCE_DIR@/tests/outref/TYIO01.ref outref/TYIO01.ref
 		sed -i -e 's/octo_region_label|PBLK|17/octo_region_label|PBLK|16/' \
-			-e 's/octo_region_label|SET|6368/octo_region_label|SET|6369/' outref/TYIO01.ref
+			-e 's/octo_region_label|SET|6386/octo_region_label|SET|6387/' outref/TYIO01.ref
 		sed -z -i 's/PBLK\n(21 rows)/(20 rows)/' outref/TYIO01.ref
 	fi
 	verify_output TYIO01 output.txt

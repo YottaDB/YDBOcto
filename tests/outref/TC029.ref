@@ -135,11 +135,13 @@ date_to_zut|1|23|1082|null|null|null
 timestamp_to_zut|1|23|1114|null|null|null
 dayofmonth|1|23|1082|null|null|null
 dayofmonth|1|23|1043|null|null|null
+lower|1|1043|1043|null|null|null
 lpad|2|1043|1043 23|null|null|null
 lpad|3|1043|1043 23 1043|null|null|null
 replace|3|1043|1043 1043 1043|null|null|null
 row_number|0|23|null|null|null|null
 set_config|3|1043|1043 1043 16|null|null|null
+upper|1|1043|1043|null|null|null
 version|0|1043|null|null|null|null
 pg_catalog.pg_table_is_visible|1|16|23|null|null|null
 pg_catalog.pg_get_userbyid|1|1043|23|null|null|null

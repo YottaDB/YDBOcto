@@ -2685,6 +2685,16 @@ LOCALTIMESTAMP
 
   The built-in LOCALTIMESTAMP is a synonym for the NOW function, and returns the current system time in the format :code:`YYYY-MM-DD hh:mm:ss.uuuuuu[-|+]LL`, where `u` is a microsecond field and `[-|+]LL` is the positive or negative UTC offset.
 
++++++
+LOWER
++++++
+
+  .. code-block:: SQL
+
+     LOWER(VARCHAR)
+
+  The built-in LOWER function returns its argument with all characters converted to lower case.
+
 ++++++++++++++++
 LPAD
 ++++++++++++++++
@@ -2843,6 +2853,16 @@ TRUNC/TRUNCATE
   If the precision is zero, this behaves the same as the mathematical :code:`floor` function.
   If the precision is less than zero, all fractional digits will be truncated and the number will be truncated to :code:`10^precision`.
   The precision must be no less than -43.
+
++++++
+UPPER
++++++
+
+  .. code-block:: SQL
+
+     UPPER(VARCHAR)
+
+  The built-in UPPER function returns its argument with all characters converted to upper case.
 
 ++++
 USER

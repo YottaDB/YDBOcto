@@ -36,7 +36,7 @@ id|firstname|lastname
 ^%ydbAIMOctoCache("names","firstname","autoindex_name")="names_firstname_autoindex"
 ^%ydbAIMOctoCache("names","firstname","completed?")=1
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
-^%ydbAIMOctoCache("names","firstname","xref_pgcatalog_oid")=1089
+^%ydbAIMOctoCache("names","firstname","xref_pgcatalog_oid")=1091
  --> ZWRITE ^%ydbAIMD* after UNXREFDATA call. Verify that no output is recorded for this step. 
 # 3. Re-Run SQL query to re-generate xref
 id|firstname|lastname

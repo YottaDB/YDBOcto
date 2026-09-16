@@ -282,6 +282,8 @@ OCTO> drop function dayofmonth(DATE);
 [ERROR]: ERR_INVALID_DROP: Dropping "dayofmonth" is disallowed as it is a system object
 OCTO> drop function dayofmonth(VARCHAR);
 [ERROR]: ERR_INVALID_DROP: Dropping "dayofmonth" is disallowed as it is a system object
+OCTO> drop function lower(VARCHAR);
+[ERROR]: ERR_INVALID_DROP: Dropping "lower" is disallowed as it is a system object
 OCTO> drop function lpad(VARCHAR, INTEGER);
 [ERROR]: ERR_INVALID_DROP: Dropping "lpad" is disallowed as it is a system object
 OCTO> drop function lpad(VARCHAR, INTEGER, VARCHAR);
@@ -292,6 +294,8 @@ OCTO> drop function row_number();
 [ERROR]: ERR_INVALID_DROP: Dropping "row_number" is disallowed as it is a system object
 OCTO> drop function set_config(VARCHAR, VARCHAR, BOOLEAN);
 [ERROR]: ERR_INVALID_DROP: Dropping "set_config" is disallowed as it is a system object
+OCTO> drop function upper(VARCHAR);
+[ERROR]: ERR_INVALID_DROP: Dropping "upper" is disallowed as it is a system object
 OCTO> drop function version();
 [ERROR]: ERR_INVALID_DROP: Dropping "version" is disallowed as it is a system object
 OCTO> drop function `pg_catalog.pg_table_is_visible`(INTEGER);

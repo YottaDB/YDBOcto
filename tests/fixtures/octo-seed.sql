@@ -560,6 +560,7 @@ CREATE FUNCTION dayofmonth(VARCHAR) RETURNS INTEGER AS $$DAY^%ydboctosqlfunction
 									            * avoids having to specify date qualifier
 									            * for the literal.
 									            */
+CREATE FUNCTION lower(VARCHAR) RETURNS VARCHAR AS $$LOWER^%ydboctosqlfunctions;
 CREATE FUNCTION lpad(VARCHAR, INTEGER) RETURNS VARCHAR AS $$^%ydboctofLPAD;
 CREATE FUNCTION lpad(VARCHAR, INTEGER, VARCHAR) RETURNS VARCHAR AS $$^%ydboctofLPAD;
 
@@ -571,6 +572,7 @@ CREATE FUNCTION replace(VARCHAR, VARCHAR, VARCHAR) RETURNS VARCHAR AS $$REPLACE^
 CREATE FUNCTION row_number() RETURNS INTEGER AS $$pgRowNumber^%ydboctopgfunctions;
 /* Set a runtime variable to the specified value*/
 CREATE FUNCTION set_config(VARCHAR, VARCHAR, BOOLEAN) RETURNS VARCHAR AS $$setConfig^%ydboctopgfunctions;
+CREATE FUNCTION upper(VARCHAR) RETURNS VARCHAR AS $$UPPER^%ydboctosqlfunctions;
 CREATE FUNCTION version() RETURNS VARCHAR AS $$VERSION^%ydboctosqlfunctions;
 
 /* Note: Lines that start with "CREATE FUNCTION pg_catalog..." need to have an empty line after the query as this is relied upon

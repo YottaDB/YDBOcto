@@ -99,7 +99,7 @@ OCTO> select '"public"."NAMES"'::regclass;
 [ERROR]: ERR_UNKNOWN_TABLE: Unknown table: "public"."NAMES"
 OCTO> select 'pg_class'::regclass;
 regclass
-672
+674
 (1 row)
 OCTO> select 'pg_catalog."pg_class"'::regclass;
 regclass
@@ -107,7 +107,7 @@ regclass
 (1 row)
 OCTO> select '"PG_CATALOG"."pg_class"'::regclass;
 regclass
-672
+674
 (1 row)
 OCTO> select '"pg_catalog"."pg_class"'::regclass;
 regclass

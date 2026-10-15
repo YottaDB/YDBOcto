@@ -1,6 +1,6 @@
 #################################################################
 #								#
-# Copyright (c) 2024 YottaDB LLC and/or its subsidiaries.	#
+# Copyright (c) 2024-2026 YottaDB LLC and/or its subsidiaries.	#
 # All rights reserved.						#
 #								#
 #	This source code contains the intellectual property	#
@@ -16,7 +16,7 @@ DISCARD XREFS mynames;
 -- Verify DISCARD XREFS table_name fails with ERR_IDENT_LENGTH error if table_name is too long
 DISCARD XREFS abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl;
 
--- Command only works on tables, expect ERR_UNKNOWN_TABLE_OR_VIEW for the DISCARD below
+-- Command only works on tables, expect ERR_WRONG_TYPE for the DISCARD below
 CREATE VIEW v AS SELECT 1;
 DISCARD XREFS v;
 

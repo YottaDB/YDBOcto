@@ -509,9 +509,9 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				assert(DISCARD_XREFS_TABLE == discard_xrefs->type);
 				tablename = discard_xrefs->table_name->v.value->v.string_literal;
 				/* Determine if a node with the given name exists in ^%ydboctoschema.
-				 * If it does check if its a view by looking at the value stored.
-				 * If it is a view the node will be of the following form:
-				 * A view will have ^%ydboctoschema(view_name)=OCTOLIT_VIEWS
+				 * If it does check if its a table by looking at the value stored.
+				 * A table will have ^%ydboctoschema(table_name)=OCTOLIT_TABLE.
+				 * A view or index has OCTOLIT_VIEW or OCTOLIT_INDEX there instead.
 				 */
 				ydb_buffer_t schema_global;
 				YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
@@ -525,15 +525,17 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				node_value.len_alloc = sizeof(node_value_buff) - 1; /* reserve 1 byte for null terminator */
 				status = ydb_get_s(&schema_global, 1, &sub, &node_value);
 
-				boolean_t node_found = TRUE, is_view = FALSE;
+				boolean_t node_found = TRUE, is_table = FALSE;
 				switch (status) {
 				case YDB_OK:
-					// A node of the given name exists in ^%ydboctoschema
-					// Check if the value stored is a view by looking at its value.
+					// A node of the given name exists in ^%ydboctoschema.
+					// Note whether its stored value marks a table; views and indexes are rejected below.
 					assert(node_value.len_alloc > node_value.len_used); /* Ensure space for null terminator */
 					node_value.buf_addr[node_value.len_used] = '\0';    /* Null terminate string */
-					is_view = (0 == strcmp(node_value.buf_addr, OCTOLIT_VIEW)) ? TRUE : FALSE;
-					assert(is_view || (0 == strcmp(node_value.buf_addr, OCTOLIT_TABLE)));
+					is_table = strcmp(node_value.buf_addr, OCTOLIT_TABLE) == 0;
+					// Any value other than table, view or index means the schema is corrupt.
+					assert(is_table || strcmp(node_value.buf_addr, OCTOLIT_VIEW) == 0
+					       || strcmp(node_value.buf_addr, OCTOLIT_INDEX) == 0);
 					break;
 				case YDB_ERR_GVUNDEF:
 					// No nodes of the given name exist
@@ -545,9 +547,15 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 								      &cursor_ydb_buff);
 					break;
 				}
-				if ((!node_found) || is_view) {
-					/* Table does not exist. */
-					ERROR(ERR_UNKNOWN_TABLE, tablename);
+				if (!node_found) {
+					/* No type node: either no such name, or an auto-index, which has none */
+					issue_unknown_relation_error(tablename, NULL, TRUE);
+					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
+								      &cursor_ydb_buff);
+				}
+				if (!is_table) {
+					/* The name is a view or an index instead */
+					ERROR(ERR_WRONG_TYPE, tablename, OCTOLIT_A_TABLE);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}
@@ -627,6 +635,12 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			table_stmt = find_view_or_table(tablename);
 			if (NULL == table_stmt) {
 				/* Table to be dropped does not exist. */
+				if (is_index_name(tablename)) {
+					/* The name is an index. PostgreSQL issues this error even with IF EXISTS. */
+					ERROR(ERR_WRONG_TYPE, tablename, OCTOLIT_A_TABLE);
+					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
+								      &cursor_ydb_buff);
+				}
 				if (FALSE == drop_table->if_exists_specified) {
 					/* The DROP TABLE statement does not specify IF EXISTS. Issue error. */
 					ERROR(ERR_CANNOT_DROP_TABLE, tablename);
@@ -648,7 +662,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				 */
 				if (create_table_STATEMENT != table_stmt->type) {
 					// issue an error and clean up
-					ERROR(ERR_WRONG_TYPE, tablename, OCTOLIT_TABLE);
+					ERROR(ERR_WRONG_TYPE, tablename, OCTOLIT_A_TABLE);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}
@@ -886,13 +900,16 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		}
 		if (create_table_STATEMENT == result_type) {
 			/* CREATE TABLE case. More processing needed. */
-			int	      text_table_defn_length;
-			SqlStatement *sql_table_stmt;
+			int text_table_defn_length;
 
 			if (!ok_to_drop) {
-				/* Check if table already exists */
-				sql_table_stmt = find_view_or_table(tablename);
-				if (NULL != sql_table_stmt) {
+				boolean_t in_use;
+
+				/* Check if a table, view or index of that name already exists */
+				status = check_relation_name_in_use(tablename, &in_use);
+				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
+								 &cursor_ydb_buff);
+				if (in_use) {
 					/* Table already exists. */
 					if (FALSE == table->if_not_exists_specified) {
 						/* The CREATE TABLE statement does not specify IF NOT EXISTS. Issue error. */
@@ -1079,6 +1096,12 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			}
 			if (!node_found) {
 				/* View to be dropped does not exist */
+				if (is_index_name(viewname)) {
+					/* The name is an index. PostgreSQL issues this error even with IF EXISTS. */
+					ERROR(ERR_WRONG_TYPE, viewname, OCTOLIT_A_VIEW);
+					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
+								      &cursor_ydb_buff);
+				}
 				if (FALSE == drop_view->if_exists_specified) {
 					// ERR_CANNOT_DROP_VIEW if no view exists and IF EXISTS not specified
 					ERROR(ERR_CANNOT_DROP_VIEW, viewname);
@@ -1099,7 +1122,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				 * "else if (!config->is_auto_upgrade_octo929)" check above.
 				 */
 				if (!is_view) {
-					ERROR(ERR_WRONG_TYPE, viewname, OCTOLIT_VIEW);
+					ERROR(ERR_WRONG_TYPE, viewname, OCTOLIT_A_VIEW);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}
@@ -1174,12 +1197,15 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			// CREATE VIEW case. More processing needed.
 			assert(create_view_STATEMENT == result_type);
 
-			// Check if view or table of the same name already exists
+			// Check if a view, table or index of the same name already exists
 			UNPACK_SQL_STATEMENT(view, result, create_view);
 			UNPACK_SQL_STATEMENT(value, view->viewName, value);
 			viewname = value->v.reference;
-			SqlStatement *sql_view_or_table_stmt = find_view_or_table(viewname);
-			if (NULL != sql_view_or_table_stmt) {
+			boolean_t in_use;
+
+			status = check_relation_name_in_use(viewname, &in_use);
+			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
+			if (in_use) {
 				// View already exists.
 				ERROR(ERR_CANNOT_CREATE_VIEW, viewname);
 				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
@@ -1277,6 +1303,12 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			UNPACK_SQL_STATEMENT(value, drop_index->indexName, value);
 			indexname = value->v.reference;
 			if (!find_index(indexname, index_defn)) {
+				if (find_view_or_table(indexname) != NULL) {
+					/* The name is a table or view. PostgreSQL issues this error even with IF EXISTS. */
+					ERROR(ERR_WRONG_TYPE, indexname, OCTOLIT_AN_INDEX);
+					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
+								      &cursor_ydb_buff);
+				}
 				if (!drop_index->if_exists_specified) {
 					ERROR(ERR_CANNOT_DROP_INDEX, indexname);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
@@ -1368,7 +1400,11 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			}
 
 			/* Index names share the single flat ^%ydboctoschema(name) namespace with tables/views */
-			if ((NULL != find_view_or_table(indexname)) || find_index(indexname, NULL)) {
+			boolean_t in_use;
+
+			status = check_relation_name_in_use(indexname, &in_use);
+			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
+			if (in_use) {
 				ERROR(ERR_CANNOT_CREATE_INDEX, indexname);
 				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 			}
@@ -1377,11 +1413,11 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			idx_tablename = value->v.reference;
 			table_or_view_stmt = find_view_or_table(idx_tablename);
 			if (table_or_view_stmt == NULL) {
-				ERROR(ERR_UNKNOWN_TABLE, idx_tablename);
+				issue_unknown_relation_error(idx_tablename, NULL, TRUE);
 				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 			}
 			if (create_table_STATEMENT != table_or_view_stmt->type) {
-				ERROR(ERR_WRONG_TYPE, idx_tablename, OCTOLIT_TABLE);
+				ERROR(ERR_WRONG_TYPE, idx_tablename, OCTOLIT_A_TABLE);
 				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 			}
 			UNPACK_SQL_STATEMENT(idx_table, table_or_view_stmt, create_table);

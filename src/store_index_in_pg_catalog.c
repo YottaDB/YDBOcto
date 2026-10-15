@@ -19,23 +19,26 @@
 #include "octo_types.h"
 #include "helpers.h"
 
-#define CLEANUP_AND_RETURN(PG_CLASS, PG_INDEX, OID_BUFFER, INDKEY_STR, DEFSUFFIX_STR) \
-	{                                                                             \
-		YDB_FREE_BUFFER(&PG_CLASS[4]);                                        \
-		free(PG_CLASS);                                                       \
-		free(PG_INDEX);                                                       \
-		free(OID_BUFFER);                                                     \
-		free(INDKEY_STR);                                                     \
-		free(DEFSUFFIX_STR);                                                  \
-		return 1;                                                             \
+#define CLEANUP_AND_RETURN(RET, PG_CLASS, PG_INDEX, OID_BUFFER, INDKEY_STR, DEFSUFFIX_STR) \
+	{                                                                                  \
+		YDB_FREE_BUFFER(&PG_CLASS[4]);                                             \
+		free(PG_CLASS);                                                            \
+		free(PG_INDEX);                                                            \
+		free(OID_BUFFER);                                                          \
+		free(INDKEY_STR);                                                          \
+		free(DEFSUFFIX_STR);                                                       \
+		return RET;                                                                \
 	}
 
-#define CLEANUP_AND_RETURN_IF_NOT_YDB_OK(STATUS, PG_CLASS, PG_INDEX, OID_BUFFER, INDKEY_STR, DEFSUFFIX_STR) \
-	{                                                                                                   \
-		YDB_ERROR_CHECK(STATUS);                                                                    \
-		if (YDB_OK != STATUS) {                                                                     \
-			CLEANUP_AND_RETURN(PG_CLASS, PG_INDEX, OID_BUFFER, INDKEY_STR, DEFSUFFIX_STR);      \
-		}                                                                                           \
+/* YDB_TP_RESTART is returned unreported, so a ydb_tp_s() callback caller can pass it back to ydb_tp_s() */
+#define CLEANUP_AND_RETURN_IF_NOT_YDB_OK(STATUS, PG_CLASS, PG_INDEX, OID_BUFFER, INDKEY_STR, DEFSUFFIX_STR)    \
+	{                                                                                                      \
+		if (STATUS == YDB_TP_RESTART)                                                                  \
+			CLEANUP_AND_RETURN(STATUS, PG_CLASS, PG_INDEX, OID_BUFFER, INDKEY_STR, DEFSUFFIX_STR); \
+		YDB_ERROR_CHECK(STATUS);                                                                       \
+		if (YDB_OK != STATUS) {                                                                        \
+			CLEANUP_AND_RETURN(1, PG_CLASS, PG_INDEX, OID_BUFFER, INDKEY_STR, DEFSUFFIX_STR);      \
+		}                                                                                              \
 	}
 
 #define BUFFER_SIZE 1024
@@ -68,7 +71,8 @@
  * "this is an expression, not a plain column"), not a real attnum.
  *
  * Return 0 on success, nonzero on failure (an error is already logged via ERROR()/YDB_ERROR_CHECK before
- * returning). 'oid_out' (if not NULL) receives the new pg_class/pg_index oid.
+ * returning). Inside a ydb_tp_s() callback it can also return YDB_TP_RESTART, which is not logged.
+ * 'oid_out' (if not NULL) receives the new pg_class/pg_index oid.
  * One oid serves both rows, same as a table/view's own row.
  */
 int store_index_in_pg_catalog(const char *index_name, SqlTable *table, boolean_t is_unique, SqlColumn **columns,
@@ -156,7 +160,7 @@ int store_index_in_pg_catalog(const char *index_name, SqlTable *table, boolean_t
 	new_oid = strtoll(pg_class[4].buf_addr, NULL, 10);
 	if ((new_oid == LLONG_MIN) || (new_oid == LLONG_MAX)) {
 		ERROR(ERR_SYSCALL_WITH_ARG, "strtoll()", errno, strerror(errno), pg_class[4].buf_addr);
-		CLEANUP_AND_RETURN(pg_class, pg_index, oid_buffer, indkey_str, defsuffix_str);
+		CLEANUP_AND_RETURN(1, pg_class, pg_index, oid_buffer, indkey_str, defsuffix_str);
 	}
 
 	/* Write the pg_class row. See "octo-seed.sql" for the declared column order of "pg_catalog.pg_class".
@@ -240,5 +244,5 @@ int store_index_in_pg_catalog(const char *index_name, SqlTable *table, boolean_t
 snprintf_overflow: /* previously only did assert, but that never caught the error in a release build */
 	ERROR(ERR_BUFFER_TOO_SMALL, "store_index_in_pg_catalog(): indkey_str/defsuffix_str");
 	assert(FALSE);
-	CLEANUP_AND_RETURN(pg_class, pg_index, oid_buffer, indkey_str, defsuffix_str);
+	CLEANUP_AND_RETURN(1, pg_class, pg_index, oid_buffer, indkey_str, defsuffix_str);
 }

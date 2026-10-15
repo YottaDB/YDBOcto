@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2020-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2020-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -36,8 +36,9 @@ SqlStatement *table_reference(SqlStatement *column_name, SqlStatement *correlati
 		/* column_name holds the name of the desired table */
 		UNPACK_SQL_STATEMENT(value, column_name, value);
 		table_stmt = find_view_or_table(value->v.reference);
+		char *alt_name = NULL;
+		char  column2[OCTO_MAX_IDENT + 1];
 		if (config->is_auto_upgrade_octo929 && (NULL == table_stmt)) {
-			char  column2[OCTO_MAX_IDENT + 1];
 			char *src, *srcend, *dst, *dstend;
 
 			src = value->v.reference;
@@ -46,13 +47,10 @@ SqlStatement *table_reference(SqlStatement *column_name, SqlStatement *correlati
 			dstend = column2 + sizeof(column2);
 			TOUPPER(dst, dstend, src, srcend);
 			table_stmt = find_view_or_table(column2);
+			alt_name = column2; /* So the index check below tries the same spellings as this lookup */
 		}
 		if (NULL == table_stmt) {
-			if (only_table_possible) {
-				ERROR(ERR_UNKNOWN_TABLE, value->v.reference);
-			} else {
-				ERROR(ERR_UNKNOWN_TABLE_OR_VIEW, value->v.reference);
-			}
+			issue_unknown_relation_error(value->v.reference, alt_name, only_table_possible);
 			yyerror(NULL, NULL, &column_name, NULL, NULL, NULL);
 			return NULL;
 		}

@@ -1,0 +1,31 @@
+CREATE TABLE
+id|column_a|column_b|column_c
+(0 rows)
+id|column_a|column_b|column_c
+(0 rows)
+id|column_a|column_b|column_c
+(0 rows)
+Table "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" stored in Global: ^tci41(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+column_a|VARCHAR|||
+column_b|VARCHAR|||
+column_c|VARCHAR|||
+Indexes:
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci41(id)
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_column_a_autoindex" btree (column_a), Global ^%ydbAIMDJCSdUgoctfY8pDS3tIPuH6(1)
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_column_b_autoindex" btree (column_b), Global ^%ydbAIMDJCSdUgoctfY8pDS3tIPuH6(2)
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_column_c_autoindex" btree (column_c), Global ^%ydbAIMDJCSdUgoctfY8pDS3tIPuH6(3)
+CREATE TABLE
+id
+(0 rows)
+id
+(0 rows)
+Table "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt" stored in Global: ^tci41max(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+ccccccccccccccccccccccccccccccaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|VARCHAR|||
+ccccccccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|VARCHAR|||
+Indexes:
+    "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttt_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci41max(id)
+    "tttttttttttttttttttttttttt_cccccccccccccccccccccccccc_autoindex" btree (ccccccccccccccccccccccccccccccaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa), Global ^%ydbAIMDbZQIzyq0dAOsvI9erHGc34(1)

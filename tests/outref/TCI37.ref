@@ -1,0 +1,19 @@
+CREATE TABLE
+CREATE TABLE
+id|c
+(0 rows)
+id|b_c
+(0 rows)
+Table "a_b" stored in Global: ^tci37ab(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+c|VARCHAR|||
+Indexes:
+    "a_b_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci37ab(id)
+    "a_b_c_autoindex" btree (c), Global ^%ydbAIMDZn0bNOW3o77EoaBl6oHnE0(0)
+Table "a" stored in Global: ^tci37a(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+b_c|VARCHAR|||
+Indexes:
+    "a_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci37a(id)

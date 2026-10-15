@@ -55,11 +55,11 @@ int truncate_tables(SqlStatement *truncate_stmt) {
 		tablename = cur_table->value->v.value->v.reference;
 		table_stmt = find_view_or_table(tablename);
 		if (NULL == table_stmt) {
-			ERROR(ERR_UNKNOWN_TABLE, tablename);
+			issue_unknown_relation_error(tablename, NULL, TRUE);
 			return 1;
 		}
 		if (create_table_STATEMENT != table_stmt->type) {
-			ERROR(ERR_WRONG_TYPE, tablename, OCTOLIT_TABLE);
+			ERROR(ERR_WRONG_TYPE, tablename, OCTOLIT_A_TABLE);
 			return 1;
 		}
 		assert(NULL != table_stmt->v.create_table);

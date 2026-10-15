@@ -1,0 +1,16 @@
+id|firstname|lastname
+(0 rows)
+[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a TABLE
+[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a TABLE or VIEW
+LINE 3:1: SELECT * FROM names_lastname_autoindex;
+                        ^^^^^^^^^^^^^^^^^^^^^^^^
+[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a TABLE
+LINE 4:1: INSERT INTO names_lastname_autoindex VALUES (9, 'a', 'b');
+                      ^^^^^^^^^^^^^^^^^^^^^^^^
+[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a TABLE
+[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a TABLE
+[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a VIEW
+[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a TABLE
+[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a TABLE or VIEW
+# The auto-index must survive all of the above (unquoted identifiers fold to lowercase)
+^%ydbAIMOctoCache("names","lastname","autoindex_name")="names_lastname_autoindex"

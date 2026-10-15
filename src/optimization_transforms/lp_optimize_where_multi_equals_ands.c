@@ -360,18 +360,32 @@ boolean_t aim_xref_already_built(const char *table_name, const char *column_name
 	return ((value_buff.len_used == 1) && (value_buff_str[0] == '1'));
 }
 
-/* Returns TRUE if "^%ydbAIMOctoCache(table_name,column_name,SUBSCRIPT)" exists (has a value and/or a subtree). */
-static boolean_t aim_cache_sub_exists(const char *table_name, const char *column_name, const char *aim_sub) {
+/* Sets "*exists" to TRUE if "^%ydbAIMOctoCache(table_name,column_name,SUBSCRIPT)" exists (has a value and/or a
+ * subtree). Returns the ydb_data_s() status. YDB_TP_RESTART is returned unreported, for a ydb_tp_s() callback.
+ */
+static int check_aim_cache_sub_exists(const char *table_name, const char *column_name, const char *aim_sub, boolean_t *exists) {
 	ydb_buffer_t aim_cache_global, subs[3];
 	unsigned int data_ret;
 
+	*exists = FALSE;
 	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
 	YDB_STRING_TO_BUFFER((char *)table_name, &subs[0]);
 	YDB_STRING_TO_BUFFER((char *)column_name, &subs[1]);
 	YDB_STRING_TO_BUFFER((char *)aim_sub, &subs[2]);
 	int status = ydb_data_s(&aim_cache_global, 3, &subs[0], &data_ret);
+	if (status == YDB_TP_RESTART)
+		return status;
 	YDB_ERROR_CHECK(status);
-	return (status == YDB_OK && data_ret != 0);
+	*exists = status == YDB_OK && data_ret != 0;
+	return status;
+}
+
+/* Returns TRUE if "^%ydbAIMOctoCache(table_name,column_name,SUBSCRIPT)" exists (has a value and/or a subtree). */
+static boolean_t aim_cache_sub_exists(const char *table_name, const char *column_name, const char *aim_sub) {
+	boolean_t exists;
+
+	check_aim_cache_sub_exists(table_name, column_name, aim_sub, &exists);
+	return exists;
 }
 
 /* Returns whether "column"'s physical storage global is one of Octo's own catalog/seed tables.
@@ -389,6 +403,104 @@ static boolean_t lp_table_is_octo_catalog_table(SqlTable *table, SqlColumn *colu
 	return (strncmp(global_name, config->global_names.octo, octo_global_len) == 0);
 }
 
+/* Builds the auto-index name for "table_name" and "column_name" in "synth_name" (OCTO_MAX_IDENT + 1 bytes).
+ * The form is "<table>_<column>_autoindex". Like PostgreSQL's "makeObjectName()", it keeps the label whole.
+ * If the name is too long, it trims the longer of the two names, one byte at a time.
+ * So each column of a long table still gets a distinct name that shows the column.
+ */
+static void build_autoindex_name(char *synth_name, const char *table_name, const char *column_name) {
+	int avail, table_len, column_len;
+
+	avail = OCTO_MAX_IDENT - (int)strlen("__autoindex"); /* Room left after the two "_" separators and the label */
+	table_len = strlen(table_name);
+	column_len = strlen(column_name);
+	while (table_len + column_len > avail)
+		if (table_len > column_len)
+			table_len--;
+		else
+			column_len--;
+	/* Back up to the start of a UTF-8 character, so a trim never splits one */
+	while (table_len > 0 && (table_name[table_len] & 0xC0) == 0x80)
+		table_len--;
+	while (column_len > 0 && (column_name[column_len] & 0xC0) == 0x80)
+		column_len--;
+	snprintf(synth_name, OCTO_MAX_IDENT + 1, "%.*s_%.*s_autoindex", table_len, table_name, column_len, column_name);
+}
+
+/* State for "synthesize_autoindex_tp()". It is only read there, so a transaction restart can rerun it safely. */
+typedef struct {
+	SqlTable  *table;
+	SqlColumn *column;
+	char	  *table_name, *column_name;
+	char	   synth_name[OCTO_MAX_IDENT + 1];
+} AutoindexTpParms;
+
+/* Maps a status inside "synthesize_autoindex_tp()" to the value it returns to ydb_tp_s().
+ * YDB_OK commits, and YDB_TP_RESTART reruns the transaction. Any other status is an error already reported.
+ */
+static int autoindex_tp_return(int status) {
+	if (status == YDB_OK || status == YDB_TP_RESTART)
+		return status;
+	return YDB_TP_ROLLBACK;
+}
+
+/* The ydb_tp_s() callback of "lp_synthesize_autoindex_catalog_entry()".
+ * YottaDB may run it several times, so it checks everything again each time.
+ * Every YottaDB call here passes YDB_TP_RESTART back unreported, so YottaDB can rerun it.
+ */
+static int synthesize_autoindex_tp(void *parm) {
+	AutoindexTpParms *p = parm;
+	boolean_t	  taken;
+	int		  status;
+
+	/* The oid node means another process already gave this column its entry.
+	 * An older Octo could leave a saved name with no oid and no catalog entry. Storing an entry here replaces that name.
+	 */
+	status = check_aim_cache_sub_exists(p->table_name, p->column_name, OCTOLIT_AIM_SUB_XREF_PGCATALOG_OID, &taken);
+	if (status != YDB_OK || taken)
+		return autoindex_tp_return(status);
+	/* If the name is taken, the xref still works, but \d and pg_catalog will not list it */
+	status = check_relation_name_in_use(p->synth_name, &taken);
+	if (status != YDB_TP_RESTART)
+		YDB_ERROR_CHECK(status);
+	if (status != YDB_OK || taken)
+		return autoindex_tp_return(status);
+
+	long long new_oid;
+	char	 *column_display_text = p->column_name;
+	boolean_t is_expression = FALSE;
+
+	status = store_index_in_pg_catalog(p->synth_name, p->table, FALSE /* is_unique */, &p->column, &column_display_text,
+					   &is_expression, 1, &new_oid);
+	if (status != 0)
+		return autoindex_tp_return(status);
+
+	ydb_buffer_t aim_cache_global, subs[3], value_buff;
+	char	     oid_str[INT64_TO_STRING_MAX];
+	int	     oid_len;
+
+	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
+	YDB_STRING_TO_BUFFER(p->table_name, &subs[0]);
+	YDB_STRING_TO_BUFFER(p->column_name, &subs[1]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_AUTOINDEX_NAME, &subs[2]);
+	YDB_STRING_TO_BUFFER(p->synth_name, &value_buff);
+	status = ydb_set_s(&aim_cache_global, 3, &subs[0], &value_buff);
+	if (status != YDB_TP_RESTART)
+		YDB_ERROR_CHECK(status);
+	if (status != YDB_OK)
+		return autoindex_tp_return(status);
+
+	oid_len = snprintf(oid_str, sizeof(oid_str), "%lld", new_oid);
+	assert((int)sizeof(oid_str) > oid_len);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_XREF_PGCATALOG_OID, &subs[2]);
+	value_buff.buf_addr = oid_str;
+	value_buff.len_alloc = value_buff.len_used = oid_len;
+	status = ydb_set_s(&aim_cache_global, 3, &subs[0], &value_buff);
+	if (status != YDB_TP_RESTART)
+		YDB_ERROR_CHECK(status);
+	return autoindex_tp_return(status);
+}
+
 /* Give an AIM xref a synthesized, collision-checked display name and pg_catalog entry.
  * The same name is used for both octo and rocto. The name is stored in:
  *   - "^%ydbAIMOctoCache(table,column,"autoindex_name")" -- native Octo's own "\d tablename" display name for this
@@ -399,80 +511,32 @@ static boolean_t lp_table_is_octo_catalog_table(SqlTable *table, SqlColumn *colu
  * Does nothing if its "already done" node exists (cheap).
  */
 static void lp_synthesize_autoindex_catalog_entry(SqlTable *table, SqlColumn *column) {
-	SqlValue *table_name_val, *column_name_val;
-	char	 *table_name, *column_name;
+	SqlValue	*table_name_val, *column_name_val;
+	AutoindexTpParms parms;
+	int		 status;
 
 	UNPACK_SQL_STATEMENT(table_name_val, table->tableName, value);
 	UNPACK_SQL_STATEMENT(column_name_val, column->columnName, value);
-	table_name = table_name_val->v.reference;
-	column_name = column_name_val->v.reference;
-	if (aim_cache_sub_exists(table_name, column_name, OCTOLIT_INDEX_COUNT))
+	parms.table = table;
+	parms.column = column;
+	parms.table_name = table_name_val->v.reference;
+	parms.column_name = column_name_val->v.reference;
+	if (aim_cache_sub_exists(parms.table_name, parms.column_name, OCTOLIT_INDEX_COUNT))
 		/* Already owned by a CREATE INDEX object so already has a real name and catalog entry */
 		return;
-
-	boolean_t need_autoindex_name, need_pgcatalog_oid;
-	need_autoindex_name = !aim_cache_sub_exists(table_name, column_name, OCTOLIT_AIM_SUB_AUTOINDEX_NAME);
-	need_pgcatalog_oid = !aim_cache_sub_exists(table_name, column_name, OCTOLIT_AIM_SUB_XREF_PGCATALOG_OID);
-	if (!need_autoindex_name && !need_pgcatalog_oid)
+	/* The usual case: this column already has its entry. Skip the transaction, which checks again anyway. */
+	if (aim_cache_sub_exists(parms.table_name, parms.column_name, OCTOLIT_AIM_SUB_XREF_PGCATALOG_OID))
 		return;
 
-	char	     synth_name[OCTO_MAX_IDENT + 1];
-	ydb_buffer_t aim_cache_global, subs[3], name_buff;
-
-	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
-	YDB_STRING_TO_BUFFER(table_name, &subs[0]);
-	YDB_STRING_TO_BUFFER(column_name, &subs[1]);
-	if (need_autoindex_name) {
-		/* Synthesize a fresh name: "<table>_<column>_autoindex", appending 1..n to avoid collisions. */
-		int suffix = 0;
-		for (;;) {
-			int n;
-			if (suffix == 0)
-				n = snprintf(synth_name, sizeof(synth_name), "%s_%s_autoindex", table_name, column_name);
-			else
-				n = snprintf(synth_name, sizeof(synth_name), "%s_%s_autoindex%d", table_name, column_name, suffix);
-			UNUSED(n);
-			if ((find_view_or_table(synth_name) == NULL) && !find_index(synth_name, NULL))
-				break;
-			suffix++;
-		}
-		YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_AUTOINDEX_NAME, &subs[2]);
-		YDB_STRING_TO_BUFFER(synth_name, &name_buff);
-		int status = ydb_set_s(&aim_cache_global, 3, &subs[0], &name_buff);
+	build_autoindex_name(parms.synth_name, parms.table_name, parms.column_name);
+	/* Several SELECTs can plan at once, since they hold only the shared DDL lock. So two processes could both find
+	 * this column unnamed, or two columns could both find their shared name free. A transaction makes the checks and
+	 * stores atomic. The process that commits second restarts, sees the first one's nodes, and stores nothing.
+	 * A crash part way through leaves nothing behind either.
+	 */
+	status = ydb_tp_s(synthesize_autoindex_tp, &parms, NULL, 0, NULL);
+	if (status != YDB_TP_ROLLBACK)
 		YDB_ERROR_CHECK(status);
-	} else {
-		/* Column already has a synthesized name -- read it back and use the same name. */
-		ydb_buffer_t read_buff;
-
-		YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_AUTOINDEX_NAME, &subs[2]);
-		OCTO_SET_NULL_TERMINATED_BUFFER(read_buff, synth_name);
-		int status = ydb_get_s(&aim_cache_global, 3, &subs[0], &read_buff);
-		YDB_ERROR_CHECK(status);
-		if (status != YDB_OK)
-			return;
-		synth_name[read_buff.len_used] = '\0';
-	}
-
-	if (need_pgcatalog_oid) {
-		long long new_oid;
-
-		char	 *column_display_text = column_name;
-		boolean_t is_expression = FALSE;
-		int status = store_index_in_pg_catalog(synth_name, table, FALSE /* is_unique */, &column, &column_display_text,
-						       &is_expression, 1, &new_oid);
-		if (status != 0)
-			return;
-
-		char oid_str[INT64_TO_STRING_MAX];
-		int  oid_len = snprintf(oid_str, sizeof(oid_str), "%lld", new_oid);
-		assert((int)sizeof(oid_str) > oid_len);
-		YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_XREF_PGCATALOG_OID, &subs[2]);
-		ydb_buffer_t oid_buff;
-		oid_buff.buf_addr = oid_str;
-		oid_buff.len_alloc = oid_buff.len_used = oid_len;
-		status = ydb_set_s(&aim_cache_global, 3, &subs[0], &oid_buff);
-		YDB_ERROR_CHECK(status);
-	}
 }
 
 void lp_optimize_where_multi_equals_ands(LogicalPlan *plan, LogicalPlan *where, SqlTableAlias *right_table_alias,

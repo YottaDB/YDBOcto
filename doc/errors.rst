@@ -1864,9 +1864,9 @@ ERR_VIEW_OPERATION_NOT_SUPPORTED
 ERR_WRONG_TYPE
 ++++++++++++++
 
-  Text: "xxx" is not a xxx
+  Text: "xxx" is not xxx
 
-  Description/Action: This error indicates that the query is executed on a wrong type of object. Second argument specifies the type of object required for the executed query. PSQL Error Code: 42809
+  Description/Action: This error indicates that the query names an existing object of the wrong type. For example, it names an index where a table is required. The second argument gives the type of object required. PSQL Error Code: 42809
 
 +++++++++++++++++++++++
 ERR_YOTTADB

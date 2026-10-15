@@ -208,6 +208,7 @@ add_library(libocto OBJECT
   build_index_via_aim.c
   build_index_column_expression_routine.c
   check_column_lists_for_type_match.c
+  check_relation_name_in_use.c
   cleanup_tables.c
   compare_column_count_and_column_type_of_tables.c
   compress_statement.c
@@ -282,9 +283,11 @@ add_library(libocto OBJECT
   history.c
   hash_canonical_query.c
   is_auto_upgrade_valid.c
+  is_index_name.c
   is_keycol_type_string.c
   is_query_canceled.c
   is_stmt_table_asterisk.c
+  issue_unknown_relation_error.c
   load_pg_defaults.c
   m_escape_string2.c
   m_templates/resize_tmpl_buffer.c

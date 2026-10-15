@@ -171,6 +171,57 @@ OCTO
   verify_output TCI13 output.txt noinfo nodebug
 }
 
+@test "TCI34 : DISCARD XREFS on an index name fails, and leaves the index intact" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+DISCARD XREFS names_firstName;
+OCTO
+  echo "# The index schema and AIM cache entries must both survive (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname")' >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname",*)' >> output.txt
+  verify_output TCI34 output.txt noinfo nodebug
+}
+
+@test "TCI35 : CREATE TABLE/VIEW whose name collides with an existing index fails, and leaves the index intact" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+CREATE TABLE names_firstName (id INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS names_firstName (id INTEGER PRIMARY KEY);
+CREATE VIEW names_firstName AS SELECT 1;
+OCTO
+  echo "# The index's schema node must still say INDEX (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname")' >> output.txt
+  echo "# DROP INDEX must still find the index" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX names_firstName;
+OCTO
+  verify_output TCI35 output.txt noinfo nodebug
+}
+
+@test "TCI38 : an index name where a table or view is required issues ERR_WRONG_TYPE" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx ON names (firstName);
+CREATE INDEX idx2 ON idx (firstName);
+SELECT * FROM idx;
+SELECT * FROM names, idx;
+INSERT INTO idx VALUES (9, 'a', 'b');
+UPDATE idx SET firstName = 'x';
+DELETE FROM idx;
+TRUNCATE idx;
+DROP TABLE idx;
+DROP TABLE IF EXISTS idx;
+DROP VIEW idx;
+DROP VIEW IF EXISTS idx;
+DISCARD XREFS idx;
+\d idx;
+SELECT * FROM public.idx;
+DROP TABLE public.idx;
+OCTO
+  echo "# The index must survive all of the above (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydboctoschema("idx")' >> output.txt
+  verify_output TCI38 output.txt noinfo nodebug
+}
+
 @test "TCI14 : CREATE INDEX discards a previously-cached M plan to make it replan with the new xref" {
   # autoindex=false so the plan cached below is guaranteed to have no index and not use an index.
   # Check that CREATE INDEX discards the plan so that it gets recreated to use the new index.
@@ -233,13 +284,60 @@ OCTO
   verify_output TCI18 output.txt noinfo nodebug
 }
 
-@test "TCI19 : auto-xref name-collision creates non-colliding synthesized name" {
+@test "TCI19 : an auto-xref whose synthesized name is already a table's gets no name, so \d does not list it" {
   octo <<OCTO 2>&1 | tee output.txt
 CREATE TABLE names_lastname_autoindex (id INTEGER PRIMARY KEY);
 SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
 \d names
 OCTO
   verify_output TCI19 output.txt noinfo nodebug
+}
+
+@test "TCI36 : CREATE TABLE/VIEW/INDEX whose name collides with an auto-index fails, until DISCARD XREFS" {
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+CREATE TABLE names_lastname_autoindex (id INTEGER PRIMARY KEY);
+CREATE VIEW names_lastname_autoindex AS SELECT 1;
+CREATE INDEX names_lastname_autoindex ON names (firstName);
+\d names;
+OCTO
+  echo "# DISCARD XREFS removes the auto-index, which frees its name" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DISCARD XREFS;
+CREATE TABLE names_lastname_autoindex (id INTEGER PRIMARY KEY);
+DROP TABLE names_lastname_autoindex;
+OCTO
+  verify_output TCI36 output.txt noinfo nodebug
+}
+
+@test "TCI37 : of two auto-indexes whose synthesized names collide, only the first gets the name" {
+  # The second auto-index still works, but \d does not list it, since its name is taken
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE TABLE a_b (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^tci37ab";
+CREATE TABLE a (id INTEGER PRIMARY KEY, b_c VARCHAR) GLOBAL "^tci37a";
+SELECT * FROM a_b WHERE c = 'x';
+SELECT * FROM a WHERE b_c = 'x';
+\d a_b;
+\d a;
+OCTO
+  verify_output TCI37 output.txt noinfo nodebug
+}
+
+@test "TCI39 : an auto-index name where a table or view is required issues ERR_WRONG_TYPE" {
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+CREATE INDEX idx2 ON names_lastname_autoindex (firstName);
+SELECT * FROM names_lastname_autoindex;
+INSERT INTO names_lastname_autoindex VALUES (9, 'a', 'b');
+TRUNCATE names_lastname_autoindex;
+DROP TABLE IF EXISTS names_lastname_autoindex;
+DROP VIEW IF EXISTS names_lastname_autoindex;
+DISCARD XREFS names_lastname_autoindex;
+\d names_lastname_autoindex;
+OCTO
+  echo "# The auto-index must survive all of the above (unquoted identifiers fold to lowercase)" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","lastname","autoindex_name")' >> output.txt
+  verify_output TCI39 output.txt noinfo nodebug
 }
 
 @test "TCI20 : DROP INDEX removes the corresponding line from a subsequent \d tablename" {
@@ -339,6 +437,44 @@ OCTO
   echo "# The AIM cache entry (keyed by the transform routine name) is gone -- release_index() discarded it" >> output.txt
   yottadb -run %XCMD 'write $order(^%ydbAIMOctoCache("names",""))_"",!' >> output.txt
   verify_output TCI31 output.txt noinfo nodebug
+}
+
+@test "TCI40 : DROP INDEX on a table or view name issues ERR_WRONG_TYPE" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE VIEW v1 AS SELECT * FROM names;
+DROP INDEX names;
+DROP INDEX IF EXISTS names;
+DROP INDEX v1;
+DROP INDEX IF EXISTS v1;
+DROP INDEX nosuchindex;
+SELECT COUNT(*) FROM v1;
+OCTO
+  verify_output TCI40 output.txt noinfo nodebug
+}
+
+@test "TCI41 : auto-index names longer than the identifier limit trim the table and column names, not the label" {
+  # A 55-character table name used to cut "<table>_column_a_autoindex" and "<table>_column_b_autoindex" to the
+  # same 63 characters, and naming the second one looped forever.
+  # Now the longer of the table and column names is trimmed instead, so each column keeps a distinct name.
+  long_table=$(printf 'x%.0s' $(seq 1 55))
+  # A 63-character table with two 63-character columns that share their first 30 characters.
+  # Both trim to the same 26-character column prefix, so the second one gets no name and \d does not list it.
+  max_table=$(printf 't%.0s' $(seq 1 63))
+  shared=$(printf 'c%.0s' $(seq 1 30))
+  max_col_a=${shared}$(printf 'a%.0s' $(seq 1 33))
+  max_col_b=${shared}$(printf 'b%.0s' $(seq 1 33))
+  timeout 120 octo <<OCTO 2>&1 | tee output.txt
+CREATE TABLE $long_table (id INTEGER PRIMARY KEY, column_a VARCHAR, column_b VARCHAR, column_c VARCHAR) GLOBAL "^tci41";
+SELECT * FROM $long_table WHERE column_a = 'x';
+SELECT * FROM $long_table WHERE column_b = 'x';
+SELECT * FROM $long_table WHERE column_c = 'x';
+\d $long_table;
+CREATE TABLE $max_table (id INTEGER PRIMARY KEY, $max_col_a VARCHAR, $max_col_b VARCHAR) GLOBAL "^tci41max";
+SELECT id FROM $max_table WHERE $max_col_a = 'x';
+SELECT id FROM $max_table WHERE $max_col_b = 'x';
+\d $max_table;
+OCTO
+  verify_output TCI41 output.txt noinfo nodebug
 }
 
 @test "TCI32 : CREATE INDEX on an expression whose source text exceeds the display-text limit fails" {

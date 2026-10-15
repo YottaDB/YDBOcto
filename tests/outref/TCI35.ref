@@ -1,0 +1,8 @@
+CREATE INDEX
+[ERROR]: ERR_CANNOT_CREATE_TABLE: Table or View "names_firstname" already exists
+CREATE TABLE
+[ERROR]: ERR_CANNOT_CREATE_VIEW: View or Table "names_firstname" already exists
+# The index's schema node must still say INDEX (unquoted identifiers fold to lowercase)
+^%ydboctoschema("names_firstname")="INDEX"
+# DROP INDEX must still find the index
+DROP INDEX

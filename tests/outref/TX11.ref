@@ -5,7 +5,7 @@ DISCARD XREFS mynames;
 -- Verify DISCARD XREFS table_name fails with ERR_IDENT_LENGTH error if table_name is too long
 DISCARD XREFS abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl;
 
--- Command only works on tables, expect ERR_UNKNOWN_TABLE_OR_VIEW for the DISCARD below
+-- Command only works on tables, expect ERR_WRONG_TYPE for the DISCARD below
 CREATE VIEW v AS SELECT 1;
 DISCARD XREFS v;
 
@@ -20,7 +20,7 @@ OCTO> DISCARD XREFS abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefgh
 OCTO> CREATE VIEW v AS SELECT 1;
 CREATE VIEW
 OCTO> DISCARD XREFS v;
-[ERROR]: ERR_UNKNOWN_TABLE: Unknown table: v
+[ERROR]: ERR_WRONG_TYPE: "v" is not a TABLE
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected UNKNOWN, expecting SEMICOLON or ENDOFFILE
 LINE 8:1: DISCARD XREFS unknown;
                         ^^^^^^^

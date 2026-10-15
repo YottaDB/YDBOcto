@@ -218,6 +218,10 @@
 
 #define OCTOLIT_0			    "0"
 #define OCTOLIT_ALL			    "all"
+#define OCTOLIT_AN_INDEX		    "an INDEX"	      /* ERR_WRONG_TYPE 2nd parameter */
+#define OCTOLIT_A_TABLE			    "a TABLE"	      /* ERR_WRONG_TYPE 2nd parameter */
+#define OCTOLIT_A_TABLE_OR_VIEW		    "a TABLE or VIEW" /* ERR_WRONG_TYPE 2nd parameter */
+#define OCTOLIT_A_VIEW			    "a VIEW"	      /* ERR_WRONG_TYPE 2nd parameter */
 #define OCTOLIT_BINARY			    "binary"
 #define OCTOLIT_BINFMT			    "binfmt"
 #define OCTOLIT_BOUND			    "bound"
@@ -1741,6 +1745,9 @@ char *get_parameter_from_pg_settings(char **variable, ydb_buffer_t *out);
 // Creates a new cursor by assigning a new cursorId
 int64_t	  create_cursor(ydb_buffer_t *schema_global, ydb_buffer_t *cursor_buffer);
 boolean_t is_query_canceled(callback_fnptr_t callback);
+int	  check_relation_name_in_use(const char *name, boolean_t *in_use);
+boolean_t is_index_name(const char *name);
+void	  issue_unknown_relation_error(const char *name, const char *alt_name, boolean_t only_table);
 
 /* Loads default runtime parameter settings into `pg_catalog.pg_settings`.
  * Needed for SET/SHOW commands to work properly.

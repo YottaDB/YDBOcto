@@ -1480,6 +1480,21 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}
+				/* Prevent CREATE INDEX on primary key columns and EXTRACT columns.
+				 * A primary-key column is a subscript of the table's global, not a piece of its node, so AIM
+				 * has no piece to cross reference. An EXTRACT column is computed from arbitrary M code, so AIM
+				 * cannot maintain it.
+				 */
+				if (get_keyword(columns[num_columns], OPTIONAL_KEY_NUM) != NULL) {
+					ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on a primary key column");
+					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
+								      &cursor_ydb_buff);
+				}
+				if (get_keyword(columns[num_columns], OPTIONAL_EXTRACT) != NULL) {
+					ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on a computed (EXTRACT) column");
+					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
+								      &cursor_ydb_buff);
+				}
 				if (cur_is_expression) {
 					/* Check expression length */
 					char *routine_name;

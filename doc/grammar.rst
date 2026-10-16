@@ -1711,6 +1711,8 @@ CREATE INDEX
   - Tables backed by a YDB local variable rather than a global variable (for example the :code:`pg_catalog` system
     tables such as :code:`pg_settings`) are not supported, since these use a structurally different cross-reference
     mechanism that :code:`CREATE INDEX`'s AIM-based build cannot target; this raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
+  - Primary key columns are not supported and raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
+  - Columns computed by :code:`EXTRACT` are not supported and raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`. An expression index may be an alternative.
   - Expression length (in :code:`\d tablename` and in :code:`pg_get_indexdef()`) is limited to 511 characters; exceeding it raises :code:`ERR_INDEX_EXPRESSION_TOO_LONG`.
 
 .. _create-index-error:

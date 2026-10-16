@@ -127,6 +127,32 @@ OCTO
   verify_output TCI10 output.txt noinfo nodebug
 }
 
+@test "TCI42 : CREATE INDEX on a primary key or EXTRACT column is not supported" {
+  load_fixture composite.sql
+  echo "# A single primary key column, plain and inside an expression" > output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX idx1 ON names (id);
+CREATE INDEX idx2 ON names ((id + 1));
+OCTO
+  echo "# A non-leading column of a composite primary key, plain and inside an expression" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX idx3 ON composite (id1);
+CREATE INDEX idx4 ON composite ((id1 + 1));
+OCTO
+  echo "# A computed (EXTRACT) column, plain and inside an expression" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE TABLE extractnames (id INTEGER PRIMARY KEY, firstName VARCHAR(30), lastName VARCHAR(30),
+  fullname VARCHAR EXTRACT CONCAT(firstName, ' ', lastName)) GLOBAL "^names" READONLY;
+CREATE INDEX idx5 ON extractnames (fullname);
+CREATE INDEX idx6 ON extractnames (upper(fullname));
+OCTO
+  echo "# A rejected column listed after a valid one rejects the whole statement" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX idx7 ON names (firstName, id);
+OCTO
+  verify_output TCI42 output.txt noinfo nodebug
+}
+
 @test "TCI11 : CREATE INDEX on a column with an existing auto-created cross reference adopts it instead of rebuilding" {
   octo <<OCTO 2>&1 | tee output.txt
 SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;

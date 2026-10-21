@@ -323,7 +323,7 @@ int build_index_column_expression_routine(SqlTable *table, SqlColumn *column, Sq
 	 * holds a permanent, standing reference to this file ("$$XFORM^<this routine>") for as long as the cross
 	 * reference exists, so deleting it out from under a live trigger would break every future
 	 * INSERT/UPDATE/DELETE against the table with a ZLINKFILE error. "tablexrefplans" is swept only by DROP
-	 * TABLE/DISCARD ALL/DISCARD TABLE (see "discardTableXREFPlans()" in "src/aux/_ydboctoDiscard.m"), which is
+	 * TABLE/DISCARD ALL (see "discardTableXREFPlans()" in "src/aux/_ydboctoDiscard.m"), which is
 	 * exactly when this file should go away.
 	 */
 	{

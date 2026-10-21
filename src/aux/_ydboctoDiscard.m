@@ -175,7 +175,7 @@ discardTableXREFPlans(tableName)	;
 	; reference) and their metadata associated with "tableName" -- the routine files themselves, as opposed
 	; to the AIM data/triggers they built (see discardXREFTable() for those).
 	;
-	; Used ONLY by DROP TABLE/DISCARD ALL/DISCARD TABLE (via discardTable()) -- unlike discardTablePlans()
+	; Used ONLY by DROP TABLE/DISCARD ALL (via discardTable()) -- unlike discardTablePlans()
 	; above, CREATE INDEX/DROP INDEX must NOT sweep this list: these routines are not invalidated by a
 	; column gaining or losing an index the way a cached SELECT plan is, so deleting them there would only
 	; force needless regeneration the next time the same column's cross reference is (re)built.
@@ -191,7 +191,7 @@ discardTable(tableName,tableGVNAME)	;
 	; Also KILLs the M global name associated with a table in case "tableGVNAME" parameter is set to a non-empty string.
 	; ----------------------------------------------------------------------------
 	; The second parameter "tableGVNAME ", if defined, indicates this is a call from DROP TABLE. Whereas if it is a
-	; call from DISCARD TABLE or DISCARD ALL, the second parameter would be undefined.
+	; call from DISCARD ALL, the second parameter would be undefined.
 	; ----------------------------------------------------------------------------
 	DO discardTablePlans(tableName)
 	DO discardTableXREFPlans(tableName)

@@ -1,0 +1,15 @@
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "idx1" btree (upper(firstname)), Global ^%ydbAIMDBJswHQvmFJCmejlQ4H4lFB(1)
+    "idx2" btree (upper(firstname)), Global ^%ydbAIMDbsE605nV9gswhrVznmBh6A(1)
+    "idx3" btree (upper(firstname)), Global ^%ydbAIMDcu7LpwIoJNv5o36sFLWK58(1)
+    "idx4" btree (upper(firstname)), Global ^%ydbAIMDLN42xFjXTH7pEAUY69sH53(1)

@@ -1703,7 +1703,9 @@ CREATE INDEX
       age        | integer     |           |          |
      Indexes:
          "names_pkey" PRIMARY KEY, btree (id)
-         "names_isadult" btree (age >= 18)
+         "names_isadult" btree ((age >= 18))
+
+  ``\d`` shows an expression in a canonical form, rebuilt by Octo, rather than as it was typed. Unquoted names are lowercase, extra spaces and table qualifiers are dropped, and each binary operation is wrapped in parentheses. A name keeps its double quotes only if it needs them, e.g. :code:`"MixedCase"`. For example, :code:`UPPER( names.firstName )` and :code:`upper("firstname")` both show as :code:`upper(firstname)`, and :code:`age >= 18` shows as :code:`(age >= 18)`, as in PostgreSQL.
 
   :code:`CREATE INDEX` has the following limitations:
 

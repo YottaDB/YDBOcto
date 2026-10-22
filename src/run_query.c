@@ -1377,7 +1377,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			SqlTable		*idx_table;
 			SqlColumn		*columns[MAX_KEY_COUNT];
 			/* "display_texts[i]" is what "\d tablename"/pg_catalog show for list element i: a plain column's
-			 * own name, or an expression element's sliced source text. "cache_keys[i]" is the key used to
+			 * own name, or an expression element's canonical text, rebuilt from its tree by
+			 * "get_index_expression_display_text()". "cache_keys[i]" is the key used to
 			 * address Octo's own AIM bookkeeping ("^%ydbAIMOctoCache(table,KEY,...)") for that same element:
 			 * identical to "display_texts[i]" for a plain column, or the generated transform routine's name
 			 * for an expression element. See comments on "SqlKey.index_column_expression_routine"
@@ -1496,13 +1497,18 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 								      &cursor_ydb_buff);
 				}
 				if (cur_is_expression) {
-					/* Check expression length */
 					char *routine_name;
 
-					char  *source_text = get_source_text_for_loc(&cur_cl->value->loc);
-					size_t source_text_len = strlen(source_text);
-					if (OCTO_MAX_INDEX_COLUMN_TEXT < source_text_len) {
-						ERROR(ERR_INDEX_EXPRESSION_TOO_LONG, (int)source_text_len,
+					/* Rebuild the canonical display text from the same tree the routine is built from.
+					 * Check the length of that text, not the source text: added parentheses can make it longer.
+					 */
+					char *display_text = get_index_expression_display_text(cur_cl->value, columns[num_columns]);
+					if (display_text == NULL)
+						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
+									      &cursor_ydb_buff);
+					size_t display_text_len = strlen(display_text);
+					if (display_text_len > OCTO_MAX_INDEX_COLUMN_TEXT) {
+						ERROR(ERR_INDEX_EXPRESSION_TOO_LONG, (int)display_text_len,
 						      OCTO_MAX_INDEX_COLUMN_TEXT);
 						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 									      &cursor_ydb_buff);
@@ -1511,7 +1517,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 										  &routine_name))
 						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 									      &cursor_ydb_buff);
-					display_texts[num_columns] = source_text;
+					display_texts[num_columns] = display_text;
 					cache_keys[num_columns] = routine_name;
 				} else {
 					SqlValue *col_name_value;

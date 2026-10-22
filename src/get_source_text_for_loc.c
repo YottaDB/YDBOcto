@@ -16,7 +16,7 @@
 #include "octo.h"
 #include "octo_types.h"
 
-/* Returns a newly "octo_cmalloc"ed, NUL-terminated copy of the substring of "input_buffer_combined" spanned by
+/* Returns a newly "octo_cmalloc"ed, NUL-terminated copy of the current SQL statement's source text spanned by
  * "loc" (a "SqlStatement.loc", set by Bison's "%locations" tracking -- see "src/lexer.l"'s "YY_USER_ACTION" for
  * how "first_line"/"first_column"/"last_line"/"last_column" are computed).
  *
@@ -24,7 +24,7 @@
  * "old_input_line_begin", byte by byte, using the exact same per-byte line/column counting rule the
  * lexer itself uses, to find the byte offsets matching "loc"'s start and (exclusive) end.
  *
- * Used only by CREATE INDEX's expression-column display text, a rare DDL operation, so this always re-walks
+ * Used only by CREATE INDEX's expression-column routine naming, a rare DDL operation, so this always re-walks
  * from "old_input_line_begin" rather than reusing "yyerror.c"'s incremental-line-tracking optimization -- not
  * worth the extra bookkeeping for how infrequently this runs.
  */

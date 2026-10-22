@@ -446,7 +446,7 @@ OCTO
   verify_output TCI29 output.txt noinfo nodebug
 }
 
-@test "TCI30 : \d tablename shows an expression index's source text as its column" {
+@test "TCI30 : \d tablename shows an expression index's canonical text as its column" {
   octo <<OCTO 2>&1 | tee output.txt
 CREATE INDEX idx1 ON names (concat(firstName, '!'));
 \d names
@@ -808,4 +808,27 @@ OCTO
   print_aim_marker >> output.txt
   print_check_pending >> output.txt
   verify_output TCI51 output.txt noinfo nodebug
+}
+
+@test "TCI60 : \d tablename shows an expression index in canonical form, not as typed" {
+  # All four spellings show as "upper(firstname)": spaces, keyword case, table qualifier and unneeded quotes go.
+  # Each still gets its own AIM global, since the routine name still hashes the source text to stay stable across octo versions.
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx1 ON names (UPPER( firstName ));
+CREATE INDEX idx2 ON names (upper(names.firstName));
+CREATE INDEX idx3 ON names (upper("firstname"));
+CREATE INDEX idx4 ON names ("upper"(firstName));
+\d names
+OCTO
+  verify_output TCI60 output.txt noinfo nodebug
+}
+
+@test "TCI61 : \d tablename shows parentheses around a binary operation and keeps a needed quote on a column name" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE TABLE tci61 (id INTEGER PRIMARY KEY, "MixedCase" VARCHAR) GLOBAL "^tci61";
+CREATE INDEX idx1 ON tci61 ("MixedCase"   ||   '!');
+CREATE INDEX idx2 ON tci61 (tci61."MixedCase" || '!');
+\d tci61
+OCTO
+  verify_output TCI61 output.txt noinfo nodebug
 }

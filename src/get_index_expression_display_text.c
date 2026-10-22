@@ -1,0 +1,91 @@
+/****************************************************************
+ *								*
+ * Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	*
+ * All rights reserved.						*
+ *								*
+ *	This source code contains the intellectual property	*
+ *	of its copyright holder(s), and is made available	*
+ *	under a license.  If you do not know the terms of	*
+ *	the license, please stop and do not read further.	*
+ *								*
+ ****************************************************************/
+
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "octo.h"
+#include "octo_types.h"
+
+/* Returns TRUE if "name" must be double-quoted to read back as the same identifier, as PostgreSQL's
+ * "quote_ident()" decides. A plain identifier is a lowercase letter or "_", then lowercase letters, digits or "_".
+ * Unlike "quote_ident()", reserved words are not quoted: the result is only ever displayed, never re-parsed.
+ */
+static boolean_t identifier_needs_quotes(char *name) {
+	char *c;
+
+	if (!((*name >= 'a' && *name <= 'z') || *name == '_'))
+		return TRUE;
+	for (c = name + 1; *c; c++)
+		if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '_'))
+			return TRUE;
+	return FALSE;
+}
+
+/* "walk_index_expression_leaves()" visitor. Spells every column reference as the indexed column's own name,
+ * dropping any table qualifier, and quotes a column or function name only when it needs quotes.
+ * So "names.firstName", "firstname" and "\"firstname\"" all print as "firstname".
+ */
+static void canonicalize_leaf(SqlStatement **leaf_ptr, void *column) {
+	SqlValue *value, *column_name;
+
+	UNPACK_SQL_STATEMENT(value, *leaf_ptr, value);
+	switch (value->type) {
+	case COLUMN_REFERENCE:
+		UNPACK_SQL_STATEMENT(column_name, ((SqlColumn *)column)->columnName, value);
+		value->v.reference = column_name->v.reference;
+		/* fall through */
+	case FUNCTION_NAME:
+		value->is_double_quoted = identifier_needs_quotes(value->v.reference);
+		break;
+	default:
+		break;
+	}
+}
+
+/* Returns the canonical display text of one CREATE INDEX expression element on "column", as "\d tablename" and
+ * "pg_get_indexdef()" show it. For example, "UPPER( names.firstName )" becomes "upper(firstname)".
+ *
+ * The text is rebuilt from a normalized copy of the expression tree by "emit_check_constraint()", so the user's
+ * whitespace, keyword case, table qualifiers and unneeded quotes are dropped, and each binary operation gets
+ * wrapped in parentheses. "expr" itself is left untouched.
+ * That function covers every node type "qualify_create_index_expression()" accepts except "array_STATEMENT".
+ * The grammar builds that only for "ARRAY (subquery)", and index expressions reject subqueries, so it is unreachable.
+ *
+ * Returns a NUL-terminated string owned by "memory_chunks", or NULL on error (an ERROR will already have been issued).
+ */
+char *get_index_expression_display_text(SqlStatement *expr, SqlColumn *column) {
+	SqlStatement *expr_copy;
+	char	     *buffer, *buff_ptr, *out;
+	int	      buffer_size, status;
+	size_t	      len;
+
+	expr_copy = copy_sql_statement(expr);
+	walk_index_expression_leaves(&expr_copy, canonicalize_leaf, column);
+	buffer_size = OCTO_INIT_BUFFER_LEN;
+	buffer = (char *)malloc(sizeof(char) * buffer_size);
+	buffer[0] = '\0';
+	buff_ptr = buffer;
+	status = emit_check_constraint(&buffer, &buffer_size, &buff_ptr, expr_copy);
+	if (status < 0) {
+		assert(FALSE);
+		free(buffer);
+		ERROR(ERR_UNKNOWN_KEYWORD_STATE, "");
+		return NULL;
+	}
+	len = strlen(buffer);
+	out = octo_cmalloc(memory_chunks, len + 1);
+	memcpy(out, buffer, len + 1);
+	free(buffer);
+	return out;
+}

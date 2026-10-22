@@ -6,7 +6,7 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "idx" btree (upper(firstName)), Global ^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1)
+    "idx" btree (upper(firstname)), Global ^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1)
 # The AIM cache key for an expression column is the generated transform routine's name, not the real
 # column name -- look it up from the catalog first (unquoted identifiers fold to lowercase)
 ^%ydbAIMOctoCache("names","%ydboctoXQDTP3UVYtaseghO7BqfTKL","location")="^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1)"

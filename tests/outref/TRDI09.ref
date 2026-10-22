@@ -4,6 +4,6 @@ WHERE c.relname = 'names' AND c.oid = i.indrelid AND i.indexrelid = c2.oid
 ORDER BY c2.relname;]
  relname | indisunique | indisprimary |                   pg_catalog.pg_get_indexdef                    
 ---------+-------------+--------------+-----------------------------------------------------------------
- idx1    | f           | f            | CREATE INDEX idx1 ON names USING btree (concat(firstName, '!'))
+ idx1    | f           | f            | CREATE INDEX idx1 ON names USING btree (concat(firstname, '!'))
 (1 row)
 

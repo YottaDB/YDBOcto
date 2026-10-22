@@ -367,7 +367,7 @@
  */
 #define OCTO_AIM_LOCATION_MAX_LEN (1 + 2 + 2 + PATH_MAX + NAME_MAX + YDB_MAX_IDENT + 2 + INT20_TO_STRING_MAX)
 
-/* Wide enough to hold the sliced source text of an "index_elem_list" expression element (e.g. "upper(firstname)"),
+/* Wide enough to hold the canonical display text of an "index_elem_list" expression element (e.g. "upper(firstname)"),
  * not just a plain identifier. A plain column reference only ever needs OCTO_MAX_IDENT bytes; this is generous
  * headroom for a realistic nested expression while still bounding worst-case catalog/pg_catalog storage.
  */
@@ -378,7 +378,8 @@
  * independent AIM cross reference.
  *   "column_names[0..num_columns-1]" holds each list element's DISPLAY text, in the order the element appeared
  *      in the CREATE INDEX column list (catalog subscript "columns",n for n = 1..num_columns): a plain column's
- *      own name, or an expression element's sliced source text (e.g. "upper(firstname)").
+ *      own name, or an expression element's canonical text (e.g. "upper(firstname)"), rebuilt from its tree by
+ *      "get_index_expression_display_text()" rather than copied from the user's spelling.
  *   "cache_keys[0..num_columns-1]" holds the matching AIM bookkeeping key for that same element: identical to
  *      "column_names[n]" for a plain column, or the generated transform routine's name for an expression element
  *      (see "SqlKey.index_column_expression_routine" in logical_plan.h for why expression elements need a
@@ -1585,6 +1586,8 @@ int   generate_index_column_expression_routine(SqlTable *table, SqlColumn *colum
 int   write_index_column_expression_routine(SqlTable *table, char *routine_name, char *routine_text, char *body_hash);
 int   rebuild_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine);
 char *get_source_text_for_loc(struct YYLTYPE *loc);
+char	       *get_index_expression_display_text(SqlStatement *expr, SqlColumn *column);
+void		walk_index_expression_leaves(SqlStatement **stmt_ptr, void (*visit)(SqlStatement **leaf_ptr, void *ctx), void *ctx);
 int		qualify_extract_function(SqlStatement *stmt, SqlTable *table, SqlValueType *type, boolean_t is_first_pass,
 					 SqlTableAlias *table_alias, SqlStatement *column_name, SqlColumnList **dependencies);
 int		qualify_query(SqlStatement *table_alias_stmt, SqlJoin *parent_join, SqlTableAlias *parent_table_alias,

@@ -40,14 +40,15 @@
  */
 #define INDEX_COL_EXPR_ENTRY_LABEL "XFORM"
 
-/* Recursively replaces the single COLUMN_REFERENCE leaf inside "*stmt_ptr" with "column_alias_stmt". Mirrors the
- * traversal shape of "qualify_create_index_expression_helper()" (src/qualify_create_index.c), which has already
- * confirmed (before this is ever called) that the expression contains exactly one distinct column reference and
- * none of the node types that would make this unreachable (aggregates, subqueries). Operates on a private copy
- * of the expression (see "build_index_column_expression_routine()" below), not the AST as persisted to the
- * catalog, which stays in its portable, pre-rewrite shape.
+/* Recursively calls "visit(leaf_ptr, ctx)" on each leaf "value_STATEMENT" inside "*stmt_ptr": every column
+ * reference, literal and function name. "visit" may modify the leaf in place or replace "*leaf_ptr" outright.
+ * Mirrors the traversal shape of "qualify_create_index_expression_helper()" (src/qualify_create_index.c), which
+ * has already confirmed (before this is ever called) that the expression contains exactly one distinct column
+ * reference and none of the node types that would make this unreachable (aggregates, subqueries). Callers
+ * operate on a private copy of the expression, not the AST as persisted to the catalog, which stays in its
+ * portable, pre-rewrite shape.
  */
-static void substitute_column_reference(SqlStatement **stmt_ptr, SqlStatement *column_alias_stmt) {
+void walk_index_expression_leaves(SqlStatement **stmt_ptr, void (*visit)(SqlStatement **leaf_ptr, void *ctx), void *ctx) {
 	SqlStatement *stmt;
 
 	stmt = *stmt_ptr;
@@ -60,16 +61,14 @@ static void substitute_column_reference(SqlStatement **stmt_ptr, SqlStatement *c
 		UNPACK_SQL_STATEMENT(value, stmt, value);
 		switch (value->type) {
 		case CALCULATED_VALUE:
-			substitute_column_reference(&value->v.calculated, column_alias_stmt);
+			walk_index_expression_leaves(&value->v.calculated, visit, ctx);
 			break;
 		case COERCE_TYPE:
-			substitute_column_reference(&value->v.coerce_target, column_alias_stmt);
-			break;
-		case COLUMN_REFERENCE:
-			*stmt_ptr = column_alias_stmt;
+			walk_index_expression_leaves(&value->v.coerce_target, visit, ctx);
 			break;
 		default:
-			/* A literal or function name: reads no column, nothing to substitute. */
+			/* A column reference, literal or function name */
+			visit(stmt_ptr, ctx);
 			break;
 		}
 		break;
@@ -77,59 +76,60 @@ static void substitute_column_reference(SqlStatement **stmt_ptr, SqlStatement *c
 		SqlBinaryOperation *binary;
 
 		UNPACK_SQL_STATEMENT(binary, stmt, binary);
-		substitute_column_reference(&binary->operands[0], column_alias_stmt);
-		substitute_column_reference(&binary->operands[1], column_alias_stmt);
+		walk_index_expression_leaves(&binary->operands[0], visit, ctx);
+		walk_index_expression_leaves(&binary->operands[1], visit, ctx);
 		break;
 	case unary_STATEMENT:;
 		SqlUnaryOperation *unary;
 
 		UNPACK_SQL_STATEMENT(unary, stmt, unary);
-		substitute_column_reference(&unary->operand, column_alias_stmt);
+		walk_index_expression_leaves(&unary->operand, visit, ctx);
 		break;
 	case array_STATEMENT:;
 		SqlArray *array;
 
 		UNPACK_SQL_STATEMENT(array, stmt, array);
-		substitute_column_reference(&array->argument, column_alias_stmt);
+		walk_index_expression_leaves(&array->argument, visit, ctx);
 		break;
 	case function_call_STATEMENT:;
 		SqlFunctionCall *fc;
 
 		UNPACK_SQL_STATEMENT(fc, stmt, function_call);
-		substitute_column_reference(&fc->parameters, column_alias_stmt);
+		walk_index_expression_leaves(&fc->function_name, visit, ctx);
+		walk_index_expression_leaves(&fc->parameters, visit, ctx);
 		break;
 	case coalesce_STATEMENT:;
 		SqlCoalesceCall *coalesce_call;
 
 		UNPACK_SQL_STATEMENT(coalesce_call, stmt, coalesce);
-		substitute_column_reference(&coalesce_call->arguments, column_alias_stmt);
+		walk_index_expression_leaves(&coalesce_call->arguments, visit, ctx);
 		break;
 	case greatest_STATEMENT:;
 		SqlGreatest *greatest_call;
 
 		UNPACK_SQL_STATEMENT(greatest_call, stmt, greatest);
-		substitute_column_reference(&greatest_call->arguments, column_alias_stmt);
+		walk_index_expression_leaves(&greatest_call->arguments, visit, ctx);
 		break;
 	case least_STATEMENT:;
 		SqlLeast *least_call;
 
 		UNPACK_SQL_STATEMENT(least_call, stmt, least);
-		substitute_column_reference(&least_call->arguments, column_alias_stmt);
+		walk_index_expression_leaves(&least_call->arguments, visit, ctx);
 		break;
 	case null_if_STATEMENT:;
 		SqlNullIf *null_if;
 
 		UNPACK_SQL_STATEMENT(null_if, stmt, null_if);
-		substitute_column_reference(&null_if->left, column_alias_stmt);
-		substitute_column_reference(&null_if->right, column_alias_stmt);
+		walk_index_expression_leaves(&null_if->left, visit, ctx);
+		walk_index_expression_leaves(&null_if->right, visit, ctx);
 		break;
 	case cas_STATEMENT:;
 		SqlCaseStatement *cas;
 
 		UNPACK_SQL_STATEMENT(cas, stmt, cas);
-		substitute_column_reference(&cas->value, column_alias_stmt);
-		substitute_column_reference(&cas->branches, column_alias_stmt);
-		substitute_column_reference(&cas->optional_else, column_alias_stmt);
+		walk_index_expression_leaves(&cas->value, visit, ctx);
+		walk_index_expression_leaves(&cas->branches, visit, ctx);
+		walk_index_expression_leaves(&cas->optional_else, visit, ctx);
 		break;
 	case cas_branch_STATEMENT:;
 		SqlCaseBranchStatement *cas_branch, *cur_branch;
@@ -137,8 +137,8 @@ static void substitute_column_reference(SqlStatement **stmt_ptr, SqlStatement *c
 		UNPACK_SQL_STATEMENT(cas_branch, stmt, cas_branch);
 		cur_branch = cas_branch;
 		do {
-			substitute_column_reference(&cur_branch->value, column_alias_stmt);
-			substitute_column_reference(&cur_branch->condition, column_alias_stmt);
+			walk_index_expression_leaves(&cur_branch->value, visit, ctx);
+			walk_index_expression_leaves(&cur_branch->condition, visit, ctx);
 			cur_branch = cur_branch->next;
 		} while (cur_branch != cas_branch);
 		break;
@@ -148,7 +148,7 @@ static void substitute_column_reference(SqlStatement **stmt_ptr, SqlStatement *c
 		UNPACK_SQL_STATEMENT(column_list, stmt, column_list);
 		cur_column_list = column_list;
 		do {
-			substitute_column_reference(&cur_column_list->value, column_alias_stmt);
+			walk_index_expression_leaves(&cur_column_list->value, visit, ctx);
 			cur_column_list = cur_column_list->next;
 		} while (cur_column_list != column_list);
 		break;
@@ -159,6 +159,12 @@ static void substitute_column_reference(SqlStatement **stmt_ptr, SqlStatement *c
 		assert(FALSE);
 		break;
 	}
+}
+
+/* "walk_index_expression_leaves()" visitor: replaces the single COLUMN_REFERENCE leaf with "column_alias_stmt" */
+static void substitute_column_reference(SqlStatement **leaf_ptr, void *column_alias_stmt) {
+	if ((*leaf_ptr)->v.value->type == COLUMN_REFERENCE)
+		*leaf_ptr = (SqlStatement *)column_alias_stmt;
 }
 
 /* Generates "*routine_name_out" (a generated, persistent M routine) that computes an expression column's indexed
@@ -248,7 +254,7 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	column_alias->index_column_expression_label = INDEX_COL_EXPR_RAW_VALUE_LABEL;
 
 	expr_copy = copy_sql_statement(expr);
-	substitute_column_reference(&expr_copy, column_alias_stmt);
+	walk_index_expression_leaves(&expr_copy, substitute_column_reference, column_alias_stmt);
 	expr_lp = lp_generate_where(expr_copy, NULL);
 
 	memset(&dummy_pplan, 0, sizeof(PhysicalPlan));

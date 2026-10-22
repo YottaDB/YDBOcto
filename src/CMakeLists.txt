@@ -261,6 +261,7 @@ add_library(libocto OBJECT
   get_keyword_from_keywords.c
   get_mem_usage.c
   get_source_text_for_loc.c
+  get_index_expression_display_text.c
   get_mval_len.c
   get_num_cols_in_table_alias.c
   get_column_global_key_prefix.c

@@ -6,4 +6,4 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "idx1" btree (concat(firstName, '!')), Global ^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(1)
+    "idx1" btree (concat(firstname, '!')), Global ^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(1)

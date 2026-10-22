@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2020-2023 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2020-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -35,11 +35,13 @@
 	}
 
 /* Checks if the plan definitions need to be auto upgraded. If so, discard them as these are easily regenerated when needed.
+ * If it did this upgrade (i.e. discard), it also sets ^%ydboctoocto(OCTOLIT_INDEXXFORMCHECK). Once the table definitions
+ * are upgraded too, "check_index_expression_routines()" then checks every expression index routine for staleness.
  * Returns YDB_OK on success and a non-zero (YDB_ERR_* status code or 1) on errors.
  * Note: This code is similar to "src/auto_upgrade_binary_definition_if_needed.c".
  */
 int auto_upgrade_plan_definition_if_needed(void) {
-	ydb_buffer_t octo_global, subs, fmt;
+	ydb_buffer_t octo_global, subs, fmt, check_subs, one_buff;
 	char	     fmt_buff[INT32_TO_STRING_MAX];
 	int	     plan_definition_fmt, status;
 	boolean_t    auto_upgrade_needed, release_ddl_lock;
@@ -89,6 +91,14 @@ int auto_upgrade_plan_definition_if_needed(void) {
 	 * This code is very similar to that in "src/run_query.c" to implement "DISCARD ALL".
 	 */
 	status = ydb_ci("_ydboctoDiscardAll");
+	CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, release_ddl_lock, octo_global, locksub);
+
+	/* DISCARD ALL kept the expression index routines, which this Octo may generate differently. Request a staleness
+	 * check before marking the upgrade done below. Then a process that dies before the check still leaves it pending.
+	 */
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXXFORMCHECK, &check_subs);
+	YDB_LITERAL_TO_BUFFER("1", &one_buff);
+	status = ydb_set_s(&octo_global, 1, &check_subs, &one_buff);
 	CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, release_ddl_lock, octo_global, locksub);
 
 	/* Now that auto upgrade is complete, indicate that (so other processes do not attempt the auto upgrade)

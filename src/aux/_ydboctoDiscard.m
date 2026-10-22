@@ -41,8 +41,16 @@ discardALL	;
 	; in case of application integrity error situation (e.g. for some tableOrViewName say TABLE, ^%ydboctoschema(TABLE)
 	; does not exist but ^%ydboctoocto("tableplans",TABLE,*) does exist. Since we know we have to discard
 	; everything, we just KILL all such possible out-of-sync global nodes and delete all known plans etc.
-	NEW srcPlan
-	SET srcPlan="" FOR  SET srcPlan=$ORDER(^%ydboctoocto("plandirs",srcPlan))  QUIT:""=srcPlan  DO discardPlan(srcPlan)
+	; Keep the transform routine of every live expression index (see comments on OCTOLIT_INDEXXFORMPLANS in octo.h).
+	; discardXREFTable() above kept the AIM trigger that calls it, so deleting it would fail every write to the table.
+	; Discard the routine only if no index uses it any more (e.g. left behind by a failed CREATE INDEX).
+	NEW srcPlan,keepPlan,tableName,cacheKey
+	SET tableName="" FOR  SET tableName=$ORDER(^%ydboctoocto("indexxformplans",tableName))  QUIT:""=tableName  DO
+	. SET cacheKey="" FOR  SET cacheKey=$ORDER(^%ydboctoocto("indexxformplans",tableName,cacheKey))  QUIT:""=cacheKey  DO
+	. . IF '$DATA(^%ydbAIMOctoCache(tableName,cacheKey,"index_count")) DO discardIndexXformPlan(tableName,cacheKey) QUIT
+	. . SET keepPlan(^%ydboctoocto("indexxformplans",tableName,cacheKey))=""
+	SET srcPlan="" FOR  SET srcPlan=$ORDER(^%ydboctoocto("plandirs",srcPlan))  QUIT:""=srcPlan  DO
+	. DO:'$DATA(keepPlan(srcPlan)) discardPlan(srcPlan)
 	KILL ^%ydboctoocto("plan_metadata")
 	KILL ^%ydboctoocto("tableplans")
 	KILL ^%ydboctoocto("tablexrefplans")
@@ -77,7 +85,25 @@ discardXREFColumn(tableName,column)	;
 	; INDEX object referencing this column's cross reference has been dropped (or, for a DROP TABLE cascade,
 	; once each of a column's possibly-multiple indexes has been accounted for). Unlike discardXREFTable()'s
 	; loop above, this never skips an entry -- by the time it is called, nothing legitimately owns it any more.
+	DO discardXREFColumnData(tableName,column)
+	; An expression index's transform routine lives exactly as long as the trigger that calls it
+	DO discardIndexXformPlan(tableName,column)
+	QUIT
+
+discardXREFColumnData(tableName,column)	;
+	; Discard the trigger, AIM data and bookkeeping of the cross reference on (tableName,column).
+	; Unlike discardXREFColumn(), which calls this, keep an expression index's transform routine.
+	; Used to rebuild the AIM data after a plan-format upgrade regenerated that routine.
 	DO discardXREFAIMData(tableName,column)
+	QUIT
+
+discardIndexXformPlan(tableName,cacheKey)	;
+	; Delete the expression-index transform routine registered under (tableName,cacheKey), if any.
+	; Also delete its OCTOLIT_INDEXXFORMPLANS bookkeeping, including the "bodyhash" subnode.
+	NEW srcPlan
+	SET srcPlan=$GET(^%ydboctoocto("indexxformplans",tableName,cacheKey))
+	DO:srcPlan'="" discardPlan(srcPlan)
+	KILL ^%ydboctoocto("indexxformplans",tableName,cacheKey)
 	QUIT
 
 aimGblFromLocation(location)	;
@@ -202,6 +228,14 @@ discardTable(tableName,tableGVNAME)	;
 	. ; ----------------------
 	. ; If tableGVNAME is not "", it points to an gvn whose subtree needs to be KILLed as part of the DROP TABLE
 	. KILL:(""'=tableGVNAME) @tableGVNAME
+	. ; DROP TABLE's index cascade (run_query.c) already deleted the transform routine of each expression index.
+	. ; But a CREATE INDEX that failed after writing its routine (e.g. in the AIM build) left the routine with no index.
+	. ; The cascade cannot find it, so delete every routine still registered for this table.
+	. ; This sweep sits inside DO:$DATA(tableGVNAME) because DISCARD ALL, which calls discardTable() without
+	. ; tableGVNAME, must keep the routines of live indexes.
+	. NEW cacheKey
+	. SET cacheKey="" FOR  SET cacheKey=$ORDER(^%ydboctoocto("indexxformplans",tableName,cacheKey))  QUIT:cacheKey=""  DO
+	. . DO discardIndexXformPlan(tableName,cacheKey)
 	. ; Now that we know we are in the middle of a DROP TABLE and this table is going away, remove global variable nodes
 	. ; that record which functions this table's CHECK constraints depend on.
 	. NEW gvn,i

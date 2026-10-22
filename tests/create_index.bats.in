@@ -540,3 +540,272 @@ OCTO
   grep -i "names_lastname_autoindex" post_drop.ext >> output.txt || echo "# (none found, as expected)" >> output.txt
   verify_output TCI21 output.txt noinfo nodebug
 }
+
+# Helpers for the expression-index routine tests below. Each works on index "idx_upper" of table "names",
+# unless the first two helpers are given another index name as $1.
+
+# Prints the full path of the index's transform routine (".m" file)
+xform_routine_file() {
+  yottadb -run %XCMD "write ^%ydboctoocto(\"indexxformplans\",\"names\",^%ydboctoschema(\"${1:-idx_upper}\",\"cachekeys\",1)),!"
+}
+
+# Prints the full path of the routine's first ".o" file
+xform_object_file() {
+  yottadb -run %XCMD "write \$order(^%ydboctoocto(\"plandirs\",\"$(xform_routine_file $1)\",\"\")),!"
+}
+
+# Prints the stored hash of the routine body
+xform_body_hash() {
+  yottadb -run %XCMD 'write ^%ydboctoocto("indexxformplans","names",^%ydboctoschema("idx_upper","cachekeys",1),"bodyhash"),!'
+}
+
+# Prints the name of the index's AIM global
+aim_global() {
+  local key
+  key=$(yottadb -run %XCMD 'write ^%ydboctoschema("idx_upper","cachekeys",1),!')
+  yottadb -run %XCMD "write \$qsubscript(^%ydbAIMOctoCache(\"names\",\"$key\",\"location\"),0),!"
+}
+
+# Prints the indexed values in the index's AIM global, i.e. its (1,value,id) nodes
+print_aim_values() {
+  yottadb -run %XCMD "zwrite $(aim_global)(1,*)"
+}
+
+# Sets ("marker") to 1 in the index's AIM global. A rebuild of the AIM data deletes it.
+mark_aim_global() {
+  yottadb -run %XCMD "set $(aim_global)(\"marker\")=1"
+}
+
+# Prints whether the marker set by mark_aim_global() still exists
+print_aim_marker() {
+  yottadb -run %XCMD "write \"# AIM marker present: \",\$select(\$data($(aim_global)(\"marker\")):\"yes\",1:\"no\"),!"
+}
+
+# Simulates an Octo upgrade that changed FMT_PLAN_DEFINITION. The next octo process then runs DISCARD ALL.
+simulate_plan_format_upgrade() {
+  yottadb -run %XCMD 'set ^%ydboctoocto("planfmt")=^%ydboctoocto("planfmt")-1'
+}
+
+@test "TCI43 : DISCARD ALL keeps an expression index's transform routine, so writes to its table still succeed" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+DISCARD ALL;
+OCTO
+  echo "# A new process, which has not linked the routine yet. These used to fail with ZLINKFILE." >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+UPDATE names SET firstName = 'Neo' WHERE id = 0;
+INSERT INTO names VALUES (99, 'New', 'Row');
+OCTO
+  echo "# The AIM global holds the upper-cased values of the updated and inserted rows" >> output.txt
+  print_aim_values >> output.txt
+  verify_output TCI43 output.txt noinfo nodebug
+}
+
+@test "TCI44 : every octo start recreates deleted expression index routines, with no plan-format upgrade" {
+  # Two routines are deleted. The repair takes the DDL lock at the first one it finds missing.
+  # The second one then exercises the path that is already holding the lock.
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX idx_lower ON names (lower(lastName));
+OCTO
+  planfmt=$(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!')
+  routine=$(xform_routine_file)
+  routine2=$(xform_routine_file idx_lower)
+  mark_aim_global
+  echo "# Delete both routines' .m and .o files outside Octo" >> output.txt
+  rm -f $routine $(xform_object_file) $routine2 $(xform_object_file idx_lower)
+  echo "# The next octo start recreates both routines, so writes succeed" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+UPDATE names SET firstName = 'Neo' WHERE id = 0;
+INSERT INTO names VALUES (99, 'New', 'Row');
+OCTO
+  [[ $(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!') -eq $planfmt ]]
+  echo "# The upper() routine file exists again: $([[ -e $routine ]] && echo yes || echo no)" >> output.txt
+  echo "# The lower() routine file exists again: $([[ -e $routine2 ]] && echo yes || echo no)" >> output.txt
+  echo "# Only the file was missing, so the AIM data was not rebuilt" >> output.txt
+  print_aim_marker >> output.txt
+  echo "# The AIM global holds the upper-cased values of the updated and inserted rows" >> output.txt
+  print_aim_values >> output.txt
+  verify_output TCI44 output.txt noinfo nodebug
+}
+
+@test "TCI45 : a plan-format upgrade keeps an unchanged expression index routine and its AIM data" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+OCTO
+  planfmt=$(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!')
+  routine=$(xform_routine_file)
+  mark_aim_global
+  simulate_plan_format_upgrade
+  echo "# After the upgrade, writes succeed" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+UPDATE names SET firstName = 'Neo' WHERE id = 0;
+INSERT INTO names VALUES (99, 'New', 'Row');
+OCTO
+  [[ $(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!') -eq $planfmt ]]
+  echo "# The routine file still exists: $([[ -e $routine ]] && echo yes || echo no)" >> output.txt
+  echo "# The AIM data was not rebuilt, so the marker is still there" >> output.txt
+  print_aim_marker >> output.txt
+  verify_output TCI45 output.txt noinfo nodebug
+}
+
+@test "TCI46 : a plan-format upgrade rewrites a changed expression index routine and rebuilds its AIM data" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+OCTO
+  routine=$(xform_routine_file)
+  bodyhash=$(xform_body_hash)
+  mark_aim_global
+  echo "# Simulate a code generator change: store a wrong body hash, and mark the routine file" >> output.txt
+  yottadb -run %XCMD 'set ^%ydboctoocto("indexxformplans","names",^%ydboctoschema("idx_upper","cachekeys",1),"bodyhash")="stale"'
+  echo " ; tci46marker" >> $routine
+  simulate_plan_format_upgrade
+  echo "# After the upgrade, writes succeed" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+UPDATE names SET firstName = 'Neo' WHERE id = 0;
+INSERT INTO names VALUES (99, 'New', 'Row');
+OCTO
+  echo "# The routine file was rewritten, so its marker line is gone: $(grep -c tci46marker $routine)" >> output.txt
+  echo "# The correct body hash is restored: $([[ $(xform_body_hash) == "$bodyhash" ]] && echo yes || echo no)" >> output.txt
+  echo "# The AIM data was rebuilt, so the marker is gone" >> output.txt
+  print_aim_marker >> output.txt
+  echo "# The AIM global holds the upper-cased values of the updated and inserted rows" >> output.txt
+  print_aim_values >> output.txt
+  verify_output TCI46 output.txt noinfo nodebug
+}
+
+@test "TCI47 : a plan-format upgrade recreates a deleted expression index routine" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+OCTO
+  routine=$(xform_routine_file)
+  objfile=$(xform_object_file)
+  echo "# Delete the routine's .m and .o files outside Octo" >> output.txt
+  rm -f $routine $objfile
+  simulate_plan_format_upgrade
+  echo "# After the upgrade, writes succeed" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+UPDATE names SET firstName = 'Neo' WHERE id = 0;
+INSERT INTO names VALUES (99, 'New', 'Row');
+OCTO
+  echo "# The routine file exists again: $([[ -e $routine ]] && echo yes || echo no)" >> output.txt
+  echo "# The AIM global holds the upper-cased values of the updated and inserted rows" >> output.txt
+  print_aim_values >> output.txt
+  verify_output TCI47 output.txt noinfo nodebug
+}
+
+# Prints whether a staleness check of the expression index routines is still pending
+print_check_pending() {
+  yottadb -run %XCMD 'write "# Staleness check pending: ",$select($data(^%ydboctoocto("indexxformcheck")):"yes",1:"no"),!'
+}
+
+# Stores a wrong body hash for the routine, as if a newer Octo generated different code for it
+store_stale_body_hash() {
+  local key
+  key=$(yottadb -run %XCMD 'write ^%ydboctoschema("idx_upper","cachekeys",1),!')
+  yottadb -run %XCMD "set ^%ydboctoocto(\"indexxformplans\",\"names\",\"$key\",\"bodyhash\")=\"stale\""
+}
+
+@test "TCI48 : a staleness check left pending by an interrupted upgrade runs at the next octo start" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+OCTO
+  planfmt=$(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!')
+  routine=$(xform_routine_file)
+  bodyhash=$(xform_body_hash)
+  mark_aim_global
+  echo "# Simulate an upgrade that died after DISCARD ALL but before checking a changed routine" >> output.txt
+  store_stale_body_hash
+  yottadb -run %XCMD 'set ^%ydboctoocto("indexxformcheck")=1'
+  echo " ; tci48marker" >> $routine
+  octo <<OCTO 2>&1 | tee -a output.txt
+UPDATE names SET firstName = 'Neo' WHERE id = 0;
+OCTO
+  [[ $(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!') -eq $planfmt ]]
+  echo "# The routine file was rewritten, so its marker line is gone: $(grep -c tci48marker $routine)" >> output.txt
+  echo "# The correct body hash is restored: $([[ $(xform_body_hash) == "$bodyhash" ]] && echo yes || echo no)" >> output.txt
+  echo "# The AIM data was rebuilt, so the marker is gone" >> output.txt
+  print_aim_marker >> output.txt
+  print_check_pending >> output.txt
+  verify_output TCI48 output.txt noinfo nodebug
+}
+
+@test "TCI49 : an octo start deletes the registration of a routine that no index uses and whose file is missing" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+OCTO
+  echo "# Register an orphan routine, as left by a failed CREATE INDEX, then lose its file" >> output.txt
+  yottadb -run %XCMD "set ^%ydboctoocto(\"indexxformplans\",\"names\",\"%ydboctoXorphan\")=\"$PWD/_ydboctoXorphan.m\""
+  octo <<OCTO 2>&1 | tee -a output.txt
+UPDATE names SET firstName = 'Neo' WHERE id = 0;
+OCTO
+  yottadb -run %XCMD 'write "# Orphan registered: ",$data(^%ydboctoocto("indexxformplans","names","%ydboctoXorphan")),!' \
+    >> output.txt
+  echo "# The live index's routine file still exists: $([[ -e $(xform_routine_file) ]] && echo yes || echo no)" >> output.txt
+  verify_output TCI49 output.txt noinfo nodebug
+}
+
+@test "TCI50 : an expression index whose routine cannot be regenerated gets a warning, and octo still starts" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+OCTO
+  routine=$(xform_routine_file)
+  echo "# Break the stored CREATE INDEX text, so it no longer qualifies" >> output.txt
+  yottadb -run %XCMD 'set x="CREATE INDEX idx_upper ON names (upper(nosuchcol));",^%ydboctoschema("idx_upper","text",0)=x'
+  yottadb -run %XCMD 'set ^%ydboctoschema("idx_upper","text_length")=$length(^%ydboctoschema("idx_upper","text",0))'
+  echo "# After an upgrade, octo warns but still runs the query" >> output.txt
+  simulate_plan_format_upgrade
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT COUNT(*) FROM names;
+OCTO
+  echo "# The check stays pending, so the next start warns again" >> output.txt
+  print_check_pending >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT COUNT(*) FROM names;
+OCTO
+  echo "# With no check pending, a missing routine file also gets the warning" >> output.txt
+  yottadb -run %XCMD 'kill ^%ydboctoocto("indexxformcheck")'
+  rm -f $routine
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT COUNT(*) FROM names;
+OCTO
+  echo "# DROP INDEX still works and stops the warning" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX idx_upper;
+OCTO
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT COUNT(*) FROM names;
+OCTO
+  verify_output TCI50 output.txt noinfo nodebug
+}
+
+@test "TCI51 : a failed AIM rebuild keeps the staleness check pending, and the next octo start redoes the rebuild" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+OCTO
+  bodyhash=$(xform_body_hash)
+  mark_aim_global
+  echo "# Simulate an upgrade that changed the routine, and make its AIM rebuild fail" >> output.txt
+  store_stale_body_hash
+  yottadb -run %XCMD 'set ^%ydboctoocto("indexxformcheck")=1'
+  count_node='^%ydbAIMOctoCache("names",^%ydboctoschema("idx_upper","cachekeys",1),"index_count")'
+  count=$(yottadb -run %XCMD "write $count_node,!")
+  yottadb -run %XCMD "kill $count_node"
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT COUNT(*) FROM names;
+OCTO
+  echo "# The body hash stays empty until a rebuild succeeds: $([[ -z $(xform_body_hash) ]] && echo yes || echo no)" >> output.txt
+  echo "# The rebuild failed before AIM tore anything down, so the marker remains" >> output.txt
+  print_aim_marker >> output.txt
+  print_check_pending >> output.txt
+  echo "# Let the rebuild succeed at the next start" >> output.txt
+  yottadb -run %XCMD "set $count_node=$count"
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT COUNT(*) FROM names;
+OCTO
+  echo "# The correct body hash is restored: $([[ $(xform_body_hash) == "$bodyhash" ]] && echo yes || echo no)" >> output.txt
+  echo "# The AIM data was rebuilt, so the marker is gone" >> output.txt
+  print_aim_marker >> output.txt
+  print_check_pending >> output.txt
+  verify_output TCI51 output.txt noinfo nodebug
+}

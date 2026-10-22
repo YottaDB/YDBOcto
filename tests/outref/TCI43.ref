@@ -1,0 +1,13 @@
+CREATE INDEX
+# A new process, which has not linked the routine yet. These used to fail with ZLINKFILE.
+UPDATE 1
+INSERT 0 1
+# The AIM global holds the upper-cased values of the updated and inserted rows
+^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1)=1
+^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1,"ACID",1)=""
+^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1,"CEREAL",2)=""
+^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1,"JOEY",4)=""
+^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1,"LORD",3)=""
+^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1,"NEO",0)=""
+^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1,"NEW",99)=""
+^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1,"ZERO",5)=""

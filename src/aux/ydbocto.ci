@@ -14,4 +14,6 @@ _ydboctoCreateViewsUpgradeNamesList :void        ydboctoCreateViewsUpgradeNamesL
 _ydboctoDiscardXREFS	:void	     discardXREFS^%ydboctoDiscard()
 _ydboctoDiscardXREFTable      :void        discardXREFTable^%ydboctoDiscard(I:ydb_string_t*)
 _ydboctoDiscardXREFColumn     :void        discardXREFColumn^%ydboctoDiscard(I:ydb_string_t*,I:ydb_string_t*)
+_ydboctoDiscardXREFColumnData :void        discardXREFColumnData^%ydboctoDiscard(I:ydb_string_t*,I:ydb_string_t*)
+_ydboctoDiscardIndexXformPlan :void        discardIndexXformPlan^%ydboctoDiscard(I:ydb_string_t*,I:ydb_string_t*)
 _ydboctoDiscardTablePlans     :void        discardTablePlans^%ydboctoDiscard(I:ydb_string_t*)

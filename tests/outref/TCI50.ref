@@ -1,0 +1,36 @@
+CREATE INDEX
+# Break the stored CREATE INDEX text, so it no longer qualifies
+# After an upgrade, octo warns but still runs the query
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcol" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+                                                 ^^^^^^^^^
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+count(*)
+6
+(1 row)
+# The check stays pending, so the next start warns again
+# Staleness check pending: yes
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcol" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+                                                 ^^^^^^^^^
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+count(*)
+6
+(1 row)
+# With no check pending, a missing routine file also gets the warning
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcol" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+                                                 ^^^^^^^^^
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+count(*)
+6
+(1 row)
+# DROP INDEX still works and stops the warning
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcol" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+                                                 ^^^^^^^^^
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+DROP INDEX
+count(*)
+6
+(1 row)

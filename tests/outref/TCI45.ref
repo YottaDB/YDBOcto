@@ -1,0 +1,7 @@
+CREATE INDEX
+# After the upgrade, writes succeed
+UPDATE 1
+INSERT 0 1
+# The routine file still exists: yes
+# The AIM data was not rebuilt, so the marker is still there
+# AIM marker present: yes

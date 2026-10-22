@@ -1809,6 +1809,8 @@ DISCARD ALL
 
   The DISCARD ALL command is safe to run at any time. As running a DISCARD command will cause subsequent commands to run slowly as Octo recreates required artifacts, use it when you need to minimize the size of an Octo environment, for example, to distribute it or archive it.
 
+  DISCARD ALL does not discard the cross references, triggers, or generated M routines of indexes created by CREATE INDEX. For example, after :code:`CREATE INDEX idx ON names (upper(firstname))`, the routine that computes :code:`upper(firstname)` is kept, because the index's trigger needs it on every write to :code:`names`. Only DROP INDEX or DROP TABLE removes them. After an Octo upgrade, Octo regenerates such a routine if the new version generates different code for it.
+
 ---------------
 DISCARD XREFS
 ---------------

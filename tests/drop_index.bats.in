@@ -172,3 +172,65 @@ OCTO
   yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname")' >> output.txt || true
   verify_output TDI10 output.txt noinfo nodebug
 }
+
+# Prints the transform routine name (AIM cache key) of the expression index named $1 on table "names"
+xform_routine_name() {
+  yottadb -run %XCMD "write ^%ydboctoschema(\"$1\",\"cachekeys\",1),!"
+}
+
+# Prints the full path of the ".m" file of the transform routine named $1
+xform_routine_file() {
+  yottadb -run %XCMD "write ^%ydboctoocto(\"indexxformplans\",\"names\",\"$1\"),!"
+}
+
+# Prints the full path of the first ".o" file of the routine whose ".m" file is $1
+xform_object_file() {
+  yottadb -run %XCMD "write \$order(^%ydboctoocto(\"plandirs\",\"$1\",\"\")),!"
+}
+
+# Prints whether the files and catalog node of an expression index's transform routine exist.
+# $1 is the routine's ".m" file, $2 its ".o" file.
+print_xform_routine_state() {
+  echo "# .m file exists: $([[ -e $1 ]] && echo yes || echo no)" >> output.txt
+  echo "# .o file exists: $([[ -e $2 ]] && echo yes || echo no)" >> output.txt
+  yottadb -run %XCMD 'write "# $DATA(^%ydboctoocto(""indexxformplans"")): ",$data(^%ydboctoocto("indexxformplans")),!' >> output.txt
+}
+
+@test "TDI11 : two indexes on the same expression share one transform routine, which only the last DROP INDEX deletes" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper1 ON names (upper(firstName));
+CREATE INDEX idx_upper2 ON names (upper(firstName));
+OCTO
+  name=$(xform_routine_name idx_upper1)
+  same=$([[ $(xform_routine_name idx_upper2) == "$name" ]] && echo yes || echo no)
+  echo "# Both indexes use the same routine: $same" >> output.txt
+  routine=$(xform_routine_file $name)
+  objfile=$(xform_object_file $routine)
+  print_xform_routine_state $routine $objfile
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX idx_upper1;
+OCTO
+  echo "# After the first DROP INDEX, the routine remains for the second index" >> output.txt
+  print_xform_routine_state $routine $objfile
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX idx_upper2;
+OCTO
+  echo "# After the second DROP INDEX, the routine is gone" >> output.txt
+  print_xform_routine_state $routine $objfile
+  verify_output TDI11 output.txt noinfo nodebug
+}
+
+@test "TDI12 : DROP TABLE deletes the transform routine of its expression index" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+OCTO
+  routine=$(xform_routine_file $(xform_routine_name idx_upper))
+  objfile=$(xform_object_file $routine)
+  print_xform_routine_state $routine $objfile
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP TABLE names;
+OCTO
+  echo "# After DROP TABLE, the routine is gone" >> output.txt
+  print_xform_routine_state $routine $objfile
+  verify_output TDI12 output.txt noinfo nodebug
+}

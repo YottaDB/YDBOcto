@@ -1,0 +1,19 @@
+CREATE INDEX
+# Simulate an upgrade that changed the routine, and make its AIM rebuild fail
+[ERROR]: ERR_YOTTADB: YottaDB error: 
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+count(*)
+6
+(1 row)
+# The body hash stays empty until a rebuild succeeds: yes
+# The rebuild failed before AIM tore anything down, so the marker remains
+# AIM marker present: yes
+# Staleness check pending: yes
+# Let the rebuild succeed at the next start
+count(*)
+6
+(1 row)
+# The correct body hash is restored: yes
+# The AIM data was rebuilt, so the marker is gone
+# AIM marker present: no
+# Staleness check pending: no

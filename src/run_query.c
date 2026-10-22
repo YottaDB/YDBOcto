@@ -1524,26 +1524,6 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				cur_cl = cur_cl->next;
 			} while (cur_cl != start_cl);
 
-			/* Persist the qualified statement's AST so an expression column's transform routine can be
-			 * regenerated later (e.g. after an upgrade wipes the generated M code) -- only when at least
-			 * one list element is a real expression. A plain-column-only index is already fully captured by
-			 * the flat "columns"/"cachekeys" metadata written below; persisting it a second time here would
-			 * add compress_statement() work and catalog storage for no benefit.
-			 */
-			boolean_t any_expression_column = FALSE;
-			for (col_i = 0; col_i < num_columns; col_i++)
-				if (is_expression[col_i])
-					any_expression_column = TRUE;
-			if (any_expression_column) {
-				compress_statement(result, &spcfc_buffer, &length, FALSE);
-				YDB_STRING_TO_BUFFER(indexname, &idx_name_buff);
-				status = store_table_definition(&idx_name_buff, spcfc_buffer, length, FALSE);
-				free(spcfc_buffer);
-				spcfc_buffer = NULL;
-				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
-								 &cursor_ydb_buff);
-			}
-
 			/* Build one independent AIM cross reference per column -- N independent single-column AIM
 			 * cross references per index, since AIM has no native multi-column index primitive.
 			 * A column whose xref already exists is adopted unchanged rather than rebuilt
@@ -1577,6 +1557,17 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			/* ^%ydboctoschema(index_name) = "INDEX" */
 			YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX, &val_buff);
 			status = ydb_set_s(&schema_global, 1, &schema_subs[0], &val_buff);
+			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
+
+			/* Store the text of the CREATE INDEX statement: ^%ydboctoschema(index_name,OCTOLIT_TEXT,n).
+			 * A plan-format upgrade re-parses it to regenerate expression transform routines (see
+			 * "regenerate_index_expression_routines()"). Text survives binary-format changes, unlike a
+			 * compressed statement. Store it for plain-column indexes too: it is small, and one rule is simpler.
+			 * Store it only after the bare "INDEX" value above. A text node without that value looks like an old
+			 * table to "auto_upgrade_binary_table_definition()", whose upgrade of it would then fail every start.
+			 */
+			status = store_table_definition(&idx_name_buff, input_buffer_combined + old_input_index,
+							cur_input_index - old_input_index, TRUE);
 			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 
 			/* ^%ydboctoschema(index_name,"table") = table_name */

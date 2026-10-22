@@ -1,0 +1,16 @@
+CREATE INDEX
+CREATE INDEX
+# Both indexes use the same routine: yes
+# .m file exists: yes
+# .o file exists: yes
+# $DATA(^%ydboctoocto("indexxformplans")): 10
+DROP INDEX
+# After the first DROP INDEX, the routine remains for the second index
+# .m file exists: yes
+# .o file exists: yes
+# $DATA(^%ydboctoocto("indexxformplans")): 10
+DROP INDEX
+# After the second DROP INDEX, the routine is gone
+# .m file exists: no
+# .o file exists: no
+# $DATA(^%ydboctoocto("indexxformplans")): 0

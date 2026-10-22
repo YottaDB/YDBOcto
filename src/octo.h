@@ -243,6 +243,23 @@
 #define OCTOLIT_FUNCTIONS_MAP		    "functions_map"
 #define OCTOLIT_FORMAT_CODE		    "format_code"
 #define OCTOLIT_IDENTITY		    "identity"
+/* ^%ydboctoocto("indexxformplans",tableName,cachekey)=plan_filename registers an expression index's transform
+ * routine (see "build_index_column_expression_routine()"). The routine belongs to the index, not the plan cache.
+ * AIM's trigger on the table calls it on every write, so it lives exactly as long as that trigger.
+ * DISCARD ALL keeps it, and only the last DROP INDEX of "cachekey" deletes it (see "discardXREFColumn()").
+ * Its "bodyhash" subnode (OCTOLIT_BODYHASH) lets a plan-format upgrade detect a stale routine cheaply.
+ */
+#define OCTOLIT_INDEXXFORMPLANS		    "indexxformplans"
+#define OCTOLIT_BODYHASH		    "bodyhash"
+/* ^%ydboctoocto("indexxformcheck") is set by a plan-format upgrade to request a staleness check of every routine
+ * under OCTOLIT_INDEXXFORMPLANS. It is killed only once every routine was checked, so a failed or interrupted
+ * check is retried at the next process start (see "check_index_expression_routines()").
+ * So while one routine keeps failing, every process start repeats the full check under the DDL lock. This is deliberate:
+ * the check is cheap, and WARN_INDEX_NOT_REGENERATED names the index to fix. Only a repeatedly failing AIM
+ * rebuild is costly, since each start rebuilds that index's AIM data again.
+ */
+#define OCTOLIT_INDEXXFORMCHECK		    "indexxformcheck"
+#define INDEX_XFORM_BODY_HASH_LEN	    32 /* hex digits written by "ydb_mmrhash_128_hex()", excluding the null terminator */
 #define OCTOLIT_KEY			    "key"
 #define OCTOLIT_PKEY			    "pkey"
 #define OCTOLIT_LENGTH			    "length"
@@ -1563,6 +1580,10 @@ SqlColumnAlias *qualify_column_name(SqlValue *column_value, SqlJoin *tables, Sql
 int		qualify_check_constraint(SqlStatement *stmt, SqlTable *table, SqlValueType *type, SqlValueType *fix_type);
 int		qualify_create_index_expression(SqlStatement *stmt, SqlTable *table, SqlColumn **out_column);
 int   build_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out);
+int   generate_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out,
+					       char **routine_text_out, char *body_hash_out);
+int   write_index_column_expression_routine(SqlTable *table, char *routine_name, char *routine_text, char *body_hash);
+int   rebuild_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine);
 char *get_source_text_for_loc(struct YYLTYPE *loc);
 int		qualify_extract_function(SqlStatement *stmt, SqlTable *table, SqlValueType *type, boolean_t is_first_pass,
 					 SqlTableAlias *table_alias, SqlStatement *column_name, SqlColumnList **dependencies);
@@ -1768,6 +1789,7 @@ int get_full_path_of_generated_o_file(char *filename, int filename_len, char *o_
 int auto_load_octo_seed(void);
 int auto_load_octo_seed_if_needed(void);
 int auto_upgrade_plan_definition_if_needed(void);
+int check_index_expression_routines(void);
 int auto_upgrade_binary_definition_if_needed(void);
 int auto_upgrade_binary_function_definition(void);
 int auto_upgrade_binary_table_definition(void);

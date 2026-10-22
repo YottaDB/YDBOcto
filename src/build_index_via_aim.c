@@ -77,3 +77,50 @@ int build_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_
 		return 1;
 	return 0;
 }
+
+/* Rebuilds the AIM data of an existing CREATE INDEX expression cross reference from scratch.
+ * A plan-format upgrade calls this after it regenerated the transform routine "index_column_expression_routine"
+ * (see "regenerate_index_expression_routines()"). The old routine computed the old AIM subscripts, so those are stale.
+ *
+ * Tears down the trigger and AIM data but keeps the routine, then builds them again with "build_index_via_aim()".
+ * The teardown also clears the "index_count" reference count, so this restores it before the build.
+ * Then, if the build fails, DISCARD ALL still sees the index as live and keeps its routine.
+ *
+ * Returns 0 on success, 1 on failure (an ERROR will already have been issued).
+ */
+int rebuild_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine) {
+	ydb_buffer_t aim_cache_global, count_subs[3], count_buff;
+	char	     count_buff_str[INT32_TO_STRING_MAX + 1];
+	ydb_string_t ci_table, ci_column;
+	SqlValue    *value;
+	int	     status;
+
+	UNPACK_SQL_STATEMENT(value, table->tableName, value);
+	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
+	YDB_STRING_TO_BUFFER(value->v.reference, &count_subs[0]);
+	YDB_STRING_TO_BUFFER(index_column_expression_routine, &count_subs[1]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX_COUNT, &count_subs[2]);
+	OCTO_SET_NULL_TERMINATED_BUFFER(count_buff, count_buff_str);
+	status = ydb_get_s(&aim_cache_global, 3, &count_subs[0], &count_buff);
+	YDB_ERROR_CHECK(status);
+	if (status != YDB_OK)
+		return 1;
+
+	ci_table.address = value->v.reference;
+	ci_table.length = strlen(value->v.reference);
+	ci_column.address = index_column_expression_routine;
+	ci_column.length = strlen(index_column_expression_routine);
+	status = ydb_ci("_ydboctoDiscardXREFColumnData", &ci_table, &ci_column);
+	YDB_ERROR_CHECK(status);
+	if (status != YDB_OK)
+		return 1;
+
+	status = ydb_set_s(&aim_cache_global, 3, &count_subs[0], &count_buff);
+	YDB_ERROR_CHECK(status);
+	if (status != YDB_OK)
+		return 1;
+
+	if (build_index_via_aim(table, indexed_column, index_column_expression_routine))
+		return 1;
+	return 0;
+}

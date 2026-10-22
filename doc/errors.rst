@@ -1298,6 +1298,14 @@ WARN_FEATURE_NOT_IMPLEMENTED
 
   Description/Action: This warning message indicates a feature is used that is yet to be fully implemented. Some of its usages are being allowed to enable the working of a few clients that is why the query didn't issue an error but instead a warning was logged. Refer to the message or `Grammar <https://docs.yottadb.com/Octo/grammar.html>` section for more details on the usages that are allowed. PSQL Error Code: 0A000
 
+++++++++++++++++++++++++++
+WARN_INDEX_NOT_REGENERATED
+++++++++++++++++++++++++++
+
+  Text: Cannot regenerate the routine of index xxx on table xxx
+
+  Description/Action: This warning is issued at Octo startup when Octo cannot regenerate the generated M routine of an expression index, for example :code:`CREATE INDEX idx ON names (upper(firstname))`. Octo regenerates such a routine when its file is missing, or after an Octo upgrade that may generate different code for it. A preceding error message usually gives the reason. Until it is fixed, writes to the table may fail, or the index may hold stale values. If the error concerns the index definition, e.g. a column that no longer exists, run DROP INDEX and then CREATE INDEX for the named index. Otherwise fix the reported cause, e.g. file permissions in the plan directory. Octo issues this warning at every startup until the routine is regenerated. PSQL Error Code: 00000
+
 ++++++++++++++++++
 ERR_QUERY_CANCELED
 ++++++++++++++++++

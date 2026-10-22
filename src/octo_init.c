@@ -1413,6 +1413,15 @@ int octo_init(int argc, char **argv) {
 				/* Error message would have been printed already inside the above function call */
 				break;
 			}
+			/* Regenerate expression index routines that are missing, or after a plan-format upgrade also stale.
+			 * DISCARD ALL above kept them, but code generation may have changed since. And a deleted ".m" file
+			 * would fail every write to the table. This needs the upgraded table definitions, so do it last.
+			 */
+			status = check_index_expression_routines();
+			if (status != YDB_OK) {
+				/* Error message would have been printed already inside the above function call */
+				break;
+			}
 			if (config->is_rocto) {
 				rocto_session.permissions = UserPermissions_ReadOnly;
 			}

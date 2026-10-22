@@ -1,0 +1,9 @@
+CREATE INDEX
+# .m file exists: yes
+# .o file exists: yes
+# $DATA(^%ydboctoocto("indexxformplans")): 10
+DROP TABLE
+# After DROP TABLE, the routine is gone
+# .m file exists: no
+# .o file exists: no
+# $DATA(^%ydboctoocto("indexxformplans")): 0

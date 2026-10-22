@@ -161,7 +161,7 @@ static void substitute_column_reference(SqlStatement **stmt_ptr, SqlStatement *c
 	}
 }
 
-/* Builds "*routine_name_out" (a generated, persistent M routine) that computes an expression column's indexed
+/* Generates "*routine_name_out" (a generated, persistent M routine) that computes an expression column's indexed
  * value from the underlying column's one raw piece/node value -- see comments on
  * "SqlKey.index_column_expression_routine" (logical_plan.h) and "tmpl_xref_type_transform.ctemplate"'s
  * expression branch for how it gets called from AIM's XREFDATA "transform" argument.
@@ -177,24 +177,33 @@ static void substitute_column_reference(SqlStatement **stmt_ptr, SqlStatement *c
  * conversion below) is real additional complexity for a narrower case; the plain/DATE/TIME/BOOLEAN column cases
  * this function does support already cover the common CREATE INDEX expression use case.
  *
- * Returns 0 on success (with "*routine_name_out" set to the routine name, owned by "memory_chunks") or 1 on
- * failure (an ERROR will already have been issued).
+ * This function only generates the routine in memory; "write_index_column_expression_routine()" writes it out.
+ * A plan-format upgrade also calls it alone, to compare a fresh body with the stored one (see
+ * "regenerate_index_expression_routines()").
+ *
+ * On success, returns 0 and sets:
+ *   "*routine_name_out" to the routine name, owned by "memory_chunks".
+ *   "*routine_text_out" to the routine's full M source, "malloc"ed; the caller must "free()" it.
+ *   "body_hash_out" (INDEX_XFORM_BODY_HASH_LEN + 1 bytes) to the hex hash of the routine body.
+ *   The body is every line after the leading ";;" comment header.
+ *   The header holds the expression's source text, so a different spelling must not change the hash.
+ * Returns 1 on failure (an ERROR will already have been issued).
  */
-int build_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out) {
+int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out,
+					     char **routine_text_out, char *body_hash_out) {
 	SqlStatement   *expr_copy, *table_alias_stmt, *column_alias_stmt;
 	SqlTableAlias  *table_alias;
 	SqlColumnAlias *column_alias;
 	LogicalPlan    *expr_lp;
 	PhysicalPlan	dummy_pplan;
 	char	       *buffer, *routine_name, *source_text;
-	FILE	       *memstream, *output_file;
+	FILE	       *memstream;
 	char	       *outbuf;
-	size_t		outsize;
+	size_t		outsize, body_offset;
 	uint64_t	buffer_len, buffer_index;
-	char		filename[OCTO_PATH_MAX];
 	hash128_state_t state;
+	ydb_uint16	body_hash;
 	boolean_t	is_date_col, is_bool_col;
-	int		fd, status;
 
 	{
 		/* Every plain column -- not just one with an explicit PIECE/DELIMS clause -- carries an OPTIONAL_PIECE
@@ -270,12 +279,6 @@ int build_index_column_expression_routine(SqlTable *table, SqlColumn *column, Sq
 	routine_name = octo_cmalloc(memory_chunks, MAX_ROUTINE_LEN + 1);
 	generate_name_type(CrossReference, &state, 0, routine_name, MAX_ROUTINE_LEN + 1);
 
-	status = get_full_path_of_generated_m_file(filename, sizeof(filename), &routine_name[1]);
-	if (status) {
-		free(buffer);
-		return 1;
-	}
-
 	memstream = open_memstream(&outbuf, &outsize);
 	if (memstream == NULL) {
 		ERROR(ERR_SYSCALL_WITH_ARG, "open_memstream()", errno, strerror(errno), "memstream");
@@ -286,6 +289,8 @@ int build_index_column_expression_routine(SqlTable *table, SqlColumn *column, Sq
 		";; This is a generated file; do not modify.\n"
 		";; %s\n;; Generated M code computes the CREATE INDEX expression column value for: %s\n;; %s\n",
 		HYPHEN_LINE, source_text, HYPHEN_LINE);
+	fflush(memstream); /* updates "outsize" to the header length */
+	body_offset = outsize;
 	fprintf(memstream, "%s(%s)\n", INDEX_COL_EXPR_ENTRY_LABEL, INDEX_COL_EXPR_RAW_VALUE_LABEL);
 	if (is_date_col) {
 		fprintf(memstream, " SET %s=$$Transform2UnixTime^%%ydboctoplanhelpers(%s", INDEX_COL_EXPR_RAW_VALUE_LABEL,
@@ -305,44 +310,83 @@ int build_index_column_expression_routine(SqlTable *table, SqlColumn *column, Sq
 	free(buffer);
 	fclose(memstream);
 
+	ydb_mmrhash_128(outbuf + body_offset, outsize - body_offset, 0, &body_hash);
+	ydb_mmrhash_128_hex(&body_hash, (unsigned char *)body_hash_out);
+	body_hash_out[INDEX_XFORM_BODY_HASH_LEN] = '\0';
+	*routine_name_out = routine_name;
+	*routine_text_out = outbuf;
+	return 0;
+}
+
+/* Writes "routine_text" (from "generate_index_column_expression_routine()") to the "routine_name" M file.
+ * Then registers the file under OCTOLIT_INDEXXFORMPLANS with its "body_hash", and under OCTOLIT_PLANDIRS.
+ *
+ * Not "tableplans": CREATE INDEX/DROP INDEX sweep that list with "_ydboctoDiscardTablePlans".
+ * Not "tablexrefplans": DISCARD ALL sweeps that list.
+ * AIM's trigger calls "$$XFORM^<this routine>" for as long as the cross reference exists.
+ * Deleting the file under a live trigger would fail every INSERT/UPDATE/DELETE on the table with ZLINKFILE.
+ * See comments on OCTOLIT_INDEXXFORMPLANS in octo.h for who does delete it.
+ *
+ * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
+ */
+int write_index_column_expression_routine(SqlTable *table, char *routine_name, char *routine_text, char *body_hash) {
+	ydb_buffer_t subs[5], value_buff;
+	SqlValue    *value;
+	FILE	    *output_file;
+	char	     filename[OCTO_PATH_MAX];
+	int	     status;
+
+	status = get_full_path_of_generated_m_file(filename, sizeof(filename), &routine_name[1]);
+	if (status)
+		return 1;
 	output_file = fopen(filename, "w");
 	if (output_file == NULL) {
 		ERROR(ERR_SYSCALL_WITH_ARG, "fopen()", errno, strerror(errno), filename);
-		free(outbuf);
 		return 1;
 	}
-	SAFE_PRINTF(fprintf, output_file, NULL, NULL, "%s", outbuf);
-	free(outbuf);
-	fd = fileno(output_file);
-	fsync(fd);
+	SAFE_PRINTF(fprintf, output_file, NULL, NULL, "%s", routine_text);
+	fsync(fileno(output_file));
 	fclose(output_file);
 
-	/* Track this generated file under "tablexrefplans", the same gvn "emit_xref_plan()" uses for the outer xref
-	 * build/metadata routine -- NOT "tableplans" (see comments on OCTOLIT_TABLEXREFPLANS in octo.h for why): that
-	 * one is also swept by CREATE INDEX/DROP INDEX's own "_ydboctoDiscardTablePlans" call, and AIM's own trigger
-	 * holds a permanent, standing reference to this file ("$$XFORM^<this routine>") for as long as the cross
-	 * reference exists, so deleting it out from under a live trigger would break every future
-	 * INSERT/UPDATE/DELETE against the table with a ZLINKFILE error. "tablexrefplans" is swept only by DROP
-	 * TABLE/DISCARD ALL (see "discardTableXREFPlans()" in "src/aux/_ydboctoDiscard.m"), which is
-	 * exactly when this file should go away.
-	 */
-	{
-		ydb_buffer_t table_buff[4];
-		SqlValue    *value;
-
-		YDB_STRING_TO_BUFFER(config->global_names.octo, &table_buff[0]);
-		YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEXREFPLANS, &table_buff[1]);
-		UNPACK_SQL_STATEMENT(value, table->tableName, value);
-		YDB_STRING_TO_BUFFER(value->v.reference, &table_buff[2]);
-		YDB_STRING_TO_BUFFER(filename, &table_buff[3]);
-		status = ydb_set_s(&table_buff[0], 3, &table_buff[1], NULL);
-		YDB_ERROR_CHECK(status);
-		if (status != YDB_OK)
-			return 1;
-		status = store_plandirs_gvn(filename);
-		if (status)
-			return 1;
-	}
-	*routine_name_out = routine_name;
+	/* ^%ydboctoocto("indexxformplans",tableName,routine_name)=filename */
+	YDB_STRING_TO_BUFFER(config->global_names.octo, &subs[0]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXXFORMPLANS, &subs[1]);
+	UNPACK_SQL_STATEMENT(value, table->tableName, value);
+	YDB_STRING_TO_BUFFER(value->v.reference, &subs[2]);
+	YDB_STRING_TO_BUFFER(routine_name, &subs[3]);
+	YDB_STRING_TO_BUFFER(filename, &value_buff);
+	status = ydb_set_s(&subs[0], 3, &subs[1], &value_buff);
+	YDB_ERROR_CHECK(status);
+	if (status != YDB_OK)
+		return 1;
+	/* ^%ydboctoocto("indexxformplans",tableName,routine_name,"bodyhash")=body_hash */
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_BODYHASH, &subs[4]);
+	YDB_STRING_TO_BUFFER(body_hash, &value_buff);
+	status = ydb_set_s(&subs[0], 4, &subs[1], &value_buff);
+	YDB_ERROR_CHECK(status);
+	if (status != YDB_OK)
+		return 1;
+	/* Keep the "plandirs" entry too: "discardPlan()" needs it to find every ".o" file of this routine */
+	status = store_plandirs_gvn(filename);
+	if (status)
+		return 1;
 	return 0;
+}
+
+/* Generates and writes the transform routine for an expression element of CREATE INDEX. See comments on
+ * "generate_index_column_expression_routine()" and "write_index_column_expression_routine()".
+ *
+ * Returns 0 on success (with "*routine_name_out" set to the routine name, owned by "memory_chunks") or 1 on
+ * failure (an ERROR will already have been issued).
+ */
+int build_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out) {
+	char *routine_text;
+	char  body_hash[INDEX_XFORM_BODY_HASH_LEN + 1];
+	int   status;
+
+	if (generate_index_column_expression_routine(table, column, expr, routine_name_out, &routine_text, body_hash))
+		return 1;
+	status = write_index_column_expression_routine(table, *routine_name_out, routine_text, body_hash);
+	free(routine_text);
+	return status;
 }

@@ -410,6 +410,7 @@ add_library(libocto OBJECT
   qualify_view_dependency.c
   quoting.c
   readline_get_more.c
+  regenerate_index_expression_routines.c
   regex_has_no_special_characters.c
   run_query.c
   run_query_file.c

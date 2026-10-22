@@ -1,0 +1,8 @@
+CREATE INDEX
+# Simulate an upgrade that died after DISCARD ALL but before checking a changed routine
+UPDATE 1
+# The routine file was rewritten, so its marker line is gone: 0
+# The correct body hash is restored: yes
+# The AIM data was rebuilt, so the marker is gone
+# AIM marker present: no
+# Staleness check pending: no

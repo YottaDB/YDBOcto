@@ -53,6 +53,122 @@ static int find_index_using_cache_key(char *table_name, char *cache_key, char *i
 	}
 }
 
+/* Rewrites the pg_index "defsuffix" of "index_name" from the column texts in "index_defn".
+ * It is ^%ydboctoocto("tables","pg_catalog","pg_index",oid,"defsuffix"), as "store_index_in_pg_catalog()" builds it.
+ * Returns YDB_OK on success, or a YDB_ERR_* status (already reported) on failure.
+ */
+static int rewrite_defsuffix(char *index_name, IndexDefinition *index_defn) {
+	ydb_buffer_t schema_global, octo_global, subs[5], value_buff;
+	char	     oid_str[INT64_TO_STRING_MAX + 1], *defsuffix, *ptr;
+	size_t	     defsuffix_size;
+	int	     status;
+
+	/* ^%ydboctoschema(index_name,"pg_index")=oid */
+	YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
+	YDB_STRING_TO_BUFFER(index_name, &subs[0]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_PG_INDEX, &subs[1]);
+	OCTO_SET_NULL_TERMINATED_BUFFER(value_buff, oid_str);
+	status = ydb_get_s(&schema_global, 2, &subs[0], &value_buff);
+	if (status == YDB_ERR_GVUNDEF)
+		return YDB_OK; /* No pg_catalog row to update */
+	YDB_ERROR_CHECK(status);
+	if (status != YDB_OK)
+		return status;
+
+	defsuffix_size = strlen(" USING btree ()") + index_defn->num_columns * (OCTO_MAX_INDEX_COLUMN_TEXT + 2) + 1;
+	defsuffix = malloc(defsuffix_size);
+	ptr = defsuffix + sprintf(defsuffix, " USING btree (");
+	for (int col = 0; col < index_defn->num_columns; col++)
+		ptr += sprintf(ptr, "%s%s", (col == 0) ? "" : ", ", index_defn->column_names[col]);
+	sprintf(ptr, ")");
+
+	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLES, &subs[0]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_PG_CATALOG, &subs[1]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_PG_INDEX, &subs[2]);
+	subs[3] = value_buff;
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_PG_INDEX_DEFSUFFIX, &subs[4]);
+	YDB_STRING_TO_BUFFER(defsuffix, &value_buff);
+	status = ydb_set_s(&octo_global, 5, &subs[0], &value_buff);
+	YDB_ERROR_CHECK(status);
+	free(defsuffix);
+	return status;
+}
+
+/* Rewrites the stored display text of each expression element whose routine is "cache_key", in every index on
+ * "table_name", when it differs from "display_text". It is ^%ydboctoschema(index,"columns",n) plus the pg_index
+ * "defsuffix". Indexes that share a routine share its source text, so they share its display text too.
+ *
+ * A newer Octo may print an expression differently, so this function refreshes the stored text.
+ * Avoid such changes: an index whose refresh fails keeps stale text, and queries then stop using it.
+ * Queries that use index expressions will find the index by this text, and "\d" shows it.
+ * The text names no routine or AIM global, so no AIM rebuild is needed.
+ * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
+ */
+static int refresh_index_display_text(char *table_name, char *cache_key, char *display_text) {
+	ydb_buffer_t	 octo_global, schema_global, tid_subs[3], subs[3], value_buff;
+	char		 index_name[OCTO_MAX_IDENT + 1], col_num_str[INT32_TO_STRING_MAX + 1];
+	IndexDefinition *index_defn;
+	boolean_t	 changed;
+	size_t		 display_text_len;
+	int		 status;
+
+	display_text_len = strlen(display_text);
+	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
+	YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &tid_subs[0]);
+	YDB_STRING_TO_BUFFER(table_name, &tid_subs[1]);
+	tid_subs[2].buf_addr = index_name;
+	tid_subs[2].len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
+	tid_subs[2].len_used = 0;
+	/* "IndexDefinition" is large (see comments in "run_query.c"), so allocate it on the heap */
+	index_defn = malloc(sizeof(IndexDefinition));
+	for (;;) {
+		status = ydb_subscript_next_s(&octo_global, 3, &tid_subs[0], &tid_subs[2]);
+		if (status == YDB_ERR_NODEEND) {
+			status = YDB_OK;
+			break;
+		}
+		YDB_ERROR_CHECK(status);
+		if (status != YDB_OK)
+			break;
+		index_name[tid_subs[2].len_used] = '\0';
+		if (!find_index(index_name, index_defn))
+			continue;
+		changed = FALSE;
+		for (int col = 0; col < index_defn->num_columns; col++) {
+			if (strcmp(index_defn->cache_keys[col], cache_key) != 0)
+				continue;
+			if (strcmp(index_defn->column_names[col], display_text) == 0)
+				continue;
+			if (display_text_len > OCTO_MAX_INDEX_COLUMN_TEXT) {
+				ERROR(ERR_INDEX_EXPRESSION_TOO_LONG, (int)display_text_len, OCTO_MAX_INDEX_COLUMN_TEXT);
+				free(index_defn);
+				return 1;
+			}
+			/* ^%ydboctoschema(index_name,"columns",n)=display_text */
+			YDB_STRING_TO_BUFFER(index_name, &subs[0]);
+			YDB_LITERAL_TO_BUFFER(OCTOLIT_COLUMNS, &subs[1]);
+			subs[2].buf_addr = col_num_str;
+			subs[2].len_alloc = sizeof(col_num_str);
+			subs[2].len_used = snprintf(col_num_str, sizeof(col_num_str), "%d", col + 1);
+			YDB_STRING_TO_BUFFER(display_text, &value_buff);
+			status = ydb_set_s(&schema_global, 3, &subs[0], &value_buff);
+			YDB_ERROR_CHECK(status);
+			if (status != YDB_OK)
+				break;
+			memcpy(index_defn->column_names[col], display_text, display_text_len + 1);
+			changed = TRUE;
+		}
+		if (status == YDB_OK && changed)
+			status = rewrite_defsuffix(index_name, index_defn);
+		if (status != YDB_OK)
+			break;
+	}
+	free(index_defn);
+	return status != YDB_OK;
+}
+
 /* Deletes the routine registered under ^%ydboctoocto("indexxformplans",table_name,cache_key): its ".m" file, every ".o"
  * file and its registration.
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
@@ -75,6 +191,7 @@ static int discard_routine(char *table_name, char *cache_key) {
 /* Regenerates the transform routine registered under ^%ydboctoocto("indexxformplans",table_name,cache_key), if stale.
  *
  * Re-parses the CREATE INDEX text of one live index that uses "cache_key", without executing it.
+ * Refreshes the stored display text of that element (see "refresh_index_display_text()").
  * Generates the routine of its matching expression element in memory and compares the body hash with the stored one.
  * Rewrites the routine if the hashes differ or its ".m" file is missing. The missing-file check is separate
  * because equal hashes cannot reveal a file deleted outside Octo, e.g. by clearing the plan directory.
@@ -96,7 +213,7 @@ static int reparse_and_regenerate(char *table_name, char *cache_key, char *index
 	ydb_buffer_t		 octo_global, subs[4], value_buff, index_name_buff;
 	char			 filename[OCTO_PATH_MAX];
 	char			 body_hash[INDEX_XFORM_BODY_HASH_LEN + 1], stored_hash[INDEX_XFORM_BODY_HASH_LEN + 1];
-	char			*routine_name, *routine_text;
+	char			*routine_name, *routine_text, *display_text;
 	boolean_t		 found, hash_changed;
 	int			 status;
 
@@ -179,6 +296,12 @@ static int reparse_and_regenerate(char *table_name, char *cache_key, char *index
 	} while (cur_cl != start_cl);
 	if (!found)
 		return 1; /* Routine naming changed. AIM's trigger still calls the old name, which no element generates. */
+
+	display_text = get_index_expression_display_text(cur_cl->value, column);
+	if (display_text == NULL || refresh_index_display_text(table_name, cache_key, display_text)) {
+		free(routine_text);
+		return 1;
+	}
 
 	/* Read the "bodyhash" subnode */
 	OCTO_SET_NULL_TERMINATED_BUFFER(value_buff, stored_hash);
@@ -437,6 +560,7 @@ static int repair_missing_index_expression_routines(void) {
 
 /* Checks the transform routines of all expression indexes at process start, so writes to their tables keep working.
  * After a plan-format upgrade (^%ydboctoocto(OCTOLIT_INDEXXFORMCHECK) is set), regenerates every stale routine.
+ * It also refreshes the stored display text of every expression index, in case this Octo prints it differently.
  * Otherwise only recreates routines whose ".m" file is missing, which is cheap enough for every start.
  * A routine that cannot be regenerated only gets a warning, so one bad index does not stop Octo from starting.
  *

@@ -35,10 +35,22 @@ static boolean_t identifier_needs_quotes(char *name) {
 /* "walk_index_expression_leaves()" visitor. Spells every column reference as the indexed column's own name,
  * dropping any table qualifier, and quotes a column or function name only when it needs quotes.
  * So "names.firstName", "firstname" and "\"firstname\"" all print as "firstname".
+ * In a query, qualification turns each column reference into a "column_alias_STATEMENT" pointing at its column.
+ * Such a leaf becomes a new COLUMN_REFERENCE, so "n.firstName" in "FROM names n" also prints as "firstname".
  */
 static void canonicalize_leaf(SqlStatement **leaf_ptr, void *column) {
 	SqlValue *value, *column_name;
 
+	if ((*leaf_ptr)->type == column_alias_STATEMENT) {
+		SqlColumnAlias *column_alias;
+
+		/* The caller passes an expression that reads only "column" */
+		UNPACK_SQL_STATEMENT(column_alias, *leaf_ptr, column_alias);
+		assert(column_alias->column->type == column_STATEMENT);
+		assert(column_alias->column->v.column == (SqlColumn *)column);
+		UNUSED(column_alias);
+		SQL_VALUE_STATEMENT(*leaf_ptr, COLUMN_REFERENCE, NULL);
+	}
 	UNPACK_SQL_STATEMENT(value, *leaf_ptr, value);
 	switch (value->type) {
 	case COLUMN_REFERENCE:
@@ -61,6 +73,11 @@ static void canonicalize_leaf(SqlStatement **leaf_ptr, void *column) {
  * wrapped in parentheses. "expr" itself is left untouched.
  * That function covers every node type "qualify_create_index_expression()" accepts except "array_STATEMENT".
  * The grammar builds that only for "ARRAY (subquery)", and index expressions reject subqueries, so it is unreachable.
+ *
+ * The text is stored per index element, and queries find an expression index by comparing it with their own.
+ * So a change to the output of this function or "emit_check_constraint()" needs an FMT_PLAN_DEFINITION bump.
+ * The resulting plan-format upgrade then rewrites the stored text (see "refresh_index_display_text()").
+ * Avoid such changes: an index whose refresh fails keeps stale text, and queries then stop using it.
  *
  * Returns a NUL-terminated string owned by "memory_chunks", or NULL on error (an ERROR will already have been issued).
  */

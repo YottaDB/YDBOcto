@@ -40,8 +40,9 @@
  */
 #define INDEX_COL_EXPR_ENTRY_LABEL "XFORM"
 
-/* Recursively calls "visit(leaf_ptr, ctx)" on each leaf "value_STATEMENT" inside "*stmt_ptr": every column
- * reference, literal and function name. "visit" may modify the leaf in place or replace "*leaf_ptr" outright.
+/* Recursively calls "visit(leaf_ptr, ctx)" on each leaf inside "*stmt_ptr": every column reference, literal and
+ * function name. "visit" may modify the leaf in place or replace "*leaf_ptr" outright.
+ * A leaf is a "value_STATEMENT", or a "column_alias_STATEMENT" in a qualified query's WHERE clause.
  * Mirrors the traversal shape of "qualify_create_index_expression_helper()" (src/qualify_create_index.c), which
  * has already confirmed (before this is ever called) that the expression contains exactly one distinct column
  * reference and none of the node types that would make this unreachable (aggregates, subqueries). Callers
@@ -71,6 +72,10 @@ void walk_index_expression_leaves(SqlStatement **stmt_ptr, void (*visit)(SqlStat
 			visit(stmt_ptr, ctx);
 			break;
 		}
+		break;
+	case column_alias_STATEMENT:
+		/* A column reference of a query, already qualified */
+		visit(stmt_ptr, ctx);
 		break;
 	case binary_STATEMENT:;
 		SqlBinaryOperation *binary;
@@ -163,7 +168,7 @@ void walk_index_expression_leaves(SqlStatement **stmt_ptr, void (*visit)(SqlStat
 
 /* "walk_index_expression_leaves()" visitor: replaces the single COLUMN_REFERENCE leaf with "column_alias_stmt" */
 static void substitute_column_reference(SqlStatement **leaf_ptr, void *column_alias_stmt) {
-	if ((*leaf_ptr)->v.value->type == COLUMN_REFERENCE)
+	if ((*leaf_ptr)->type == value_STATEMENT && (*leaf_ptr)->v.value->type == COLUMN_REFERENCE)
 		*leaf_ptr = (SqlStatement *)column_alias_stmt;
 }
 

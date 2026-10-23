@@ -832,3 +832,40 @@ CREATE INDEX idx2 ON tci61 (tci61."MixedCase" || '!');
 OCTO
   verify_output TCI61 output.txt noinfo nodebug
 }
+
+# Prints the M name of the node holding the stored pg_get_indexdef() tail of index $1
+defsuffix_node() {
+  echo "^%ydboctoocto(\"tables\",\"pg_catalog\",\"pg_index\",^%ydboctoschema(\"$1\",\"pg_index\"),\"defsuffix\")"
+}
+
+# Prints the stored pg_get_indexdef() tail of index $1
+print_defsuffix() {
+  yottadb -run %XCMD "write \"# $1 defsuffix: \",$(defsuffix_node $1),!"
+}
+
+@test "TCI62 : a plan-format upgrade rewrites stale stored index expression text, without rebuilding the AIM data" {
+  # Both indexes share one routine, so the upgrade walk visits it once. It must still refresh both indexes.
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX idx_both ON names (lastName, upper(firstName));
+OCTO
+  mark_aim_global
+  echo "# Store an old spelling of the expression text, as an older octo might have printed it" >> output.txt
+  yottadb -run %XCMD 'set ^%ydboctoschema("idx_upper","columns",1)="UPPER(firstName)"'
+  yottadb -run %XCMD 'set ^%ydboctoschema("idx_both","columns",2)="UPPER(firstName)"'
+  yottadb -run %XCMD "set $(defsuffix_node idx_both)=\" USING btree (lastname, UPPER(firstName))\""
+  octo <<OCTO 2>&1 | tee -a output.txt
+\d names
+OCTO
+  print_defsuffix idx_both >> output.txt
+  simulate_plan_format_upgrade
+  echo "# After the upgrade, both indexes show the canonical text again" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+\d names
+OCTO
+  print_defsuffix idx_upper >> output.txt
+  print_defsuffix idx_both >> output.txt
+  echo "# The AIM data was not rebuilt, so the marker is still there" >> output.txt
+  print_aim_marker >> output.txt
+  verify_output TCI62 output.txt noinfo nodebug
+}

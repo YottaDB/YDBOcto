@@ -393,7 +393,10 @@ static void insert_order_by_xref_walk_key(LogicalPlan *plan, LogicalPlan *lp_ord
 	SqlKey *xref_key;
 	xref_key = lp_insert_xref_key(plan, table, column_alias, table_alias);
 	if (NULL == xref_key) {
-		return; /* The column cannot be cross referenced (e.g. an EXTRACT column). The plan is untouched. */
+		/* The column cannot be cross referenced (e.g. an EXTRACT column, or autoindex is off and no cross reference
+		 * is built yet). The plan is untouched.
+		 */
+		return;
 	}
 	assert('^' == xref_key->xref_prefix[0]);
 	xref_key->is_order_by_xref_walk = TRUE;

@@ -1,0 +1,21 @@
+id|firstname|lastname
+1|Acid|Burn
+2|Cereal|Killer
+4|Joey|
+3|Lord|Nikon
+0|Zero|Cool
+5|Zero|Cool
+(6 rows)
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+# The plan walks the cross reference instead of sorting
+[no sort] : SELECT * FROM names ORDER BY firstName, id
+# The auto-index name, and the pg_class row that ROcto's pg_catalog shows for it
+^%ydbAIMOctoCache("names","firstname","autoindex_name")="names_firstname_autoindex"
+names_firstname_autoindex

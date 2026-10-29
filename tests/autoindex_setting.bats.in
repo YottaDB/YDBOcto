@@ -63,3 +63,52 @@ OCTO
   yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt || true
   verify_output TAI04 output.txt noinfo nodebug
 }
+
+# Appends "[sort]" or "[no sort]" for each SELECT plan, to show whether ORDER BY walked a cross reference
+show_order_by_sort() {
+  for plan in _ydboctoP*.m; do
+    query=$(grep -m 1 '^;  SELECT' $plan | sed 's/^;  //;s/;$//g')
+    if grep -q 'KILL.*"OrderBy"' $plan; then
+      echo "[sort]    : $query"
+    else
+      echo "[no sort] : $query"
+    fi
+  done | LC_ALL=C sort >> output.txt
+}
+
+@test "TAI05 : autoindex = false prevents ORDER BY on a non-key column from building an AIM cross reference" {
+  echo 'autoindex = false' > octo.conf
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names ORDER BY firstName, id;
+OCTO
+  echo "# The plan sorts the rows, as it has no cross reference to walk" >> output.txt
+  show_order_by_sort
+  echo "# AIM cache must have no entry for this column" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname")' >> output.txt || true
+  verify_output TAI05 output.txt noinfo nodebug
+}
+
+@test "TAI06 : autoindex = false still lets ORDER BY walk a cross reference built by CREATE INDEX" {
+  echo 'autoindex = false' > octo.conf
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+SELECT * FROM names ORDER BY firstName, id;
+OCTO
+  echo "# The plan walks the cross reference of the index instead of sorting" >> output.txt
+  show_order_by_sort
+  verify_output TAI06 output.txt noinfo nodebug
+}
+
+@test "TAI07 : a cross reference built only by ORDER BY gets an auto-index name, \d and pg_catalog entry" {
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names ORDER BY firstName, id;
+\d names
+OCTO
+  echo "# The plan walks the cross reference instead of sorting" >> output.txt
+  show_order_by_sort
+  echo "# The auto-index name, and the pg_class row that ROcto's pg_catalog shows for it" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","autoindex_name")' >> output.txt
+  yottadb -run %XCMD 'set oid=^%ydbAIMOctoCache("names","firstname","xref_pgcatalog_oid")'`
+	`' write $piece(^%ydboctoocto("tables","pg_catalog","pg_class",oid),"|",1),!' >> output.txt
+  verify_output TAI07 output.txt noinfo nodebug
+}

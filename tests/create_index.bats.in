@@ -542,7 +542,7 @@ OCTO
 }
 
 # Helpers for the expression-index routine tests below. Each works on index "idx_upper" of table "names",
-# unless the first two helpers are given another index name as $1.
+# unless a helper that reads $1 is given another index name.
 
 # Prints the full path of the index's transform routine (".m" file)
 xform_routine_file() {
@@ -562,13 +562,16 @@ xform_body_hash() {
 # Prints the name of the index's AIM global
 aim_global() {
   local key
-  key=$(yottadb -run %XCMD 'write ^%ydboctoschema("idx_upper","cachekeys",1),!')
+  key=$(yottadb -run %XCMD "write ^%ydboctoschema(\"${1:-idx_upper}\",\"cachekeys\",1),!")
   yottadb -run %XCMD "write \$qsubscript(^%ydbAIMOctoCache(\"names\",\"$key\",\"location\"),0),!"
 }
 
-# Prints the indexed values in the index's AIM global, i.e. its (1,value,id) nodes
+# Prints the indexed values in the index's AIM global, i.e. its (piece,value,id) nodes
 print_aim_values() {
-  yottadb -run %XCMD "zwrite $(aim_global)(1,*)"
+  local key location
+  key=$(yottadb -run %XCMD "write ^%ydboctoschema(\"${1:-idx_upper}\",\"cachekeys\",1),!")
+  location=$(yottadb -run %XCMD "write ^%ydbAIMOctoCache(\"names\",\"$key\",\"location\"),!")
+  yottadb -run %XCMD "zwrite ${location%)},*)"
 }
 
 # Sets ("marker") to 1 in the index's AIM global. A rebuild of the AIM data deletes it.
@@ -868,4 +871,36 @@ OCTO
   echo "# The AIM data was not rebuilt, so the marker is still there" >> output.txt
   print_aim_marker >> output.txt
   verify_output TCI62 output.txt noinfo nodebug
+}
+
+@test "TCI63 : expression indexes store string results with a # prefix, numbers bare, and NULL as AIM's NULL" {
+  # Row 4 has a NULL lastName. No lastName has 9 characters, so substring() returns a non-NULL empty string.
+  # Octo has no built-in length(). M's \$LENGTH returns 0 for NULL, so nullif() turns that back into NULL.
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE FUNCTION length(VARCHAR) RETURNS INTEGER AS \$L;
+CREATE INDEX idx_len ON names (nullif(length(lastName), 0));
+CREATE INDEX idx_coalesce ON names (coalesce(lastName, 'none'));
+CREATE INDEX idx_substring ON names (substring(lastName, 9, 1));
+CREATE INDEX idx_concat ON names (lastName || '!');
+OCTO
+  echo "# length(): bare integers, and NULL as the empty subscript" >> output.txt
+  print_aim_values idx_len >> output.txt
+  echo "# coalesce(): row 4's NULL lastName reaches the function as NULL, so it indexes 'none'" >> output.txt
+  print_aim_values idx_coalesce >> output.txt
+  echo "# substring(): a non-NULL empty string is stored as #, the same as NULL" >> output.txt
+  print_aim_values idx_substring >> output.txt
+  echo "# ||: the literal is part of the routine, and NULL || '!' is NULL" >> output.txt
+  print_aim_values idx_concat >> output.txt
+  verify_output TCI63 output.txt noinfo nodebug
+}
+
+@test "TCI64 : CREATE INDEX on an expression with a boolean or date result issues ERR_FEATURE_NOT_IMPLEMENTED" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_bool ON names (firstName = 'Zero');
+CREATE INDEX idx_date ON names (CAST(firstName AS DATE));
+\d names
+OCTO
+  echo "# No AIM cross reference was built" >> output.txt
+  yottadb -run %XCMD 'write $order(^%ydbAIMOctoCache("names",""))_"",!' >> output.txt
+  verify_output TCI64 output.txt noinfo nodebug
 }

@@ -1580,6 +1580,7 @@ SqlColumnAlias *qualify_column_name(SqlValue *column_value, SqlJoin *tables, Sql
 				    SqlColumnListAlias **ret_cla);
 int		qualify_check_constraint(SqlStatement *stmt, SqlTable *table, SqlValueType *type, SqlValueType *fix_type);
 int		qualify_create_index_expression(SqlStatement *stmt, SqlTable *table, SqlColumn **out_column);
+int		get_index_expression_result_type(SqlStatement *stmt, SqlTable *table, SqlValueType *type);
 int   build_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out);
 int   generate_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out,
 					       char **routine_text_out, char *body_hash_out);

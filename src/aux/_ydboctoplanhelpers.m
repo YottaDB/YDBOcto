@@ -2046,6 +2046,8 @@ TableAsteriskCompare(firstOperand,secondOperand,operator,numColumns,colTypeList)
 ; ensure ordering of strings that contain canonical numbers stays correct.
 ; Below 2 helper functions are used to convert from/to STRING type column value to/from subscript value in ^ydbAIM.*
 ; cross reference global. See YDBAIM#73 (and YDBOcto#616) for more details.
+; Expression index routines add the same "#" inline (see "generate_index_column_expression_routine()").
+; Keep the two in step.
 
 strcolval2aimsubs(colvalue)
 	; Note: The templates emit this function inline as ("#"_(colvalue)). Keep the two in sync.

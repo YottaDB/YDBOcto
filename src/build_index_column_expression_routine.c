@@ -188,6 +188,20 @@ static void substitute_column_reference(SqlStatement **leaf_ptr, void *column_al
  * conversion below) is real additional complexity for a narrower case; the plain/DATE/TIME/BOOLEAN column cases
  * this function does support already cover the common CREATE INDEX expression use case.
  *
+ * The routine encodes its result the way AIM encodes a plain column of the same type, so reads need one convention.
+ * That depends on the expression's result type, not the column's type:
+ *   string:  "#"_value, as "strcolval2aimsubs^%ydboctoplanhelpers" does for a string column. NULL is "#".
+ *   integer or numeric: the bare value, as for a numeric column. NULL is empty string.
+ * Other result types (date/time, boolean) are rejected with ERR_FEATURE_NOT_IMPLEMENTED. Queries would not use them.
+ *
+ * NULL handling: AIM passes empty string for a NULL column, so the routine first turns empty string into $ZYSQLNULL,
+ * as query plans do. Then "coalesce(c, 'x')" indexes 'x' for a NULL "c", the value a query computes.
+ *
+ * Note: Octo treats an empty string as NULL. The literal '' and an empty column value are both NULL.
+ * But an empty string returned by a function, e.g. "concat('','')", is issue #1174: Octo does not treat it as NULL.
+ * The routine stores it as "#", the same as NULL, since AIM has only one string NULL.
+ * So an IS NULL lookup via the index finds such rows, but a full table scan does not.
+ *
  * This function only generates the routine in memory; "write_index_column_expression_routine()" writes it out.
  * A plan-format upgrade also calls it alone, to compare a fresh body with the stored one (see
  * "regenerate_index_expression_routines()").
@@ -214,7 +228,8 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	uint64_t	buffer_len, buffer_index;
 	hash128_state_t state;
 	ydb_uint16	body_hash;
-	boolean_t	is_date_col, is_bool_col;
+	boolean_t	is_date_col, is_bool_col, is_string_result;
+	SqlValueType	result_type;
 
 	{
 		/* Every plain column -- not just one with an explicit PIECE/DELIMS clause -- carries an OPTIONAL_PIECE
@@ -239,6 +254,31 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	is_date_col = (!table->readwrite && IS_DATE_TIME_DATA_TYPE(column->data_type_struct.data_type));
 	is_bool_col = (!table->readwrite && column->data_type_struct.data_type == BOOLEAN_TYPE);
 
+	/* Type-check a private copy to get the result type. This also resets each literal's parameter index to 0,
+	 * so "tmpl_print_expression()" prints literals inline, not as cursor parameters this routine has no cursor for.
+	 * The caller's "expr" stays untouched, so its display text does not change.
+	 */
+	expr_copy = copy_sql_statement(expr);
+	if (get_index_expression_result_type(expr_copy, table, &result_type))
+		return 1;
+	switch (result_type) {
+	case STRING_LITERAL:
+		is_string_result = TRUE;
+		break;
+	case INTEGER_LITERAL:
+	case NUMERIC_LITERAL:
+		is_string_result = FALSE;
+		break;
+	default:;
+		char feature[128];
+
+		snprintf(feature, sizeof(feature), "CREATE INDEX on an expression of type %s",
+			 get_user_visible_type_string(result_type));
+		ERROR(ERR_FEATURE_NOT_IMPLEMENTED, feature);
+		yyerror(&expr->loc, NULL, NULL, NULL, NULL, NULL);
+		return 1;
+	}
+
 	/* Build a synthetic "column_alias_STATEMENT" wrapping "column" -- the same throwaway-alias pattern
 	 * "lp_generate_xref_plan()" already builds (src/optimization_transforms/lp_generate_xref_plan.c:55-61) --
 	 * labeled so "lp_generate_where()" produces a labeled LP_COLUMN_ALIAS leaf (see "tmpl_print_expression
@@ -258,7 +298,6 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	column_alias->table_alias_stmt = table_alias_stmt;
 	column_alias->index_column_expression_label = INDEX_COL_EXPR_RAW_VALUE_LABEL;
 
-	expr_copy = copy_sql_statement(expr);
 	walk_index_expression_leaves(&expr_copy, substitute_column_reference, column_alias_stmt);
 	expr_lp = lp_generate_where(expr_copy, NULL);
 
@@ -303,6 +342,8 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	fflush(memstream); /* updates "outsize" to the header length */
 	body_offset = outsize;
 	fprintf(memstream, "%s(%s)\n", INDEX_COL_EXPR_ENTRY_LABEL, INDEX_COL_EXPR_RAW_VALUE_LABEL);
+	/* Turn AIM's "" (NULL column) input into $ZYSQLNULL, as query plans do */
+	fprintf(memstream, " SET:%s=\"\" %s=$ZYSQLNULL\n", INDEX_COL_EXPR_RAW_VALUE_LABEL, INDEX_COL_EXPR_RAW_VALUE_LABEL);
 	if (is_date_col) {
 		fprintf(memstream, " SET %s=$$Transform2UnixTime^%%ydboctoplanhelpers(%s", INDEX_COL_EXPR_RAW_VALUE_LABEL,
 			INDEX_COL_EXPR_RAW_VALUE_LABEL);
@@ -317,7 +358,16 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	} /* else: no conversion needed -- the raw value is already in its usable form */
 	buffer_index = 0;
 	tmpl_print_expression(&buffer, &buffer_len, &buffer_index, expr_lp, &dummy_pplan, 0, 0);
-	fprintf(memstream, " QUIT %s\n", buffer);
+	fprintf(memstream, " SET %s=%s\n", INDEX_COL_EXPR_RAW_VALUE_LABEL, buffer);
+	/* Add the "#" of "strcolval2aimsubs^%ydboctoplanhelpers" inline, so a change to it changes the body hash.
+	 * "#"_$ZYSQLNULL is $ZYSQLNULL, so map NULL to "" before adding the "#".
+	 */
+	if (is_string_result)
+		fprintf(memstream, " QUIT \"#\"_$SELECT($ZYISSQLNULL(%s):\"\",1:%s)\n", INDEX_COL_EXPR_RAW_VALUE_LABEL,
+			INDEX_COL_EXPR_RAW_VALUE_LABEL);
+	else
+		fprintf(memstream, " QUIT $SELECT($ZYISSQLNULL(%s):\"\",1:%s)\n", INDEX_COL_EXPR_RAW_VALUE_LABEL,
+			INDEX_COL_EXPR_RAW_VALUE_LABEL);
 	free(buffer);
 	fclose(memstream);
 

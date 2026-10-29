@@ -1,0 +1,15 @@
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on an expression of type BOOLEAN
+LINE 1:1: CREATE INDEX idx_bool ON names (firstName = 'Zero');
+                                          ^^^^^^^^^^^^^^^^^^
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on an expression of type DATE
+LINE 2:1: CREATE INDEX idx_date ON names (CAST(firstName AS DATE));
+                                          ^^^^^^^^^^^^^^^^^^^^^^^
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+# No AIM cross reference was built
+

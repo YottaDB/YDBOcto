@@ -290,6 +290,58 @@ static int qualify_create_index_expression_helper(SqlStatement *stmt, SqlTable *
 	return result;
 }
 
+/* "qualify_check_constraint()" records each function it resolves under %ydboctoTblConstraint("functions",key,hash).
+ * CREATE TABLE later stores those as dependencies. The "key" is read from %ydboctoTblConstraint("functions"),
+ * and the call fails if that node is missing. CREATE INDEX stores no such dependencies yet.
+ * So set the node to any key here, and delete the whole lvn afterwards with "end_index_function_tracking()".
+ * CREATE TABLE deletes this lvn at its start anyway, so no CREATE TABLE can be using it now.
+ * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
+ */
+static int begin_index_function_tracking(SqlStatement *stmt) {
+	ydb_buffer_t ydboctoTblConstraint, subs[2];
+	int	     status;
+
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOTBLCONSTRAINT, &ydboctoTblConstraint);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_FUNCTIONS, &subs[0]);
+	subs[1].buf_addr = (char *)&stmt;
+	subs[1].len_used = subs[1].len_alloc = sizeof(void *);
+	status = ydb_set_s(&ydboctoTblConstraint, 1, &subs[0], &subs[1]);
+	YDB_ERROR_CHECK(status);
+	return status != YDB_OK;
+}
+
+/* Deletes the lvn set up by "begin_index_function_tracking()", and the nodes "qualify_check_constraint()" added */
+static void end_index_function_tracking(void) {
+	ydb_buffer_t ydboctoTblConstraint;
+	int	     status;
+
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOTBLCONSTRAINT, &ydboctoTblConstraint);
+	status = ydb_delete_s(&ydboctoTblConstraint, 0, NULL, YDB_DEL_TREE);
+	YDB_ERROR_CHECK(status);
+}
+
+/* Type-checks a CREATE INDEX expression "stmt" already accepted by "qualify_create_index_expression()".
+ * Sets "*type" to its result type. A BOOLEAN_OR_STRING_LITERAL result is fixed to STRING_LITERAL.
+ * Modifies "stmt" (e.g. resets each literal's parameter index to 0), so callers pass a private copy.
+ * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
+ */
+int get_index_expression_result_type(SqlStatement *stmt, SqlTable *table, SqlValueType *type) {
+	int result;
+
+	if (begin_index_function_tracking(stmt))
+		return 1;
+	result = qualify_check_constraint(stmt, table, type, NULL);
+	if (!result && *type == BOOLEAN_OR_STRING_LITERAL) {
+		SqlValueType fix_type;
+
+		fix_type = STRING_LITERAL;
+		result = qualify_check_constraint(stmt, table, type, &fix_type);
+		assert(!result); /* type fixing call of "qualify_check_constraint" should never fail as it is 2nd call */
+	}
+	end_index_function_tracking();
+	return result;
+}
+
 /* Validates one CREATE INDEX column element (a plain column reference or an expression) against the target
  * "table", resolving every column reference it contains. Reject anything AIM's cannot support: an expression
  * that reads other than one column, a function that aggregates multiple rows, or a subquery.
@@ -306,7 +358,11 @@ int qualify_create_index_expression(SqlStatement *stmt, SqlTable *table, SqlColu
 	state.column = NULL;
 	state.multiple_seen = FALSE;
 	*out_column = NULL;
+	/* "function_call_data_type_check()" in the helper reaches "qualify_check_constraint()" for a nested function call */
+	if (begin_index_function_tracking(stmt))
+		return 1;
 	int result = qualify_create_index_expression_helper(stmt, table, &state);
+	end_index_function_tracking();
 	if (result)
 		return result;
 	if (state.multiple_seen) {

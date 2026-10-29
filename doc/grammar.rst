@@ -1687,7 +1687,7 @@ CREATE INDEX
 
   .. code-block:: SQL
 
-     CREATE INDEX names_isAdult ON names (age >= 18);
+     CREATE INDEX names_upperFirstName ON names (upper(firstName));
 
   This is what psql sees over ROcto's wire protocol, using ``\d``:
 
@@ -1703,9 +1703,9 @@ CREATE INDEX
       age        | integer     |           |          |
      Indexes:
          "names_pkey" PRIMARY KEY, btree (id)
-         "names_isadult" btree ((age >= 18))
+         "names_upperfirstname" btree (upper(firstname))
 
-  ``\d`` shows an expression in a canonical form, rebuilt by Octo, rather than as it was typed. Unquoted names are lowercase, extra spaces and table qualifiers are dropped, and each binary operation is wrapped in parentheses. A name keeps its double quotes only if it needs them, e.g. :code:`"MixedCase"`. For example, :code:`UPPER( names.firstName )` and :code:`upper("firstname")` both show as :code:`upper(firstname)`, and :code:`age >= 18` shows as :code:`(age >= 18)`, as in PostgreSQL.
+  ``\d`` shows an expression in a canonical form, rebuilt by Octo, rather than as it was typed. Unquoted names are lowercase, extra spaces and table qualifiers are dropped, and each binary operation is wrapped in parentheses. A name keeps its double quotes only if it needs them, e.g. :code:`"MixedCase"`. For example, :code:`UPPER( names.firstName )` and :code:`upper("firstname")` both show as :code:`upper(firstname)`, and :code:`firstName || '!'` shows as :code:`(firstname || '!')`, as in PostgreSQL.
 
   :code:`CREATE INDEX` has the following limitations:
 
@@ -1716,6 +1716,10 @@ CREATE INDEX
   - Primary key columns are not supported and raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
   - Columns computed by :code:`EXTRACT` are not supported and raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`. An expression index may be an alternative.
   - Expression length (in :code:`\d tablename` and in :code:`pg_get_indexdef()`) is limited to 511 characters; exceeding it raises :code:`ERR_INDEX_EXPRESSION_TOO_LONG`.
+  - An expression must return a string or a number. Date/time and boolean results raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
+  - An expression index stores a NULL result and an empty string result the same way, following `SQL NULL Values`_.
+    But a function like :code:`substring(firstname,9,1)` may return an empty string that Octo does not correctly not treat as NULL (issue #1174>).
+    So an :code:`IS NULL` search via an index expression will find rows even though firstname is shorter than 9 characters, whereas a full table scan would not.
 
 .. _create-index-error:
 

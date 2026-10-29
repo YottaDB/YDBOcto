@@ -1,0 +1,37 @@
+CREATE FUNCTION
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+# length(): bare integers, and NULL as the empty subscript
+^%ydbAIMD7sajyRfI5GDiR8D9oZH0KE(2)="|"
+^%ydbAIMD7sajyRfI5GDiR8D9oZH0KE(2,"",4)=""
+^%ydbAIMD7sajyRfI5GDiR8D9oZH0KE(2,4,0)=""
+^%ydbAIMD7sajyRfI5GDiR8D9oZH0KE(2,4,1)=""
+^%ydbAIMD7sajyRfI5GDiR8D9oZH0KE(2,4,5)=""
+^%ydbAIMD7sajyRfI5GDiR8D9oZH0KE(2,5,3)=""
+^%ydbAIMD7sajyRfI5GDiR8D9oZH0KE(2,6,2)=""
+# coalesce(): row 4's NULL lastName reaches the function as NULL, so it indexes 'none'
+^%ydbAIMDbU208iZYnin6aUFfh5IlH8(2)="|"
+^%ydbAIMDbU208iZYnin6aUFfh5IlH8(2,"#Burn",1)=""
+^%ydbAIMDbU208iZYnin6aUFfh5IlH8(2,"#Cool",0)=""
+^%ydbAIMDbU208iZYnin6aUFfh5IlH8(2,"#Cool",5)=""
+^%ydbAIMDbU208iZYnin6aUFfh5IlH8(2,"#Killer",2)=""
+^%ydbAIMDbU208iZYnin6aUFfh5IlH8(2,"#Nikon",3)=""
+^%ydbAIMDbU208iZYnin6aUFfh5IlH8(2,"#none",4)=""
+# substring(): a non-NULL empty string is stored as #, the same as NULL
+^%ydbAIMDFmLNEkq23PH0Ia24caALB9(2)="|"
+^%ydbAIMDFmLNEkq23PH0Ia24caALB9(2,"#",0)=""
+^%ydbAIMDFmLNEkq23PH0Ia24caALB9(2,"#",1)=""
+^%ydbAIMDFmLNEkq23PH0Ia24caALB9(2,"#",2)=""
+^%ydbAIMDFmLNEkq23PH0Ia24caALB9(2,"#",3)=""
+^%ydbAIMDFmLNEkq23PH0Ia24caALB9(2,"#",4)=""
+^%ydbAIMDFmLNEkq23PH0Ia24caALB9(2,"#",5)=""
+# ||: the literal is part of the routine, and NULL || '!' is NULL
+^%ydbAIMDqARj9CJHFyfSJWZp2v8sKH(2)="|"
+^%ydbAIMDqARj9CJHFyfSJWZp2v8sKH(2,"#",4)=""
+^%ydbAIMDqARj9CJHFyfSJWZp2v8sKH(2,"#Burn!",1)=""
+^%ydbAIMDqARj9CJHFyfSJWZp2v8sKH(2,"#Cool!",0)=""
+^%ydbAIMDqARj9CJHFyfSJWZp2v8sKH(2,"#Cool!",5)=""
+^%ydbAIMDqARj9CJHFyfSJWZp2v8sKH(2,"#Killer!",2)=""
+^%ydbAIMDqARj9CJHFyfSJWZp2v8sKH(2,"#Nikon!",3)=""

@@ -294,16 +294,17 @@ int emit_physical_plan(PhysicalPlan *pplan, char *plan_filename) {
 		/* If cross-reference-output-key is the same as the previously encountered key or the corresponding
 		 * table/column is the same, an xref has already been generated in this physical plan so skip doing
 		 * the check again for whether it has been generated or not.
+		 * A column and an expression index on it have different cross references, so compare their AIM names too.
 		 */
 		if ((NULL == t_key) || (prev_t_key == t_key)
-		    || ((NULL != prev_t_key) && (prev_t_key->table == t_key->table) && (prev_t_key->column == t_key->column))) {
+		    || ((NULL != prev_t_key) && (prev_t_key->table == t_key->table) && (prev_t_key->column == t_key->column)
+			&& strcmp(GET_XREF_KEY_AIM_NAME(prev_t_key), GET_XREF_KEY_AIM_NAME(t_key)) == 0)) {
 			continue;
 		}
 		prev_t_key = t_key;
 		UNPACK_SQL_STATEMENT(value, t_key->table->tableName, value);
 		tableName = value->v.reference;
-		UNPACK_SQL_STATEMENT(value, t_key->column->columnName, value);
-		columnName = value->v.reference;
+		columnName = GET_XREF_KEY_AIM_NAME(t_key);
 
 		/* Global tables (most Octo tables) xref differs from local tables (e.g. pg_settings) */
 		if ('^' == t_key->xref_prefix[0]) {

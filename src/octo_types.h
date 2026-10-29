@@ -995,6 +995,13 @@ typedef struct SqlUnaryOperation {
 	group_by_fields_t    group_by_fields;
 } SqlUnaryOperation;
 
+/* The expression index that "match_index_expressions()" found for operand[0] of a comparison */
+typedef struct SqlIndexExpressionMatch {
+	char		    *routine;		/* The index element's routine name, which also keys its AIM cross reference */
+	struct SqlStatement *column_alias_stmt; /* The one column that operand[0] reads */
+	boolean_t	     is_string;		/* TRUE if operand[0] returns a string, so its AIM subscripts have a "#" prefix */
+} SqlIndexExpressionMatch;
+
 /*
  * Represents an arithmetic operation
  */
@@ -1003,6 +1010,10 @@ typedef struct SqlBinaryOperation {
 	struct SqlStatement  *operands[2];
 	group_by_fields_t     group_by_fields;
 	SqlValueType	      date_time_return_type; // Only used when the operation is date/time operation
+	/* Non-NULL only on "expr = value", "expr IN (...)" or "expr IS NULL" in a query, when an expression index on
+	 * "expr" exists. Set just before the query plan hash, which includes it. Never set in a stored tree.
+	 */
+	SqlIndexExpressionMatch *index_expression_match;
 } SqlBinaryOperation;
 
 typedef struct SqlAggregateFunction {

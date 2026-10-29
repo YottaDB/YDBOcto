@@ -396,6 +396,8 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 	boolean_t	is_null;
 	boolean_t	is_transformed_key_condition; /* A condition on a key column that only its cross reference can serve */
 
+	SqlIndexExpressionMatch *index_expression_match;
+
 	if (LP_WHERE == where->type) {
 		cur = where->v.lp_default.operand[0];
 	} else {
@@ -416,6 +418,16 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 		is_null = IS_NUL_VALUE(right->v.lp_value.value->type);
 	} else {
 		is_null = FALSE;
+	}
+	/* An expression with an expression index, e.g. "upper(c)" in "upper(c) = 'X'", is treated like its column "c" below.
+	 * Only its key differs: "lp_get_key()" and "lp_insert_xref_key()" use the cross reference of the index instead.
+	 * "match_index_expressions()" matches only these three operations, with the expression on the left.
+	 */
+	index_expression_match = NULL;
+	if ((type == LP_BOOLEAN_EQUALS || type == LP_BOOLEAN_IN || (type == LP_BOOLEAN_IS && is_null))
+	    && left->type == LP_INDEX_EXPRESSION) {
+		index_expression_match = left->extra_detail.lp_index_expression.match;
+		left = left->extra_detail.lp_index_expression.lp_column_alias;
 	}
 	switch (type) {
 	case LP_BOOLEAN_AND:
@@ -758,10 +770,13 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 	} else {
 		/* This is part of a WHERE clause. Check if this is an IS NULL check and OUTER JOINs are present. If so,
 		 * we cannot fix the key since fixing the value to NULL can confuse with NULLs created by the OUTER JOINs.
+		 * The same goes for an expression index. Its expression can turn those NULLs into the compared value,
+		 * e.g. "coalesce(c,'x') = 'x'", yet the cross reference only holds the rows of the table.
+		 * This check does not cover a copy of the comparison that "move_where_clause_to_on_clause()" put in an ON clause.
+		 * That copy can still fix the key, since it only lands on a table that an outer join cannot NULL-extend.
 		 */
-		if (is_null && num_outer_joins) {
+		if ((is_null || index_expression_match != NULL) && num_outer_joins)
 			return where;
-		}
 	}
 	// Get the table alias and column for left
 	column_alias = left->v.lp_column_alias.column_alias;
@@ -809,7 +824,7 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 	is_like_prefix
 	    = ((LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX_ONLY == type) || (LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX == type)
 	       || (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX == type) || (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK == type));
-	key = lp_get_key(plan, left);
+	key = lp_get_key(plan, left, index_expression_match);
 	/* A condition on a primary key column after the first one, or a LIKE prefix on a string primary key column, is served
 	 * by a cross reference on that column when "use_key_column_xref()" says so (YDBOcto#660). The new cross reference key
 	 * replaces the key; it is fixed below as the cross reference key of a non-key column is.
@@ -822,7 +837,7 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 		SqlKey	 *xref_key;
 
 		UNPACK_SQL_STATEMENT(table, table_alias->table, create_table);
-		xref_key = lp_insert_xref_key(plan, table, column_alias, table_alias);
+		xref_key = lp_insert_xref_key(plan, table, column_alias, table_alias, NULL);
 		if (NULL != xref_key) {
 			key = xref_key;
 		}
@@ -880,7 +895,7 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 			}
 		}
 		/* With autoindex off, this only uses an AIM cross reference that is already built (e.g. by CREATE INDEX) */
-		key = lp_insert_xref_key(plan, table, column_alias, table_alias);
+		key = lp_insert_xref_key(plan, table, column_alias, table_alias, index_expression_match);
 		if (NULL == key) {
 			return where;
 		}

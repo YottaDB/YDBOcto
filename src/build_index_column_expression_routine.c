@@ -43,6 +43,7 @@
 /* Recursively calls "visit(leaf_ptr, ctx)" on each leaf inside "*stmt_ptr": every column reference, literal and
  * function name. "visit" may modify the leaf in place or replace "*leaf_ptr" outright.
  * A leaf is a "value_STATEMENT", or a "column_alias_STATEMENT" in a qualified query's WHERE clause.
+ * "visit" also gets each COERCE_TYPE value, which holds a cast's size and scale. It may modify that but not replace it.
  * Mirrors the traversal shape of "qualify_create_index_expression_helper()" (src/qualify_create_index.c), which
  * has already confirmed (before this is ever called) that the expression contains exactly one distinct column
  * reference and none of the node types that would make this unreachable (aggregates, subqueries). Callers
@@ -65,6 +66,7 @@ void walk_index_expression_leaves(SqlStatement **stmt_ptr, void (*visit)(SqlStat
 			walk_index_expression_leaves(&value->v.calculated, visit, ctx);
 			break;
 		case COERCE_TYPE:
+			visit(stmt_ptr, ctx);
 			walk_index_expression_leaves(&value->v.coerce_target, visit, ctx);
 			break;
 		default:
@@ -166,10 +168,23 @@ void walk_index_expression_leaves(SqlStatement **stmt_ptr, void (*visit)(SqlStat
 	}
 }
 
-/* "walk_index_expression_leaves()" visitor: replaces the single COLUMN_REFERENCE leaf with "column_alias_stmt" */
-static void substitute_column_reference(SqlStatement **leaf_ptr, void *column_alias_stmt) {
-	if ((*leaf_ptr)->type == value_STATEMENT && (*leaf_ptr)->v.value->type == COLUMN_REFERENCE)
+/* "walk_index_expression_leaves()" visitor. Prepares the expression to print as the body of the transform routine:
+ *   Replaces the single COLUMN_REFERENCE leaf with "column_alias_stmt".
+ *   Resets each cast's size and scale parameter index to 0, so "tmpl_print_expression()" prints their values inline,
+ *   not as cursor parameters this routine has no cursor for.
+ */
+static void prepare_routine_leaf(SqlStatement **leaf_ptr, void *column_alias_stmt) {
+	SqlValue *value;
+
+	if ((*leaf_ptr)->type != value_STATEMENT)
+		return;
+	UNPACK_SQL_STATEMENT(value, *leaf_ptr, value);
+	if (value->type == COLUMN_REFERENCE) {
 		*leaf_ptr = (SqlStatement *)column_alias_stmt;
+	} else if (value->type == COERCE_TYPE) {
+		value->u.coerce_type.coerced_type.size_or_precision_parameter_index = 0;
+		value->u.coerce_type.coerced_type.scale_parameter_index = 0;
+	}
 }
 
 /* Generates "*routine_name_out" (a generated, persistent M routine) that computes an expression column's indexed
@@ -298,7 +313,7 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	column_alias->table_alias_stmt = table_alias_stmt;
 	column_alias->index_column_expression_label = INDEX_COL_EXPR_RAW_VALUE_LABEL;
 
-	walk_index_expression_leaves(&expr_copy, substitute_column_reference, column_alias_stmt);
+	walk_index_expression_leaves(&expr_copy, prepare_routine_leaf, column_alias_stmt);
 	expr_lp = lp_generate_where(expr_copy, NULL);
 
 	memset(&dummy_pplan, 0, sizeof(PhysicalPlan));

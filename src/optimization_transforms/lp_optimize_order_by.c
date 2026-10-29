@@ -47,6 +47,9 @@ static SqlColumn *get_order_by_key_column(LogicalPlan *cur_order_by, SqlKey *key
 	if (key->column != sql_column) {
 		return NULL; /* KEY column is not same as ORDER BY column */
 	}
+	/* KEY holds an expression of the column, e.g. "upper(c)". Fixing it to one value leaves "c" free to vary. */
+	if (key->index_column_expression_routine != NULL)
+		return NULL;
 	return sql_column;
 }
 
@@ -391,7 +394,7 @@ static void insert_order_by_xref_walk_key(LogicalPlan *plan, LogicalPlan *lp_ord
 	}
 
 	SqlKey *xref_key;
-	xref_key = lp_insert_xref_key(plan, table, column_alias, table_alias);
+	xref_key = lp_insert_xref_key(plan, table, column_alias, table_alias, NULL);
 	if (NULL == xref_key) {
 		/* The column cannot be cross referenced (e.g. an EXTRACT column, or autoindex is off and no cross reference
 		 * is built yet). The plan is untouched.

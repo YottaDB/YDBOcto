@@ -648,6 +648,15 @@ void hash_canonical_query(hash128_state_t *state, SqlStatement *stmt, int *statu
 		// BinaryOperations
 		binary_operation = binary->operation;
 		ADD_INT_HASH(state, binary_operation);
+		/* The literals are not hashed, so "substr(c,1,3) = 'ZER'" and "substr(c,1,4) = 'ZERO'" hash the same.
+		 * Only the first can use an index on "substr(c,1,3)". So hash the index routine the plan reads, if any.
+		 */
+		if (binary->index_expression_match != NULL) {
+			char *routine;
+
+			routine = binary->index_expression_match->routine;
+			ydb_mmrhash_128_ingest(state, (void *)routine, strlen(routine));
+		}
 		// SqlStatement (?)
 		hash_canonical_query(state, binary->operands[0], status);
 		hash_canonical_query(state, binary->operands[1], status);

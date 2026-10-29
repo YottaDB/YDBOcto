@@ -175,8 +175,10 @@ static LogicalPlan *find_table_key(LogicalPlan *plan, int unique_id, SqlColumn *
  * followed by the keys advanced from it (none for the cross reference of the only key column of a table, YDBOcto#660).
  * Updates the LP_TABLE_JOIN of plan to include the plan which needs to be execute to generate the cross reference.
  * Returns NULL, with the plan untouched, if the column cannot be cross referenced.
+ * "index_column_expression_routine" names the routine of an expression index on the column, or is NULL for the column itself.
  */
-LogicalPlan *lp_generate_xref_keys(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *column_alias, SqlTableAlias *table_alias) {
+LogicalPlan *lp_generate_xref_keys(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *column_alias, SqlTableAlias *table_alias,
+				   char *index_column_expression_routine) {
 	LogicalPlan *root, *keys, *table_join, *lp_table_alias, *lp_output_key, *xref_key;
 	int	     cur_key, max_key, unique_id, num_xref_keys, num_advance_keys;
 	SqlColumn   *key_columns[MAX_KEY_COUNT], *advance_key_columns[MAX_KEY_COUNT], *column;
@@ -270,7 +272,7 @@ LogicalPlan *lp_generate_xref_keys(LogicalPlan *plan, SqlTable *table, SqlColumn
 		assert(FALSE);
 		return NULL;
 	}
-	table_join->v.lp_default.operand[0] = lp_generate_xref_plan(table, column, unique_id, NULL);
+	table_join->v.lp_default.operand[0] = lp_generate_xref_plan(table, column, unique_id, index_column_expression_routine);
 	if (NULL == table_join->v.lp_default.operand[0])
 		return NULL;
 	lp_output_key = lp_get_output_key(table_join->v.lp_default.operand[0]);

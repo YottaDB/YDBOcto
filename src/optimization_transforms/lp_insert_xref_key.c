@@ -229,14 +229,20 @@ static void lp_synthesize_autoindex_catalog_entry(SqlTable *table, SqlColumn *co
  *
  * Callers are "lp_optimize_where_multi_equals_ands_helper()" (a WHERE/ON condition on the column, which then fixes the
  * returned key) and "lp_optimize_order_by()" (an ORDER BY on the column, which walks the returned key, YDBOcto#1160).
+ *
+ * If "index_expression_match" is non-NULL, the key is instead on the cross reference of an expression index on the column.
+ * "match_index_expressions()" already checked that this cross reference is built and catalogued, so no check is done here.
  */
-SqlKey *lp_insert_xref_key(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *column_alias, SqlTableAlias *table_alias) {
+SqlKey *lp_insert_xref_key(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *column_alias, SqlTableAlias *table_alias,
+			   SqlIndexExpressionMatch *index_expression_match) {
 	LogicalPlan *first_key, *before_first_key, *last_key, *before_last_key, *xref_keys, *generated_xref_keys, *t;
 	SqlColumn   *column;
 	SqlKey	    *key;
+	char	    *routine;
 
 	UNPACK_SQL_STATEMENT(column, column_alias->column, column);
-	if (!config->autoindex) {
+	routine = (index_expression_match != NULL) ? index_expression_match->routine : NULL;
+	if (!config->autoindex && routine == NULL) {
 		SqlValue *table_name, *column_name;
 
 		UNPACK_SQL_STATEMENT(table_name, table->tableName, value);
@@ -244,7 +250,7 @@ SqlKey *lp_insert_xref_key(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *c
 		if (!aim_xref_already_built(table_name->v.reference, column_name->v.reference))
 			return NULL;
 	}
-	generated_xref_keys = lp_generate_xref_keys(plan, table, column_alias, table_alias);
+	generated_xref_keys = lp_generate_xref_keys(plan, table, column_alias, table_alias, routine);
 	if (NULL == generated_xref_keys) {
 		/* The column cannot be cross referenced (e.g. an EXTRACT column, or a global mapping the cross reference
 		 * cannot walk). "lp_generate_xref_keys()" has not touched the plan in that case.
@@ -284,6 +290,10 @@ SqlKey *lp_insert_xref_key(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *c
 	 */
 	key = generated_xref_keys->v.lp_default.operand[0]->v.lp_key.key;
 	assert(key->is_cross_reference_key);
+	if (routine != NULL) {
+		key->index_column_expression_routine = routine;
+		key->index_column_expression_is_string = index_expression_match->is_string;
+	}
 	if (LP_CRITERIA == before_first_key->type) {
 		before_first_key->v.lp_default.operand[0] = generated_xref_keys;
 	} else {
@@ -302,7 +312,7 @@ SqlKey *lp_insert_xref_key(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *c
 	/* Octo's own pg_catalog/information_schema tables are ordinary GLOBAL-backed tables too,
 	 * but should not show as indexes in "\d pg_class" or ROcto's pg_catalog. So suppress them.
 	 */
-	if (!lp_table_is_octo_catalog_table(table, column))
+	if (routine == NULL && !lp_table_is_octo_catalog_table(table, column))
 		lp_synthesize_autoindex_catalog_entry(table, column);
 	return key;
 }

@@ -284,16 +284,16 @@ TEMPLATE(tmpl_tablejoin_octo617_optimize, PhysicalPlan *pplan, int dot_count);
 
 /* Test if a key walks the AIM cross reference of a string column over its subscripts as stored
  *
- * TRUE for the cross reference key of a string column that a range or a LIKE prefix walks. AIM stores a string value
- * under the subscript "#"_value. The walk keeps that subscript, as $ORDER returns it, in PP_YDB_OCTO_ZKEYFIX: its bounds
- * and its LIKE prefix are converted to that form once, before the walk, so that nothing is done to the result of each
- * $ORDER. The loop body sets the key to the value ($ZEXTRACT of the subscript from its second byte), and the loops of
- * the keys under that value use the subscript itself (YDBOcto#1183). An ORDER BY walk keeps the subscript as is too
- * (YDBOcto#1160), but has no bound and is told apart by "is_order_by_xref_walk".
+ * TRUE for the cross reference key of a string column or string expression that a range or a LIKE prefix walks. AIM
+ * stores a string value under the subscript "#"_value. The walk keeps that subscript, as $ORDER returns it, in
+ * PP_YDB_OCTO_ZKEYFIX: its bounds and its LIKE prefix are converted to that form once, before the walk, so that nothing is
+ * done to the result of each $ORDER. The loop body sets the key to the value ($ZEXTRACT of the subscript from its second
+ * byte), and the loops of the keys under that value use the subscript itself (YDBOcto#1183). An ORDER BY walk keeps the
+ * subscript as is too (YDBOcto#1160), but has no bound and is told apart by "is_order_by_xref_walk".
  */
 #define IS_AIM_STRING_XREF_WALK(KEY)                                                                     \
 	((KEY)->is_cross_reference_key && (NULL != (KEY)->xref_prefix) && ('^' == (KEY)->xref_prefix[0]) \
-	 && IS_COLUMN_STRING_TYPE((KEY)->column) && (NULL != (KEY)->fixed_to_value)                      \
+	 && IS_XREF_KEY_STRING_TYPE(KEY) && (NULL != (KEY)->fixed_to_value)                             \
 	 && (IS_KEY_FIX_RANGE_TYPE((KEY)->fixed_to_value_type) || IS_KEY_FIX_LIKE_PREFIX_TYPE((KEY)->fixed_to_value_type)))
 
 /* What the templates of one MIN or MAX need to know to read it from an AIM cross reference (YDBOcto#617)

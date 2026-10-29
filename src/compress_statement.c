@@ -575,6 +575,11 @@ void *compress_statement_helper(SqlStatement *stmt, char *out, int *out_length, 
 		if (NULL != out) {
 			new_binary = ((void *)&out[*out_length]);
 			memcpy(new_binary, binary, sizeof(SqlBinaryOperation));
+			/* Only a query tree is ever matched, and those are not stored. But clear the pointer anyway in case asserts
+			 * are compiled out, since a raw pointer has no A2R fix-up and would dangle once stored and decompressed.
+			 */
+			assert(binary->index_expression_match == NULL);
+			new_binary->index_expression_match = NULL;
 		} else {
 			new_binary = NULL;
 		}

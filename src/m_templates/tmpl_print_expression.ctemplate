@@ -114,6 +114,7 @@ TEMPLATE(tmpl_print_expression, LogicalPlan *plan, PhysicalPlan *pplan, int dot_
 
 	switch (plan_type) {
 	case LP_WHERE:
+	case LP_INDEX_EXPRESSION: /* Left in place when its comparison fixed no key. Its value is that of its operand. */
 		TMPL(tmpl_print_expression, first_operand, pplan, dot_count, depth);
 		return;
 		break;

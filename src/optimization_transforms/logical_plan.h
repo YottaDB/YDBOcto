@@ -376,6 +376,15 @@ typedef struct LpExtraConstraint {
 typedef struct LpExtraDateTimeOperation {
 	SqlValueType return_type;
 } LpExtraDateTimeOperation;
+
+/* Extra fields needed by LP_INDEX_EXPRESSION. "lp_generate_where()" wraps operand[0] of a comparison in this plan when
+ * "match_index_expressions()" found an expression index on it. "lp_optimize_where_multi_equals_ands()" then treats it
+ * like the column "lp_column_alias", but fixes a key of the AIM cross reference named "match->routine".
+ */
+typedef struct LpExtraIndexExpression {
+	SqlIndexExpressionMatch *match;
+	struct LogicalPlan	*lp_column_alias; /* LP_COLUMN_ALIAS plan of "match->column_alias_stmt" */
+} LpExtraIndexExpression;
 /* We use yet another triple type here so we can easily traverse the tree to replace tables and WHEREs.
  * Specifically, the WHERE can have complete trees under it, and it would be awkward to overload void pointers.
  */
@@ -414,6 +423,7 @@ typedef struct LogicalPlan {
 		LpExtraConstraint	 lp_constraint;		// To be used if type == LP_CHECK_CONSTRAINT
 								//	or LP_UNIQUE_CONSTRAINT
 		LpExtraDateTimeOperation lp_date_time_operation;
+		LpExtraIndexExpression	 lp_index_expression; // To be used if type == LP_INDEX_EXPRESSION
 	} extra_detail;
 } LogicalPlan;
 
@@ -485,9 +495,25 @@ typedef struct SqlKey {
 	 * It also stands in for "column"'s name wherever Octo's own AIM bookkeeping ("^%ydbAIMOctoCache(table,KEY,...)",
 	 * and the cross-reference routine's own generated name) needs a key that uniquely identifies this particular expression,
 	 * since two different expressions can target the same real column. NULL for a plain non-expression column index.
+	 * A query sets it on its cross-reference key too, when it reads an expression index (see LP_INDEX_EXPRESSION).
+	 * Such a key must never stand in for the value of "column", since it holds the expression's value instead.
 	 */
 	char *index_column_expression_routine;
+	/* Used only if "index_column_expression_routine" is non-NULL. TRUE if the expression returns a string, so its
+	 * AIM subscripts have a "#" prefix. Its "column" may have another type, e.g. "length(c)" on a string column "c".
+	 */
+	boolean_t index_column_expression_is_string;
 } SqlKey;
+
+/* The "^%ydbAIMOctoCache(table,KEY,...)" subscript of cross-reference key "KEY": the expression routine or column name */
+#define GET_XREF_KEY_AIM_NAME(KEY)                                                                 \
+	(((KEY)->index_column_expression_routine != NULL) ? (KEY)->index_column_expression_routine \
+							  : (KEY)->column->columnName->v.value->v.reference)
+
+/* TRUE if the AIM subscripts of cross-reference key "KEY" are strings with a "#" prefix */
+#define IS_XREF_KEY_STRING_TYPE(KEY)                                                                 \
+	(((KEY)->index_column_expression_routine != NULL) ? (KEY)->index_column_expression_is_string \
+							  : IS_COLUMN_STRING_TYPE((KEY)->column))
 
 /* Like PhysicalPlanOptions, the below struct provides a convenient way to pass options to subplans
  * which need to be aware of a request from a higher level call of "optimize_logical_plan()".
@@ -540,8 +566,8 @@ LogicalPlan *lp_get_projection_columns(LogicalPlan *plan);
 LogicalPlan *lp_get_keys(LogicalPlan *plan);
 // Returns the LP_CRITERIA
 LogicalPlan *lp_get_criteria(LogicalPlan *plan);
-// Returns the key corresponding to a column, or NULL
-SqlKey *lp_get_key(LogicalPlan *plan, LogicalPlan *column_alias);
+// Returns the key corresponding to a column, or to an expression index on it if "index_expression_match" is non-NULL, or NULL
+SqlKey *lp_get_key(LogicalPlan *plan, LogicalPlan *column_alias, SqlIndexExpressionMatch *index_expression_match);
 // Returns the LP_OUTPUT plan
 LogicalPlan *lp_get_output(LogicalPlan *plan);
 // Returns the output key (LP_KEY plan under the LP_OUTPUT plan)
@@ -592,8 +618,10 @@ LogicalPlan *lp_generate_xref_plan(SqlTable *table, SqlColumn *column, int uniqu
  * the LP_TABLE_JOIN of plan to include the plan which needs to be execute to generate the cross
  * reference
  */
-LogicalPlan *lp_generate_xref_keys(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *column_alias, SqlTableAlias *table_alias);
-SqlKey	    *lp_insert_xref_key(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *column_alias, SqlTableAlias *table_alias);
+LogicalPlan *lp_generate_xref_keys(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *column_alias, SqlTableAlias *table_alias,
+				   char *index_column_expression_routine);
+SqlKey	    *lp_insert_xref_key(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *column_alias, SqlTableAlias *table_alias,
+				SqlIndexExpressionMatch *index_expression_match);
 // Returns a logical plan representing the provided ColumnListAlias
 LogicalPlan *lp_column_list_to_lp(SqlColumnListAlias *list, boolean_t *caller_error_encountered);
 LogicalPlan *lp_replace_derived_table_references(LogicalPlan *root, SqlTableAlias *table_alias, SqlKey *key);

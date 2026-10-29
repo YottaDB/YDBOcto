@@ -44,8 +44,7 @@ TEMPLATE(tmpl_key_walk_source, PhysicalPlan *pplan, SqlKey *key, int cur_key) {
 	table = key->table;
 	UNPACK_SQL_STATEMENT(value, table->tableName, value);
 	tableName = value->v.reference;
-	UNPACK_SQL_STATEMENT(value, key->column->columnName, value);
-	columnName = value->v.reference;
+	columnName = GET_XREF_KEY_AIM_NAME(key);
 	/* A table kept in a local variable has its cross reference in a local variable too, not in AIM (as in
 	 * "tmpl_key_source")
 	 */

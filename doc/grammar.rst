@@ -1707,6 +1707,8 @@ CREATE INDEX
 
   ``\d`` shows an expression in a canonical form, rebuilt by Octo, rather than as it was typed. Unquoted names are lowercase, extra spaces and table qualifiers are dropped, and each binary operation is wrapped in parentheses. A name keeps its double quotes only if it needs them, e.g. :code:`"MixedCase"`. For example, :code:`UPPER( names.firstName )` and :code:`upper("firstname")` both show as :code:`upper(firstname)`, and :code:`firstName || '!'` shows as :code:`(firstname || '!')`, as in PostgreSQL.
 
+  A query makes use of an expression index when its WHERE or ON clause compares the indexed expression with a literal or parameter using :code:`=` or with a list of them using :code:`IN (...)`, or tests the expression with :code:`IS NULL`. "The indexed expression" means any expression with the same canonical form, as :code:`\d` shows it. So :code:`WHERE UPPER( n.firstName ) = 'ZERO'` makes use of the index above, and so does :code:`WHERE 'ZERO' = upper(firstName)`. But :code:`WHERE substring(firstName,1,4) = 'Zero'` does not make use of an index on :code:`substring(firstName,1,3)`. Each CREATE INDEX builds its own cross reference, even for a differently spelled copy of an expression.
+
   :code:`CREATE INDEX` has the following limitations:
 
   - The :code:`GLOBAL` clause (custom storage location for the index's data) is not supported and raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
@@ -1718,8 +1720,14 @@ CREATE INDEX
   - Expression length (in :code:`\d tablename` and in :code:`pg_get_indexdef()`) is limited to 511 characters; exceeding it raises :code:`ERR_INDEX_EXPRESSION_TOO_LONG`.
   - An expression must return a string or a number. Date/time and boolean results raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
   - An expression index stores a NULL result and an empty string result the same way, following `SQL NULL Values`_.
-    But a function like :code:`substring(firstname,9,1)` may return an empty string that Octo does not correctly not treat as NULL (issue #1174>).
-    So an :code:`IS NULL` search via an index expression will find rows even though firstname is shorter than 9 characters, whereas a full table scan would not.
+    But a function like :code:`substring(firstname,9,1)` may return an empty string that Octo does not correctly treat as NULL (issue #1174).
+    So an :code:`IS NULL` search via an expression index will find rows whose firstname is shorter than 9 characters, whereas a full table scan would not.
+  - Queries make use of an expression index only for :code:`=`, :code:`IN (...)` and :code:`IS NULL`. Ranges such as :code:`>` and :code:`LIKE` do not use an index yet.
+  - A query never makes use of an expression index whose expression holds a date/time literal, e.g. :code:`DATE '01/02/2023'`.
+    Its meaning depends on ``datestyle``, which the canonical form cannot show.
+  - A query makes use of an expression index only on a table named in the query itself, not on one read through a view.
+  - If a query has an outer join, its WHERE clause might not make use of an expression index. To make use of one, list the indexed table before the first LEFT JOIN, join it using :code:`JOIN ... ON` rather than CROSS JOIN, and avoid RIGHT JOIN and FULL JOIN. For example, :code:`a LEFT JOIN b ON ... WHERE upper(a.c) = 'X'` uses an index on :code:`upper(c)` of :code:`a`. An ON clause can still use one for the right side table of its join.
+  - Octo cannot detect edits to the M routine of a function that an index calls. After editing one, DROP and re-CREATE the index to rebuild it.
 
 .. _create-index-error:
 

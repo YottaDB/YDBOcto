@@ -86,7 +86,7 @@ int build_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_
  * The teardown also clears the "index_count" reference count, so this restores it before the build.
  * Then, if the build fails, DISCARD ALL still sees the index as live and keeps its routine.
  *
- * Returns 0 on success, 1 on failure (an ERROR will already have been issued).
+ * Returns 0 on success, 1 on failure (also issue an ERROR unless "index_count" was missing).
  */
 int rebuild_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine) {
 	ydb_buffer_t aim_cache_global, count_subs[3], count_buff;
@@ -102,6 +102,11 @@ int rebuild_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *inde
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX_COUNT, &count_subs[2]);
 	OCTO_SET_NULL_TERMINATED_BUFFER(count_buff, count_buff_str);
 	status = ydb_get_s(&aim_cache_global, 3, &count_subs[0], &count_buff);
+	/* A GVUNDEF from "ydb_get_s()" leaves $ZSTATUS unchanged. So YDB_ERROR_CHECK would report a stale, unrelated error.
+	 * Skip YDB_ERROR_CHECK and just return failure. The caller issues a warning, naming the index anyway.
+	 */
+	if (status == YDB_ERR_GVUNDEF)
+		return 1;
 	YDB_ERROR_CHECK(status);
 	if (status != YDB_OK)
 		return 1;

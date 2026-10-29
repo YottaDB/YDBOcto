@@ -1,0 +1,33 @@
+CREATE TABLE
+INSERT 0 2
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+id
+1
+(1 row)
+id
+1
+2
+(2 rows)
+id
+2
+(1 row)
+id
+1
+(1 row)
+id
+1
+(1 row)
+id
+1
+2
+(2 rows)
+# Every SELECT plan reads an index
+AIM:  SELECT id FROM typed WHERE CASE WHEN n > 5 THEN 'big' ELSE 'small' END = 'big';
+AIM:  SELECT id FROM typed WHERE cast(c as integer) = 04;
+AIM:  SELECT id FROM typed WHERE cast(c as numeric) = 4.0;
+AIM:  SELECT id FROM typed WHERE cast(c as numeric) IN (4.00, 44) ORDER BY id;
+AIM:  SELECT id FROM typed WHERE concat(cast(n as varchar), 'x') = '5x';
+AIM:  SELECT id FROM typed WHERE concat(cast(n as varchar), 'x') IN ('5x', '6x') ORDER BY id;

@@ -924,3 +924,218 @@ OCTO
     >> output.txt
   verify_output TCI65 output.txt noinfo nodebug
 }
+
+# Prints the SQL query of each query plan, sorted, each after "AIM" if the plan reads an AIM cross reference, else "scan"
+print_plan_aim_use() {
+  local plan
+  for plan in _ydboctoP*.m; do
+    [[ -e $plan ]] || continue
+    if grep -q 'ydbAIMD' "$plan"; then
+      echo "AIM:  $(sed -n '3s/^;  //p' "$plan")"
+    else
+      echo "scan: $(sed -n '3s/^;  //p' "$plan")"
+    fi
+  done | sort_LC_ALL_C
+}
+
+@test "TCI66 : a query on an expression with an index reads its AIM cross reference" {
+  load_fixture gsimple.sql
+  load_fixture gsimple.zwr
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX gsimple_pad ON gsimple (ACNPAD(accession));
+SELECT * FROM gsimple WHERE ACNPAD(accession) = 'BE000001000B';
+OCTO
+  echo "# The query plan reads the index" >> output.txt
+  print_plan_aim_use >> output.txt
+  verify_output TCI66 output.txt noinfo nodebug
+}
+
+@test "TCI67 : a query uses an expression index whatever its spelling, qualifier or operand order" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+SELECT * FROM names WHERE upper(firstname) = 'ZERO';
+SELECT firstName FROM names WHERE UPPER( firstname ) = 'ACID';
+SELECT n.id FROM names n WHERE upper(n.firstname) = 'ZERO';
+SELECT id FROM names WHERE 'LORD' = upper(firstName);
+SELECT id, firstName FROM names WHERE upper(firstName) = 'ZERO' AND id > 0;
+OCTO
+  echo "# Every query plan reads the index" >> output.txt
+  print_plan_aim_use >> output.txt
+  verify_output TCI67 output.txt noinfo nodebug
+}
+
+@test "TCI68 : IN and IS NULL on an expression use its index" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX idx_upper_last ON names (upper(lastName));
+SELECT * FROM names WHERE upper(firstName) IN ('ZERO', 'JOEY');
+SELECT * FROM names WHERE upper(lastName) IS NULL;
+SELECT * FROM names WHERE upper(lastName) IS NOT NULL;
+OCTO
+  echo "# IN and IS NULL read the index. IS NOT NULL scans the table." >> output.txt
+  print_plan_aim_use >> output.txt
+  verify_output TCI68 output.txt noinfo nodebug
+}
+
+@test "TCI69 : a query on an expression scans the table when it cannot use an expression index" {
+  # The last two read the indexed expression through a view or a derived table, not on the table itself
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE VIEW names_zero AS SELECT * FROM names WHERE upper(firstName) = 'ZERO';
+SELECT * FROM names WHERE lower(firstName) = 'zero';
+SELECT * FROM names WHERE upper(lastName) = 'COOL';
+SELECT * FROM names WHERE upper(firstName) || '' = 'ZERO';
+SELECT * FROM names WHERE upper(firstName) = 'ZERO' OR id = 3;
+SELECT * FROM names WHERE upper(firstName) > 'X';
+SELECT * FROM names_zero;
+SELECT * FROM (SELECT * FROM names) n WHERE upper(n.firstName) = 'ZERO';
+OCTO
+  echo "# No query plan reads an index" >> output.txt
+  print_plan_aim_use >> output.txt
+  verify_output TCI69 output.txt noinfo nodebug
+}
+
+@test "TCI70 : an expression index with an integer result is read with bare integer subscripts" {
+  # Octo has no built-in length(), so define one as M's \$LENGTH, as in TCI63
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE FUNCTION length(VARCHAR) RETURNS INTEGER AS \$L;
+CREATE INDEX idx_len ON names (length(firstName));
+SELECT * FROM names WHERE length(firstName) = 4;
+SELECT * FROM names WHERE length(firstName) IN (5, 6);
+OCTO
+  echo "# Both query plans read the index, without the # prefix of a string" >> output.txt
+  print_plan_aim_use >> output.txt
+  grep -c 'strcolval2aimsubs' _ydboctoP*.m | sed 's/^.*:/# strcolval2aimsubs calls in plan: /' >> output.txt
+  verify_output TCI70 output.txt noinfo nodebug
+}
+
+@test "TCI71 : queries that differ only in a literal do not share a plan when only one matches an index" {
+  # Whichever query runs first would decide a shared plan, so run them in both orders.
+  # DISCARD ALL between the two runs deletes the plans of the first, but keeps the index.
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_substring ON names (substring(firstName,1,3));
+SELECT * FROM names WHERE substring(firstName,1,3) = 'Zer';
+SELECT * FROM names WHERE substring(firstName,1,4) = 'Zero';
+OCTO
+  echo "# Only the substring(firstName,1,3) query plan reads the index" >> output.txt
+  print_plan_aim_use >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DISCARD ALL;
+SELECT * FROM names WHERE substring(firstName,1,4) = 'Zero';
+SELECT * FROM names WHERE substring(firstName,1,3) = 'Zer';
+OCTO
+  echo "# In the reverse order too, only the substring(firstName,1,3) query plan reads the index" >> output.txt
+  print_plan_aim_use >> output.txt
+  verify_output TCI71 output.txt noinfo nodebug
+}
+
+@test "TCI72 : queries that use expression indexes return the same rows as PostgreSQL" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE FUNCTION length(VARCHAR) RETURNS INTEGER AS \$L;
+CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX idx_upper_last ON names (upper(lastName));
+CREATE INDEX idx_len ON names (length(firstName));
+OCTO
+  run_query_in_octo_and_postgres_and_crosscheck_multiple_queries names TCI72.sql
+  echo "# Every query plan reads an index" >> output.txt
+  print_plan_aim_use >> output.txt
+  verify_output TCI72 output.txt noinfo nodebug
+}
+
+@test "TCI73 : UPDATE and DELETE on an expression use its index, and keep the index current" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+UPDATE names SET firstName = 'Zed' WHERE upper(firstName) = 'ZERO';
+SELECT * FROM names WHERE upper(firstName) = 'ZED';
+SELECT id FROM names WHERE upper(firstName) = 'ZERO';
+DELETE FROM names WHERE upper(firstName) = 'ZED';
+SELECT * FROM names;
+OCTO
+  echo "# The UPDATE, DELETE and query plans read the index, except the one without a WHERE" >> output.txt
+  print_plan_aim_use >> output.txt
+  verify_output TCI73 output.txt noinfo nodebug
+}
+
+@test "TCI74 : an expression index key never stands in for its column" {
+  # With both indexes, each comparison reads its own cross reference.
+  # The column's value still comes from the table, e.g. in the select list and ORDER BY.
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX idx_first ON names (firstName);
+INSERT INTO names VALUES (6, 'zero', 'Low');
+SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY firstName, id;
+SELECT * FROM names WHERE upper(firstName) = 'ZERO' AND firstName = 'zero';
+SELECT * FROM names WHERE firstName = 'Zero' AND upper(firstName) = 'ZERO';
+SELECT firstName, count(*) FROM names WHERE upper(firstName) = 'ZERO' GROUP BY firstName ORDER BY firstName;
+OCTO
+  echo "# Every query plan reads an index. The INSERT plan reads none." >> output.txt
+  print_plan_aim_use >> output.txt
+  verify_output TCI74 output.txt noinfo nodebug
+}
+
+@test "TCI75 : a fixed key of an expression index is coerced by the expression's result type, not its column's type" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE TABLE typed (id INTEGER PRIMARY KEY, n INTEGER, c VARCHAR);
+INSERT INTO typed VALUES (1, 5, '4'), (2, 6, '44');
+CREATE INDEX typed_str ON typed (concat(cast(n as varchar), 'x'));
+CREATE INDEX typed_case ON typed (CASE WHEN n > 5 THEN 'big' ELSE 'small' END);
+CREATE INDEX typed_int ON typed (cast(c as integer));
+CREATE INDEX typed_num ON typed (cast(c as numeric));
+SELECT id FROM typed WHERE concat(cast(n as varchar), 'x') = '5x';
+SELECT id FROM typed WHERE concat(cast(n as varchar), 'x') IN ('5x', '6x') ORDER BY id;
+SELECT id FROM typed WHERE CASE WHEN n > 5 THEN 'big' ELSE 'small' END = 'big';
+SELECT id FROM typed WHERE cast(c as integer) = 04;
+SELECT id FROM typed WHERE cast(c as numeric) = 4.0;
+SELECT id FROM typed WHERE cast(c as numeric) IN (4.00, 44) ORDER BY id;
+OCTO
+  echo "# Every SELECT plan reads an index" >> output.txt
+  print_plan_aim_use | grep -v INSERT >> output.txt
+  verify_output TCI75 output.txt noinfo nodebug
+}
+
+@test "TCI76 : an outer join's WHERE clause does not fix a key of an expression index" {
+  # The row of "lj" with no match gets a NULL "c", which the expression turns into the compared value.
+  # An ON clause can still fix the key of the right side table.
+  # A LEFT JOIN's WHERE comparison on its left side table is copied to an ON clause, so that plan reads the index.
+  # So does a comparison on an inner joined table ahead of the LEFT JOIN.
+  # A copied IS NULL finds the NULLs stored in its table, so it passes over the unmatched "ot" row that has a value.
+  # A FULL JOIN can NULL-extend either table, and so gets no such copy.
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE TABLE lj (id INTEGER PRIMARY KEY, d VARCHAR);
+CREATE TABLE rj (id INTEGER PRIMARY KEY, c VARCHAR);
+CREATE TABLE ot (id INTEGER PRIMARY KEY, d VARCHAR);
+INSERT INTO lj VALUES (1, 'b'), (2, 'b');
+INSERT INTO rj VALUES (1, 'y');
+INSERT INTO ot VALUES (1, NULL), (2, 'b'), (3, NULL);
+CREATE INDEX rj_coalesce ON rj (coalesce(c, 'x'));
+CREATE INDEX lj_upper ON lj (upper(d));
+CREATE INDEX ot_upper ON ot (upper(d));
+SELECT lj.id, rj.c FROM lj LEFT JOIN rj ON lj.id + 0 = rj.id WHERE coalesce(rj.c, 'x') = 'x';
+SELECT lj.id, rj.c FROM rj RIGHT JOIN lj ON lj.id + 0 = rj.id WHERE coalesce(rj.c, 'x') = 'x';
+SELECT lj.id, rj.c FROM lj LEFT JOIN rj ON lj.id + 0 = rj.id AND coalesce(rj.c, 'x') = 'y' ORDER BY lj.id;
+SELECT lj.id, rj.c FROM lj LEFT JOIN rj ON lj.id + 0 = rj.id WHERE upper(lj.d) = 'B' ORDER BY lj.id;
+SELECT lj.id, rj.c FROM lj FULL JOIN rj ON lj.id + 0 = rj.id WHERE upper(lj.d) = 'B' ORDER BY lj.id;
+SELECT lj.id, rj.c FROM ot JOIN lj ON ot.id + 0 = lj.id LEFT JOIN rj ON lj.id + 0 = rj.id WHERE upper(lj.d) = 'B' ORDER BY 1;
+SELECT ot.id, rj.c FROM ot LEFT JOIN rj ON ot.id + 0 = rj.id WHERE upper(ot.d) IS NULL ORDER BY 1;
+OCTO
+  echo "# The ON clause plan and plans with a comparison copied to an ON clause read the index. The others scan." >> output.txt
+  print_plan_aim_use | grep -v INSERT >> output.txt
+  verify_output TCI76 output.txt noinfo nodebug
+}
+
+@test "TCI77 : an expression index on a sized cast stores values of that size" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE TABLE sized (id INTEGER PRIMARY KEY, c VARCHAR, d VARCHAR);
+INSERT INTO sized VALUES (1, 'abcd', '1.26'), (2, 'xyzw', '2.34');
+CREATE INDEX sized_varchar ON sized (cast(c as varchar(2)));
+CREATE INDEX sized_numeric ON sized (cast(d as numeric(3,1)));
+SELECT id FROM sized WHERE cast(c as varchar(2)) = 'ab';
+SELECT id FROM sized WHERE cast(d as numeric(3,1)) = 1.3;
+SELECT id FROM sized WHERE cast(c as varchar(3)) = 'abc';
+OCTO
+  echo "# The first two SELECT plans read an index. The other has a different size, so it scans." >> output.txt
+  print_plan_aim_use | grep -v INSERT >> output.txt
+  echo "# The transform routines hold each size inline" >> output.txt
+  grep -h '^ SET rawValue=' _ydboctoX*.m | sort >> output.txt
+  verify_output TCI77 output.txt noinfo nodebug
+}

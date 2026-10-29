@@ -295,6 +295,7 @@ add_library(libocto OBJECT
   match_column_in_table.c
   match_column_list_alias_in_select_column_list.c
   match_expression.c
+  match_index_expressions.c
   match_sql_statement.c
   memory_chunk.c
   move_where_clause_to_on_clause.c

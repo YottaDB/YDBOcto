@@ -1,0 +1,21 @@
+CREATE INDEX
+UPDATE 2
+id|firstname|lastname
+0|Zed|Cool
+5|Zed|Cool
+(2 rows)
+id
+(0 rows)
+DELETE 2
+id|firstname|lastname
+1|Acid|Burn
+2|Cereal|Killer
+3|Lord|Nikon
+4|Joey|
+(4 rows)
+# The UPDATE, DELETE and query plans read the index, except the one without a WHERE
+AIM:  DELETE FROM names WHERE upper(firstName) = 'ZED';
+AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZED';
+AIM:  SELECT id FROM names WHERE upper(firstName) = 'ZERO';
+AIM:  UPDATE names SET firstName = 'Zed' WHERE upper(firstName) = 'ZERO';
+scan: SELECT * FROM names;

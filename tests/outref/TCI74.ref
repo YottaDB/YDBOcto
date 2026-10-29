@@ -1,0 +1,25 @@
+CREATE INDEX
+CREATE INDEX
+INSERT 0 1
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+6|zero|Low
+(3 rows)
+id|firstname|lastname
+6|zero|Low
+(1 row)
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+firstname|count(*)
+Zero|2
+zero|1
+(2 rows)
+# Every query plan reads an index. The INSERT plan reads none.
+AIM:  SELECT * FROM names WHERE firstName = 'Zero' AND upper(firstName) = 'ZERO';
+AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZERO' AND firstName = 'zero';
+AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY firstName, id;
+AIM:  SELECT firstName, count(*) FROM names WHERE upper(firstName) = 'ZERO' GROUP BY firstName ORDER BY firstName;
+scan: INSERT INTO names VALUES (6, 'zero', 'Low');

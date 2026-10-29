@@ -94,3 +94,14 @@ measure_query() {
   [ "$deltaC" -lt "$deltaA" ]
   [ "$deltaD" -le "$worst_single" ]
 }
+
+@test "TIAC03: indexed lookup on an expression is faster than the unindexed baseline" {
+  # Same 50 rows as TIAC01, found through an index on upper(firstName) instead of on firstName
+  query="SELECT * FROM indexbench WHERE upper(firstName) = 'NAME00';"
+  deltaA=$(measure_query "$query")
+  octo >/dev/null <<<"CREATE INDEX indexbench_upper ON indexbench (upper(firstName));"
+  deltaB=$(measure_query "$query")
+  echo "# TIAC03: unindexed ($deltaA) is greater effort than indexed ($deltaB)"
+  verify_no_octo_or_ydb_error "stderr.txt"
+  [ "$deltaB" -lt "$deltaA" ]
+}

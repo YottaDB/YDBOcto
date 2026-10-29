@@ -275,9 +275,12 @@ int lp_verify_structure_helper(LogicalPlan *plan, PhysicalPlanOptions *options, 
 	case LP_NEGATIVE:
 	case LP_FORCE_NUM:
 	case LP_COERCE_TYPE:
+	case LP_INDEX_EXPRESSION:
 	case LP_CONCAT:
 		for (i = 0; i < 2; i++) {
-			if ((1 == i) && ((LP_NEGATIVE == expected) || (LP_FORCE_NUM == expected) || (LP_COERCE_TYPE == expected))) {
+			if ((1 == i)
+			    && ((LP_NEGATIVE == expected) || (LP_FORCE_NUM == expected) || (LP_COERCE_TYPE == expected)
+				|| (LP_INDEX_EXPRESSION == expected))) {
 				/* Unary operation. So second operand should be NULL. */
 				ret &= (NULL == plan->v.lp_default.operand[1]);
 				break;
@@ -374,6 +377,7 @@ int lp_verify_structure_helper(LogicalPlan *plan, PhysicalPlanOptions *options, 
 			       | lp_verify_structure_helper(plan->v.lp_default.operand[i], options, LP_DERIVED_COLUMN)
 			       | lp_verify_structure_helper(plan->v.lp_default.operand[i], options, LP_VALUE)
 			       | lp_verify_structure_helper(plan->v.lp_default.operand[i], options, LP_COERCE_TYPE)
+			       | lp_verify_structure_helper(plan->v.lp_default.operand[i], options, LP_INDEX_EXPRESSION)
 			       | lp_verify_structure_helper(plan->v.lp_default.operand[i], options, LP_BOOLEAN_OR)
 			       | lp_verify_structure_helper(plan->v.lp_default.operand[i], options, LP_BOOLEAN_AND)
 			       | lp_verify_structure_helper(plan->v.lp_default.operand[i], options, LP_BOOLEAN_IS)
@@ -696,6 +700,7 @@ boolean_t lp_verify_value(LogicalPlan *plan, PhysicalPlanOptions *options) {
 	       | lp_verify_structure_helper(plan, options, LP_AGGREGATE_FUNCTION_COUNT_TABLE_ASTERISK)
 	       | lp_verify_structure_helper(plan, options, LP_DERIVED_COLUMN) | lp_verify_structure_helper(plan, options, LP_VALUE)
 	       | lp_verify_structure_helper(plan, options, LP_COERCE_TYPE)
+	       | lp_verify_structure_helper(plan, options, LP_INDEX_EXPRESSION)
 	       | lp_verify_structure_helper(plan, options, LP_BOOLEAN_IN)
 	       | lp_verify_structure_helper(plan, options, LP_BOOLEAN_NOT_IN)
 	       | lp_verify_structure_helper(plan, options, LP_BOOLEAN_NOT)

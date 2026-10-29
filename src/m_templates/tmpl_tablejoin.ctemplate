@@ -731,15 +731,14 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 			assert(key->is_cross_reference_key && ('^' == key->xref_prefix[0]));
 
 			boolean_t	is_string;
-			is_string = IS_COLUMN_STRING_TYPE(key->column);
+			is_string = IS_XREF_KEY_STRING_TYPE(key);
 			null_subs = is_string ? "\"#\"" : "\"\"";
 
 			SqlValue	*value;
 			char		*tableName2, *columnName2;
 			UNPACK_SQL_STATEMENT(value, key->table->tableName, value);
 			tableName2 = value->v.reference;
-			UNPACK_SQL_STATEMENT(value, key->column->columnName, value);
-			columnName2 = value->v.reference;
+			columnName2 = GET_XREF_KEY_AIM_NAME(key);
 
 			/* The cross reference of a key column (YDBOcto#660) holds no NULL values, as a key column is never NULL. Its
 			 * walk is the inner FOR loop alone: from "" to "", in either direction.

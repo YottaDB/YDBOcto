@@ -33,8 +33,7 @@ TEMPLATE(tmpl_key_source, PhysicalPlan *pplan, SqlKey *key, enum EmitSourceForm 
 	// We ignore the key value here, so we can check if there is data in this key in some cases
 	if (key->is_cross_reference_key) {
 
-		UNPACK_SQL_STATEMENT(value, key->column->columnName, value);
-		columnName = value->v.reference;
+		columnName = GET_XREF_KEY_AIM_NAME(key);
 		// Tables kept in local variables can't go through YDBAIM
 		if ('^' == key->xref_prefix[0]) {
 			TMPL(tmpl_key_source_aim, tableName, columnName);
@@ -54,7 +53,7 @@ TEMPLATE(tmpl_key_source, PhysicalPlan *pplan, SqlKey *key, enum EmitSourceForm 
 		assert(!key->is_order_by_xref_walk);
 
 		boolean_t	is_aim_string;
-		is_aim_string = (('^' == key->xref_prefix[0]) && (IS_COLUMN_STRING_TYPE(key->column)));
+		is_aim_string = (('^' == key->xref_prefix[0]) && (IS_XREF_KEY_STRING_TYPE(key)));
 		// We only look at the first subscript, since we don't want to look at actual values of the keys
 		assert(key == pplan->iterKeys[iter_key_index]);
 		if (IS_NULL_FIXED_VALUE(key->fixed_to_value)) {

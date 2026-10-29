@@ -160,6 +160,21 @@ LogicalPlan *lp_generate_where(SqlStatement *stmt, SqlStatement *root_stmt) {
 		}
 		ret->v.lp_default.group_by_column_num = binary->group_by_fields.group_by_column_num;
 		ret->extra_detail.lp_date_time_operation.return_type = binary->date_time_return_type;
+		if (binary->index_expression_match != NULL && ret->v.lp_default.operand[0] != NULL) {
+			/* "match_index_expressions()" found an expression index on operand[0]. Wrap it for
+			 * "lp_optimize_where_multi_equals_ands()". See comments on LpExtraIndexExpression.
+			 */
+			LogicalPlan *lp_index_expression, *lp_column_alias;
+
+			MALLOC_LP_2ARGS(lp_index_expression, LP_INDEX_EXPRESSION);
+			lp_index_expression->v.lp_default.operand[0] = ret->v.lp_default.operand[0];
+			lp_index_expression->extra_detail.lp_index_expression.match = binary->index_expression_match;
+			MALLOC_LP_2ARGS(lp_column_alias, LP_COLUMN_ALIAS);
+			UNPACK_SQL_STATEMENT(lp_column_alias->v.lp_column_alias.column_alias,
+					     binary->index_expression_match->column_alias_stmt, column_alias);
+			lp_index_expression->extra_detail.lp_index_expression.lp_column_alias = lp_column_alias;
+			ret->v.lp_default.operand[0] = lp_index_expression;
+		}
 		break;
 	case unary_STATEMENT:
 		UNPACK_SQL_STATEMENT(unary, stmt, unary);

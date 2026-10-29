@@ -331,6 +331,11 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		// This effectively means select_STATEMENT, but we have to assign ID's inside this function
 		// and so need to propagate them out
 	case set_operation_STATEMENT:
+		/* Must run before the query plan hash, which includes its result */
+		if (match_index_expressions(result)) {
+			CLEANUP_QUERY_LOCK_AND_MEMORY_CHUNKS(query_lock, memory_chunks, &cursor_ydb_buff);
+			return 1;
+		}
 		TRACE(INFO_ENTERING_FUNCTION, "hash_canonical_query");
 		INVOKE_HASH_CANONICAL_QUERY(state, result, status); /* "state" holds final hash */
 		if (0 != status) {

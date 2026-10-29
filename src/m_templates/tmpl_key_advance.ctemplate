@@ -47,8 +47,7 @@ TEMPLATE(tmpl_key_advance, PhysicalPlan *pplan, SqlKey *key) {
 	if (key->cross_reference_output_key) {
 		SqlKey	*iter_key;
 
-		UNPACK_SQL_STATEMENT(value, key->cross_reference_output_key->column->columnName, value);
-		columnName = value->v.reference;
+		columnName = GET_XREF_KEY_AIM_NAME(key->cross_reference_output_key);
 		// Tables kept in local variables can't go through YDBAIM
 		if ('^' == key->cross_reference_output_key->xref_prefix[0]) {
 			TMPL(tmpl_key_source_aim, tableName, columnName);
@@ -76,7 +75,7 @@ TEMPLATE(tmpl_key_advance, PhysicalPlan *pplan, SqlKey *key) {
 			 */
 			walk_subscript_as_is = (iter_key->is_order_by_xref_walk || IS_AIM_STRING_XREF_WALK(iter_key));
 			aimsub_needed = (!walk_subscript_as_is && (NULL != iter_key->xref_prefix)
-					 && ('^' == iter_key->xref_prefix[0]) && (IS_COLUMN_STRING_TYPE(iter_key->column)));
+					 && ('^' == iter_key->xref_prefix[0]) && (IS_XREF_KEY_STRING_TYPE(iter_key)));
 			if (walk_subscript_as_is) {
 				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ iter_key->unique_id|%d }},{{ iter_key_index|%d }}){}%
 			} else if ((1 == keys_to_match) && IS_NULL_FIXED_VALUE(iter_key->fixed_to_value)) {

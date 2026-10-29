@@ -18,7 +18,11 @@
 #include "octo_types.h"
 #include "logical_plan.h"
 
-SqlKey *lp_get_key(LogicalPlan *plan, LogicalPlan *lp_column_alias) {
+/* Returns the key of the column "lp_column_alias", or of an expression index on it if "index_expression_match" is non-NULL.
+ * The key of a column and the key of an expression on it are never the same key.
+ * If a key of the same table is already fixed, returns that key instead. Returns NULL otherwise.
+ */
+SqlKey *lp_get_key(LogicalPlan *plan, LogicalPlan *lp_column_alias, SqlIndexExpressionMatch *index_expression_match) {
 	SqlColumnAlias *column_alias;
 	SqlColumn      *column;
 	SqlValue       *search_column_name;
@@ -130,6 +134,12 @@ SqlKey *lp_get_key(LogicalPlan *plan, LogicalPlan *lp_column_alias) {
 
 			UNPACK_SQL_STATEMENT(key_column_name, key->column->columnName, value);
 			if (0 != strcmp(search_column_name->v.string_literal, key_column_name->v.string_literal))
+				break;
+			if (index_expression_match == NULL) {
+				if (key->index_column_expression_routine != NULL)
+					break;
+			} else if (key->index_column_expression_routine == NULL
+				   || strcmp(key->index_column_expression_routine, index_expression_match->routine) != 0)
 				break;
 			return key;
 		} while (TRUE);

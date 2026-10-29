@@ -1,0 +1,6 @@
+CREATE INDEX
+id|accession
+1|BE000001B
+(1 row)
+# The query plan reads the index
+AIM:  SELECT * FROM gsimple WHERE ACNPAD(accession) = 'BE000001000B';

@@ -156,6 +156,9 @@ LP_ACTION_TYPE(LP_COERCE_TYPE)	/* There is code that relies on LP_COERCE_TYPE be
 				 * (i.e. after LP_FORCE_NUM and before LP_UNARY_LAST) even though there is no parallel
 				 * `COERCE_TYPE` definition in the `enum UnaryOperations` list in `src/octo_types.h`.
 				 */
+LP_ACTION_TYPE(LP_INDEX_EXPRESSION)	/* Wraps an expression that has an expression index. Its value is that of operand[0].
+					 * In this section for the same reason as LP_COERCE_TYPE. See "LpExtraIndexExpression".
+					 */
 LP_ACTION_TYPE(LP_UNARY_LAST)	/* Marks the end of unary operations. Any new unary operation opcode should be added BEFORE this.
 				 * This is because there is code that does boolean checks on this (e.g. `LP_UNARY_LAST > type`)
 				 * assuming this is the last of the unary operations. Such checks will otherwise break.

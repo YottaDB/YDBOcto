@@ -1,0 +1,8 @@
+CREATE INDEX
+# The index depends on the function
+^%ydboctoocto("functionindexdependency","acnpad","%ydboctoF...","gsimple_pad")="gsimple"
+^%ydboctoocto("indexdependency","gsimple_pad","functions","acnpad","%ydboctoF...")=""
+DROP TABLE
+DROP FUNCTION
+# No index dependency nodes are left (expect 0 0)
+0 0

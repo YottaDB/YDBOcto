@@ -421,6 +421,7 @@ add_library(libocto OBJECT
   store_function_definition.c
   store_function_dependencies.c
   store_function_in_pg_proc.c
+  store_index_function_dependencies.c
   store_index_in_pg_catalog.c
   store_plandirs_gvn.c
   store_table_definition.c

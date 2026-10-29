@@ -904,3 +904,23 @@ OCTO
   yottadb -run %XCMD 'write $order(^%ydbAIMOctoCache("names",""))_"",!' >> output.txt
   verify_output TCI64 output.txt noinfo nodebug
 }
+
+@test "TCI65 : DROP FUNCTION fails while function used by an index, and succeeds after DROP INDEX" {
+  load_fixture gsimple.sql
+  load_fixture gsimple.zwr
+  # The index on names uses a function nested inside another one, which must count too.
+  # The error line is split at "because" to keep the reference file within 132 columns.
+  octo <<OCTO 2>&1 | sed 's/ because /\n    because /' | tee output.txt
+CREATE INDEX gsimple_pad ON gsimple (ACNPAD(accession));
+CREATE INDEX names_pad ON names (lower(ACNPAD(firstName)));
+DROP FUNCTION ACNPAD(VARCHAR);
+DROP INDEX gsimple_pad;
+DROP FUNCTION ACNPAD(VARCHAR);
+DROP INDEX names_pad;
+DROP FUNCTION ACNPAD(VARCHAR);
+OCTO
+  echo "# No index dependency nodes are left (expect 0 0)" >> output.txt
+  yottadb -run %XCMD 'write $data(^%ydboctoocto("functionindexdependency"))," ",$data(^%ydboctoocto("indexdependency")),!' \
+    >> output.txt
+  verify_output TCI65 output.txt noinfo nodebug
+}

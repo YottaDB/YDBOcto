@@ -844,6 +844,9 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 					status = ydb_delete_s(&schema_global, 1, &dep_index_name_buff2, YDB_DEL_TREE);
 					CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
 									 &cursor_ydb_buff);
+					status = delete_index_function_dependencies(idx_dep_subs[2].buf_addr);
+					CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
+									 &cursor_ydb_buff);
 					INFO(INFO_INDEX_DROPPED_WITH_TABLE, idx_dep_subs[2].buf_addr, tablename);
 				}
 				/* Now that all dependent indexes are gone, remove the (now-empty) dependency subtree itself. */
@@ -1357,6 +1360,10 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			status = ydb_delete_s(&octo_global, 3, &tid_subs[0], YDB_DEL_TREE);
 			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 
+			/* Forget the functions this index used, so DROP FUNCTION can succeed again */
+			status = delete_index_function_dependencies(indexname);
+			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
+
 			/* Discard the table's cached M plans if any column's AIM xref was removed.
 			 * Without this, the old M plan would keep silently rebuilding its xref.
 			 */
@@ -1427,7 +1434,10 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 * below -- this checks for errors before any AIM data is built, so a rejected statement never
 			 * leaves a partially-built index behind. Each resolved column gets its own, fully independent
 			 * AIM cross reference -- there is no single combined multi-column index primitive in AIM.
+			 * Clear the lvn in which qualification will record the functions each element uses.
 			 */
+			status = clear_index_function_dependencies();
+			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 			UNPACK_SQL_STATEMENT(start_cl, create_index->columns, column_list);
 			cur_cl = start_cl;
 			num_columns = 0;
@@ -1632,6 +1642,10 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			tid_subs[2] = idx_name_buff;
 			YDB_LITERAL_TO_BUFFER("", &empty_buff);
 			status = ydb_set_s(&octo_global, 3, &tid_subs[0], &empty_buff);
+			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
+
+			/* Record the functions this index uses, so DROP FUNCTION fails while the index exists */
+			status = store_index_function_dependencies(indexname, idx_tablename);
 			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 
 			/* ^%ydbAIMOctoCache(table_name,column_name,"index_count") += 1 (once per column) -- tracks how many
@@ -1920,6 +1934,41 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 									drop_function->parameter_type_list);
 					gvn_subs[4].buf_addr[gvn_subs[4].len_used] = '\0'; /* null terminate view name */
 					ERROR(ERR_DROP_FUNCTION_DEPENDS_ON_VIEW, fn_name, gvn_subs[4].buf_addr);
+					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
+								      &cursor_ydb_buff);
+				}
+				/* Check if an index relies on this function. If so, disallow the DROP FUNCTION.
+				 * Its routine calls the function, so AIM's trigger would fail on every write to the table.
+				 * See "store_index_function_dependencies()" for the gvn node layout:
+				 *	^%ydboctoocto("functionindexdependency","ACNPAD","%ydboctoFNxK2...","gsimple_pad")="gsimple"
+				 */
+				YDB_LITERAL_TO_BUFFER(OCTOLIT_FUNCTIONINDEXDEPENDENCY, &gvn_subs[1]);
+
+				char index_name_buffer[OCTO_MAX_IDENT + 1];
+				gvn_subs[4].buf_addr = index_name_buffer;
+				gvn_subs[4].len_alloc = sizeof(index_name_buffer) - 1; /* reserve 1 byte for null terminator */
+				gvn_subs[4].len_used = 0;
+				status = ydb_subscript_next_s(&gvn_subs[0], 4, &gvn_subs[1], &gvn_subs[4]);
+				if (status != YDB_ERR_NODEEND) {
+					/* There is at least one index which relies on this function. Issue error */
+					YDB_ERROR_CHECK(status);
+					if (status != YDB_OK)
+						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
+									      &cursor_ydb_buff);
+					gvn_subs[5].buf_addr = table_name_buff;
+					gvn_subs[5].len_alloc
+					    = sizeof(table_name_buff) - 1; /* reserve 1 byte for null terminator */
+					status = ydb_get_s(&gvn_subs[0], 4, &gvn_subs[1], &gvn_subs[5]);
+					CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
+									 &cursor_ydb_buff);
+
+					char fn_name[1024];
+					get_function_name_and_parmtypes(fn_name, sizeof(fn_name), function_name,
+									drop_function->parameter_type_list);
+					gvn_subs[4].buf_addr[gvn_subs[4].len_used] = '\0'; /* null terminate index name */
+					gvn_subs[5].buf_addr[gvn_subs[5].len_used] = '\0'; /* null terminate table name */
+					ERROR(ERR_DROP_FUNCTION_DEPENDS, fn_name, OCTOLIT_AN_INDEX_OBJECT, gvn_subs[4].buf_addr,
+					      gvn_subs[5].buf_addr);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}

@@ -179,6 +179,25 @@ static int qualify_create_index_expression_helper(SqlStatement *stmt, SqlTable *
 		 * function resolution) and would crash.
 		 */
 		result = function_call_data_type_check(stmt, &fc_type, NULL, table);
+		if (result)
+			break;
+		/* Note down the function name and hash, so a later DROP FUNCTION can issue an error while this index exists.
+		 * Lvn - %ydboctoIndexDependency("ACNPAD","%ydboctoFNxK2...")=""
+		 * CREATE INDEX moves it to gvns with "store_index_function_dependencies()".
+		 * Other callers leave it set, but CREATE INDEX clears it before use.
+		 */
+		SqlFunction *function;
+		ydb_buffer_t ydboctoIndexDependency, subs[2];
+		int	     status;
+
+		UNPACK_SQL_STATEMENT(function, fc->function_schema, create_function);
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOINDEXDEPENDENCY, &ydboctoIndexDependency);
+		YDB_STRING_TO_BUFFER(function->function_name->v.value->v.string_literal, &subs[0]);
+		YDB_STRING_TO_BUFFER(function->function_hash->v.value->v.string_literal, &subs[1]);
+		status = ydb_set_s(&ydboctoIndexDependency, 2, &subs[0], NULL);
+		YDB_ERROR_CHECK(status);
+		if (status != YDB_OK)
+			result = 1;
 		break;
 	case coalesce_STATEMENT:;
 		SqlCoalesceCall *coalesce_call;

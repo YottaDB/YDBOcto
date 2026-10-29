@@ -234,3 +234,22 @@ OCTO
   print_xform_routine_state $routine $objfile
   verify_output TDI12 output.txt noinfo nodebug
 }
+
+@test "TDI13 : DROP TABLE removes the function dependencies of its indexes, so DROP FUNCTION then succeeds" {
+  load_fixture gsimple.sql
+  load_fixture gsimple.zwr
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX gsimple_pad ON gsimple (ACNPAD(accession));
+OCTO
+  echo "# The index depends on the function" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydboctoocto("functionindexdependency",*),^%ydboctoocto("indexdependency",*)' \
+    | sed 's/%ydboctoF[A-Za-z0-9]*/%ydboctoF.../' >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP TABLE gsimple;
+DROP FUNCTION ACNPAD(VARCHAR);
+OCTO
+  echo "# No index dependency nodes are left (expect 0 0)" >> output.txt
+  yottadb -run %XCMD 'write $data(^%ydboctoocto("functionindexdependency"))," ",$data(^%ydboctoocto("indexdependency")),!' \
+    >> output.txt
+  verify_output TDI13 output.txt noinfo nodebug
+}

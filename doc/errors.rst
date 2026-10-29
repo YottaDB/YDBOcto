@@ -384,7 +384,7 @@ ERR_DROP_FUNCTION_DEPENDS
 
   Text: Cannot DROP function xxx because other objects (xxx "xxx" on table "xxx") depend on it
 
-  Description/Action: This error indicates an attempt to drop a function that is still being relied upon by at least one CHECK constraint in a table. This function cannot be removed until all tables whose CHECK constraints rely on this function are dropped. PSQL Error Code: 2BP01
+  Description/Action: This error indicates an attempt to drop a function that is still being relied upon by at least one CHECK constraint or EXTRACT column in a table, or by an index created by CREATE INDEX. This function cannot be removed until all such tables and indexes are dropped. PSQL Error Code: 2BP01
 
 +++++++++++++++++++++++++++++++++
 ERR_DROP_FUNCTION_DEPENDS_ON_VIEW

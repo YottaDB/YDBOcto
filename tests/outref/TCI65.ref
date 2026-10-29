@@ -1,0 +1,11 @@
+CREATE INDEX
+CREATE INDEX
+[ERROR]: ERR_DROP_FUNCTION_DEPENDS: Cannot DROP function acnpad(VARCHAR)
+    because other objects (index "gsimple_pad" on table "gsimple") depend on it
+DROP INDEX
+[ERROR]: ERR_DROP_FUNCTION_DEPENDS: Cannot DROP function acnpad(VARCHAR)
+    because other objects (index "names_pad" on table "names") depend on it
+DROP INDEX
+DROP FUNCTION
+# No index dependency nodes are left (expect 0 0)
+0 0

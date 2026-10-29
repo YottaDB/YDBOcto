@@ -1892,6 +1892,8 @@ DROP FUNCTION
 
      DROP FUNCTION userfuncwithargs (VARCHAR, INTEGER);
 
+  DROP FUNCTION fails with :code:`ERR_DROP_FUNCTION_DEPENDS` if an index created by CREATE INDEX is using the function in an expression. Drop the index first (or its table).
+
 .. _drop-function-error:
 
 +++++++++++++

@@ -239,6 +239,9 @@
 #define OCTOLIT_FILES			    "files"
 #define OCTOLIT_FROMVIEW		    "fromview"
 #define OCTOLIT_FUNCTIONVIEWDEPENDENCY	    "functionviewdependency"
+#define OCTOLIT_FUNCTIONINDEXDEPENDENCY	    "functionindexdependency" /* See "store_index_function_dependencies()" */
+#define OCTOLIT_INDEXDEPENDENCY		    "indexdependency"	      /* See "store_index_function_dependencies()" */
+#define OCTOLIT_AN_INDEX_OBJECT		    "index" /* ERR_DROP_FUNCTION_DEPENDS 2nd parameter; not like OCTOLIT_INDEX */
 #define OCTOLIT_FUNCTIONS		    "functions"
 #define OCTOLIT_FUNCTIONS_MAP		    "functions_map"
 #define OCTOLIT_FORMAT_CODE		    "format_code"
@@ -340,6 +343,7 @@
 #define OCTOLIT_DATE_TIME_TEXT		    "text"
 
 #define OCTOLIT_YDBOCTOVIEWDEPENDENCY "%ydboctoViewDependency"
+#define OCTOLIT_YDBOCTOINDEXDEPENDENCY "%ydboctoIndexDependency"
 #define OCTOLIT_AIM_OCTO_CACHE	      "^%ydbAIMOctoCache"
 #define OCTOLIT_AIM_SUB_COMPLETED     "completed?"
 #define OCTOLIT_AIM_SUB_LOCATION      "location"
@@ -1681,6 +1685,9 @@ int   delete_table_or_view_from_pg_class(ydb_buffer_t *table_name_buffer);
 int   store_index_in_pg_catalog(const char *index_name, SqlTable *table, boolean_t is_unique, SqlColumn **columns,
 				char **column_display_text, boolean_t *is_expression, int num_columns, long long *oid_out);
 int   delete_index_from_pg_catalog(const char *index_name);
+int   clear_index_function_dependencies(void);
+int   store_index_function_dependencies(char *index_name, char *table_name);
+int   delete_index_function_dependencies(char *index_name);
 void  cleanup_tables(void);
 int   store_function_in_pg_proc(SqlFunction *function, char *function_hash);
 int   delete_function_from_pg_proc(ydb_buffer_t *function_name_buffer, ydb_buffer_t *function_hash_buffer);

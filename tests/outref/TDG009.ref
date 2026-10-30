@@ -1,0 +1,6 @@
+# TDG009 : OCTO808 : octo reports an error when it cannot open the current directory to lock it
+
+# octo started with nothing set in a directory without read permission
+[ERROR]: ERR_SYSCALL_WITH_ARG: System call failed: open(), return 13 (Permission denied): args: .
+
+# Nothing was created there

@@ -1,6 +1,8 @@
 # TOZ017 : OCTO754 : octo appends its own M routines and plugin objects to $zroutines, except those already listed
 # octo appends _ydbocto.so, _ydbposix.so and _ydbaim.so to $zroutines, and to the ydb_routines it passes on to the
 # processes it starts, unless an object of that file name is already listed in ydb_routines or octo_zroutines.
+# With YottaDB's default $zroutines (neither ydb_routines nor gtmroutines set), which lists the installed ones,
+# octo puts them in front instead, unless the same file is already listed, and drops the listed ones of the same name.
 # A DISABLE_INSTALL=ON build appends the _ydbocto.so next to the octo binary and the plugins built in the build
 # tree (BUILD_DIR below), a DISABLE_INSTALL=OFF build the ones installed under $ydb_dist/plugin/o.
 #
@@ -68,3 +70,15 @@ $ydb_dist/libyottadbutil.so                      | gtmroutines (as given)
 $ydb_dist/plugin/o/_ydbocto.so                   | appended by octo
 $ydb_dist/plugin/o/_ydbposix.so                  | appended by octo
 $ydb_dist/plugin/o/_ydbaim.so                    | appended by octo
+
+# === G : neither ydb_routines nor gtmroutines is set : octo puts its objects in place of the ones in YottaDB's default, unless already listed ===
+# Input: neither ydb_routines nor gtmroutines set
+# Input: octo_zroutines=""
+# ydb_routines that octo passes on to the processes it starts, and where each entry came from:
+entry                                            | from
+-------------------------------------------------+-------------------------------------
+.                                                | current directory, for the plans (octo prepends)
+$ydb_dist/plugin/o/_ydbaim.so                    | YottaDB's default $zroutines
+$ydb_dist/plugin/o/_ydbocto.so                   | YottaDB's default $zroutines
+$ydb_dist/plugin/o/_ydbposix.so                  | YottaDB's default $zroutines
+$ydb_dist/libyottadbutil.so                      | YottaDB's default $zroutines

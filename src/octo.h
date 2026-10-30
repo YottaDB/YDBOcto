@@ -176,6 +176,10 @@
 // Set YMD as the default as we would like the result and input format to match
 // Postgres supports YMD so this will not cause any issues
 #define OCTO_DEFAULT_DATESTYLE		    "ISO, YMD"
+/* Global directory an octo/rocto process uses, in its current directory, when neither ydb_gbldir nor gtmgbldir is set
+ * (YDBOcto#808). Created by "createIfMissing^%ydboctoDefaultGld" if it does not exist yet.
+ */
+#define OCTO_DEFAULT_GBLDIR		    "octo.gld"
 #define MAX_DATE_TIME_INTERNAL_FORMAT_VALUE 253402300799999999
 /* Internal format is a plain linear "microseconds since epoch" value (SECONDS * 1000000 + MICROSECONDS), so this bound is
  * SECONDS(-62167219200) * 1000000, i.e. the same boundary date used previously, re-expressed without the (now removed)

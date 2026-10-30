@@ -20,6 +20,8 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <limits.h>
 #include <libgen.h>
 
@@ -261,14 +263,25 @@ void merge_config_file_helper(config_setting_t *a, config_setting_t *b) {
 	}
 }
 
+/* Returns TRUE if the "entry_len" bytes at "entry" (one $zroutines entry) are a shared library with the file name
+ * "object_name", in whatever directory (e.g. "/usr/local/lib/yottadb/r202/plugin/o/_ydbaim.so", or just "_ydbaim.so", for
+ * "_ydbaim.so").
+ */
+static boolean_t zroutines_entry_is_object(const char *entry, unsigned int entry_len, const char *object_name) {
+	unsigned int name_len;
+
+	/* The entry names the object if it ends in "object_name", preceded by a '/' or by nothing */
+	name_len = strlen(object_name);
+	return (name_len <= entry_len) && (0 == memcmp(entry + entry_len - name_len, object_name, name_len))
+	       && ((name_len == entry_len) || ('/' == entry[entry_len - name_len - 1]));
+}
+
 /* Returns TRUE if one of the space separated entries of the "zroutines_len" bytes at "zroutines" is a shared library with the
- * file name "object_name", in whatever directory (e.g. "/usr/local/lib/yottadb/r202/plugin/o/_ydbaim.so", or just
- * "_ydbaim.so", for "_ydbaim.so").
+ * file name "object_name" (see "zroutines_entry_is_object()").
  */
 static boolean_t zroutines_lists_object(const char *zroutines, unsigned int zroutines_len, const char *object_name) {
-	unsigned int entry_start, entry_end, entry_len, name_len;
+	unsigned int entry_start, entry_end;
 
-	name_len = strlen(object_name);
 	entry_start = 0;
 	while (entry_start < zroutines_len) {
 		if (' ' == zroutines[entry_start]) {
@@ -279,10 +292,7 @@ static boolean_t zroutines_lists_object(const char *zroutines, unsigned int zrou
 		while ((entry_end < zroutines_len) && (' ' != zroutines[entry_end])) {
 			entry_end++;
 		}
-		/* The entry names the object if it ends in "object_name", preceded by a '/' or by nothing */
-		entry_len = entry_end - entry_start;
-		if ((name_len <= entry_len) && (0 == memcmp(zroutines + entry_end - name_len, object_name, name_len))
-		    && ((name_len == entry_len) || ('/' == zroutines[entry_end - name_len - 1]))) {
+		if (zroutines_entry_is_object(zroutines + entry_start, entry_end - entry_start, object_name)) {
 			return TRUE;
 		}
 		entry_start = entry_end;
@@ -290,17 +300,63 @@ static boolean_t zroutines_lists_object(const char *zroutines, unsigned int zrou
 	return FALSE;
 }
 
-/* Append to $zroutines, and to the ydb_routines env var for the processes octo/rocto start, those of Octo's own M routines
+/* TRUE if the process started with neither ydb_routines nor gtmroutines set (or with an empty one), i.e. with YottaDB's
+ * default $zroutines, which lists every shared library in $ydb_dist/plugin/o. Set by "octo_init()".
+ */
+static boolean_t zroutines_defaulted;
+
+/* Reads $zroutines into "zroutines", a buffer it allocates with "before" free bytes in front of the value and "after" free
+ * bytes behind it. Returns 0 on success, with "len_used" the length of $zroutines (which starts at "buf_addr" + "before") and
+ * "len_alloc" the size of the whole buffer, which the caller frees. Returns 1 on error.
+ */
+static int read_zroutines(ydb_buffer_t *zroutines, unsigned int before, unsigned int after) {
+	ydb_buffer_t dollar_zroutines;
+	unsigned int alloc_len;
+	int	     status;
+
+	YDB_LITERAL_TO_BUFFER("$zroutines", &dollar_zroutines);
+	alloc_len = before + ZRO_INIT_ALLOC + after;
+	for (;;) {
+		YDB_MALLOC_BUFFER(zroutines, alloc_len);
+		if (NULL == zroutines->buf_addr) {
+			ERROR(ERR_SYSCALL, "YDB_MALLOC_BUFFER", errno, strerror(errno));
+			return 1;
+		}
+		zroutines->buf_addr += before;
+		zroutines->len_alloc = alloc_len - before - after;
+		status = ydb_get_s(&dollar_zroutines, 0, NULL, zroutines);
+		zroutines->buf_addr -= before;
+		if (YDB_ERR_INVSTRLEN != status) {
+			break;
+		}
+		/* $zroutines is longer than the room left for it: "len_used" holds its length, so retry with enough room */
+		alloc_len = before + zroutines->len_used + after;
+		YDB_FREE_BUFFER(zroutines);
+	}
+	YDB_ERROR_CHECK(status);
+	if (YDB_OK != status) {
+		YDB_FREE_BUFFER(zroutines);
+		return 1;
+	}
+	zroutines->len_alloc = alloc_len;
+	return 0;
+}
+
+/* Add to $zroutines, and to the ydb_routines env var for the processes octo/rocto start, those of Octo's own M routines
  * (_ydbocto.so) and the YDBPosix and YDBAIM plugin objects it depends on that are missing from it (YDBOcto#754), so that
- * nobody has to list them in ydb_routines. An object whose file name is already on $zroutines, from whatever directory, is
- * not added: whatever ydb_routines or octo_zroutines lists is what is used (e.g. a different build of YDBAIM), and a second
- * copy would only clutter $zroutines. An object that does not exist is not added either, so that a missing plugin fails
- * the way it always did (at its first use) and not with a $zroutines error here. A DISABLE_INSTALL=ON build takes
- * _ydbocto.so from the directory of the running binary and the plugins from its build tree (see the plugins section of
- * src/CMakeLists.txt). A DISABLE_INSTALL=OFF build takes all three from $ydb_dist/plugin/o.
+ * nobody has to list them in ydb_routines. A DISABLE_INSTALL=ON build takes _ydbocto.so from the directory of the running
+ * binary and the plugins from its build tree (see the plugins section of src/CMakeLists.txt). A DISABLE_INSTALL=OFF build
+ * takes all three from $ydb_dist/plugin/o. An object that does not exist is not added, so that a missing plugin fails the
+ * way it always did (at its first use) and not with a $zroutines error here.
+ * - "in_front" FALSE: append the objects whose file name is not on $zroutines yet, from whatever directory: whatever
+ *   ydb_routines or octo_zroutines lists is what is used (e.g. a different build of YDBAIM), and a second copy would only
+ *   clutter $zroutines.
+ * - "in_front" TRUE, for YottaDB's default $zroutines (see "zroutines_defaulted"): put in front the objects whose path is
+ *   not on $zroutines yet. The default lists the installed objects, which nobody chose here, so a DISABLE_INSTALL=ON build
+ *   puts its own ahead of them; for a DISABLE_INSTALL=OFF build they are the same files, and nothing changes.
  * Returns 0 on success, 1 on error.
  */
-static int append_octo_objects_to_zroutines(void) {
+static int add_octo_objects_to_zroutines(boolean_t in_front) {
 	const char *object_dirs[3], *object_names[3], *utf8_subdir;
 	char	    object_dir[OCTO_PATH_MAX], object_path[OCTO_PATH_MAX], zchset_buff[16];
 	/* " <object> <object> <object>": up to 3 paths of at most OCTO_PATH_MAX - 1 characters each, each with the ' ' in front,
@@ -308,7 +364,7 @@ static int append_octo_objects_to_zroutines(void) {
 	 */
 	char	     objects[(3 * OCTO_PATH_MAX) + 1];
 	int	     objects_len, status, i;
-	unsigned int alloc_len;
+	boolean_t    added[3];
 	ydb_buffer_t dollar_zchset, zchset, dollar_zroutines, zroutines;
 	struct stat  statbuf;
 
@@ -364,41 +420,25 @@ static int append_octo_objects_to_zroutines(void) {
 	}
 	utf8_subdir = ((5 == zchset.len_used) && (0 == memcmp("UTF-8", zchset.buf_addr, 5))) ? "utf8/" : "";
 
-	/* Read $zroutines into a buffer with room after it for the objects and a null terminator */
-	YDB_LITERAL_TO_BUFFER("$zroutines", &dollar_zroutines);
-	alloc_len = ZRO_INIT_ALLOC + sizeof(objects);
-	for (;;) {
-		YDB_MALLOC_BUFFER(&zroutines, alloc_len);
-		if (NULL == zroutines.buf_addr) {
-			ERROR(ERR_SYSCALL, "YDB_MALLOC_BUFFER", errno, strerror(errno));
-			return 1;
-		}
-		zroutines.len_alloc = alloc_len - sizeof(objects); /* "objects" has room for its null terminator */
-		status = ydb_get_s(&dollar_zroutines, 0, NULL, &zroutines);
-		if (YDB_ERR_INVSTRLEN != status) {
-			break;
-		}
-		/* $zroutines is longer than the room left for it: "len_used" holds its length, so retry with enough room */
-		alloc_len = zroutines.len_used + sizeof(objects);
-		YDB_FREE_BUFFER(&zroutines);
-	}
-	YDB_ERROR_CHECK(status);
-	if (YDB_OK != status) {
-		YDB_FREE_BUFFER(&zroutines);
+	/* Read $zroutines into a buffer with room after it for the objects and a null terminator ("objects" has room for its
+	 * null terminator)
+	 */
+	if (0 != read_zroutines(&zroutines, 0, sizeof(objects))) {
 		return 1;
 	}
 
 	/* Build " <object> <object> <object>", each with the ' ' that separates it from what precedes it */
 	objects_len = 0;
 	for (i = 0; i < 3; i++) {
-		if (zroutines_lists_object(zroutines.buf_addr, zroutines.len_used, object_names[i])) {
-			continue; /* $zroutines already has one: that one is used, so do not add another (see the comment above) */
-		}
+		added[i] = FALSE;
 		status = snprintf(object_path, sizeof(object_path), "%s/%s%s", object_dirs[i], utf8_subdir, object_names[i]);
 		if ((int)sizeof(object_path) <= status) {
 			ERROR(ERR_BUFFER_TOO_SMALL, "plugin object path");
 			YDB_FREE_BUFFER(&zroutines);
 			return 1;
+		}
+		if (zroutines_lists_object(zroutines.buf_addr, zroutines.len_used, in_front ? object_path : object_names[i])) {
+			continue; /* $zroutines already has it: do not add another (see the comment above) */
 		}
 		if (0 != stat(object_path, &statbuf)) {
 			continue; /* Object not there: leave $zroutines alone for it (see the comment above) */
@@ -410,6 +450,7 @@ static int append_octo_objects_to_zroutines(void) {
 			return 1;
 		}
 		objects_len += status;
+		added[i] = TRUE;
 	}
 	if (0 == objects_len) {
 		/* $zroutines already has all three, or the missing ones do not exist: nothing to append */
@@ -417,14 +458,65 @@ static int append_octo_objects_to_zroutines(void) {
 		return 0;
 	}
 
-	/* Set $zroutines back with the objects appended. $zroutines is never empty (YottaDB makes an empty one ".(.)"), so the
-	 * ' ' in front of the first object always separates it from an entry.
+	/* Set $zroutines back with the objects added. $zroutines is never empty (YottaDB makes an empty one ".(.)"), so the
+	 * ' ' in front of the first object always separates it from an entry when appended, or becomes the ' ' after the last
+	 * object when put in front.
 	 */
 	assert(0 < zroutines.len_used);
-	memcpy(zroutines.buf_addr + zroutines.len_used, objects, objects_len);
-	zroutines.len_used += objects_len;
-	zroutines.len_alloc = alloc_len;
+	if (in_front) {
+		/* The objects go first, followed by the entries of $zroutines except those with the file name of an object just
+		 * added: YottaDB's default lists the installed objects, and a second object of the same name would only
+		 * clutter $zroutines (see the comment above). This never needs more room than the objects plus $zroutines.
+		 */
+		char	    *old_zroutines;
+		unsigned int old_len, entry_start, entry_end, new_len;
+
+		old_len = zroutines.len_used;
+		old_zroutines = malloc(old_len);
+		if (NULL == old_zroutines) {
+			ERROR(ERR_SYSCALL, "malloc", errno, strerror(errno));
+			YDB_FREE_BUFFER(&zroutines);
+			return 1;
+		}
+		memcpy(old_zroutines, zroutines.buf_addr, old_len);
+		memcpy(zroutines.buf_addr, objects + 1, objects_len - 1);
+		new_len = objects_len - 1;
+		entry_start = 0;
+		while (entry_start < old_len) {
+			boolean_t skip;
+
+			if (' ' == old_zroutines[entry_start]) {
+				entry_start++;
+				continue;
+			}
+			entry_end = entry_start;
+			while ((entry_end < old_len) && (' ' != old_zroutines[entry_end])) {
+				entry_end++;
+			}
+			skip = FALSE;
+			for (i = 0; i < 3; i++) {
+				if (added[i]
+				    && zroutines_entry_is_object(old_zroutines + entry_start, entry_end - entry_start,
+								 object_names[i])) {
+					skip = TRUE; /* an object of this name was just put in front: drop this one */
+					break;
+				}
+			}
+			if (!skip) {
+				zroutines.buf_addr[new_len++] = ' ';
+				memcpy(zroutines.buf_addr + new_len, old_zroutines + entry_start, entry_end - entry_start);
+				new_len += entry_end - entry_start;
+			}
+			entry_start = entry_end;
+		}
+		free(old_zroutines);
+		zroutines.len_used = new_len;
+	} else {
+		memcpy(zroutines.buf_addr + zroutines.len_used, objects, objects_len);
+		zroutines.len_used += objects_len;
+	}
 	zroutines.buf_addr[zroutines.len_used] = '\0';
+	YDB_LITERAL_TO_BUFFER("$zroutines", &dollar_zroutines);
 	status = ydb_set_s(&dollar_zroutines, 0, NULL, &zroutines);
 	YDB_ERROR_CHECK(status);
 	if (YDB_OK != status) {
@@ -437,7 +529,8 @@ static int append_octo_objects_to_zroutines(void) {
 	 * was given rather than copy $zroutines as YottaDB rewrote it (e.g. "dir" as "dir(dir)"). YottaDB sets the env var from
 	 * gtmroutines if only that is set, and the caller sets it before calling this if octo_zroutines is set. So it is not
 	 * set (or is empty) only if $zroutines is YottaDB's default, which lists only shared libraries and so no source
-	 * directory: octo stops with ERR_BAD_ZROUTINES right after this, and starts no process that would need it.
+	 * directory: the caller later sets the env var from $zroutines, objects included (when it prepends octo_zroutines, or
+	 * the current directory in "prepend_current_directory_to_zroutines()").
 	 */
 	const char *ydb_routines;
 
@@ -461,6 +554,34 @@ static int append_octo_objects_to_zroutines(void) {
 	YDB_FREE_BUFFER(&zroutines);
 
 	return 0;
+}
+
+/* Put the current directory first in $zroutines, and in the ydb_routines env var for the processes octo/rocto start, when
+ * $zroutines has no source directory for the generated M plans (see the caller). Returns 0 on success, 1 on error.
+ */
+static int prepend_current_directory_to_zroutines(void) {
+	ydb_buffer_t zroutines, dollar_zroutines;
+	int	     status;
+
+	/* Read $zroutines after 2 bytes reserved for the ". " in front, leaving 1 byte for the null terminator */
+	if (0 != read_zroutines(&zroutines, 2, 1)) {
+		return 1;
+	}
+	/* $zroutines is never empty (YottaDB makes an empty one ".(.)"), so the ' ' always separates "." from an entry */
+	assert(0 < zroutines.len_used);
+	zroutines.buf_addr[0] = '.';
+	zroutines.buf_addr[1] = ' ';
+	zroutines.len_used += 2;
+	zroutines.buf_addr[zroutines.len_used] = '\0';
+	YDB_LITERAL_TO_BUFFER("$zroutines", &dollar_zroutines);
+	status = ydb_set_s(&dollar_zroutines, 0, NULL, &zroutines);
+	YDB_ERROR_CHECK(status);
+	if (YDB_OK == status) {
+		setenv("ydb_routines", zroutines.buf_addr, TRUE);
+	}
+	YDB_FREE_BUFFER(&zroutines);
+
+	return (YDB_OK == status) ? 0 : 1;
 }
 
 int parse_config_file_settings(const char *config_file_name, config_t *config_file) {
@@ -677,6 +798,12 @@ int parse_config_file_settings(const char *config_file_name, config_t *config_fi
 	if (NULL != config->plan_src_dir) {
 		return 0;
 	}
+	/* With YottaDB's default $zroutines, put Octo's objects in front of the installed ones it lists (see
+	 * "add_octo_objects_to_zroutines()"), and do so before octo_zroutines is prepended, so that what it lists still wins
+	 */
+	if (zroutines_defaulted && (0 != add_octo_objects_to_zroutines(TRUE))) {
+		return 1;
+	}
 	zroutines_len = ZRO_INIT_ALLOC;
 	YDB_MALLOC_BUFFER(&zroutines_buffer, zroutines_len);
 	if (NULL == zroutines_buffer.buf_addr) {
@@ -800,7 +927,7 @@ int parse_config_file_settings(const char *config_file_name, config_t *config_fi
 	/* Add those of Octo's own M routines and plugin objects that $zroutines lacks to its end. "zroutines_buffer" keeps the
 	 * value without them, which is all the search for a source directory below needs, as they are shared libraries.
 	 */
-	if (0 != append_octo_objects_to_zroutines()) {
+	if (0 != add_octo_objects_to_zroutines(FALSE)) {
 		YDB_FREE_BUFFER(&zroutines_buffer);
 		return 1;
 	}
@@ -928,8 +1055,23 @@ int parse_config_file_settings(const char *config_file_name, config_t *config_fi
 	zroutines_buffer.buf_addr = zroutines_buf_start;
 	YDB_FREE_BUFFER(&zroutines_buffer);
 	if (NULL == config->plan_src_dir) {
-		ERROR(ERR_BAD_ZROUTINES, NULL);
-		return 1;
+		/* No source directory anywhere in $zroutines, e.g. ydb_routines is not set and $zroutines holds only the shared
+		 * libraries YottaDB lists by default. Use the current directory for the generated M plans and their object files,
+		 * and put it first in $zroutines so that YottaDB finds them (YDBOcto#808). Octo used to issue an error here.
+		 */
+		status = prepend_current_directory_to_zroutines();
+		if (0 != status) {
+			return 1;
+		}
+		if (NULL == realpath(".", plan_src_dir)) {
+			status = errno;
+			ERROR(ERR_SYSCALL_WITH_ARG, "realpath(srcdir)", status, strerror(status), ".");
+			return 1;
+		}
+		plan_src_dir_len = strlen(plan_src_dir);
+		config->plan_src_dir = malloc(plan_src_dir_len + 1); /* + 1 for null terminator */
+		memcpy((char *)config->plan_src_dir, plan_src_dir, plan_src_dir_len + 1);
+		config->plan_obj_dir = config->plan_src_dir; /* "." is both the source and the object directory */
 	}
 
 	return 0;
@@ -1052,6 +1194,14 @@ int octo_init(int argc, char **argv) {
 		different code flow that can end up in assert failures and/or SIG-11s.
 		See https://gitlab.com/YottaDB/DBMS/YDBOcto/-/issues/1026 for more details.*/
 		setenv("ydb_noundef", "0", 1);
+		/* Note whether $zroutines will be YottaDB's default (see "zroutines_defaulted") */
+		const char *routines;
+
+		routines = getenv("ydb_routines");
+		if (NULL == routines) {
+			routines = getenv("gtmroutines");
+		}
+		zroutines_defaulted = ((NULL == routines) || ('\0' == routines[0]));
 		status = ydb_init();
 		if (YDB_OK != status) {
 			ydb_zstatus(zstatus_message, sizeof(zstatus_message));
@@ -1139,7 +1289,7 @@ int octo_init(int argc, char **argv) {
 		init_crypto();
 		INIT_INPUT_BUFFER;
 		/* Point ydb_xc_ydbposix, the YDBPosix call-in table, at the libydbposix.so that goes with the _ydbposix.so that
-		 * "append_octo_objects_to_zroutines()" put on $zroutines (YDBOcto#754): for a DISABLE_INSTALL=ON build the one
+		 * "add_octo_objects_to_zroutines()" put on $zroutines (YDBOcto#754): for a DISABLE_INSTALL=ON build the one
 		 * built in its build tree ("ydbposix_test.xc" is the table YDBPosix generates for its own tests; its
 		 * "ydbposix.xc" refers to the install location instead), for a DISABLE_INSTALL=OFF build the installed one.
 		 * ydb_env_set may have set the env var already; it is overwritten, the way ydb_xc_octo is overwritten below,
@@ -1183,6 +1333,144 @@ int octo_init(int argc, char **argv) {
 					ptr = "";
 				INFO(INFO_ENV_VAR, envvar_array[i], ptr);
 			}
+		}
+		/* Determine full path of "ydbocto.ci" to set as the call-in table path */
+		if (!DISABLE_INSTALL) {
+			/* Octo was installed under $ydb_dist (using "cmake -D DISABLE_INSTALL=OFF"). So pick that path.
+			 * NOTE: this uses a hard-coded path under $ydb_dist. Not the currently active $ydb_ci.
+			 */
+			ydb_dist = getenv("ydb_dist");
+			if (NULL != ydb_dist) {
+				status = snprintf(ci_path, sizeof(ci_path), "%s/plugin/octo/ydbocto.ci", ydb_dist);
+				if ((int)sizeof(ci_path) <= status) {
+					ERROR(ERR_BUFFER_TOO_SMALL, "Octo call-in table path : $ydb_dist/plugin/octo/ydbocto.ci");
+					status = 1;
+					break;
+				}
+			} else {
+				ERROR(ERR_FAILED_TO_RETRIEVE_ENVIRONMENT_VARIABLE, "ydb_dist");
+				status = 1;
+				break;
+			}
+		} else {
+			/* Octo was built but not installed. So derive the path of ydbocto.ci from the path of the
+			 * octo/rocto binary that is currently running.
+			 */
+			exe_path_len = readlink("/proc/self/exe", exe_path, OCTO_PATH_MAX);
+			if ((-1 != exe_path_len) && (OCTO_PATH_MAX > exe_path_len)) {
+				exe_path[exe_path_len] = '\0'; // readlink() doesn't add a null terminator per man page
+				src_path = dirname(exe_path);
+				if (NULL != src_path) {
+					status = snprintf(ci_path, sizeof(ci_path), "%s/ydbocto.ci", src_path);
+					if ((int)sizeof(ci_path) <= status) {
+						ERROR(ERR_BUFFER_TOO_SMALL, "ydbocto.ci call-in table file path");
+						status = 1;
+						break;
+					}
+				} else {
+					ERROR(ERR_LIBCALL_WITH_ARG, "dirname()", exe_path);
+					status = 1;
+					break;
+				}
+			} else {
+				ERROR(ERR_LIBCALL_WITH_ARG, "readlink()", "/proc/self/exe");
+				status = 1;
+				break;
+			}
+		}
+		/* A process for which ydb_gbldir is set neither in the environment nor in the "yottadb" group of octo.conf uses
+		 * OCTO_DEFAULT_GBLDIR in the current directory (YDBOcto#808). It is created below, once the call-in table is open,
+		 * if it does not exist yet. This is decided only now, after octo.conf has been read: YottaDB reads ydb_gbldir at
+		 * the first global access, not at "ydb_init()". By now "ydb_init()" has also copied gtmgbldir into ydb_gbldir if
+		 * only the former was set; an empty ydb_gbldir means no global directory to YottaDB, as it does here.
+		 */
+		boolean_t   gbldir_defaulted;
+		const char *gbldir;
+
+		gbldir = getenv("ydb_gbldir");
+		gbldir_defaulted = ((NULL == gbldir) || ('\0' == gbldir[0]));
+		if (gbldir_defaulted) {
+			setenv("ydb_gbldir", OCTO_DEFAULT_GBLDIR, TRUE);
+		}
+
+		status = ydb_ci_tab_open(ci_path, &ci_tab_handle_new);
+		if (YDB_OK == status) {
+			status = ydb_ci_tab_switch(ci_tab_handle_new, &ci_tab_handle_old);
+		}
+		if ((YDB_OK == status) && gbldir_defaulted) {
+			/* Octo defaulted the global directory to OCTO_DEFAULT_GBLDIR above. Create it, with the database files of
+			 * its DEFAULT, YDBOCTO and YDBAIM regions, if it does not exist yet ("createIfMissing^%ydboctoDefaultGld"
+			 * has the details); an existing one is used as is. This has to run before the first global access, the
+			 * ^%ydboctoocto("xc_path") lookup of the "ydbocto.xc" block below.
+			 */
+			ydb_string_t gldfile, errtext;
+			char	     errtext_buff[4096]; /* GDE/MUPIP error lines, should the creation fail */
+			int	     cwd_fd;
+
+			/* Several processes can start at once in the same directory: one at a time creates, holding an flock(2)
+			 * lock on the current directory, and the others wait for it and then find OCTO_DEFAULT_GBLDIR there. An M
+			 * LOCK cannot be used, as it needs a database, which is what is being created. The kernel releases this
+			 * lock when its holder exits, however it exits, so a process that dies while creating leaves no lock
+			 * behind.
+			 */
+			cwd_fd = open(".", O_RDONLY | O_DIRECTORY);
+			if (-1 == cwd_fd) {
+				ERROR(ERR_SYSCALL_WITH_ARG, "open()", errno, strerror(errno), ".");
+				status = 1;
+				break;
+			}
+			if (-1 == flock(cwd_fd, LOCK_EX)) {
+				ERROR(ERR_SYSCALL_WITH_ARG, "flock()", errno, strerror(errno), ".");
+				close(cwd_fd);
+				status = 1;
+				break;
+			}
+			gldfile.address = (char *)OCTO_DEFAULT_GBLDIR;
+			gldfile.length = strlen(OCTO_DEFAULT_GBLDIR);
+			errtext.address = errtext_buff;
+			errtext.length = sizeof(errtext_buff) - 1; /* an O: parameter: the length is the buffer size on input */
+			status = ydb_ci("_ydboctoDefaultGld", &ci_return, &gldfile, &errtext);
+			close(cwd_fd); /* releases the lock */
+			if (YDB_OK == status) {
+				if (1 == ci_return) {
+					/* Name the global directory by absolute path, as the reasons in "errtext" do (and as
+					 * %YDBENV does since YDB#1186); it does not exist, so "realpath()" cannot be used for it
+					 */
+					char gbldir_path[OCTO_PATH_MAX];
+
+					errtext_buff[errtext.length] = '\0';
+					if (NULL == getcwd(gbldir_path, sizeof(gbldir_path) - sizeof("/" OCTO_DEFAULT_GBLDIR))) {
+						/* Not expected: show the name as given */
+						snprintf(gbldir_path, sizeof(gbldir_path), "%s", OCTO_DEFAULT_GBLDIR);
+					} else {
+						strcat(gbldir_path, "/" OCTO_DEFAULT_GBLDIR);
+					}
+					ERROR(ERR_DEFAULT_GLD_CREATE_FAILED, gbldir_path, errtext_buff);
+					status = 1;
+					break;
+				}
+			}
+			/* When this run created the global directory, say so, and that its database files are not journaled. Not
+			 * done in the cmocka unit tests ("argc" is 0 there), which wrap "octo_log()".
+			 */
+			if ((YDB_OK == status) && (2 == ci_return) && argc) {
+				char gbldir_path[OCTO_PATH_MAX];
+
+				if (NULL == realpath(OCTO_DEFAULT_GBLDIR, gbldir_path)) {
+					/* Not expected, as the file exists by now: show the name as given */
+					snprintf(gbldir_path, sizeof(gbldir_path), "%s", OCTO_DEFAULT_GBLDIR);
+				}
+				WARNING(WARN_DEFAULT_GLD_CREATED, gbldir_path);
+			}
+		}
+		if (YDB_OK != status) {
+			/* The call-in table could not be opened, or the default global directory could not be created. Report that
+			 * here: the "ydbocto.xc" block below accesses a global and would otherwise report a ZGBLDIRACC error for
+			 * the missing global directory instead of the cause.
+			 */
+			YDB_ERROR_CHECK(status);
+			status = 1;
+			break;
 		}
 		/* Determine full path of "ydbocto.xc" to set as the external table path for date/time c functions */
 		if (!DISABLE_INSTALL) {
@@ -1282,57 +1570,7 @@ int octo_init(int argc, char **argv) {
 			}
 		}
 		setenv("ydb_xc_octo", xc_path, TRUE); // Overwrite
-		/* Determine full path of "ydbocto.ci" to set as the call-in table path */
-		if (!DISABLE_INSTALL) {
-			/* Octo was installed under $ydb_dist (using "cmake -D DISABLE_INSTALL=OFF"). So pick that path.
-			 * NOTE: this uses a hard-coded path under $ydb_dist. Not the currently active $ydb_ci.
-			 */
-			ydb_dist = getenv("ydb_dist");
-			if (NULL != ydb_dist) {
-				status = snprintf(ci_path, sizeof(ci_path), "%s/plugin/octo/ydbocto.ci", ydb_dist);
-				if ((int)sizeof(ci_path) <= status) {
-					ERROR(ERR_BUFFER_TOO_SMALL, "Octo call-in table path : $ydb_dist/plugin/octo/ydbocto.ci");
-					status = 1;
-					break;
-				}
-			} else {
-				ERROR(ERR_FAILED_TO_RETRIEVE_ENVIRONMENT_VARIABLE, "ydb_dist");
-				status = 1;
-				break;
-			}
-		} else {
-			/* Octo was built but not installed. So derive the path of ydbocto.ci from the path of the
-			 * octo/rocto binary that is currently running.
-			 */
-			exe_path_len = readlink("/proc/self/exe", exe_path, OCTO_PATH_MAX);
-			if ((-1 != exe_path_len) && (OCTO_PATH_MAX > exe_path_len)) {
-				exe_path[exe_path_len] = '\0'; // readlink() doesn't add a null terminator per man page
-				src_path = dirname(exe_path);
-				if (NULL != src_path) {
-					status = snprintf(ci_path, sizeof(ci_path), "%s/ydbocto.ci", src_path);
-					if ((int)sizeof(ci_path) <= status) {
-						ERROR(ERR_BUFFER_TOO_SMALL, "ydbocto.ci call-in table file path");
-						status = 1;
-						break;
-					}
-				} else {
-					ERROR(ERR_LIBCALL_WITH_ARG, "dirname()", exe_path);
-					status = 1;
-					break;
-				}
-			} else {
-				ERROR(ERR_LIBCALL_WITH_ARG, "readlink()", "/proc/self/exe");
-				status = 1;
-				break;
-			}
-		}
-		status = ydb_ci_tab_open(ci_path, &ci_tab_handle_new);
-		if (YDB_OK == status) {
-			status = ydb_ci_tab_switch(ci_tab_handle_new, &ci_tab_handle_old);
-		}
-		if (YDB_OK == status) {
-			status = ydb_ci("_ydboctoInit", &ci_return, (ydb_int_t)config->verbosity_level);
-		}
+		status = ydb_ci("_ydboctoInit", &ci_return, (ydb_int_t)config->verbosity_level);
 		YDB_ERROR_CHECK(status);
 		if (YDB_OK != status) {
 			status = 1;

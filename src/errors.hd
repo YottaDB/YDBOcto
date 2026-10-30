@@ -252,6 +252,7 @@ ERROR_DEF(WARN_AUTOINDEX_NOT_REBUILT, "Cannot rebuild automatic index %s on tabl
 ERROR_DEF(WARN_INDEX_NOT_DROPPED, "Cannot rebuild index %s on table %s, and cannot drop it; the next start of Octo tries to rebuild it again", PSQL_Code_Success)
 ERROR_DEF(WARN_INDEX_FORMAT_UPGRADE, "The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while", PSQL_Code_Success)
 ERROR_DEF(WARN_INDEX_REBUILD, "Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while", PSQL_Code_Success)
+ERROR_DEF(WARN_DEFAULT_GLD_CREATED, "Created global directory %s and its database files because neither ydb_gbldir nor gtmgbldir is set. The database files are not journaled.", PSQL_Code_Success)
 // ROCTO //
 ERROR_DEF(INFO_ROCTO_CHILD_STATE_UPDATED, "Process %d switched to state %d", PSQL_Code_Success)
 ERROR_DEF(INFO_ROCTO_CLEAN_DISCONNECT, "connection closed cleanly", PSQL_Code_Success)
@@ -281,8 +282,8 @@ ERROR_DEF(ERR_BAD_CONFIG, "Bad config setting in %s: %s", PSQL_Code_Config_File_
 ERROR_DEF(ERR_PARSING_CONFIG, "Error parsing config (%s): line %d: %s", PSQL_Code_Config_File_Error)
 ERROR_DEF(ERR_CONFIG_IO_FAILURE, "File I/O error reading config setting '%s' in config: %s", PSQL_Code_Config_File_Error)
 ERROR_DEF(ERR_NULL_SUBS_DISABLED, "Null subscripts must be enabled for proper operation. Please set '-null_subscripts=always' for all regions containing Octo global variables.", PSQL_Code_Config_File_Error)
-ERROR_DEF(ERR_BAD_ZROUTINES, "Error no valid source directory found in octo_zroutines config or $zroutines ISV", PSQL_Code_Config_File_Error)
 ERROR_DEF(ERR_FAILED_TO_RETRIEVE_ENVIRONMENT_VARIABLE, "Failed to retrieve value of environment variable: '%s'", PSQL_Code_Config_File_Error)
+ERROR_DEF(ERR_DEFAULT_GLD_CREATE_FAILED, "Failed to create the global directory %s and its database files in the current directory: %s", PSQL_Code_Config_File_Error)
 // ROCTO //
 
 /*** Upgrade errors ***/

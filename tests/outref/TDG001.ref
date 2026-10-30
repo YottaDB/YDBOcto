@@ -1,0 +1,40 @@
+# TDG001 : OCTO808 : octo creates octo.gld and its database files when no global directory is set, and reuses them afterwards
+
+# First run: neither ydb_gbldir nor gtmgbldir is set, so octo creates octo.gld in the current directory
+WARN_DEFAULT_GLD_CREATED: Created global directory $PWD/octo.gld and its database files because neither ydb_gbldir nor gtmgbldir is set. The database files are not journaled.
+
+# The query, run with an AIM cross reference on name, returned:
+id|name
+2|b
+(1 row)
+
+# Files created: the global directory and one database file per region; no journal files
+ls: cannot access '*.mjl': No such file or directory
+default.dat
+octo.gld
+%ydbaim.dat
+%ydbocto.dat
+
+# Regions, from the gdedefaults sections, with the null subscript setting Octo and AIM need
+DEFAULT null_subscripts=never
+YDBAIM null_subscripts=always
+YDBOCTO null_subscripts=always
+
+# Second run: the existing octo.gld is reused, nothing is created again, and the table is still there
+WARN_DEFAULT_GLD_CREATED messages in the second run: 0
+
+id|name
+1|a
+2|b
+(2 rows)
+
+octo.gld and the database files were not recreated, and octo.gld is unchanged
+
+# Third run, from another directory with ydb_gbldir set to that octo.gld: it names its database files by absolute
+# path, so it works from there too, and nothing is created in that directory
+id|name
+1|a
+2|b
+(2 rows)
+
+Files in that directory, other than plans: 0

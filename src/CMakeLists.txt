@@ -72,6 +72,10 @@ if(fetch_ydbposix)
 		# Substituted into constants.h for src/octo_init.c
 		set(YDBPOSIX_BUILD_DIR "${ydbposix_BINARY_DIR}")
 		message(STATUS "YDBPosix build directory used by octo: ${YDBPOSIX_BUILD_DIR}")
+		# Nothing of a DISABLE_INSTALL=ON build is installed, so neither is YDBPosix: without this, "make install"
+		# would run its install rules and overwrite the YDBPosix installed under $ydb_dist/plugin. A directory excluded
+		# from "all" contributes no install rules; its targets are still built, as octo depends on them.
+		set_property(DIRECTORY ${ydbposix_SOURCE_DIR} PROPERTY EXCLUDE_FROM_ALL TRUE)
 	endif()
 endif()
 
@@ -105,6 +109,8 @@ if(fetch_ydbaim)
 		# Substituted into constants.h for src/octo_init.c
 		set(YDBAIM_BUILD_DIR "${ydbaim_BINARY_DIR}")
 		message(STATUS "YDBAIM build directory used by octo: ${YDBAIM_BUILD_DIR}")
+		# Not installed either; see the YDBPosix note above
+		set_property(DIRECTORY ${ydbaim_SOURCE_DIR} PROPERTY EXCLUDE_FROM_ALL TRUE)
 	endif()
 endif()
 

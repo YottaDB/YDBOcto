@@ -18,6 +18,7 @@ set(aux_files
   aux/_ydboctoAdmin.m
   aux/_ydboctoCleanup.m
   aux/_ydboctoCreateTable.m
+  aux/_ydboctoDefaultGld.m
   aux/_ydboctoDiscard.m
   aux/_ydboctofCONCAT.m
   aux/_ydboctofCURRENTTIME.m

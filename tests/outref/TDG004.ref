@@ -1,0 +1,15 @@
+# TDG004 : OCTO808 : an existing octo.gld that Octo did not create is used as is
+
+# octo uses that octo.gld as is: it creates nothing
+[ WARN] Global ^%ydboctoocto maps to default region DEFAULT. Recommended mapping for ^%ydbocto* is to a separate region
+???
+1
+(1 row)
+
+# No database files were created in the current directory
+ls: cannot access 'default.dat': No such file or directory
+ls: cannot access '%ydbocto.dat': No such file or directory
+ls: cannot access '%ydbaim.dat': No such file or directory
+
+# Octo's globals are now in the other application's database file
+^%ydboctoocto in DEFAULT ($PWD/other/app.dat): present

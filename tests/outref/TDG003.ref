@@ -1,0 +1,11 @@
+# TDG003 : OCTO808 : an existing database file is never overwritten when octo would create octo.gld
+
+# A default.dat is already in the current directory: octo reports which file is in the way
+[ERROR]: ERR_DEFAULT_GLD_CREATE_FAILED: Failed to create the global directory $PWD/octo.gld and its database files in the current directory: database file $PWD/default.dat (region DEFAULT) already exists and is left alone.
+
+# Nothing was created or changed: no octo.gld, default.dat as before, no %ydbocto.dat or %ydbaim.dat
+ls: cannot access 'octo.gld': No such file or directory
+ls: cannot access '%ydbocto.dat': No such file or directory
+ls: cannot access '%ydbaim.dat': No such file or directory
+
+default.dat is unchanged

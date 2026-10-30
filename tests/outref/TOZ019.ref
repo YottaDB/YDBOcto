@@ -1,0 +1,8 @@
+# TOZ019 : OCTO808 : no octo_zroutines, no directory in $zroutines, and $zroutines longer than ZRO_INIT_ALLOC (512) bytes
+
+id|firstname|lastname
+0|Zero|Cool
+(1 row)
+
+# The generated plan is in the current directory:
+_ydboctoP*.m

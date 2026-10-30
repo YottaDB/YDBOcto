@@ -1,0 +1,8 @@
+# TDG002 : OCTO808 : a global directory that is set but does not exist is not created
+
+# ydb_gbldir is set to a file that does not exist: octo reports that
+[ERROR]: ERR_YOTTADB: YottaDB error: 418809578,(SimpleAPI),%YDB-E-ZGBLDIRACC, Cannot access global directory $PWD/doesnotexist.gld.  Cannot continue.,%SYSTEM-E-ENO2, No such file or directory
+
+# Neither that file nor the default octo.gld was created
+ls: cannot access 'doesnotexist.gld': No such file or directory
+ls: cannot access 'octo.gld': No such file or directory

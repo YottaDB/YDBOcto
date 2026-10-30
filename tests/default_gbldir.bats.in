@@ -1,0 +1,320 @@
+#################################################################
+#								#
+# Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	#
+# All rights reserved.						#
+#								#
+#	This source code contains the intellectual property	#
+#	of its copyright holder(s), and is made available	#
+#	under a license.  If you do not know the terms of	#
+#	the license, please stop and do not read further.	#
+#								#
+#################################################################
+
+load test_helpers
+
+setup() {
+	# No createdb: these tests are about octo starting without a database
+	init_test
+	# As in createdb: no DBFILEXT messages in the syslog, which in the pipeline (a docker container) goes to stderr
+	export ydb_dbfilext_syslog_disable=1
+}
+
+teardown() {
+	corecheck
+}
+
+@test "TDG001 : OCTO808 : octo creates octo.gld and its database files when no global directory is set, and reuses them afterwards" {
+	# init_test leaves ydb_gbldir unset; start octo the way a user without any setup would
+	unset ydb_gbldir gtmgbldir
+	echo "# $BATS_TEST_DESCRIPTION" | tee output.txt
+	echo "" | tee -a output.txt
+	echo "# First run: neither ydb_gbldir nor gtmgbldir is set, so octo creates octo.gld in the current directory" | tee -a output.txt
+	octo -vv <<OCTO > run1.log 2>&1
+CREATE TABLE tdg001 (id INTEGER PRIMARY KEY, name VARCHAR);
+INSERT INTO tdg001 VALUES (1, 'a'), (2, 'b');
+SELECT * FROM tdg001 WHERE name = 'b';
+OCTO
+	grep -o 'WARN_DEFAULT_GLD_CREATED: .*' run1.log | sed "s|$(pwd)/|\$PWD/|" | tee -a output.txt
+	echo "" | tee -a output.txt
+	echo "# The query, run with an AIM cross reference on name, returned:" | tee -a output.txt
+	grep -A3 '^id|name' run1.log | grep -v '^\[' | tee -a output.txt
+	echo "" | tee -a output.txt
+	echo "# Files created: the global directory and one database file per region; no journal files" | tee -a output.txt
+	ls octo.gld default.dat %ydbocto.dat %ydbaim.dat *.mjl 2>&1 | tee -a output.txt
+	echo "" | tee -a output.txt
+	echo "# Regions, from the gdedefaults sections, with the null subscript setting Octo and AIM need" | tee -a output.txt
+	ydb_gbldir=octo.gld $ydb_dist/yottadb -run %XCMD 'set r=$view("gvfirst") for  quit:r=""  write r," null_subscripts=",$select($$^%PEEKBYNAME("sgmnt_data.null_subs",r):"always",1:"never"),! set r=$view("gvnext",r)' | tee -a output.txt
+	echo "" | tee -a output.txt
+	echo "# Second run: the existing octo.gld is reused, nothing is created again, and the table is still there" | tee -a output.txt
+	# A recreated file gets a new inode. The database files are written to by the run itself, so only the global directory,
+	# which nothing writes to, is also checked for an unchanged modification time.
+	before="$(stat -c '%i' octo.gld default.dat %ydbocto.dat %ydbaim.dat) $(stat -c '%Y' octo.gld)"
+	octo -vv <<OCTO > run2.log 2>&1
+SELECT * FROM tdg001;
+OCTO
+	echo "WARN_DEFAULT_GLD_CREATED messages in the second run: $(grep -c WARN_DEFAULT_GLD_CREATED run2.log)" | tee -a output.txt
+	echo "" | tee -a output.txt
+	grep -A3 '^id|name' run2.log | grep -v '^\[' | tee -a output.txt
+	echo "" | tee -a output.txt
+	after="$(stat -c '%i' octo.gld default.dat %ydbocto.dat %ydbaim.dat) $(stat -c '%Y' octo.gld)"
+	if [[ "$before" == "$after" ]]; then
+		echo "octo.gld and the database files were not recreated, and octo.gld is unchanged" | tee -a output.txt
+	else
+		echo "octo.gld or a database file was recreated" | tee -a output.txt
+	fi
+	echo "" | tee -a output.txt
+	echo "# Third run, from another directory with ydb_gbldir set to that octo.gld: it names its database files by absolute" | tee -a output.txt
+	echo "# path, so it works from there too, and nothing is created in that directory" | tee -a output.txt
+	mkdir elsewhere
+	# The test environment's ydb_routines has entries relative to this directory ("./r..."): make them absolute for that run
+	testdir=$(pwd)
+	(cd elsewhere && ydb_gbldir=$testdir/octo.gld ydb_routines="${ydb_routines//.\//$testdir/}" octo <<< 'SELECT * FROM tdg001;' 2>&1) | tee -a output.txt
+	echo "" | tee -a output.txt
+	echo "Files in that directory, other than plans: $(ls elsewhere | grep -cv '^_ydbocto')" | tee -a output.txt
+	verify_output TDG001 output.txt
+}
+
+@test "TDG002 : OCTO808 : a global directory that is set but does not exist is not created" {
+	echo "# $BATS_TEST_DESCRIPTION" | tee output.txt
+	echo "" | tee -a output.txt
+	echo "# ydb_gbldir is set to a file that does not exist: octo reports that" | tee -a output.txt
+	export ydb_gbldir="doesnotexist.gld"
+	octo <<OCTO 2>&1 | tee -a output.txt
+SELECT 1;
+OCTO
+	# ZGBLDIRACC is also sent to the syslog, which in the pipeline (a docker container) goes to stderr: see TERR001
+	grep -v "generated from" output.txt > output_nosyslog.txt && mv output_nosyslog.txt output.txt
+	echo "" | tee -a output.txt
+	echo "# Neither that file nor the default octo.gld was created" | tee -a output.txt
+	ls doesnotexist.gld octo.gld 2>&1 | tee -a output.txt
+	verify_output TDG002 output.txt
+}
+
+@test "TDG003 : OCTO808 : an existing database file is never overwritten when octo would create octo.gld" {
+	unset ydb_gbldir gtmgbldir
+	# A default.dat from something else is already in the current directory (here, a plain file standing in for a database)
+	echo "not a database" > default.dat
+	before=$(stat -c '%s %Y' default.dat)
+	echo "# $BATS_TEST_DESCRIPTION" | tee output.txt
+	echo "" | tee -a output.txt
+	echo "# A default.dat is already in the current directory: octo reports which file is in the way" | tee -a output.txt
+	octo <<OCTO 2>&1 | sed "s|$(pwd)/|\$PWD/|g" | tee -a output.txt
+SELECT 1;
+OCTO
+	echo "" | tee -a output.txt
+	echo "# Nothing was created or changed: no octo.gld, default.dat as before, no %ydbocto.dat or %ydbaim.dat" | tee -a output.txt
+	ls octo.gld %ydbocto.dat %ydbaim.dat 2>&1 | tee -a output.txt
+	echo "" | tee -a output.txt
+	after=$(stat -c '%s %Y' default.dat)
+	if [[ "$before" == "$after" ]]; then
+		echo "default.dat is unchanged" | tee -a output.txt
+	else
+		echo "default.dat was changed" | tee -a output.txt
+	fi
+	verify_output TDG003 output.txt
+}
+
+@test "TDG004 : OCTO808 : an existing octo.gld that Octo did not create is used as is" {
+	unset ydb_gbldir gtmgbldir
+	# An octo.gld from some other application, whose only region keeps its data in a database file in another directory
+	mkdir other
+	echo "change -segment DEFAULT -file=$(pwd)/other/app.dat" > gde.cmd
+	echo "change -region DEFAULT -null_subscripts=always -key_size=1019 -record_size=1048576" >> gde.cmd
+	ydb_gbldir=octo.gld $ydb_dist/yottadb -run GDE < gde.cmd > gde.log 2>&1
+	ydb_gbldir=octo.gld $ydb_dist/mupip create > mupip.log 2>&1
+	echo "# $BATS_TEST_DESCRIPTION" | tee output.txt
+	echo "" | tee -a output.txt
+	echo "# octo uses that octo.gld as is: it creates nothing" | tee -a output.txt
+	octo <<OCTO 2>&1 | sed "s|$(pwd)/|\$PWD/|" | tee -a output.txt
+SELECT 1;
+OCTO
+	echo "" | tee -a output.txt
+	echo "# No database files were created in the current directory" | tee -a output.txt
+	ls default.dat %ydbocto.dat %ydbaim.dat 2>&1 | tee -a output.txt
+	echo "" | tee -a output.txt
+	echo "# Octo's globals are now in the other application's database file" | tee -a output.txt
+	ydb_gbldir=octo.gld $ydb_dist/yottadb -run %XCMD 'write "^%ydboctoocto in ",$view("REGION","^%ydboctoocto")," (",$view("GVFILE",$view("REGION","^%ydboctoocto")),"): ",$select($data(^%ydboctoocto):"present",1:"absent"),!' | sed "s|$(pwd)/|\$PWD/|" | tee -a output.txt
+	verify_output TDG004 output.txt
+}
+
+@test "TDG005 : OCTO808 : createIfMissing^%ydboctoDefaultGld reports each way creating the global directory can fail, and never deletes a database file" {
+	# octo_init() calls createIfMissing^%ydboctoDefaultGld with $ydb_dist/gdedefaults. Its optional third parameter, the
+	# file to read the GDE commands from, lets this test give it GDE commands of its own to reach each error path. Each case
+	# runs in its own directory and shows the return value (1 = failed, 2 = created), the reason returned in "errtext"
+	# (absolute paths shown as DIR), and the files left in the directory.
+	ydbocto_so=$(echo "$ydb_routines" | tr ' ' '\n' | grep '/_ydbocto\.so$' | head -1)
+	ydbutil="$ydb_dist$utf8_path/libyottadbutil.so"
+	# GDE commands in the format of $ydb_dist/gdedefaults: a DEFAULT and a YDBOCTO section
+	base_gdedefaults() {
+		echo 'template -region -key_size=1019 -record_size=1048576'
+		echo '! DEFAULT begin'
+		echo 'change -segment default -file_name=$ydb_dir/$ydb_rel/g/yottadb.dat'
+		echo 'change -region default -null_subscripts=always'
+		echo '! DEFAULT end'
+		echo '! YDBOCTO begin'
+		echo 'add -segment ydbocto -file_name="$ydb_dir/$ydb_rel/g/%ydbocto.dat"'
+		echo 'add -region ydbocto -dynamic_segment=ydbocto -null_subscripts=always'
+		echo 'add -name %ydbocto* -region=ydbocto'
+		echo '! YDBOCTO end'
+	}
+	# Newer versions of YottaDB issue these two MUPIP CREATE messages as warnings (-W-), older ones as -E- and -F-
+	filter_severity() {
+		sed -E 's/-[EFW]-(DBOPNERR|DBNOCRE)/-X-\1/'
+	}
+	# Arguments: case directory (with its gdedefaults, if any, already in it), ydb_routines, and optionally VAR=value to
+	# set in the environment of the call
+	run_case() {
+		echo "" >> output.txt
+		(cd $1 && env ydb_gbldir=octo.gld ydb_routines="$2" $3 $ydb_dist/yottadb -direct 2>&1 <<'M' | grep -v '^$' | grep -v '^YDB>$' | sed "s|$(pwd)|DIR|g" | filter_severity) >> output.txt
+set rc=$$createIfMissing^%ydboctoDefaultGld("octo.gld",.err,"gdedefaults") write "rc=",rc,! write "errtext=",err,!
+M
+		echo "" >> output.txt
+		echo "# Files left: $(cd $1 && ls | grep -v '^gdedefaults$' | tr '\n' ' ')" >> output.txt
+	}
+	echo "# $BATS_TEST_DESCRIPTION" > output.txt
+
+	echo "" >> output.txt
+	echo "# === A : the gdedefaults file does not exist ===" >> output.txt
+	mkdir a
+	run_case a "$ydbocto_so $ydbutil"
+
+	echo "" >> output.txt
+	echo "# === B : GDE rejects a command (it reports that on stdout, and still creates the global directory) ===" >> output.txt
+	echo "# Input: change -region default -bogus_qualifier=1" >> output.txt
+	mkdir b
+	base_gdedefaults | sed 's/change -region default -null_subscripts=always/change -region default -bogus_qualifier=1/' > b/gdedefaults
+	run_case b "$ydbocto_so $ydbutil"
+
+	echo "" >> output.txt
+	echo "# === C : MUPIP CREATE fails for the DEFAULT region (its database file is in a directory that does not exist) ===" >> output.txt
+	echo "# The YDBOCTO database file MUPIP did create stays: octo never deletes a database file. No global directory is left." >> output.txt
+	mkdir c
+	base_gdedefaults | sed 's|change -segment default -file_name=$ydb_dir/$ydb_rel/g/yottadb.dat|change -segment default -file_name=/nonexistent/dir/default.dat|' > c/gdedefaults
+	run_case c "$ydbocto_so $ydbutil"
+
+	echo "" >> output.txt
+	echo "# === D : as C, with ydb_msgprefix=GTM: the %GTM- errors are recognized too ===" >> output.txt
+	mkdir d
+	cp c/gdedefaults d/gdedefaults
+	run_case d "$ydbocto_so $ydbutil" ydb_msgprefix=GTM
+
+	echo "" >> output.txt
+	echo "# === E : a region with AutoDB set: MUPIP CREATE is not run for it, YottaDB creates its file at first use ===" >> output.txt
+	echo "# Input: add -region ydbaim -dynamic_segment=ydbaim -autodb" >> output.txt
+	mkdir e
+	{
+		base_gdedefaults
+		echo '! YDBAIM begin'
+		echo 'add -segment ydbaim -file_name="$ydb_dir/$ydb_rel/g/%ydbaim.dat"'
+		echo 'add -region ydbaim -dynamic_segment=ydbaim -null_subscripts=always -autodb'
+		echo 'add -name %ydbAIM* -region=ydbaim'
+		echo '! YDBAIM end'
+	} > e/gdedefaults
+	run_case e "$ydbocto_so $ydbutil"
+
+	echo "" >> output.txt
+	echo "# === F : an unexpected error once GDE has created the global directory ===" >> output.txt
+	echo "# Here %PEEKBYNAME is not found, as ydb_routines lacks libyottadbutil.so. The error trap removes the global directory" >> output.txt
+	echo "# and passes the error on" >> output.txt
+	mkdir f
+	base_gdedefaults > f/gdedefaults
+	run_case f "$ydbocto_so"
+
+	echo "" >> output.txt
+	echo "# === G : a -file_name followed by other qualifiers: only the file name is quoted, and the qualifiers after it apply ===" >> output.txt
+	echo "# Input: change -segment default -file_name=\$ydb_dir/\$ydb_rel/g/yottadb.dat -block_size=2048" >> output.txt
+	mkdir g
+	base_gdedefaults | sed 's|^change -segment default -file_name=.*|& -block_size=2048|' > g/gdedefaults
+	run_case g "$ydbocto_so $ydbutil"
+	(cd g && ydb_gbldir=octo.gld ydb_routines="$ydbutil" $ydb_dist/yottadb -run %XCMD 'write "DEFAULT block size: ",$$^%PEEKBYNAME("sgmnt_data.blk_size","DEFAULT"),!') >> output.txt
+
+	verify_output TDG005 output.txt
+}
+
+@test "TDG006 : OCTO808 : several octo processes starting at once in an empty directory all work, and one creates the database" {
+	unset ydb_gbldir gtmgbldir
+	echo "# $BATS_TEST_DESCRIPTION" | tee output.txt
+	echo "" | tee -a output.txt
+	echo "# 8 processes run SELECT 1 at the same time" | tee -a output.txt
+	# Wait for these 8 processes only: a plain "wait" would also wait for the "tee" processes init_test started, which do not exit
+	pids=""
+	for i in 1 2 3 4 5 6 7 8; do
+		(octo <<< 'SELECT 1;' > octo$i.log 2>&1; echo $? > octo$i.status) &
+		pids="$pids $!"
+	done
+	wait $pids
+	echo "Processes that failed: $(cat octo?.status | grep -cvx 0)" | tee -a output.txt
+	echo "Processes that got the answer: $(cat octo?.log | grep -cx 1)" | tee -a output.txt
+	echo "Processes that created the database: $(cat octo?.log | grep -c WARN_DEFAULT_GLD_CREATED)" | tee -a output.txt
+	echo "" | tee -a output.txt
+	echo "# The global directory and the database files exist; no private global directory is left" | tee -a output.txt
+	ls -d octo.gld* default.dat %ydbocto.dat %ydbaim.dat | tee -a output.txt
+	verify_output TDG006 output.txt
+}
+
+@test "TDG007 : OCTO808 : a ydb_gbldir set in octo.conf is used, and no octo.gld is created" {
+	unset ydb_gbldir gtmgbldir
+	mkdir other
+	ydb_gbldir=other/other.gld $ydb_dist/yottadb -run GDE > gde.log 2>&1 <<GDE
+change -segment DEFAULT -file_name=$(pwd)/other/other.dat
+change -region DEFAULT -null_subscripts=always -key_size=1019 -record_size=1048576
+GDE
+	ydb_gbldir=other/other.gld $ydb_dist/mupip create > mupip.log 2>&1
+	cat > octo.conf <<CONF
+yottadb = {
+  ydb_gbldir = "$(pwd)/other/other.gld"
+}
+CONF
+	echo "# $BATS_TEST_DESCRIPTION" | tee output.txt
+	echo "" | tee -a output.txt
+	echo "# octo.conf sets ydb_gbldir to other/other.gld; nothing is set in the environment" | tee -a output.txt
+	octo <<OCTO 2>&1 | tee -a output.txt
+SELECT 1;
+OCTO
+	echo "" | tee -a output.txt
+	echo "# No octo.gld or database file was created in the current directory" | tee -a output.txt
+	ls octo.gld default.dat %ydbocto.dat %ydbaim.dat 2>&1 | tee -a output.txt
+	echo "" | tee -a output.txt
+	echo "# Octo's globals are in other/other.dat" | tee -a output.txt
+	ydb_gbldir=other/other.gld $ydb_dist/yottadb -run %XCMD 'write "^%ydboctoocto: ",$select($data(^%ydboctoocto):"present",1:"absent"),!' | tee -a output.txt
+	verify_output TDG007 output.txt
+}
+
+@test "TDG008 : OCTO808 : octo creates octo.gld in a directory whose name has a space, a single quote and parentheses" {
+	unset ydb_gbldir gtmgbldir
+	dir="a b'c(d)"
+	mkdir "$dir"
+	echo "# $BATS_TEST_DESCRIPTION" | tee output.txt
+	echo "" | tee -a output.txt
+	echo "# octo started in that directory with nothing set creates the database there and answers" | tee -a output.txt
+	# ydb_routines is unset as well, as the one init_test sets names directories relative to the test directory
+	(cd "$dir" && env -u ydb_routines -u gtmroutines octo <<OCTO 2>&1) | sed "s|$(pwd)/|\$PWD/|" | tee -a output.txt
+SELECT 1;
+OCTO
+	echo "" | tee -a output.txt
+	echo "# Files created there; the regions' database files are named by the absolute path of that directory" | tee -a output.txt
+	(cd "$dir" && ls octo.gld default.dat %ydbocto.dat %ydbaim.dat) 2>&1 | tee -a output.txt
+	(cd "$dir" && env -u ydb_routines -u gtmroutines ydb_gbldir=octo.gld $ydb_dist/yottadb -run %XCMD 'set r=$view("gvfirst") for  quit:r=""  write r," ",$view("gvfile",r),! set r=$view("gvnext",r)') | sed "s|$(pwd)/|\$PWD/|" | tee -a output.txt
+	verify_output TDG008 output.txt
+}
+
+
+@test "TDG009 : OCTO808 : octo reports an error when it cannot open the current directory to lock it" {
+	if [[ 0 == $(id -u) ]]; then
+		skip "root can open any directory"
+	fi
+	unset ydb_gbldir gtmgbldir
+	# A source directory elsewhere, so that the plans do not go to the current directory, which cannot be read
+	mkdir plans unreadable
+	export ydb_routines="$(pwd)/plans $ydb_dist$utf8_path/libyottadbutil.so"
+	echo "# $BATS_TEST_DESCRIPTION" | tee output.txt
+	echo "" | tee -a output.txt
+	echo "# octo started with nothing set in a directory without read permission" | tee -a output.txt
+	(cd unreadable && chmod 000 . && octo <<OCTO 2>&1; chmod 755 .) | sed "s|$(pwd)/|\$PWD/|" | tee -a output.txt
+SELECT 1;
+OCTO
+	echo "" | tee -a output.txt
+	echo "# Nothing was created there" | tee -a output.txt
+	ls -A unreadable | tee -a output.txt
+	verify_output TDG009 output.txt
+}

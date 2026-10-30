@@ -1,1 +1,8 @@
-[ERROR]: ERR_BAD_ZROUTINES: Error no valid source directory found in octo_zroutines config or $zroutines ISV
+# TOZ003 : OCTO808 : no octo_zroutines and no directory in $zroutines : plans go to the current directory
+
+id|firstname|lastname
+0|Zero|Cool
+(1 row)
+
+# The generated plan is in the current directory:
+_ydboctoP*.m

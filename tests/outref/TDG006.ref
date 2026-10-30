@@ -1,0 +1,12 @@
+# TDG006 : OCTO808 : several octo processes starting at once in an empty directory all work, and one creates the database
+
+# 8 processes run SELECT 1 at the same time
+Processes that failed: 0
+Processes that got the answer: 8
+Processes that created the database: 1
+
+# The global directory and the database files exist; no private global directory is left
+default.dat
+octo.gld
+%ydbaim.dat
+%ydbocto.dat

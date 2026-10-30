@@ -62,11 +62,19 @@ OCTO
   verify_output TOZ002 output.txt
 }
 
-@test "TOZ003 : try no octo_zroutines with no valid directories in \$zroutines" {
-  export ydb_routines="@PROJECT_BINARY_DIR@/src/_ydbocto.so"
-  octo <<OCTO 2>&1 | tee output.txt
+@test "TOZ003 : OCTO808 : no octo_zroutines and no directory in \$zroutines : plans go to the current directory" {
+  # Only shared libraries, no directory: the Octo M routines (the M or the UTF-8 object, whichever this run uses) and
+  # YottaDB's utilities
+  ydbocto_so=$(echo "$ydb_routines" | tr ' ' '\n' | grep '/_ydbocto\.so$' | head -1)
+  export ydb_routines="$ydbocto_so $ydb_dist$utf8_path/libyottadbutil.so"
+  echo "# $BATS_TEST_DESCRIPTION" | tee output.txt
+  echo "" | tee -a output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
 select * from names limit 1;
 OCTO
+  echo "" | tee -a output.txt
+  echo "# The generated plan is in the current directory:" | tee -a output.txt
+  ls _ydboctoP*.m | tee -a output.txt
   verify_output TOZ003 output.txt
 }
 
@@ -178,12 +186,19 @@ OCTO
   grep "YottaDB error: 150374634,(SimpleAPI),%YDB-E-ZROSYNTAX" output.txt
 }
 
-@test "TOZ012 : use .*() as the only element in \$zroutines" {
+@test "TOZ012 : OCTO808 : .*() as the only element in \$zroutines : plans go to the current directory" {
   mkdir dirA
-  export ydb_routines=".*()"
-  octo <<OCTO 2>&1 | tee output.txt
+  # An object-only directory with auto-relink and no source directory, plus the shared libraries octo needs
+  ydbocto_so=$(echo "$ydb_routines" | tr ' ' '\n' | grep '/_ydbocto\.so$' | head -1)
+  export ydb_routines=".*() $ydbocto_so $ydb_dist$utf8_path/libyottadbutil.so"
+  echo "# $BATS_TEST_DESCRIPTION" | tee output.txt
+  echo "" | tee -a output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
 select * from names limit 1;
 OCTO
+  echo "" | tee -a output.txt
+  echo "# The generated plan is in the current directory:" | tee -a output.txt
+  ls _ydboctoP*.m | tee -a output.txt
   verify_output TOZ012 output.txt
 }
 
@@ -293,7 +308,8 @@ OCTO
 		sed "s|@PROJECT_BINARY_DIR@|BUILD_DIR|; s|^$ydb_dist/|\$ydb_dist/|; s|/utf8/|/|"
 	}
 	# Arguments: section title, ydb_routines to give octo, octo_zroutines to put in octo.conf ("" for none), and optionally
-	# gtmroutines to give octo instead of ydb_routines (which is then unset) and the octo binary to run (default: octo)
+	# gtmroutines to give octo instead of ydb_routines (which is then unset; "-" to set neither, for YottaDB's default
+	# $zroutines) and the octo binary to run (default: octo)
 	run_section() {
 		local octo_binary=${5:-octo}
 		echo "" >> output.txt
@@ -302,7 +318,9 @@ OCTO
 		if [[ -n $3 ]]; then
 			echo "octo_zroutines = \"$3\"" >> octo.conf
 		fi
-		if [[ -n $4 ]]; then
+		if [[ $4 == "-" ]]; then
+			echo "# Input: neither ydb_routines nor gtmroutines set" >> output.txt
+		elif [[ -n $4 ]]; then
 			echo "# Input: ydb_routines not set" >> output.txt
 			echo "# Input: gtmroutines=\"$(echo $4 | tr ' ' '\n' | normalize | tr '\n' ' ' | sed 's/ $//')\"" >> output.txt
 		else
@@ -317,7 +335,12 @@ OCTO
 		printf "%-48s-+-%s\n" "------------------------------------------------" "------------------------------------" >> output.txt
 		# Run octo, and YottaDB for the same ydb_routines as YottaDB rewrites it in $zroutines (e.g. "." as ".(.)"), which
 		# is the form octo passes on when it prepends octo_zroutines or when ydb_routines is not set
-		if [[ -n $4 ]]; then
+		if [[ $4 == "-" ]]; then
+			# YottaDB's default $zroutines lists every shared library in $ydb_dist/plugin/o. Only the ones Octo adds and
+			# YottaDB's own utilities are shown, as other plugins installed there differ from one machine to the next.
+			rewritten=$(env -u ydb_routines -u gtmroutines $ydb_dist/yottadb -run %XCMD 'write $zroutines')
+			env -u ydb_routines -u gtmroutines $octo_binary -vv <<< 'select 1;' > octo_output.txt 2>&1
+		elif [[ -n $4 ]]; then
 			rewritten=$(env -u ydb_routines gtmroutines="$4" $ydb_dist/yottadb -run %XCMD 'write $zroutines')
 			env -u ydb_routines gtmroutines="$4" $octo_binary -vv <<< 'select 1;' > octo_output.txt 2>&1
 		else
@@ -325,7 +348,16 @@ OCTO
 			ydb_routines="$2" $octo_binary -vv <<< 'select 1;' > octo_output.txt 2>&1 || true # octo fails in section F
 		fi
 		sed -n "s/.*INFO_ENV_VAR: # ydb_routines='\(.*\)'$/\1/p" octo_output.txt | tr ' ' '\n' | while read -r entry; do
-			if echo "$3" | tr ' ' '\n' | grep -qxF "$entry"; then
+			if [[ $4 == "-" ]]; then
+				if [[ $entry == "." ]]; then
+					from="current directory, for the plans (octo prepends)"
+				elif echo "$rewritten" | tr ' ' '\n' | grep -qxF "$entry"; then
+					echo "$entry" | grep -qE '/(_ydbocto|_ydbposix|_ydbaim|libyottadbutil)\.so$' || continue
+					from="YottaDB's default \$zroutines"
+				else
+					from="put in front by octo"
+				fi
+			elif echo "$3" | tr ' ' '\n' | grep -qxF "$entry"; then
 				from="octo_zroutines (octo prepends)"
 			elif echo "$2" | tr ' ' '\n' | grep -qxF "$entry"; then
 				from="ydb_routines (as given)"
@@ -347,6 +379,8 @@ OCTO
 	echo "# $BATS_TEST_DESCRIPTION" > output.txt
 	echo "# octo appends _ydbocto.so, _ydbposix.so and _ydbaim.so to \$zroutines, and to the ydb_routines it passes on to the" >> output.txt
 	echo "# processes it starts, unless an object of that file name is already listed in ydb_routines or octo_zroutines." >> output.txt
+	echo "# With YottaDB's default \$zroutines (neither ydb_routines nor gtmroutines set), which lists the installed ones," >> output.txt
+	echo "# octo puts them in front instead, unless the same file is already listed, and drops the listed ones of the same name." >> output.txt
 	echo "# A DISABLE_INSTALL=ON build appends the _ydbocto.so next to the octo binary and the plugins built in the build" >> output.txt
 	echo "# tree (BUILD_DIR below), a DISABLE_INSTALL=OFF build the ones installed under \$ydb_dist/plugin/o." >> output.txt
 	echo "#" >> output.txt
@@ -370,6 +404,10 @@ OCTO
 		echo "# in BUILD_DIR/src, but no _ydbocto.so" >> output.txt
 		run_section "F : the directory of the octo binary has no _ydbocto.so : octo appends _ydbposix.so and _ydbaim.so only" ". $ydbutil" "" "" octocopy/octo
 	fi
+	# YottaDB's default $zroutines lists the installed objects, which nobody chose: a DISABLE_INSTALL=ON build puts its own in
+	# front and drops the installed ones of the same name, a DISABLE_INSTALL=OFF build finds its own already listed. With no source directory in the default,
+	# octo also puts the current directory first for its plans (YDBOcto#808).
+	run_section "G : neither ydb_routines nor gtmroutines is set : octo puts its objects in place of the ones in YottaDB's default, unless already listed" "" "" "-"
 	if [[ @DISABLE_INSTALL@ == "ON" ]]; then
 		verify_output TOZ017_DISABLE_INSTALL_ON output.txt
 	else
@@ -411,4 +449,25 @@ OCTO
 		octo <<< 'select * from names limit 1;' 2>&1 | tee -a output.txt
 	done
 	verify_output TOZ018 output.txt
+}
+
+@test "TOZ019 : OCTO808 : no octo_zroutines, no directory in \$zroutines, and \$zroutines longer than ZRO_INIT_ALLOC (512) bytes" {
+	# Putting the current directory in front of $zroutines reads $zroutines into a buffer of ZRO_INIT_ALLOC bytes first,
+	# and has to retry with a larger one here
+	ydbocto_so=$(echo "$ydb_routines" | tr ' ' '\n' | grep '/_ydbocto\.so$' | head -1)
+	ydbutil="$ydb_dist$utf8_path/libyottadbutil.so"
+	zroutines="$ydbocto_so $ydbutil"
+	while [[ ${#zroutines} -le 512 ]]; do
+		zroutines="$zroutines $ydbutil"
+	done
+	export ydb_routines="$zroutines"
+	echo "# $BATS_TEST_DESCRIPTION" | tee output.txt
+	echo "" | tee -a output.txt
+	octo <<OCTO 2>&1 | tee -a output.txt
+select * from names limit 1;
+OCTO
+	echo "" | tee -a output.txt
+	echo "# The generated plan is in the current directory:" | tee -a output.txt
+	ls _ydboctoP*.m | tee -a output.txt
+	verify_output TOZ019 output.txt
 }

@@ -37,9 +37,18 @@ macro(ADD_UNIT_TEST_WITH_OPTIONS TEST_NAME TEST_FILE WRAP_FUNCTION)
       ydbtls
     )
   endif()
-  add_test(${TEST_NAME} ${TEST_NAME})
+  # Each unit test runs in a directory of its own, with ydb_gbldir empty, so that its octo_init() creates octo.gld and its
+  # database files there (YDBOcto#808) instead of using whatever global directory the environment names. Tests running in
+  # parallel must not create the same files in the same directory, nor leave them in the build's src directory. The
+  # files of the previous run are deleted first, so that every run starts with a new database (one made by an older
+  # YottaDB, say, is not reused); those of the last run are kept, to look at should the test fail.
+  file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/cmocka_tests/${TEST_NAME})
+  add_test(NAME ${TEST_NAME}
+	  COMMAND sh -c "rm -f octo.gld default.dat %ydbocto.dat %ydbaim.dat && exec \"$0\"" $<TARGET_FILE:${TEST_NAME}>
+	  WORKING_DIRECTORY ${PROJECT_BINARY_DIR}/cmocka_tests/${TEST_NAME})
+  set_property(TEST ${TEST_NAME} APPEND PROPERTY ENVIRONMENT "ydb_gbldir=")
   if(${ENABLE_ASAN})
-	  set_tests_properties(${TEST_NAME} PROPERTIES
+	  set_property(TEST ${TEST_NAME} APPEND PROPERTY
 		  ENVIRONMENT "LSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/fixtures/lsan-supp.txt:print_suppressions=0;ASAN_OPTIONS=abort_on_error=1:disable_coredump=0:unmap_shadow_on_exit=1:verify_asan_link_order=0")
   endif()
 endmacro(ADD_UNIT_TEST_WITH_OPTIONS)

@@ -1,0 +1,62 @@
+# TDG005 : OCTO808 : createIfMissing^%ydboctoDefaultGld reports each way creating the global directory can fail, and never deletes a database file
+
+# === A : the gdedefaults file does not exist ===
+
+rc=1
+errtext=DIR/gdedefaults does not exist.
+
+# Files left: 
+
+# === B : GDE rejects a command (it reports that on stdout, and still creates the global directory) ===
+# Input: change -region default -bogus_qualifier=1
+
+rc=1
+errtext=%GDE-E-KEYWRDBAD, BOGUS_QUALIFIER is not a valid qualifier in this context
+
+# Files left: 
+
+# === C : MUPIP CREATE fails for the DEFAULT region (its database file is in a directory that does not exist) ===
+# The YDBOCTO database file MUPIP did create stays: octo never deletes a database file. No global directory is left.
+
+rc=1
+errtext=%YDB-X-DBOPNERR, Error opening database file /nonexistent/dir/default.dat
+%YDB-X-DBNOCRE, Not all specified database files, or their associated journal files were created
+MUPIP CREATE did not create database file /nonexistent/dir/default.dat (region DEFAULT).
+
+# Files left: %ydbocto.dat 
+
+# === D : as C, with ydb_msgprefix=GTM: the %GTM- errors are recognized too ===
+
+rc=1
+errtext=%GTM-X-DBOPNERR, Error opening database file /nonexistent/dir/default.dat
+%GTM-X-DBNOCRE, Not all specified database files, or their associated journal files were created
+MUPIP CREATE did not create database file /nonexistent/dir/default.dat (region DEFAULT).
+
+# Files left: %ydbocto.dat 
+
+# === E : a region with AutoDB set: MUPIP CREATE is not run for it, YottaDB creates its file at first use ===
+# Input: add -region ydbaim -dynamic_segment=ydbaim -autodb
+
+rc=2
+errtext=
+
+# Files left: default.dat octo.gld %ydbocto.dat 
+
+# === F : an unexpected error once GDE has created the global directory ===
+# Here %PEEKBYNAME is not found, as ydb_routines lacks libyottadbutil.so. The error trap removes the global directory
+# and passes the error on
+
+%YDB-E-ZLINKFILE, Error while zlinking "_PEEKBYNAME"
+%YDB-E-FILENOTFND, File _PEEKBYNAME.m not found
+%YDB-E-FILENOTFND, File _PEEKBYNAME.o not found
+
+# Files left: 
+
+# === G : a -file_name followed by other qualifiers: only the file name is quoted, and the qualifiers after it apply ===
+# Input: change -segment default -file_name=$ydb_dir/$ydb_rel/g/yottadb.dat -block_size=2048
+
+rc=2
+errtext=
+
+# Files left: default.dat octo.gld %ydbocto.dat 
+DEFAULT block size: 2048

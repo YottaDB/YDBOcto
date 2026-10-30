@@ -1,0 +1,16 @@
+# TDG007 : OCTO808 : a ydb_gbldir set in octo.conf is used, and no octo.gld is created
+
+# octo.conf sets ydb_gbldir to other/other.gld; nothing is set in the environment
+[ WARN] Global ^%ydboctoocto maps to default region DEFAULT. Recommended mapping for ^%ydbocto* is to a separate region
+???
+1
+(1 row)
+
+# No octo.gld or database file was created in the current directory
+ls: cannot access 'octo.gld': No such file or directory
+ls: cannot access 'default.dat': No such file or directory
+ls: cannot access '%ydbocto.dat': No such file or directory
+ls: cannot access '%ydbaim.dat': No such file or directory
+
+# Octo's globals are in other/other.dat
+^%ydboctoocto: present

@@ -1,0 +1,16 @@
+# TDG008 : OCTO808 : octo creates octo.gld in a directory whose name has a space, a single quote and parentheses
+
+# octo started in that directory with nothing set creates the database there and answers
+[ WARN]: WARN_DEFAULT_GLD_CREATED: Created global directory $PWD/a b'c(d)/octo.gld and its database files because neither ydb_gbldir nor gtmgbldir is set. The database files are not journaled.
+???
+1
+(1 row)
+
+# Files created there; the regions' database files are named by the absolute path of that directory
+default.dat
+octo.gld
+%ydbaim.dat
+%ydbocto.dat
+DEFAULT $PWD/a b'c(d)/default.dat
+YDBAIM $PWD/a b'c(d)/%ydbaim.dat
+YDBOCTO $PWD/a b'c(d)/%ydbocto.dat

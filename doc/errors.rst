@@ -163,14 +163,6 @@ ERR_BAD_CONFIG
   Description/Action: This error occurs when invalid configuration settings are used or a syntax error is detected in the configuration file. PSQL Error Code: F0000
 
 +++++++++++++++++++++
-ERR_BAD_ZROUTINES
-+++++++++++++++++++++
-
-  Text: Error no valid source directory found in octo_zroutines config or $zroutines ISV
-
-  Description/Action: This error indicates that no valid source directory was found in octo_zroutines config or in $zroutines ISV. PSQL Error Code: F0000
-
-+++++++++++++++++++++
 ERR_BUFFER_TOO_SMALL
 +++++++++++++++++++++
 
@@ -353,6 +345,14 @@ ERR_DDL_LITERAL
   Text: Invalid literal in DDL specification: only xxx literals accepted for this keyword.
 
   Description/Action: This error is emitted when a literal of an invalid type is used in a DDL keyword specification. PSQL Error Code: 42601
+
++++++++++++++++++++++++++++++
+ERR_DEFAULT_GLD_CREATE_FAILED
++++++++++++++++++++++++++++++
+
+  Text: Failed to create the global directory xxx and its database files in the current directory: xxx
+
+  Description/Action: This error occurs when neither :code:`ydb_gbldir` nor :code:`gtmgbldir` was set, so Octo tried to create :code:`octo.gld` and its database files in the current directory, and GDE or MUPIP CREATE reported the error shown, or another process that was creating them did not finish in time. Octo never deletes a database file, so any that MUPIP CREATE did create stay, and are reported as already existing until removed. A directory :code:`octo.gld.lock` is left only by a process that died while creating; if no other process is creating :code:`octo.gld`, remove it. Fix the cause (for example, the current directory is not writable, or :code:`$ydb_dist/gdedefaults` is missing), or set :code:`ydb_gbldir` to an existing global directory. PSQL Error Code: F0000
 
 +++++++++++++++++++++++++++++
 ERR_DELIMS_INVALID_INTRINSIC
@@ -1417,6 +1417,14 @@ WARN_INDEX_REBUILD
   Text: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
 
   Description/Action: This warning is issued when Octo starts and finds indexes with no data, so it builds them again: after the AIM database region was recreated empty, e.g. by a crash or a restore, or when an earlier start was stopped during an index format upgrade (see :code:`WARN_INDEX_FORMAT_UPGRADE`). On a large database this can take a while. Other processes keep running meanwhile. No action is needed. If Octo was not upgraded, check why the AIM region was recreated. PSQL Error Code: 00000
+
+++++++++++++++++++++++++++
+WARN_DEFAULT_GLD_CREATED
+++++++++++++++++++++++++++
+
+  Text: Created global directory xxx and its database files because neither ydb_gbldir nor gtmgbldir is set. The database files are not journaled.
+
+  Description/Action: This warning message indicates that the process was started with neither :code:`ydb_gbldir` nor :code:`gtmgbldir` set, and no :code:`octo.gld` existed in the current directory, so Octo created it there along with the database files :code:`default.dat`, :code:`%ydbocto.dat` and :code:`%ydbaim.dat`, with the region settings of :code:`$ydb_dist/gdedefaults` but without journaling. Data in these database files cannot be recovered after a crash; for data that matters, use a global directory with journaling (e.g. one set up by :code:`ydb_env_set`). Later runs in the same directory use :code:`octo.gld` as is, whoever created it. PSQL Error Code: 00000
 
 ++++++++++++++++++
 ERR_QUERY_CANCELED

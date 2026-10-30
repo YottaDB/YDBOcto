@@ -32,10 +32,10 @@ Environment variables
   Octo uses the following environment variables:
 
     * :code:`ydb_dist`: the YottaDB installation. YottaDB sets it itself if it is not set.
-    * :code:`ydb_gbldir`: the global directory.
-    * :code:`ydb_routines`: where YottaDB finds M routines and where Octo generates the M routines that implement queries. Octo's own M routines and the YDBPosix and YDBAIM plugins need not be listed: Octo adds them itself (see :ref:`octo-zroutines`).
+    * :code:`ydb_gbldir`: the global directory. If neither it nor :code:`gtmgbldir` is set, :code:`octo` and :code:`rocto` use :code:`octo.gld` in the current directory and, if it does not exist, create it along with the database files :code:`default.dat`, :code:`%ydbocto.dat` and :code:`%ydbaim.dat` for its :code:`DEFAULT`, :code:`YDBOCTO` and :code:`YDBAIM` regions, using the settings of the corresponding sections of :code:`$ydb_dist/gdedefaults` (the file :code:`ydb_env_set` uses), without journaling. An existing :code:`octo.gld` is used as is, whoever created it. The run that creates it warns that its database files are not journaled (WARN_DEFAULT_GLD_CREATED).
+    * :code:`ydb_routines`: where YottaDB finds M routines and where Octo generates the M routines that implement queries. If :code:`$zroutines` has no source directory, Octo uses the current directory for them and puts it first in :code:`$zroutines`. Octo's own M routines and the YDBPosix and YDBAIM plugins need not be listed: Octo adds them itself (see :ref:`octo-zroutines`).
 
-  The environment variables can initially be set by sourcing :code:`ydb_env_set` in your YottaDB installation directory.
+  :code:`octo` can be run with no environment set at all. Note that it does not do any journaling and as such it can only be used for a trial run. For anything beyond a trial, the environment variables can initially be set by sourcing :code:`ydb_env_set` in your YottaDB installation directory, which sets up journaling.
 
   Example setting of the environment variables (assuming default paths):
 
@@ -98,7 +98,7 @@ octo_zroutines
 
   :code:`octo` and :code:`rocto` put their own M routines (:code:`$ydb_dist/plugin/o/_ydbocto.so`, or :code:`$ydb_dist/plugin/o/utf8/_ydbocto.so` in YottaDB's UTF-8 mode) and the YDBPosix and YDBAIM plugins they depend on (:code:`_ydbposix.so` and :code:`_ydbaim.so` in the same directory) to :code:`$zroutines` themselves at startup, and point :code:`ydb_xc_ydbposix` at the YDBPosix call-in table, so none of these need to be listed in :code:`ydb_routines` to run them. They add only those that are not listed already: one whose file name is on :code:`$zroutines`, from whatever directory (in :code:`ydb_routines` or :code:`octo_zroutines`), is used as listed (e.g. a different build of YDBAIM) and not added again. The others are added at the end of :code:`$zroutines`. Other YottaDB processes that update tables with Octo cross references do need :code:`_ydbocto.so` and :code:`_ydbaim.so` in their :code:`$zroutines`, for the YottaDB triggers that maintain the cross references; :code:`ydb_env_set` sets this up.
 
-  The :code:`octo_zroutines` configuration setting allows one to prefix :code:`ydb_routines` env var with one or more paths specified in the configuration file.
+  The :code:`octo_zroutines` configuration setting allows one to prefix :code:`ydb_routines` env var with one or more paths specified in the configuration file. Octo generates the M routines that implement queries in the first source directory of the resulting :code:`$zroutines`; if there is none, it uses the current directory and puts it first in :code:`$zroutines`.
 
   .. note::
 

@@ -448,21 +448,3 @@ int write_index_column_expression_routine(SqlTable *table, char *routine_name, c
 		return 1;
 	return 0;
 }
-
-/* Generates and writes the transform routine for an expression element of CREATE INDEX. See comments on
- * "generate_index_column_expression_routine()" and "write_index_column_expression_routine()".
- *
- * Returns 0 on success (with "*routine_name_out" set to the routine name, owned by "memory_chunks") or 1 on
- * failure (an ERROR will already have been issued).
- */
-int build_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out) {
-	char *routine_text;
-	char  body_hash[INDEX_XFORM_BODY_HASH_LEN + 1];
-	int   status;
-
-	if (generate_index_column_expression_routine(table, column, expr, routine_name_out, &routine_text, body_hash))
-		return 1;
-	status = write_index_column_expression_routine(table, *routine_name_out, routine_text, body_hash);
-	free(routine_text);
-	return status;
-}

@@ -23,7 +23,7 @@
  * transformation function that composes everything AIM must apply so that it indexes the same value the read-side
  * plans look up (AIM allows only ONE transform per index, which is why the composing cases chain):
  *	- expression (CREATE INDEX on an expression column): the single named, generated
- *	  routine "index_column_expression_routine" (see "build_index_column_expression_routine()"). That
+ *	  routine "index_column_expression_routine" (see "generate_index_column_expression_routine()"). That
  *	  routine already composes any of the column's own date/boolean/string conversion below internally, at
  *	  its labeled leaf -- so none of the other branches below run for an expression column.
  *	- piece-of-piece (chained DELIMS/PIECES, YDBOcto#1108): "PieceOfPieceXform" applies the outer piece
@@ -81,7 +81,7 @@ TEMPLATE(tmpl_xref_type_transform, SqlTable *table, SqlColumn *column, boolean_t
 	if (index_column_expression_routine != NULL) {
 		/* CREATE INDEX on an expression: the transform is always our one generated routine, regardless of the
 		 * underlying column's own piece/substr/date/bool shape (that conversion, if any, already happened
-		 * inside the routine itself -- see "build_index_column_expression_routine()").
+		 * inside the routine itself -- see "generate_index_column_expression_routine()").
 		 * Type 6 (transform + decoupled record anchor) or 2 (transform only), as for any other transform.
 		 */
 		if (needs_anchor) {

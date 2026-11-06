@@ -1400,6 +1400,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			char			*display_texts[MAX_KEY_COUNT];
 			char			*cache_keys[MAX_KEY_COUNT];
 			boolean_t		 is_expression[MAX_KEY_COUNT];
+			/* The transform routine of an expression element, generated in memory while validating */
+			char			*routine_texts[MAX_KEY_COUNT] = {NULL}, *body_hashes[MAX_KEY_COUNT] = {NULL};
 			int			 num_columns, col_i;
 			ydb_buffer_t		 idx_name_buff, idx_tablename_buff, val_buff;
 
@@ -1512,7 +1514,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 								      &cursor_ydb_buff);
 				}
 				if (cur_is_expression) {
-					char *routine_name;
+					char *routine_name, *routine_text;
+					char  body_hash[INDEX_XFORM_BODY_HASH_LEN + 1];
 
 					/* Rebuild the canonical display text from the same tree the routine is built from.
 					 * Check the length of that text, not the source text: added parentheses can make it longer.
@@ -1528,10 +1531,18 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 									      &cursor_ydb_buff);
 					}
-					if (build_index_column_expression_routine(idx_table, columns[num_columns], cur_cl->value,
-										  &routine_name))
+					/* Only generate the routine here. A later list element can still be rejected, and that
+					 * must not leave a routine file of this element behind. The loop below writes them.
+					 */
+					if (generate_index_column_expression_routine(idx_table, columns[num_columns], cur_cl->value,
+										     &routine_name, &routine_text, body_hash))
 						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 									      &cursor_ydb_buff);
+					routine_texts[num_columns] = octo_cmalloc(memory_chunks, strlen(routine_text) + 1);
+					strcpy(routine_texts[num_columns], routine_text);
+					free(routine_text);
+					body_hashes[num_columns] = octo_cmalloc(memory_chunks, sizeof(body_hash));
+					strcpy(body_hashes[num_columns], body_hash);
 					display_texts[num_columns] = display_text;
 					cache_keys[num_columns] = routine_name;
 				} else {
@@ -1544,6 +1555,14 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				num_columns++;
 				cur_cl = cur_cl->next;
 			} while (cur_cl != start_cl);
+
+			/* Every element is valid, so it is now safe to write the transform routines */
+			for (col_i = 0; col_i < num_columns; col_i++)
+				if (is_expression[col_i]
+				    && write_index_column_expression_routine(idx_table, cache_keys[col_i], routine_texts[col_i],
+									     body_hashes[col_i]))
+					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
+								      &cursor_ydb_buff);
 
 			/* Build one independent AIM cross reference per column -- N independent single-column AIM
 			 * cross references per index, since AIM has no native multi-column index primitive.

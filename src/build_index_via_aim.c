@@ -27,7 +27,7 @@
  * "xrefPlan(cursorId)" entrypoint, instead of leaving it to whenever a matching query next executes.
  *
  * "index_column_expression_routine" is NULL for a plain-column CREATE INDEX list element. For an expression
- * element it names the routine "build_index_column_expression_routine()" already generated for it -- see
+ * element it names the routine "generate_index_column_expression_routine()" already generated for it -- see
  * comments on "SqlKey.index_column_expression_routine" (logical_plan.h) for how this doubles as the AIM
  * bookkeeping key that keeps two different expressions on the same underlying column from colliding.
  *

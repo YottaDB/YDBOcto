@@ -318,7 +318,7 @@ SqlStatement *copy_sql_statement(SqlStatement *stmt) {
 		 * list duplication) always operates before qualification, so "function_schema" was always NULL there
 		 * anyway. Needed so "lp_generate_where()" (which dereferences "function_schema" for every function
 		 * call) still works on a copy taken after qualification -- see
-		 * "build_index_column_expression_routine()".
+		 * "generate_index_column_expression_routine()".
 		 */
 		ret->v.function_call->function_schema = function_call->function_schema;
 		break;

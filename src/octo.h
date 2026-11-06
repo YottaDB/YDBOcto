@@ -247,7 +247,7 @@
 #define OCTOLIT_FORMAT_CODE		    "format_code"
 #define OCTOLIT_IDENTITY		    "identity"
 /* ^%ydboctoocto("indexxformplans",tableName,cachekey)=plan_filename registers an expression index's transform
- * routine (see "build_index_column_expression_routine()"). The routine belongs to the index, not the plan cache.
+ * routine (see "generate_index_column_expression_routine()"). The routine belongs to the index, not the plan cache.
  * AIM's trigger on the table calls it on every write, so it lives exactly as long as that trigger.
  * DISCARD ALL keeps it, and only the last DROP INDEX of "cachekey" deletes it (see "discardXREFColumn()").
  * Its "bodyhash" subnode (OCTOLIT_BODYHASH) lets a plan-format upgrade detect a stale routine cheaply.
@@ -1585,7 +1585,6 @@ SqlColumnAlias *qualify_column_name(SqlValue *column_value, SqlJoin *tables, Sql
 int		qualify_check_constraint(SqlStatement *stmt, SqlTable *table, SqlValueType *type, SqlValueType *fix_type);
 int		qualify_create_index_expression(SqlStatement *stmt, SqlTable *table, SqlColumn **out_column);
 int		get_index_expression_result_type(SqlStatement *stmt, SqlTable *table, SqlValueType *type);
-int   build_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out);
 int   generate_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out,
 					       char **routine_text_out, char *body_hash_out);
 int   write_index_column_expression_routine(SqlTable *table, char *routine_name, char *routine_text, char *body_hash);

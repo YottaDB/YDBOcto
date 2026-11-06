@@ -1139,3 +1139,23 @@ OCTO
   grep -h '^ SET rawValue=' _ydboctoX*.m | sort >> output.txt
   verify_output TCI77 output.txt noinfo nodebug
 }
+
+@test "TCI78 : a rejected CREATE INDEX leaves no transform routine of its valid elements behind" {
+  # The first statement's second element fails while it is qualified.
+  # The second statement's second element fails while its transform routine is generated.
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX idx_bad_column ON names (upper(firstName), nosuchcolumn);
+CREATE INDEX idx_bad_type ON names (upper(firstName), firstName = 'Zero');
+OCTO
+  echo "# _ydboctoX*.m files: $(ls _ydboctoX*.m 2>/dev/null | wc -l)" >> output.txt
+  echo "# Transform routine registrations (0 means none):" >> output.txt
+  yottadb -run %XCMD 'write $data(^%ydboctoocto("indexxformplans")),!' >> output.txt
+  echo "# The same valid element alone still creates its index" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX idx_upper ON names (upper(firstName));
+OCTO
+  echo "# _ydboctoX*.m files, the transform routine and the xref plan: $(ls _ydboctoX*.m 2>/dev/null | wc -l)" >> output.txt
+  echo "# Transform routine registrations (10 means some):" >> output.txt
+  yottadb -run %XCMD 'write $data(^%ydboctoocto("indexxformplans")),!' >> output.txt
+  verify_output TCI78 output.txt noinfo nodebug
+}

@@ -490,7 +490,7 @@ typedef struct SqlKey {
 					     */
 	/* Non-NULL only for a cross-reference output key built for a CREATE INDEX expression column (an "index_elem_list"
 	 * element that is not a plain column reference). Names the generated, persistent M routine
-	 * ("build_index_column_expression_routine()") that computes the indexed value from the raw column value.
+	 * ("generate_index_column_expression_routine()") that computes the indexed value from the raw column value.
 	 * "column" above still names the underlying column AIM watches/reads -- this field only supplies the transform.
 	 * It also stands in for "column"'s name wherever Octo's own AIM bookkeeping ("^%ydbAIMOctoCache(table,KEY,...)",
 	 * and the cross-reference routine's own generated name) needs a key that uniquely identifies this particular expression,

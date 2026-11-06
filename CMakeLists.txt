@@ -37,8 +37,8 @@ message(STATUS "$ydb_dist: $ENV{ydb_dist}")
 project(YDBOcto C M)
 set(CMAKE_C_STANDARD 11)
 set(YDBOCTO_MAJOR_VERSION 2)
-set(YDBOCTO_MINOR_VERSION 0)
-set(YDBOCTO_PATCH_VERSION 3)
+set(YDBOCTO_MINOR_VERSION 1)
+set(YDBOCTO_PATCH_VERSION 0)
 
 set(MIN_YDB_RELEASE "1.29")
 execute_process(
@@ -61,7 +61,6 @@ message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")
 
 set(CMAKE_INSTALL_PREFIX "$ENV{ydb_dist}/plugin")
 
-option(DISABLE_INSTALL "Disable Installation?" OFF)
 option(FULL_TEST_SUITE "Run full test suite?" OFF)
 option(TEST_SPEED "Run separate speed test?" OFF)
 option(TEST_VISTA "Run separate VistA test (Database needs to be set-up separately)?" OFF)
@@ -70,9 +69,7 @@ option(ENABLE_COVERAGE "Enable coverage in build?" OFF)
 option(ENABLE_AUTO_VAR_INIT_PATTERN "Enable -ftrivial-auto-var-init=pattern in build?" OFF)
 option(FORCE_BINARY_DEFINITION_AUTO_UPGRADE "Force binary table definition auto upgrade?" OFF)
 
-if(NOT ${DISABLE_INSTALL})
-	message(STATUS "Install destination: ${CMAKE_INSTALL_PREFIX}")
-endif()
+message(STATUS "Install destination: ${CMAKE_INSTALL_PREFIX}")
 if(NOT ${FULL_TEST_SUITE})
 	message(STATUS "Test suite run by `make test`: Limited")
 else()
@@ -102,9 +99,6 @@ if(${ENABLE_AUTO_VAR_INIT_PATTERN})
 	message(STATUS "All files will be compiled with -ftrivial-auto-var-init=pattern")
 endif()
 
-if(NOT ${DISABLE_INSTALL})
-	message(STATUS "Install destination: ${CMAKE_INSTALL_PREFIX}")
-endif()
 
 # This has to be here, as cmake/bats-tests.cmake is invoked from `src`, and
 # thus will have a CMAKE_CURRENT_BINARY_DIR which is build/src/. We usually

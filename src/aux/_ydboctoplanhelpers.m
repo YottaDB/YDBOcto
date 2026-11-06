@@ -36,8 +36,8 @@ initDateTimeTypes
 	; Additionally check if env ydb_xc_octo is set
 	; If not set, set it to $ydb_dist/plugin/octo/ydbocto.xc
 	IF (""=$ZTRNLNM("ydb_xc_octo")) DO
-	. IF (""'=$GET(^%ydboctoocto("xc_path"),"")) VIEW "SETENV":"ydb_xc_octo":^%ydboctoocto("xc_path"); DISABLE_INSTALL ON
-	. ELSE  VIEW "SETENV":"ydb_xc_octo":$ZTRNLNM("ydb_dist")_"/plugin/octo/ydbocto.xc"; DISABLE_INSTALL OFF
+	. IF (""'=$GET(^%ydboctoocto("xc_path"),"")) VIEW "SETENV":"ydb_xc_octo":^%ydboctoocto("xc_path"); octo/rocto not installed
+	. ELSE  VIEW "SETENV":"ydb_xc_octo":$ZTRNLNM("ydb_dist")_"/plugin/octo/ydbocto.xc"; installed octo/rocto
 	QUIT
 
 ; Convert the given unix time value to local time zone value

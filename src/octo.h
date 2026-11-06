@@ -1927,6 +1927,8 @@ void yyerror(YYLTYPE *llocp, yyscan_t scan, SqlStatement **out, int *plan_id, Pa
 int get_full_path_of_generated_m_file(char *filename, int filename_len, char *m_routine_name);
 int get_full_path_of_generated_o_file(char *filename, int filename_len, char *o_routine_name);
 
+int	  get_octo_resource_path(char *path, size_t path_size, const char *file_name);
+boolean_t is_octo_installed(void);
 int auto_load_octo_seed(void);
 int auto_load_octo_seed_if_needed(void);
 int auto_upgrade_plan_definition_if_needed(void);

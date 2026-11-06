@@ -125,6 +125,82 @@ void merge_config_file_helper(config_setting_t *a, config_setting_t *b);
  * The is_default flag is used to indicate that the default configuration should be merged in. This is needed since the default
  * config is read from a string, not a file, so this case must be treated separately.
  */
+/* Octo's resource files (octo.conf, ydbocto.ci, ydbocto.xc, octo-seed.sql) and its M routines (_ydbocto.so) are found from
+ * where the running octo or rocto binary is. An installed binary is in $ydb_dist/plugin/octo/bin (with symbolic links to it
+ * in $ydb_dist/plugin/bin), its resource files in $ydb_dist/plugin/octo and _ydbocto.so in $ydb_dist/plugin/o, with the
+ * installed YDBPosix and YDBAIM plugins. A binary anywhere else is a build that was not installed: its resource files and
+ * _ydbocto.so are next to it (build/src), and the plugins in the build tree (see the plugins section of src/CMakeLists.txt).
+ * This is decided once, after "ydb_init()" (which sets ydb_dist if the environment did not have it), by the first call of
+ * "find_octo_resources()". Returns 0 on success, 1 on error.
+ */
+static boolean_t octo_resources_found, octo_installed;
+static char	 octo_binary_dir[OCTO_PATH_MAX], octo_resource_dir[OCTO_PATH_MAX];
+
+static int find_octo_resources(void) {
+	char	    exe_path[OCTO_PATH_MAX], installed_bin_dir[OCTO_PATH_MAX], installed_bin_path[OCTO_PATH_MAX];
+	const char *ydb_dist;
+	int	    status;
+
+	if (octo_resources_found) {
+		return 0;
+	}
+	/* The directory of the running binary, with symbolic links resolved, so that $ydb_dist/plugin/bin/octo counts as installed
+	 */
+	if (NULL == realpath("/proc/self/exe", exe_path)) {
+		ERROR(ERR_LIBCALL_WITH_ARG, "realpath()", "/proc/self/exe");
+		return 1;
+	}
+	status = snprintf(octo_binary_dir, sizeof(octo_binary_dir), "%s", dirname(exe_path));
+	if ((int)sizeof(octo_binary_dir) <= status) {
+		ERROR(ERR_BUFFER_TOO_SMALL, "directory of the octo/rocto binary");
+		return 1;
+	}
+	ydb_dist = getenv("ydb_dist");
+	if (NULL == ydb_dist) {
+		ERROR(ERR_FAILED_TO_RETRIEVE_ENVIRONMENT_VARIABLE, "ydb_dist");
+		return 1;
+	}
+	status = snprintf(installed_bin_path, sizeof(installed_bin_path), "%s/plugin/octo/bin", ydb_dist);
+	if ((int)sizeof(installed_bin_path) <= status) {
+		ERROR(ERR_BUFFER_TOO_SMALL, "installed octo binary directory : $ydb_dist/plugin/octo/bin");
+		return 1;
+	}
+	/* No installed binaries at all is not an error: the running one is then simply not the installed one */
+	octo_installed
+	    = (NULL != realpath(installed_bin_path, installed_bin_dir)) && (0 == strcmp(installed_bin_dir, octo_binary_dir));
+	if (octo_installed) {
+		status = snprintf(octo_resource_dir, sizeof(octo_resource_dir), "%s/plugin/octo", ydb_dist);
+	} else {
+		status = snprintf(octo_resource_dir, sizeof(octo_resource_dir), "%s", octo_binary_dir);
+	}
+	if ((int)sizeof(octo_resource_dir) <= status) {
+		ERROR(ERR_BUFFER_TOO_SMALL, "Octo resource directory");
+		return 1;
+	}
+	octo_resources_found = TRUE;
+	return 0;
+}
+
+/* Sets "path" to the full path of Octo's resource file "file_name" (see "find_octo_resources()"). Returns 0 on success, 1 on
+ * error.
+ */
+int get_octo_resource_path(char *path, size_t path_size, const char *file_name) {
+	int status;
+
+	if (0 != find_octo_resources()) {
+		return 1;
+	}
+	status = snprintf(path, path_size, "%s/%s", octo_resource_dir, file_name);
+	if ((int)path_size <= status) {
+		ERROR(ERR_BUFFER_TOO_SMALL, file_name);
+		return 1;
+	}
+	return 0;
+}
+
+/* Returns whether the running octo or rocto binary is the installed one (see "find_octo_resources()") */
+boolean_t is_octo_installed(void) { return (0 == find_octo_resources()) && octo_installed; }
+
 int merge_config_file(const char *path, config_t **config_file, enum config_kind kind) {
 	config_setting_t *a_root, *b_root;
 	config_t	 *new_config_file;
@@ -154,41 +230,10 @@ int merge_config_file(const char *path, config_t **config_file, enum config_kind
 		}
 	} else {
 		// TODO: this leaks memory for the same reason as `parse_config_file_settings` (see below).
-		ssize_t	    exe_path_len;
-		char	    exe_path[OCTO_PATH_MAX], default_conf_file[OCTO_PATH_MAX];
-		char	   *ydb_dist;
-		const char *src_path;
+		char default_conf_file[OCTO_PATH_MAX];
 
-		if (DISABLE_INSTALL) {
-			exe_path_len = readlink("/proc/self/exe", exe_path, OCTO_PATH_MAX);
-			if ((-1 != exe_path_len) && (OCTO_PATH_MAX > exe_path_len)) {
-				exe_path[exe_path_len] = '\0'; // readlink() doesn't add a null terminator per man page
-				src_path = dirname(exe_path);
-				if (NULL != src_path) {
-					status = snprintf(default_conf_file, sizeof(default_conf_file), "%s/octo.conf", src_path);
-					if ((int)sizeof(default_conf_file) <= status) {
-						ERROR(ERR_BUFFER_TOO_SMALL, "octo.conf file path");
-						return 1;
-					}
-				} else {
-					ERROR(ERR_LIBCALL_WITH_ARG, "dirname()", exe_path);
-					return 1;
-				}
-			} else {
-				ERROR(ERR_LIBCALL_WITH_ARG, "readlink()", "/proc/self/exe");
-				return 1;
-			}
-		} else {
-			ydb_dist = getenv("ydb_dist");
-			if (NULL == ydb_dist) {
-				ERROR(ERR_FAILED_TO_RETRIEVE_ENVIRONMENT_VARIABLE, "ydb_dist");
-				return 1;
-			}
-			status = snprintf(default_conf_file, sizeof(default_conf_file), "%s/plugin/octo/octo.conf", ydb_dist);
-			if ((int)sizeof(default_conf_file) <= status) {
-				ERROR(ERR_BUFFER_TOO_SMALL, "octo.conf file path");
-				return 1;
-			}
+		if (0 != get_octo_resource_path(default_conf_file, sizeof(default_conf_file), "octo.conf")) {
+			return 1;
 		}
 		if (CONFIG_FALSE == config_read_file(new_config_file, default_conf_file)) {
 			error_message = config_error_text(new_config_file);
@@ -344,16 +389,16 @@ static int read_zroutines(ydb_buffer_t *zroutines, unsigned int before, unsigned
 
 /* Add to $zroutines, and to the ydb_routines env var for the processes octo/rocto start, those of Octo's own M routines
  * (_ydbocto.so) and the YDBPosix and YDBAIM plugin objects it depends on that are missing from it (YDBOcto#754), so that
- * nobody has to list them in ydb_routines. A DISABLE_INSTALL=ON build takes _ydbocto.so from the directory of the running
- * binary and the plugins from its build tree (see the plugins section of src/CMakeLists.txt). A DISABLE_INSTALL=OFF build
- * takes all three from $ydb_dist/plugin/o. An object that does not exist is not added, so that a missing plugin fails the
+ * nobody has to list them in ydb_routines. A build that is not installed takes _ydbocto.so from the directory of the
+ * running binary and the plugins from its build tree; an installed octo/rocto takes all three from $ydb_dist/plugin/o (see
+ * "find_octo_resources()"). An object that does not exist is not added, so that a missing plugin fails the
  * way it always did (at its first use) and not with a $zroutines error here.
  * - "in_front" FALSE: append the objects whose file name is not on $zroutines yet, from whatever directory: whatever
  *   ydb_routines or octo_zroutines lists is what is used (e.g. a different build of YDBAIM), and a second copy would only
  *   clutter $zroutines.
  * - "in_front" TRUE, for YottaDB's default $zroutines (see "zroutines_defaulted"): put in front the objects whose path is
- *   not on $zroutines yet. The default lists the installed objects, which nobody chose here, so a DISABLE_INSTALL=ON build
- *   puts its own ahead of them; for a DISABLE_INSTALL=OFF build they are the same files, and nothing changes.
+ *   not on $zroutines yet. The default lists the installed objects, which nobody chose here, so a build that is not
+ *   installed puts its own ahead of them; for an installed octo/rocto they are the same files, and nothing changes.
  * Returns 0 on success, 1 on error.
  */
 static int add_octo_objects_to_zroutines(boolean_t in_front) {
@@ -368,33 +413,18 @@ static int add_octo_objects_to_zroutines(boolean_t in_front) {
 	ydb_buffer_t dollar_zchset, zchset, dollar_zroutines, zroutines;
 	struct stat  statbuf;
 
-	if (DISABLE_INSTALL) {
+	if (0 != find_octo_resources()) {
+		return 1;
+	}
+	if (!octo_installed) {
 		/* _ydbocto.so is built next to the octo/rocto binary (build/src), like ydbocto.xc and ydbocto.ci */
-		ssize_t exe_path_len;
-		char	exe_path[OCTO_PATH_MAX];
-
-		exe_path_len = readlink("/proc/self/exe", exe_path, sizeof(exe_path));
-		if ((-1 == exe_path_len) || ((ssize_t)sizeof(exe_path) <= exe_path_len)) {
-			ERROR(ERR_LIBCALL_WITH_ARG, "readlink()", "/proc/self/exe");
-			return 1;
-		}
-		exe_path[exe_path_len] = '\0'; /* readlink() does not null terminate */
-		status = snprintf(object_dir, sizeof(object_dir), "%s", dirname(exe_path));
-		if ((int)sizeof(object_dir) <= status) {
-			ERROR(ERR_BUFFER_TOO_SMALL, "directory of the octo/rocto binary");
-			return 1;
-		}
-		object_dirs[0] = object_dir;
+		object_dirs[0] = octo_binary_dir;
 		object_dirs[1] = YDBPOSIX_BUILD_DIR;
 		object_dirs[2] = YDBAIM_BUILD_DIR;
 	} else {
 		const char *ydb_dist;
 
 		ydb_dist = getenv("ydb_dist"); /* set by YottaDB in ydb_init() if the environment did not have it */
-		if (NULL == ydb_dist) {
-			ERROR(ERR_FAILED_TO_RETRIEVE_ENVIRONMENT_VARIABLE, "ydb_dist");
-			return 1;
-		}
 		status = snprintf(object_dir, sizeof(object_dir), "%s/plugin/o", ydb_dist);
 		if ((int)sizeof(object_dir) <= status) {
 			ERROR(ERR_BUFFER_TOO_SMALL, "plugin object directory path : $ydb_dist/plugin/o");
@@ -1103,13 +1133,11 @@ void init_crypto(void) {
 
 int octo_init(int argc, char **argv) {
 	OctoConfig     temp_config;
-	const char    *src_path;
 	ydb_long_t     ci_return;
 	uintptr_t      ci_tab_handle_new, ci_tab_handle_old;
 	boolean_t      verbosity_set, save_allow_schema_changes;
 	config_t      *config_file;
-	ssize_t	       exe_path_len;
-	char	       ci_path[OCTO_PATH_MAX], exe_path[OCTO_PATH_MAX], cwd[OCTO_PATH_MAX], xc_path[OCTO_PATH_MAX];
+	char	       ci_path[OCTO_PATH_MAX], cwd[OCTO_PATH_MAX], xc_path[OCTO_PATH_MAX];
 	char	       cwd_file_name[OCTO_PATH_MAX], homedir_file_name[OCTO_PATH_MAX], plugin_file_name[OCTO_PATH_MAX];
 	char	       zstatus_message[YDB_MAX_ERRORMSG];
 	char	      *homedir, *ydb_dist, *most_recent_filename, *config_file_name = NULL;
@@ -1289,9 +1317,9 @@ int octo_init(int argc, char **argv) {
 		init_crypto();
 		INIT_INPUT_BUFFER;
 		/* Point ydb_xc_ydbposix, the YDBPosix call-in table, at the libydbposix.so that goes with the _ydbposix.so that
-		 * "add_octo_objects_to_zroutines()" put on $zroutines (YDBOcto#754): for a DISABLE_INSTALL=ON build the one
+		 * "add_octo_objects_to_zroutines()" put on $zroutines (YDBOcto#754): for a build that is not installed the one
 		 * built in its build tree ("ydbposix_test.xc" is the table YDBPosix generates for its own tests; its
-		 * "ydbposix.xc" refers to the install location instead), for a DISABLE_INSTALL=OFF build the installed one.
+		 * "ydbposix.xc" refers to the install location instead), for an installed octo/rocto the installed one.
 		 * ydb_env_set may have set the env var already; it is overwritten, the way ydb_xc_octo is overwritten below,
 		 * unless the table does not exist. Done before the env vars are recorded so that "-vv" shows the value in effect.
 		 */
@@ -1299,7 +1327,7 @@ int octo_init(int argc, char **argv) {
 			char	  posix_xc_path[OCTO_PATH_MAX];
 			boolean_t posix_xc_known;
 
-			if (DISABLE_INSTALL) {
+			if (!is_octo_installed()) {
 				status = snprintf(posix_xc_path, sizeof(posix_xc_path), "%s/ydbposix_test.xc", YDBPOSIX_BUILD_DIR);
 				posix_xc_known = TRUE;
 			} else {
@@ -1334,49 +1362,10 @@ int octo_init(int argc, char **argv) {
 				INFO(INFO_ENV_VAR, envvar_array[i], ptr);
 			}
 		}
-		/* Determine full path of "ydbocto.ci" to set as the call-in table path */
-		if (!DISABLE_INSTALL) {
-			/* Octo was installed under $ydb_dist (using "cmake -D DISABLE_INSTALL=OFF"). So pick that path.
-			 * NOTE: this uses a hard-coded path under $ydb_dist. Not the currently active $ydb_ci.
-			 */
-			ydb_dist = getenv("ydb_dist");
-			if (NULL != ydb_dist) {
-				status = snprintf(ci_path, sizeof(ci_path), "%s/plugin/octo/ydbocto.ci", ydb_dist);
-				if ((int)sizeof(ci_path) <= status) {
-					ERROR(ERR_BUFFER_TOO_SMALL, "Octo call-in table path : $ydb_dist/plugin/octo/ydbocto.ci");
-					status = 1;
-					break;
-				}
-			} else {
-				ERROR(ERR_FAILED_TO_RETRIEVE_ENVIRONMENT_VARIABLE, "ydb_dist");
-				status = 1;
-				break;
-			}
-		} else {
-			/* Octo was built but not installed. So derive the path of ydbocto.ci from the path of the
-			 * octo/rocto binary that is currently running.
-			 */
-			exe_path_len = readlink("/proc/self/exe", exe_path, OCTO_PATH_MAX);
-			if ((-1 != exe_path_len) && (OCTO_PATH_MAX > exe_path_len)) {
-				exe_path[exe_path_len] = '\0'; // readlink() doesn't add a null terminator per man page
-				src_path = dirname(exe_path);
-				if (NULL != src_path) {
-					status = snprintf(ci_path, sizeof(ci_path), "%s/ydbocto.ci", src_path);
-					if ((int)sizeof(ci_path) <= status) {
-						ERROR(ERR_BUFFER_TOO_SMALL, "ydbocto.ci call-in table file path");
-						status = 1;
-						break;
-					}
-				} else {
-					ERROR(ERR_LIBCALL_WITH_ARG, "dirname()", exe_path);
-					status = 1;
-					break;
-				}
-			} else {
-				ERROR(ERR_LIBCALL_WITH_ARG, "readlink()", "/proc/self/exe");
-				status = 1;
-				break;
-			}
+		/* Full path of "ydbocto.ci", the call-in table, among Octo's resource files (see "find_octo_resources()") */
+		if (0 != get_octo_resource_path(ci_path, sizeof(ci_path), "ydbocto.ci")) {
+			status = 1;
+			break;
 		}
 		/* A process for which ydb_gbldir is set neither in the environment nor in the "yottadb" group of octo.conf uses
 		 * OCTO_DEFAULT_GBLDIR in the current directory (YDBOcto#808). It is created below, once the call-in table is open,
@@ -1472,25 +1461,12 @@ int octo_init(int argc, char **argv) {
 			status = 1;
 			break;
 		}
-		/* Determine full path of "ydbocto.xc" to set as the external table path for date/time c functions */
-		if (!DISABLE_INSTALL) {
-			/* Octo was installed under $ydb_dist (using "cmake -D DISABLE_INSTALL=OFF"). So pick that path.
-			 * NOTE: this uses a hard-coded path under $ydb_dist.
-			 */
-			ydb_dist = getenv("ydb_dist");
-			if (NULL != ydb_dist) {
-				status = snprintf(xc_path, sizeof(xc_path), "%s/plugin/octo/ydbocto.xc", ydb_dist);
-				if ((int)sizeof(xc_path) <= status) {
-					ERROR(ERR_BUFFER_TOO_SMALL,
-					      "Octo external call table path : $ydb_dist/plugin/octo/ydbocto.xc");
-					status = 1;
-					break;
-				}
-			} else {
-				ERROR(ERR_FAILED_TO_RETRIEVE_ENVIRONMENT_VARIABLE, "ydb_dist");
-				status = 1;
-				break;
-			}
+		/* Full path of "ydbocto.xc", the external call table of the date/time C functions, among Octo's resource files */
+		if (0 != get_octo_resource_path(xc_path, sizeof(xc_path), "ydbocto.xc")) {
+			status = 1;
+			break;
+		}
+		if (is_octo_installed()) {
 			/* DELETE ^%ydboctoocto("xc_path") */
 			ydb_buffer_t octo_global, sub;
 			YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
@@ -1502,32 +1478,8 @@ int octo_init(int argc, char **argv) {
 				break;
 			}
 		} else {
-			/* Octo was built but not installed. So derive the path of ydbocto.xc from the path of the
-			 * octo/rocto binary that is currently running.
-			 */
-			exe_path_len = readlink("/proc/self/exe", exe_path, OCTO_PATH_MAX);
-			if ((-1 != exe_path_len) && (OCTO_PATH_MAX > exe_path_len)) {
-				exe_path[exe_path_len] = '\0'; // readlink() doesn't add a null terminator per man page
-				src_path = dirname(exe_path);
-				if (NULL != src_path) {
-					status = snprintf(xc_path, sizeof(xc_path), "%s/ydbocto.xc", src_path);
-					if ((int)sizeof(xc_path) <= status) {
-						ERROR(ERR_BUFFER_TOO_SMALL, "ydbocto.xc external call table file path");
-						status = 1;
-						break;
-					}
-				} else {
-					ERROR(ERR_LIBCALL_WITH_ARG, "dirname()", exe_path);
-					status = 1;
-					break;
-				}
-			} else {
-				ERROR(ERR_LIBCALL_WITH_ARG, "readlink()", "/proc/self/exe");
-				status = 1;
-				break;
-			}
 			/* Set gvn with xc_path so that aux/_ydboctoplanhelpers.m -> transformation functions can set ydb_xc_octo
-			 * when DISABLE_INSTALL is set to OFF
+			 * when the running octo/rocto is not the installed one
 			 */
 			// $get(gvn)
 			ydb_buffer_t octo_global, sub, path;

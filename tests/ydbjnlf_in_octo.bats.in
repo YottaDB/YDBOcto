@@ -44,8 +44,8 @@ teardown() {
 	$ydb_dist/yottadb -run %XCMD 'DO INGEST^%YDBJNLF("./octo.mjl","octo_region_label")'
 	echo '# Run queries on journal files' | tee -a output.txt
 	load_fixture TYIO01.sql subtest novv
-	if [[ @DISABLE_INSTALL@ == "ON" ]]; then
-		# YDBOcto!1565(a3267bd1) sets ^%ydboctoocto("xc_path") only when DISABLE_INSTALL is ON. That is exactly one
+	if [[ $octo_test_installed == "no" ]]; then
+		# YDBOcto!1565(a3267bd1) sets ^%ydboctoocto("xc_path") only when octo is not the installed one. That is exactly one
 		# extra global SET, so add 1 to the SET count of the reference file, whatever it currently is. A change to
 		# "octo-seed.sql" moves that count, and this line then needs no edit.
 		# The extra SET also shifts a later block split, so there is one PBLK record fewer.

@@ -42,9 +42,7 @@ set(aux_files
 
 add_ydb_library(_ydbocto SOURCES ${aux_files})
 
-if(NOT ${DISABLE_INSTALL})
-	# Library
-	install_ydb_library(_ydbocto)
-	# M Routines
-	install_ydb_sources(SOURCES ${aux_files})
-endif()
+# Library
+install_ydb_library(_ydbocto)
+# M Routines
+install_ydb_sources(SOURCES ${aux_files})

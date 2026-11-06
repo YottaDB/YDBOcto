@@ -19,8 +19,8 @@
 #define	YDB_RELEASE_STRING	"@YDB_RELEASE_STRING@"
 
 #define	YDB_TLS_AVAILABLE	@YDB_TLS_AVAILABLE@
-/* Build directories of the YDBPosix and YDBAIM plugins fetched and built in the build tree when DISABLE_INSTALL=ON
- * (see the plugins section of src/CMakeLists.txt). Empty strings in a DISABLE_INSTALL=OFF build.
+/* Build directories of the YDBPosix and YDBAIM plugins fetched and built in the build tree (see the plugins section of
+ * src/CMakeLists.txt), used by an octo/rocto that is not installed
  */
 #define	YDBPOSIX_BUILD_DIR	"@YDBPOSIX_BUILD_DIR@"
 #define	YDBAIM_BUILD_DIR	"@YDBAIM_BUILD_DIR@"

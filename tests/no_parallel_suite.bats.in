@@ -22,8 +22,8 @@ teardown() {
 }
 
 @test "TERR021 : error when CI file does not exist" {
-	if [[ @DISABLE_INSTALL@ == "OFF" ]]; then
-		# Test only works when DISABLE_INSTALL=ON because then octo is running from ../src and
+	if [[ $octo_test_installed == "yes" ]]; then
+		# Test only works when the build tree's octo is tested, because then octo is running from ../src and
 		# is therefore looking for its ydbocto.ci at ../src/ydbocto.ci
 		# It's a no_parallel test because it causes octo to abort, which would disrupt concurrent tests
 		skip 'Skipping test as we cannot move ydbocto.ci if it is installed under $ydb_dist'

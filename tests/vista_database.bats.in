@@ -88,7 +88,8 @@ setup_file() {
 	fi
 
 	# Set-up PATH and the rest of ydb_routines, normally done by other scripts we are not using
-	if [[ @DISABLE_INSTALL@ == "ON" ]]; then
+	set_octo_test_installed
+	if [[ $octo_test_installed == "no" ]]; then
 		export PATH="@PROJECT_BINARY_DIR@/src:$PATH"
 		export ydb_routines=".(. @PROJECT_SOURCE_DIR@/tests/fixtures) $ydb_dist/plugin/o/_ydbposix.so @PROJECT_BINARY_DIR@/src/_ydbocto.so @PROJECT_BINARY_DIR@ $ydb_routines"
 	else

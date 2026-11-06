@@ -292,9 +292,9 @@ OCTO
 	# octo appends _ydbocto.so, _ydbposix.so and _ydbaim.so to $zroutines, and to the ydb_routines it passes on to the
 	# processes it starts, unless an object of that file name is already listed (in ydb_routines or octo_zroutines).
 	# Each section below shows the input and a table of the resulting ydb_routines with where each entry came from.
-	# Where the appended objects come from depends on the build, hence one reference file for each: a DISABLE_INSTALL=ON
-	# build appends the _ydbocto.so next to the octo binary and the plugins built in the build tree, a DISABLE_INSTALL=OFF
-	# build the ones installed under $ydb_dist/plugin/o.
+	# Where the appended objects come from depends on which octo is tested, hence one reference file for each: the build
+	# tree's octo appends the _ydbocto.so next to it and the plugins built in the build tree, the installed octo the ones
+	# installed under $ydb_dist/plugin/o.
 	ydbutil="$ydb_dist$utf8_path/libyottadbutil.so"
 	ydbocto_so=$(echo "$ydb_routines" | tr ' ' '\n' | grep '/_ydbocto\.so$' | head -1)
 	ydbposix_so=$(echo "$ydb_routines" | tr ' ' '\n' | grep '/_ydbposix\.so$' | head -1)
@@ -381,8 +381,8 @@ OCTO
 	echo "# processes it starts, unless an object of that file name is already listed in ydb_routines or octo_zroutines." >> output.txt
 	echo "# With YottaDB's default \$zroutines (neither ydb_routines nor gtmroutines set), which lists the installed ones," >> output.txt
 	echo "# octo puts them in front instead, unless the same file is already listed, and drops the listed ones of the same name." >> output.txt
-	echo "# A DISABLE_INSTALL=ON build appends the _ydbocto.so next to the octo binary and the plugins built in the build" >> output.txt
-	echo "# tree (BUILD_DIR below), a DISABLE_INSTALL=OFF build the ones installed under \$ydb_dist/plugin/o." >> output.txt
+	echo "# The build tree's octo appends the _ydbocto.so next to it and the plugins built in the build tree (BUILD_DIR" >> output.txt
+	echo "# below), the installed octo the ones installed under \$ydb_dist/plugin/o." >> output.txt
 	echo "#" >> output.txt
 	echo "# Shared libraries in the test directory used below (symbolic links):" >> output.txt
 	echo "#   aimdir/_ydbaim.so     -> the _ydbaim.so the test environment uses" >> output.txt
@@ -392,10 +392,10 @@ OCTO
 	run_section "C : ydb_routines lists all three : octo appends nothing" ". $ydbutil $ydbocto_so $ydbposix_so $ydbaim_so" ""
 	run_section "D : octo_zroutines lists a _ydbposix.so : octo appends _ydbocto.so and _ydbaim.so only" ". $ydbutil" "posixdir/_ydbposix.so"
 	run_section "E : only gtmroutines is set, and lists none of the three objects : YottaDB sets ydb_routines from it, and octo appends all three" "" "" ". $ydbutil"
-	if [[ @DISABLE_INSTALL@ == "ON" ]]; then
+	if [[ $octo_test_installed == "no" ]]; then
 		# A copy of the octo binary in a directory without a _ydbocto.so: octo does not add the _ydbocto.so it does not find
 		# there, and then fails to find %ydboctoInit, as it did before octo added the objects itself. Not possible with
-		# DISABLE_INSTALL=OFF, which takes the objects from $ydb_dist/plugin/o, where YottaDB has them all.
+		# the installed octo, which takes the objects from $ydb_dist/plugin/o, where YottaDB has them all.
 		mkdir octocopy
 		cp @PROJECT_BINARY_DIR@/src/octo octocopy/
 		ln -s @PROJECT_BINARY_DIR@/src/octo.conf @PROJECT_BINARY_DIR@/src/ydbocto.ci @PROJECT_BINARY_DIR@/src/ydbocto.xc octocopy/
@@ -404,14 +404,14 @@ OCTO
 		echo "# in BUILD_DIR/src, but no _ydbocto.so" >> output.txt
 		run_section "F : the directory of the octo binary has no _ydbocto.so : octo appends _ydbposix.so and _ydbaim.so only" ". $ydbutil" "" "" octocopy/octo
 	fi
-	# YottaDB's default $zroutines lists the installed objects, which nobody chose: a DISABLE_INSTALL=ON build puts its own in
-	# front and drops the installed ones of the same name, a DISABLE_INSTALL=OFF build finds its own already listed. With no source directory in the default,
-	# octo also puts the current directory first for its plans (YDBOcto#808).
+	# YottaDB's default $zroutines lists the installed objects, which nobody chose: the build tree's octo puts its own in
+	# front and drops the installed ones of the same name, the installed octo finds its own already listed. With no source
+	# directory in the default, octo also puts the current directory first for its plans (YDBOcto#808).
 	run_section "G : neither ydb_routines nor gtmroutines is set : octo puts its objects in place of the ones in YottaDB's default, unless already listed" "" "" "-"
-	if [[ @DISABLE_INSTALL@ == "ON" ]]; then
-		verify_output TOZ017_DISABLE_INSTALL_ON output.txt
+	if [[ $octo_test_installed == "no" ]]; then
+		verify_output TOZ017_BUILD_TREE output.txt
 	else
-		verify_output TOZ017_DISABLE_INSTALL_OFF output.txt
+		verify_output TOZ017_INSTALLED output.txt
 	fi
 }
 

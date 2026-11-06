@@ -25,7 +25,7 @@ teardown() {
 
 @test "TV000 : WITHOUT -v, WITHOUT config file verbosity" {
 	# Create local copy of octo.conf without verbosity setting
-	if [[ @DISABLE_INSTALL@ == "ON" ]]; then
+	if [[ $octo_test_installed == "no" ]]; then
 		grep -vE "^verbosity" @PROJECT_SOURCE_DIR@/src/aux/octo.conf.default &> octo.conf
 	else
 		grep -vE "^verbosity" $ydb_dist/plugin/octo/octo.conf &> octo.conf
@@ -46,7 +46,7 @@ OCTO
 	done
 
 	# Confirm that config is loaded from $ydb_dist if octo is installed there
-	if [[ @DISABLE_INSTALL@ == "OFF" ]]; then
+	if [[ $octo_test_installed == "yes" ]]; then
 		# We expect this message 3 times, once each for the following verbosity levels: INFO, DEBUG, TRACE
 		[[ $(grep -c "Loaded config from /.*/plugin/octo/octo.conf" output.txt) -eq 3 ]]
 	fi
@@ -55,7 +55,7 @@ OCTO
 
 @test "TV002 : WITH -v, WITHOUT config file verbosity" {
 	# Only filter verbosity from config file if config file exists
-	if [[ @DISABLE_INSTALL@ == "ON" ]]; then
+	if [[ $octo_test_installed == "no" ]]; then
 		grep -vE "^verbosity" @PROJECT_SOURCE_DIR@/src/aux/octo.conf.default &> octo.conf
 	else
 		grep -vE "^verbosity" $ydb_dist/plugin/octo/octo.conf &> octo.conf
@@ -80,7 +80,7 @@ OCTO
 }
 
 @test "TV004 : WITH -vv, WITHOUT config file verbosity" {
-	if [[ @DISABLE_INSTALL@ == "ON" ]]; then
+	if [[ $octo_test_installed == "no" ]]; then
 		grep -vE "^verbosity" @PROJECT_SOURCE_DIR@/src/aux/octo.conf.default &> octo.conf
 	else
 		grep -vE "^verbosity" $ydb_dist/plugin/octo/octo.conf &> octo.conf
@@ -105,7 +105,7 @@ OCTO
 }
 
 @test "TV006 : WITH -vvv, WITHOUT config file verbosity" {
-	if [[ @DISABLE_INSTALL@ == "ON" ]]; then
+	if [[ $octo_test_installed == "no" ]]; then
 		grep -vE "^verbosity" @PROJECT_SOURCE_DIR@/src/aux/octo.conf.default &> octo.conf
 	else
 		grep -vE "^verbosity" $ydb_dist/plugin/octo/octo.conf &> octo.conf
@@ -196,7 +196,7 @@ OCTO
   mv output.txt full_output.txt
   echo "# head -20 of full_output.txt follows" > output.txt
   # Note that "Loaded config" message could be variable (one could see octo.conf from $ydb_dist being loaded or not
-  # depending on whether @DISABLE_INSTALL@ is ON or OFF). Therefore filter it out before capturing first 20 and last 20 lines
+  # depending on whether the installed octo or the build tree's is tested). Therefore filter it out before capturing first 20 and last 20 lines
   # or else the reference file cannot be deterministic.
   # Similarly, note that -vv will yield information for many ydb_* environment variables, which is not relevant for this test.
   # Accordingly, these lines are stripped out.

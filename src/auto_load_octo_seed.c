@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2021-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2021-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -16,7 +16,6 @@
 #include <sys/types.h>
 #include <sys/wait.h> /* for "wait()" call */
 #include <unistd.h>
-#include <libgen.h> /* for "dirname()" call */
 #include <assert.h>
 #include <errno.h>
 
@@ -32,7 +31,7 @@
  * Returns 0 on success and 1 on error.
  */
 int auto_load_octo_seed(void) {
-	char	     octo_seed_path[OCTO_PATH_MAX], exe_path[OCTO_PATH_MAX], mupip_path[OCTO_PATH_MAX];
+	char	     octo_seed_path[OCTO_PATH_MAX], mupip_path[OCTO_PATH_MAX];
 	int	     status;
 	size_t	     filename_len;
 	pid_t	     child_id;
@@ -69,51 +68,10 @@ int auto_load_octo_seed(void) {
 	 * Do the actual load of the "octo-seed.sql" file.
 	 * -----------------------------------------------------------------
 	 */
-	/* Towards that first determine the location of the octo-seed.sql file.
-	 * Note: Lot of the code here is similar to that in "octo_init.c" to determine path of "ydbocto.ci".
-	 */
-	if (!DISABLE_INSTALL) {
-		/* Octo was installed under $ydb_dist (using "cmake -D DISABLE_INSTALL=OFF"). So pick that path.
-		 * NOTE: this uses a hard-coded path under $ydb_dist. Not the currently active $ydb_ci.
-		 */
-		int len;
-
-		len = snprintf(octo_seed_path, sizeof(octo_seed_path), "%s/plugin/octo/octo-seed.sql", ydb_dist);
-		if ((int)sizeof(octo_seed_path) <= len) {
-			ERROR(ERR_BUFFER_TOO_SMALL, "Octo seed-file path : $ydb_dist/plugin/octo/octo-seed.sql");
-			assert(FALSE);
-			return 1;
-		}
-	} else {
-		/* Octo was built but not installed. So derive the path of "octo-seed.sql" from the path of the
-		 * octo/rocto binary that is currently running.
-		 */
-		ssize_t	    exe_path_len;
-		const char *src_path;
-
-		exe_path_len = readlink("/proc/self/exe", exe_path, OCTO_PATH_MAX);
-		if ((-1 != exe_path_len) && (OCTO_PATH_MAX > exe_path_len)) {
-			exe_path[exe_path_len] = '\0'; // readlink() doesn't add a null terminator per man page
-			src_path = dirname(exe_path);
-			if (NULL != src_path) {
-				int len;
-
-				len = snprintf(octo_seed_path, sizeof(octo_seed_path), "%s/octo-seed.sql", src_path);
-				if ((int)sizeof(octo_seed_path) <= len) {
-					ERROR(ERR_BUFFER_TOO_SMALL, "octo-seed.sql seed file path");
-					assert(FALSE);
-					return 1;
-				}
-			} else {
-				ERROR(ERR_LIBCALL_WITH_ARG, "dirname()", exe_path);
-				assert(FALSE);
-				return 1;
-			}
-		} else {
-			ERROR(ERR_LIBCALL_WITH_ARG, "readlink()", "/proc/self/exe");
-			assert(FALSE);
-			return 1;
-		}
+	/* Towards that first determine the location of the octo-seed.sql file, among Octo's resource files */
+	if (0 != get_octo_resource_path(octo_seed_path, sizeof(octo_seed_path), "octo-seed.sql")) {
+		assert(FALSE);
+		return 1;
 	}
 	status = run_query_file(octo_seed_path);
 	if (0 != status) {

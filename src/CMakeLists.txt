@@ -30,89 +30,42 @@ if($ENV{ydb_dist} MATCHES "utf8" OR EXISTS $ENV{ydb_dist}/utf8)
 endif()
 
 # YDBPosix and YDBAIM, the two YottaDB plugins Octo depends on
-# A build with DISABLE_INSTALL=ON (a developer worktree, or the "test-auto-upgrade" pipeline job) is never installed
-# into $ydb_dist, so its tests run the octo binary from the build tree. Such a build also fetches YDBPosix and YDBAIM
-# into the build tree, even when they are installed under $ydb_dist/plugin, and builds them there. octo itself
-# (src/octo_init.c, through the YDBPOSIX_BUILD_DIR and YDBAIM_BUILD_DIR constants in constants.h) adds those builds,
-# not the installed plugins, to the end of $zroutines when it does not list a plugin of that name already, and points
-# ydb_xc_ydbposix at the call-in table of the YDBPosix build. The tests list those builds ahead of the installed plugins
-# in ydb_routines (tests/test_helpers.bash.in). That way the tests use known plugin versions instead of whatever is
-# installed on the machine, and a plugin installed for one worktree cannot change the results of another.
-# A DISABLE_INSTALL=OFF build uses the installed plugins, and fetches and installs one only if it is missing.
-if(${DISABLE_INSTALL})
-	message(STATUS "DISABLE_INSTALL is ON: building YDBPosix in the build tree instead of using the installed plugin")
-	set(fetch_ydbposix 1)
-elseif(EXISTS "${YOTTADB_INCLUDE_DIRS}/plugin/o/_ydbposix.so")
-	message(STATUS "Found YDBPosix plugin: ${YOTTADB_INCLUDE_DIRS}/plugin/o/_ydbposix.so")
-	if(utf8_installed)
-		if(EXISTS "${YOTTADB_INCLUDE_DIRS}/plugin/o/utf8/_ydbposix.so")
-			message(STATUS "Found YDBPosix plugin with UTF-8 support: ${YOTTADB_INCLUDE_DIRS}/plugin/o/utf8/_ydbposix.so")
-		else()
-			message(FATAL_ERROR "YottaDB supports UTF-8, but YDBPosix does not. Please install YDBPosix with UTF-8 support.")
-		endif()
-	endif()
-else()
-	message(STATUS "Will install YDBPosix plugin")
-	set(fetch_ydbposix 1)
-endif()
-if(fetch_ydbposix)
-	# The GIT_TAG is a fixed commit (the YDBPosix master of 2026-10-26 at the time of this writing), as for YDBCMake in
-	# the top-level CMakeLists.txt: a fixed commit makes the build reproducible, and FetchContent then skips the
-	# "git fetch" it would otherwise do against gitlab.com on every reconfigure to see whether a branch has moved.
-	# Update it when a newer YDBPosix matters to Octo.
-	FetchContent_Declare(YDBPosix
-		GIT_REPOSITORY https://gitlab.com/YottaDB/Util/YDBPosix.git
-		GIT_TAG	       b12ee2f35a7c42b1ddd9efcacd0cb362f286f9ed
-		)
-	FetchContent_MakeAvailable(YDBPosix)
-	# The following sets ydbposix_BINARY_DIR, where libydbposix.so, _ydbposix.so (and utf8/_ydbposix.so) are built,
-	# along with ydbposix_test.xc, the call-in table that refers to that libydbposix.so (ydbposix.xc there refers
-	# to the install location instead).
-	if(${DISABLE_INSTALL})
-		# Substituted into constants.h for src/octo_init.c
-		set(YDBPOSIX_BUILD_DIR "${ydbposix_BINARY_DIR}")
-		message(STATUS "YDBPosix build directory used by octo: ${YDBPOSIX_BUILD_DIR}")
-		# Nothing of a DISABLE_INSTALL=ON build is installed, so neither is YDBPosix: without this, "make install"
-		# would run its install rules and overwrite the YDBPosix installed under $ydb_dist/plugin. A directory excluded
-		# from "all" contributes no install rules; its targets are still built, as octo depends on them.
-		set_property(DIRECTORY ${ydbposix_SOURCE_DIR} PROPERTY EXCLUDE_FROM_ALL TRUE)
-	endif()
-endif()
+# Every build fetches YDBPosix and YDBAIM into the build tree at pinned commits and builds them there, even when they are
+# installed under $ydb_dist/plugin. An octo or rocto that runs from the build tree (one that is not the installed copy, see
+# "find_octo_resources()" in src/octo_init.c) adds those builds to $zroutines, through the YDBPOSIX_BUILD_DIR and
+# YDBAIM_BUILD_DIR constants in constants.h, and points ydb_xc_ydbposix at the call-in table of the YDBPosix build. That way
+# the tests of a build that was not installed use known plugin versions instead of whatever is installed on the machine,
+# and a plugin installed for one worktree cannot change the results of another.
+# "make install" installs a plugin only if it is not installed yet, so that it never replaces an installed one: the fetched
+# source directories are excluded from "all", which drops their own install rules, and an install(CODE) below runs those
+# rules only when the plugin is missing. Their targets are still built, as octo depends on them.
+# The GIT_TAGs are fixed commits, as for YDBCMake in the top-level CMakeLists.txt: a fixed commit makes the build
+# reproducible, and FetchContent then skips the "git fetch" it would otherwise do against gitlab.com on every reconfigure
+# to see whether a branch has moved. Update one when a newer plugin matters to Octo.
+# YDBPosix: the master of 2026-10-26 at the time of this writing.
+FetchContent_Declare(YDBPosix
+	GIT_REPOSITORY https://gitlab.com/YottaDB/Util/YDBPosix.git
+	GIT_TAG	       b12ee2f35a7c42b1ddd9efcacd0cb362f286f9ed
+	)
+FetchContent_MakeAvailable(YDBPosix)
+# The following sets ydbposix_BINARY_DIR, where libydbposix.so, _ydbposix.so (and utf8/_ydbposix.so) are built, along with
+# ydbposix_test.xc, the call-in table that refers to that libydbposix.so (ydbposix.xc there refers to the install location
+# instead). YDBPOSIX_BUILD_DIR is substituted into constants.h for src/octo_init.c.
+set(YDBPOSIX_BUILD_DIR "${ydbposix_BINARY_DIR}")
+message(STATUS "YDBPosix build directory used by an octo that is not installed: ${YDBPOSIX_BUILD_DIR}")
+set_property(DIRECTORY ${ydbposix_SOURCE_DIR} PROPERTY EXCLUDE_FROM_ALL TRUE)
 
-if(${DISABLE_INSTALL})
-	message(STATUS "DISABLE_INSTALL is ON: building YDBAIM in the build tree instead of using the installed plugin")
-	set(fetch_ydbaim 1)
-elseif(EXISTS "${YOTTADB_INCLUDE_DIRS}/plugin/o/_ydbaim.so")
-	message(STATUS "Found YDBAIM plugin: ${YOTTADB_INCLUDE_DIRS}/plugin/o/_ydbaim.so")
-	if(utf8_installed)
-		if(EXISTS "${YOTTADB_INCLUDE_DIRS}/plugin/o/utf8/_ydbaim.so")
-			message(STATUS "Found YDBAIM plugin with UTF-8 support: ${YOTTADB_INCLUDE_DIRS}/plugin/o/utf8/_ydbaim.so")
-		else()
-			message(FATAL_ERROR "YottaDB supports UTF-8, but YDBAIM does not. Please install YDBAIM with UTF-8 support.")
-		endif()
-	endif()
-else()
-	message(STATUS "Will install YDBAIM plugin")
-	set(fetch_ydbaim 1)
-endif()
-if(fetch_ydbaim)
-	# Fixed commit (the YDBAIM master of 2026-12-01, the first that accepts force="+" to cross reference a value by its
-	# canonical number, YDBAIM#105, which YDBOcto#1168 needs for a READONLY INTEGER/NUMERIC column); see the YDBPosix
-	# GIT_TAG note above. Update it when a newer YDBAIM matters to Octo.
-	FetchContent_Declare(YDBAIM
-		GIT_REPOSITORY https://gitlab.com/YottaDB/Util/YDBAIM.git
-		GIT_TAG	       e6fdb26ca02dae4105fe69fdcb32424dbe85bfc6
-		)
-	FetchContent_MakeAvailable(YDBAIM)
-	# The following sets ydbaim_BINARY_DIR, where _ydbaim.so (and utf8/_ydbaim.so) are built
-	if(${DISABLE_INSTALL})
-		# Substituted into constants.h for src/octo_init.c
-		set(YDBAIM_BUILD_DIR "${ydbaim_BINARY_DIR}")
-		message(STATUS "YDBAIM build directory used by octo: ${YDBAIM_BUILD_DIR}")
-		# Not installed either; see the YDBPosix note above
-		set_property(DIRECTORY ${ydbaim_SOURCE_DIR} PROPERTY EXCLUDE_FROM_ALL TRUE)
-	endif()
-endif()
+# YDBAIM: the master of 2026-12-01, the first that accepts force="+" to cross reference a value by its canonical number
+# (YDBAIM#105), which YDBOcto#1168 needs for a READONLY INTEGER/NUMERIC column.
+FetchContent_Declare(YDBAIM
+	GIT_REPOSITORY https://gitlab.com/YottaDB/Util/YDBAIM.git
+	GIT_TAG	       e6fdb26ca02dae4105fe69fdcb32424dbe85bfc6
+	)
+FetchContent_MakeAvailable(YDBAIM)
+# The following sets ydbaim_BINARY_DIR, where _ydbaim.so (and utf8/_ydbaim.so) are built
+set(YDBAIM_BUILD_DIR "${ydbaim_BINARY_DIR}")
+message(STATUS "YDBAIM build directory used by an octo that is not installed: ${YDBAIM_BUILD_DIR}")
+set_property(DIRECTORY ${ydbaim_SOURCE_DIR} PROPERTY EXCLUDE_FROM_ALL TRUE)
 
 if(EXISTS "${YOTTADB_INCLUDE_DIRS}/plugin/libgtmtls.so")
   message(STATUS "Found YottaDB TLS plugin: ${YOTTADB_INCLUDE_DIRS}")
@@ -476,19 +429,11 @@ if(utf8_installed)
 	add_dependencies(octo _ydboctoutf8)
 endif()
 
-# A YDBPosix or YDBAIM built in the build tree (see the plugins section above) is needed to run octo, so build
-# them along with octo
-if(fetch_ydbposix)
-	add_dependencies(octo ydbposix _ydbposixM)
-	if(utf8_installed)
-		add_dependencies(octo _ydbposixutf8)
-	endif()
-endif()
-if(fetch_ydbaim)
-	add_dependencies(octo _ydbaimM)
-	if(utf8_installed)
-		add_dependencies(octo _ydbaimutf8)
-	endif()
+# The YDBPosix and YDBAIM built in the build tree (see the plugins section above) are needed to run an octo that is not
+# installed, and their directories are excluded from "all", so build them along with octo
+add_dependencies(octo ydbposix _ydbposixM _ydbaimM)
+if(utf8_installed)
+	add_dependencies(octo _ydbposixutf8 _ydbaimutf8)
 endif()
 
 if(${YDB_TLS_AVAILABLE})
@@ -673,7 +618,7 @@ foreach(template ${template_files})
   target_sources(libocto PUBLIC ${PROJECT_BINARY_DIR}/src/${fileName}.c)
 endforeach()
 
-# manually place Call-In/Call-Out/Config files in build directory for use in the DISABLE_INSTALL=ON case
+# Place the Call-In/Call-Out/Config files in the build directory too, for an octo that runs from there without being installed
 configure_file("${PROJECT_SOURCE_DIR}/src/aux/ydbocto.ci" ${PROJECT_BINARY_DIR}/src/ydbocto.ci COPYONLY)
 configure_file("${PROJECT_SOURCE_DIR}/src/aux/octo.conf.default" ${PROJECT_BINARY_DIR}/src/octo.conf COPYONLY)
 
@@ -760,7 +705,11 @@ set_target_properties(libocto librocto pparser octo rocto PROPERTIES COMPILE_FLA
 # to modify LD_LIBRARY_PATH. This only applies to Octo when it's installed in
 # $ydb_dist as a plugin. Without installation, it can find YottaDB due to
 # linker action (target_link_libraries).
-set_target_properties(octo rocto PROPERTIES INSTALL_RPATH ${YOTTADB_INCLUDE_DIRS})
+# The build tree's octo and rocto get the same RPATH as the installed ones, so that "make install" copies them unchanged:
+# the tests then recognize an installed copy of this build by comparing the files (see "set_octo_test_installed" in
+# tests/test_helpers.bash.in). The RPATH of a build-tree binary would otherwise end in an empty entry, which "make install"
+# removes.
+set_target_properties(octo rocto PROPERTIES INSTALL_RPATH ${YOTTADB_INCLUDE_DIRS} BUILD_WITH_INSTALL_RPATH TRUE)
 
 target_link_libraries(octo ${YOTTADB_LIBRARIES} ${Readline_LIBRARY} ${CONFIG_LIBRARY} ${OPENSSL_LIBRARIES})
 target_link_libraries(rocto
@@ -799,48 +748,63 @@ endif()
 # as `make install` cannot be straightforwardly used during Docker image creation
 # in the build pipeline.
 
-if (NOT ${DISABLE_INSTALL})
-	# Binaries
-	install(TARGETS octo
-			DESTINATION octo/bin)
-	install(TARGETS rocto
-			DESTINATION octo/bin)
+# Binaries
+install(TARGETS octo
+		DESTINATION octo/bin)
+install(TARGETS rocto
+		DESTINATION octo/bin)
 
-	install(DIRECTORY DESTINATION ${CMAKE_INSTALL_PREFIX}/bin/)
+install(DIRECTORY DESTINATION ${CMAKE_INSTALL_PREFIX}/bin/)
 
-	# Create symbolic (soft) links to binaries from $ydb_dist/plugin/bin
-	install(CODE "execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink ${CMAKE_INSTALL_PREFIX}/octo/bin/octo ${CMAKE_INSTALL_PREFIX}/bin/octo)")
-	install(CODE "execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink ${CMAKE_INSTALL_PREFIX}/octo/bin/rocto ${CMAKE_INSTALL_PREFIX}/bin/rocto)")
+# Create symbolic (soft) links to binaries from $ydb_dist/plugin/bin
+install(CODE "execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink ${CMAKE_INSTALL_PREFIX}/octo/bin/octo ${CMAKE_INSTALL_PREFIX}/bin/octo)")
+install(CODE "execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink ${CMAKE_INSTALL_PREFIX}/octo/bin/rocto ${CMAKE_INSTALL_PREFIX}/bin/rocto)")
 
-	# Configuration file
-	install(FILES aux/octo.conf.default
-				DESTINATION octo
-				RENAME octo.conf)
+# Configuration file
+install(FILES aux/octo.conf.default
+			DESTINATION octo
+			RENAME octo.conf)
 
-	install(FILES ${PROJECT_SOURCE_DIR}/src/aux/ydbocto.ci
-			DESTINATION octo)
-
-	install(FILES ${PROJECT_BINARY_DIR}/src/ydbocto.xc
+install(FILES ${PROJECT_SOURCE_DIR}/src/aux/ydbocto.ci
 		DESTINATION octo)
 
-	install(TARGETS cocto
-		DESTINATION ${CMAKE_INSTALL_PREFIX}/)
+install(FILES ${PROJECT_BINARY_DIR}/src/install/ydbocto.xc
+	DESTINATION octo)
 
-	install(FILES ${PROJECT_BINARY_DIR}/src/octo-seed.sql
-		DESTINATION ${CMAKE_INSTALL_PREFIX}/octo)
-	install(FILES ${PROJECT_BINARY_DIR}/src/octo-seed.zwr
-		DESTINATION ${CMAKE_INSTALL_PREFIX}/octo)
+install(TARGETS cocto
+	DESTINATION ${CMAKE_INSTALL_PREFIX}/)
 
-	add_compile_definitions(DISABLE_INSTALL=0)
-	set(install_dir ${CMAKE_INSTALL_PREFIX})
-else()
-	install(CODE "MESSAGE(STATUS \"Installation disabled. No files were installed.\")")
-	add_compile_definitions(DISABLE_INSTALL=1)
-	set(install_dir ${PROJECT_BINARY_DIR}/src)
-endif()
+install(FILES ${PROJECT_BINARY_DIR}/src/octo-seed.sql
+	DESTINATION ${CMAKE_INSTALL_PREFIX}/octo)
+install(FILES ${PROJECT_BINARY_DIR}/src/octo-seed.zwr
+	DESTINATION ${CMAKE_INSTALL_PREFIX}/octo)
 
-# Following invocation replaces @install_dir@ in ydbocto.xc.in to its value set in the above if block, needed by octo_init.c to set `ydb_xc_octo`.
+# YDBPosix and YDBAIM: their own install rules, run only if the plugin is not installed yet (see the plugins section above)
+foreach(plugin ydbposix ydbaim)
+	set(plugin_objects "\"${CMAKE_INSTALL_PREFIX}/o/_${plugin}.so\"")
+	if(utf8_installed)
+		set(plugin_objects "${plugin_objects} \"${CMAKE_INSTALL_PREFIX}/o/utf8/_${plugin}.so\"")
+	endif()
+	install(CODE "
+		set(missing FALSE)
+		foreach(object ${plugin_objects})
+			if(NOT EXISTS \"\${object}\")
+				set(missing TRUE)
+			endif()
+		endforeach()
+		if(missing)
+			include(\"${${plugin}_BINARY_DIR}/cmake_install.cmake\")
+		else()
+			message(STATUS \"${plugin} is installed already; not replacing it\")
+		endif()")
+endforeach()
+
+# ydbocto.xc names libcocto.so by absolute path: the one in the build directory is for an octo that runs from there, the
+# one installed (from src/install) for the installed octo. octo_init.c sets ydb_xc_octo to the one that goes with it.
+set(install_dir ${PROJECT_BINARY_DIR}/src)
 configure_file(${PROJECT_SOURCE_DIR}/src/aux/ydbocto.xc.in ${PROJECT_BINARY_DIR}/src/ydbocto.xc)
+set(install_dir ${CMAKE_INSTALL_PREFIX})
+configure_file(${PROJECT_SOURCE_DIR}/src/aux/ydbocto.xc.in ${PROJECT_BINARY_DIR}/src/install/ydbocto.xc)
 
 # Seed Data
 # Copy CREATE TABLE statements for PostgreSQL catalog tables without "pg_catalog" or "information_schema" prefixes

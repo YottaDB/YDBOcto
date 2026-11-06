@@ -379,11 +379,11 @@ if [[ "test-auto-upgrade" != $jobname ]]; then
 		fi
 	fi
 	set -u # Enable back
-	echo "# Randomly choose whether to test from installed directory OR from build directory (prefer install 3/4 times)"
+	echo "# Randomly choose whether to install Octo, and so test the installed copy, OR to test from the build directory (prefer install 3/4 times)"
 	if [[ $(( RANDOM % 4)) -eq 0 ]]; then
-		disable_install="ON"
+		install_octo="no"
 	else
-		disable_install="OFF"
+		install_octo="yes"
 	fi
 
 	if [[ "asan" == "$subtaskname" ]]; then
@@ -411,15 +411,19 @@ else
 	# Always run the full test suite in case of "test-auto-upgrade" job.
 	# That will give us maximum coverage for auto-upgrade testing.
 	full_test="ON"
-	# Disable installs for "test-auto-upgrade" as we need to run tests with 2 Octo builds and so need to keep those
+	# No installs for "test-auto-upgrade" as we need to run tests with 2 Octo builds and so need to keep those
 	# two builds in separate subdirectories and cannot install both into $ydb_dist.
-	disable_install="ON"
+	install_octo="no"
+	# The older commit this job builds first predates the removal of the DISABLE_INSTALL option, and needs it to run its
+	# tests from the build directory
+	old_commit_cmakeflags="-DDISABLE_INSTALL=ON"
 	# Don't run any ASAN on upgrade jobs.
 	asan="OFF"
 	enable_coverage="OFF"
 fi
 echo " -> full_test = $full_test"
-echo " -> disable_install = $disable_install"
+echo " -> install_octo = $install_octo"
+old_commit_cmakeflags=${old_commit_cmakeflags:-}
 echo " -> enable_asan = $asan"
 echo " -> enable_coverage = $enable_coverage"
 
@@ -737,7 +741,7 @@ randomize_OCTO_INIT_BUFFER_LEN() {
 	sed -i "s/OCTO_INIT_BUFFER_LEN [0-9]*/OCTO_INIT_BUFFER_LEN $new_buffer_size/" ../src/octo.h
 }
 
-cmake -G "$generator" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_INSTALL_PREFIX=${ydb_dist}/plugin -DCMAKE_BUILD_TYPE=$build_type -DFULL_TEST_SUITE=$full_test -DDISABLE_INSTALL=$disable_install -DENABLE_ASAN=$asan -DENABLE_COVERAGE=$enable_coverage ..
+cmake -G "$generator" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_INSTALL_PREFIX=${ydb_dist}/plugin -DCMAKE_BUILD_TYPE=$build_type -DFULL_TEST_SUITE=$full_test $old_commit_cmakeflags -DENABLE_ASAN=$asan -DENABLE_COVERAGE=$enable_coverage ..
 if [[ ("ON" == $asan) ]]; then
 	# This is an ASAN job. In this case, we want to test for memory issues so randomly select a power of two to
 	# use for altering the size of OCTO_INIT_BUFFER_LEN to test for regressions
@@ -789,7 +793,7 @@ if [[ "test-auto-upgrade" != $jobname && $subtaskname != "testonly" ]]; then
 	fi
 fi
 
-if [[ "test-auto-upgrade" != $jobname ]]; then
+if [[ $install_octo == "yes" ]]; then
 	$build_tool install
 fi
 
@@ -826,7 +830,7 @@ pushd src
 $ydb_dist/mupip set -null_subscripts=always -reg '*'
 
 echo "# Source ydb_env_set after building and installing Octo"
-if [[ $disable_install == "OFF" ]]; then
+if [[ $install_octo == "yes" ]]; then
 	set +u # Temporarily disable detection of uninitialized variables since ydb_env_set relies on them.
 	source /opt/yottadb/current/ydb_env_unset
 	source /opt/yottadb/current/ydb_env_set
@@ -834,8 +838,8 @@ if [[ $disable_install == "OFF" ]]; then
 	echo " -> Done setting up Octo plugin"
 	echo " -> ydb_routines: $ydb_routines"
 else
-	# In case DISABLE_INSTALL = ON, we need to set the correct UTF-8 directory for $ZROUTINES
-	# In case DISABLE_INSTALL = OFF, ydb_env_set takes care of that for us.
+	# When Octo is not installed, we need to set the correct UTF-8 directory for $ZROUTINES
+	# When it is installed, ydb_env_set takes care of that for us.
 	if [[ "$ydb_chset" == "UTF-8" ]]; then
 		ydb_routines="$(pwd)/utf8/_ydbocto.so $ydb_routines"
 	else
@@ -1015,7 +1019,6 @@ else
 		cmakeflags="-DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_INSTALL_PREFIX=${ydb_dist}/plugin"
 	fi
 	cmakeflags="$cmakeflags -DCMAKE_BUILD_TYPE=$build_type -DFULL_TEST_SUITE=$full_test"
-	cmakeflags="$cmakeflags -DDISABLE_INSTALL=$disable_install"
 	# Randomly select a power of two to use for altering the size of OCTO_INIT_BUFFER_LEN to test for regressions
 	randomize_OCTO_INIT_BUFFER_LEN
 

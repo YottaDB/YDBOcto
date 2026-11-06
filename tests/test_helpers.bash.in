@@ -65,6 +65,24 @@ save_env_variables() {
 	declare -p -x | grep -- "-x ydb_" | grep -v ydb_unset_ | grep -v ydb_sav_ > test.env
 }
 
+# Sets and exports octo_test_installed to "yes" if the installed octo and rocto are this build (every file below identical
+# to the build's), and to "no" otherwise, in which case the tests run the build tree's (see init_test)
+set_octo_test_installed() {
+	octo_test_installed="yes"
+	for pair in "bin/octo:octo" "bin/rocto:rocto" "o/_ydbocto.so:_ydbocto.so" "octo/ydbocto.ci:ydbocto.ci" \
+		"octo/octo-seed.sql:octo-seed.sql"; do
+		if ! cmp -s "@CMAKE_INSTALL_PREFIX@/${pair%%:*}" "@PROJECT_BINARY_DIR@/src/${pair#*:}"; then
+			octo_test_installed="no"
+			break
+		fi
+	done
+	if [[ -e "@PROJECT_BINARY_DIR@/src/utf8/_ydbocto.so" ]] \
+		&& ! cmp -s "@CMAKE_INSTALL_PREFIX@/o/utf8/_ydbocto.so" "@PROJECT_BINARY_DIR@/src/utf8/_ydbocto.so"; then
+		octo_test_installed="no"
+	fi
+	export octo_test_installed
+}
+
 init_test() {
 	setup_bats_env
 
@@ -120,8 +138,12 @@ init_test() {
 		save_env_variables
 		exit 1
 	fi
-	# Run tests locally without installing Octo/Rocto to $ydb_dist
-	if [[ @DISABLE_INSTALL@ == "ON" ]]; then
+	# Run the installed octo and rocto if they are this build (every file below identical to the build's), and otherwise
+	# the build tree's. So a build that was not installed tests itself, and so does one that was, by "make install", but
+	# a stale or different installed copy is never what gets tested. octo itself decides from where its binary is whether
+	# it uses the installed resource files and plugins or the build tree's ("find_octo_resources()" in src/octo_init.c).
+	set_octo_test_installed
+	if [[ $octo_test_installed == "no" ]]; then
 		export PATH="@PROJECT_BINARY_DIR@/src:$PATH"
 		# tests/fixtures has lots of M programs. Make sure .o files for those get created in current test output directory
 		# (and not in tests/fixtures) as it can otherwise cause .o file format issues (e.g. if YDB changes the M .o file format)
@@ -138,7 +160,7 @@ init_test() {
 		ydbroutines="$ydbroutines @YDBPOSIX_BUILD_DIR@$utf8_path/_ydbposix.so @YDBAIM_BUILD_DIR@$utf8_path/_ydbaim.so"
 		export ydb_xc_ydbposix="@YDBPOSIX_BUILD_DIR@/ydbposix_test.xc"
 	else
-		# Add the UTF-8 path, if set, as this is not done by build.sh in the pipeline
+		export PATH="@CMAKE_INSTALL_PREFIX@/bin:$PATH"
 		ydbroutines=".(. @PROJECT_SOURCE_DIR@/tests/fixtures)"
 	fi
 	export ydb_routines="$ydbroutines $ydb_routines"
@@ -1126,7 +1148,7 @@ verify_output() {
 	# Cannot specify $ydb_dist directly as it varies depending on UTF-8 mode selection,
 	# so just use "plugin/octo" as that is guaranteed to be in the $ydb_dist path.
 	# Note also that the $ydb_dist case is unconditionally removed - otherwise this
-	# message will cause outref discrepancies for the two DISABLE_INSTALL cases ("ON" and "OFF").
+	# message will cause outref discrepancies between a test of the installed octo and one of the build tree's.
 	sed -i "/\/.*\/plugin\/octo\/octo.conf/d" clean_output.txt
 	sed -i "s,$HOME\/octo.conf,\$HOME\/octo.conf," clean_output.txt
 	# Filter M routine name

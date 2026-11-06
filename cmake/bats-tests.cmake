@@ -61,6 +61,18 @@ configure_file(
   @ONLY
 )
 
+# Which octo the tests run, shown in the ctest output: the installed copy if it is this build, the build tree's otherwise
+# (see "set_octo_test_installed" in tests/test_helpers.bash.in). Of these two tests, the one that describes this run
+# passes and the other is skipped.
+foreach(octo_under_test installed:yes build_tree:no)
+  string(REPLACE ":" ";" octo_under_test "${octo_under_test}")
+  list(GET octo_under_test 0 octo_under_test_name)
+  list(GET octo_under_test 1 octo_under_test_value)
+  add_test(NAME octo_under_test_${octo_under_test_name}
+    COMMAND bash -c "source ${PROJECT_BINARY_DIR}/bats_tests/test_helpers.bash && set_octo_test_installed && [[ $octo_test_installed == ${octo_under_test_value} ]] || exit 77")
+  set_tests_properties(octo_under_test_${octo_under_test_name} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
+
 configure_file(
   "${PROJECT_SOURCE_DIR}/tests/fixtures/QueryGenerator.m.in"
   "${PROJECT_BINARY_DIR}/configured_fixtures/QueryGenerator.m"

@@ -226,10 +226,9 @@ pgGetIndexDef(indexrelid,colno,pretty)	;
 	; That's all "\d tablename" ever requests.
 	; A per-column call (colno>0, used by e.g. pg_dump) is not implemented.
 	QUIT:'$ZYISSQLNULL(colno)&(colno'=0) $ZYSQLNULL
-	; Look up the index's own pg_class row for its name.
-	; Also look up its pg_index row. It has indrelid and the precomputed "USING btree (...)" tail
-	; written by store_index_in_pg_catalog().
-	NEW indexclassrow,indexrow,indrelid,tableclassrow,indexname,tablename,defsuffix
+	; Look up the index's own pg_class row for its name, and its pg_index row for indrelid.
+	; The "USING btree (...)" tail comes from the index record, via defSuffix^%ydboctoIndex.
+	NEW indexclassrow,indexrow,indrelid,tableclassrow,indexname,tablename
 	SET indexclassrow=$GET(^%ydboctoocto("tables","pg_catalog","pg_class",indexrelid))
 	QUIT:indexclassrow="" $ZYSQLNULL
 	SET indexrow=$GET(^%ydboctoocto("tables","pg_catalog","pg_index",indexrelid))
@@ -240,8 +239,7 @@ pgGetIndexDef(indexrelid,colno,pretty)	;
 	SET tableclassrow=$GET(^%ydboctoocto("tables","pg_catalog","pg_class",indrelid))
 	QUIT:tableclassrow="" $ZYSQLNULL
 	SET tablename=$PIECE(tableclassrow,"|",1)
-	SET defsuffix=$GET(^%ydboctoocto("tables","pg_catalog","pg_index",indexrelid,"defsuffix"))
-	QUIT "CREATE INDEX "_indexname_" ON "_tablename_defsuffix
+	QUIT "CREATE INDEX "_indexname_" ON "_tablename_$$defSuffix^%ydboctoIndex(indexname)
 
 pgSubString(str,start,len)	;
 	; This implements the Postgres "substring" function.

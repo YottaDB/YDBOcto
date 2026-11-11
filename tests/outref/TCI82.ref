@@ -1,0 +1,7 @@
+CREATE INDEX
+# One pair of nodes, for the one function
+^%ydboctoocto("functionindexdependency","acnpad","%ydboctoF...","names_twice")="names"
+^%ydboctoocto("indexdependency","names_twice","functions","acnpad","%ydboctoF...")=""
+DROP INDEX
+# No index dependency nodes are left (expect 0 0)
+0 0

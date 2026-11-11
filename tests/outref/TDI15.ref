@@ -1,0 +1,15 @@
+CREATE INDEX
+# Make DROP INDEX fail after it deletes the record, while tearing down the xref, as a crash there would
+# A bad location makes the teardown fail. The old code had already committed the record's deletion.
+%YDB-E-NOCANONICNAME
+# The record, its pg_class row, the AIM cache entry, the AIM global and its triggers all survive
+# (expect INDEX 1 1 1, then at least one trigger)
+INDEX 1 1 1
+triggers present
+# A query still uses the index, and a real DROP INDEX then removes it all (expect 0 0)
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+DROP INDEX
+0 0

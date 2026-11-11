@@ -20,23 +20,10 @@
  * Otherwise an existing index would be reported as an unknown table.
  */
 boolean_t is_index_name(const char *name) {
-	ydb_buffer_t schema_global, subs[2];
-	unsigned int data_ret;
-	char	    *dot;
-	int	     status;
+	boolean_t is_auto;
+	char	 *dot;
 
-	if (find_index(name, NULL))
-		return TRUE;
-	/* An auto-index has no ^%ydboctoschema(name) type node, only its pg_catalog oid nodes.
-	 * Check its OCTOLIT_PG_INDEX node, which only indexes and auto-indexes have.
-	 * See "lp_synthesize_autoindex_catalog_entry()" and "store_index_in_pg_catalog()".
-	 */
-	YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
-	YDB_STRING_TO_BUFFER((char *)name, &subs[0]);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_PG_INDEX, &subs[1]);
-	status = ydb_data_s(&schema_global, 2, &subs[0], &data_ret);
-	YDB_ERROR_CHECK(status);
-	if (status == YDB_OK && data_ret != 0)
+	if (find_index_or_autoindex(name, NULL, &is_auto))
 		return TRUE;
 	/* Like "find_view_or_table()", treat "schema.name" as "name" until Octo supports schemas (YDBOcto#99) */
 	dot = strchr(name, '.');

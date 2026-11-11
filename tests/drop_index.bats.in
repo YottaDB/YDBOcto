@@ -30,7 +30,7 @@ DROP INDEX names_firstName;
 OCTO
   echo "# Catalog entry must be fully gone (unquoted identifiers fold to lowercase)" >> output.txt
   yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname")' >> output.txt || true
-  echo "# index_count reference count (and the rest of the AIM cache node) must be cleared" >> output.txt
+  echo "# The AIM cache node must be cleared" >> output.txt
   yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname")' >> output.txt || true
   echo "# AIM global must be gone" >> output.txt
   yottadb -run zwriteAIMData^aimutils >> output.txt
@@ -80,8 +80,7 @@ DROP INDEX names_firstName;
 OCTO
   echo "# names_firstName2's own catalog entry must be untouched" >> output.txt
   yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname2")' >> output.txt
-  echo "# The shared AIM cache entry must still exist -- one reference (names_firstName2) remains (unquoted identifiers fold to lowercase)" >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","index_count")' >> output.txt
+  echo "# The shared AIM cache entry must still exist, as the record of names_firstName2 still names it" >> output.txt
   yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt
   echo "# names_firstName's own catalog entry must be gone, but the query it indexed still works via names_firstName2" >> output.txt
   octo <<OCTO 2>&1 | tee -a output.txt
@@ -104,7 +103,6 @@ DISCARD XREFS names;
 OCTO
   echo "# names_firstName2's catalog entry and the shared AIM data must both survive (unquoted identifiers fold to lowercase)" >> output.txt
   yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname2")' >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","index_count")' >> output.txt
   yottadb -run zwriteAIMData^aimutils >> output.txt
   echo "# names_firstName2 still works and can still be explicitly dropped afterward" >> output.txt
   octo <<OCTO 2>&1 | tee -a output.txt
@@ -127,9 +125,10 @@ OCTO
   octo <<OCTO 2>&1 | tee -a output.txt
 SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
 OCTO
-  echo "# The new AIM cache entry has a location (auto-built) but no index_count -- unowned, since no CREATE INDEX built it (unquoted identifiers fold to lowercase)" >> output.txt
+  echo "# The new AIM cache entry has a location (auto-built), and its record is an automatic index" >> output.txt
   yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","index_count")' >> output.txt || true
+  yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname_autoindex",*)' \
+    | sed 's/"pg_class")=[0-9]*/"pg_class")=OID/' >> output.txt
   verify_output TDI08 output.txt noinfo nodebug
 }
 
@@ -140,7 +139,7 @@ DROP INDEX names_fullName;
 OCTO
   echo "# Catalog entry must be fully gone (unquoted identifiers fold to lowercase)" >> output.txt
   yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_fullname")' >> output.txt || true
-  echo "# Both columns' index_count reference counts (and the rest of each AIM cache node) must be cleared" >> output.txt
+  echo "# Both columns' AIM cache nodes must be cleared" >> output.txt
   yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname")' >> output.txt || true
   yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","lastname")' >> output.txt || true
   echo "# The underlying AIM data (shared by both columns, since they are pieces of the same node) must be gone" >> output.txt
@@ -252,4 +251,59 @@ OCTO
   yottadb -run %XCMD 'write $data(^%ydboctoocto("functionindexdependency"))," ",$data(^%ydboctoocto("indexdependency")),!' \
     >> output.txt
   verify_output TDI13 output.txt noinfo nodebug
+}
+
+@test "TDI14 : DROP TABLE removes the automatic index records of its table and their pg_catalog rows" {
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+CREATE INDEX names_firstName ON names (firstName);
+OCTO
+  echo "# The table has one CREATE INDEX record and one automatic index record" >> output.txt
+  yottadb -run %XCMD 'set n="" for  set n=$order(^%ydboctoocto("tableindexdependency","names",n)) quit:n=""  '`
+	`'write n," ",^%ydboctoschema(n),!' >> output.txt
+  yottadb -run %XCMD 'set oid=^%ydboctoschema("names_lastname_autoindex","pg_class") write oid,!' > oid.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP TABLE names;
+OCTO
+  echo "# DROP TABLE issues INFO_INDEX_DROPPED_WITH_TABLE for the CREATE INDEX object only" >> output.txt
+  count=$(grep -c INFO_INDEX_DROPPED_WITH_TABLE output.txt)
+  echo "$count" >> output.txt
+  echo "# No index records, dependencies or pg_catalog rows of either index are left (expect 0 0 0 0 0)" >> output.txt
+  oid=$(cat oid.txt)
+  yottadb -run %XCMD 'write $data(^%ydboctoschema("names_firstname"))," ",$data(^%ydboctoschema("names_lastname_autoindex"))'`
+	`'," ",$data(^%ydboctoocto("tableindexdependency","names"))'`
+	`'," ",$data(^%ydboctoocto("tables","pg_catalog","pg_class",'$oid'))'`
+	`'," ",$data(^%ydboctoocto("tables","pg_catalog","pg_index",'$oid')),!' >> output.txt
+  verify_output TDI14 output.txt noinfo nodebug
+}
+
+@test "TDI15 : DROP INDEX deletes the record and tears down its cross reference in one transaction" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_firstName ON names (firstName);
+OCTO
+  echo "# Make DROP INDEX fail after it deletes the record, while tearing down the xref, as a crash there would" >> output.txt
+  echo "# A bad location makes the teardown fail. The old code had already committed the record's deletion." >> output.txt
+  yottadb -run %XCMD 'set ^TDI15=^%ydbAIMOctoCache("names","firstname","location")'`
+	`' set ^%ydbAIMOctoCache("names","firstname","location")="bad("'
+  yottadb -run %XCMD 'write $$dropIndex^%ydboctoIndex("names_firstname"),!' 2>&1 | grep -o '%YDB-E-[A-Z]*' >> output.txt
+  yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names","firstname","location")=^TDI15  kill ^TDI15'
+  echo "# The record, its pg_class row, the AIM cache entry, the AIM global and its triggers all survive" >> output.txt
+  echo "# (expect INDEX 1 1 1, then at least one trigger)" >> output.txt
+  # No "@name@" indirection here: configure_file() would replace it with a CMake variable
+  yottadb -run %XCMD 'set oid=^%ydboctoschema("names_firstname","pg_class")'`
+	`' set loc=^%ydbAIMOctoCache("names","firstname","location")'`
+	`' write ^%ydboctoschema("names_firstname")'`
+	`'," ",$data(^%ydboctoocto("tables","pg_catalog","pg_class",oid))#10'`
+	`'," ",^%ydbAIMOctoCache("names","firstname","completed?")," ",$data(@loc)>0,!' >> output.txt
+  ntriggers=$(mupip trigger -select 2>/dev/null | grep -c '^+^names')
+  [[ $ntriggers -gt 0 ]] && echo "triggers present" >> output.txt
+  echo "# A query still uses the index, and a real DROP INDEX then removes it all (expect 0 0)" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+DROP INDEX names_firstName;
+OCTO
+  yottadb -run %XCMD 'write $data(^%ydboctoschema("names_firstname"))'`
+	`'," ",$data(^%ydbAIMOctoCache("names","firstname")),!' >> output.txt
+  verify_output TDI15 output.txt noinfo nodebug
 }

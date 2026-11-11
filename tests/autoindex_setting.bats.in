@@ -106,9 +106,9 @@ SELECT * FROM names ORDER BY firstName, id;
 OCTO
   echo "# The plan walks the cross reference instead of sorting" >> output.txt
   show_order_by_sort
-  echo "# The auto-index name, and the pg_class row that ROcto's pg_catalog shows for it" >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","autoindex_name")' >> output.txt
-  yottadb -run %XCMD 'set oid=^%ydbAIMOctoCache("names","firstname","xref_pgcatalog_oid")'`
+  echo "# The auto-index record, and the name in the pg_class row that ROcto's pg_catalog shows for it" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname_autoindex",*)' | grep -v '"pg_class")=' >> output.txt
+  yottadb -run %XCMD 'set oid=^%ydboctoschema("names_firstname_autoindex","pg_class")'`
 	`' write $piece(^%ydboctoocto("tables","pg_catalog","pg_class",oid),"|",1),!' >> output.txt
   verify_output TAI07 output.txt noinfo nodebug
 }

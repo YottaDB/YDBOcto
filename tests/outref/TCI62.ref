@@ -10,7 +10,7 @@ Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
     "idx_both" btree (lastname, UPPER(firstName)), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2), ^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1)
     "idx_upper" btree (UPPER(firstName)), Global ^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1)
-# idx_both defsuffix:  USING btree (lastname, UPPER(firstName))
+# CREATE INDEX idx_both ON names USING btree (lastname, UPPER(firstName))
 # After the upgrade, both indexes show the canonical text again
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
@@ -21,7 +21,7 @@ Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
     "idx_both" btree (lastname, upper(firstname)), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2), ^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1)
     "idx_upper" btree (upper(firstname)), Global ^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1)
-# idx_upper defsuffix:  USING btree (upper(firstname))
-# idx_both defsuffix:  USING btree (lastname, upper(firstname))
+# CREATE INDEX idx_upper ON names USING btree (upper(firstname))
+# CREATE INDEX idx_both ON names USING btree (lastname, upper(firstname))
 # The AIM data was not rebuilt, so the marker is still there
 # AIM marker present: yes

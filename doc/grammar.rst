@@ -1672,6 +1672,8 @@ CREATE INDEX
 
   An index built by CREATE INDEX precludes any subsequent lazy creation of the underlying cross reference(s) and they are not discarded by DISCARD XREFS; only by DROP INDEX or DROP TABLE. CREATE INDEX may be used multiple times on the same table and column. A column's underlying cross reference is not discarded until the last index referencing that column is dropped.
 
+  If a column already has an automatic cross reference, CREATE INDEX adopts it rather than rebuilding it, and :code:`\d` then lists only the new index. DROP INDEX does not hand an adopted cross reference back: dropping the last index on the column discards the cross reference. So the next query that qualifies for one, if :code:`autoindex` is on, rebuilds it as an automatic cross reference.
+
   Example:
 
   .. code-block:: SQL

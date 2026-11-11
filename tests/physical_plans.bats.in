@@ -116,12 +116,6 @@ teardown() {
 	octo -f @PROJECT_SOURCE_DIR@/tests/fixtures/TPP08.sql >> output.txt 2>&1
 	echo '# KILL internal gvns so Octo has no idea of any generated physical/xref plans' >> output.txt
 	yottadb -run %XCMD 'kill ^%ydboctoocto("plandirs"),^%ydboctoocto("plan_metadata"),^%ydbAIMOctoCache' 2>&1 | tee -a output.txt
-	# Also kill the xref's auto-index catalog entry, which the ^%ydbAIMOctoCache nodes above pointed to.
-	# Otherwise its name stays taken, and the regenerated xref cannot get its auto-index name back.
-	kill_cmd='set name="names_lastname_autoindex",oid=^%ydboctoschema(name,"pg_class")'
-	kill_cmd+=' kill ^%ydboctoocto("tables","pg_catalog","pg_class",oid),^%ydboctoocto("tables","pg_catalog","pg_index",oid)'
-	kill_cmd+=' kill ^%ydboctoschema(name)'
-	yottadb -run %XCMD "$kill_cmd" 2>&1 | tee -a output.txt
 	echo "# Edit the existing xref plan so it contains garbage. And rerun query that will use this xref plan" >> output.txt
 	echo "# If the xref plan does not get regenerated we would see an error due to running the garbage M code" >> output.txt
 	echo "# This is a way of verifying that the xref plan does indeed get regenerated" >> output.txt
@@ -131,11 +125,8 @@ teardown() {
 	echo "# Run TPP08.sql again. Verify that no error occurs and xref plan gets regenerated" >> output.txt
 	octo -f @PROJECT_SOURCE_DIR@/tests/fixtures/TPP08.sql >> output.txt 2>&1
 	echo '# Verify internal gvns in Octo corresponding to xref plans did get regenerated' >> output.txt
-	# "xref_pgcatalog_oid" is normalized below since it comes from a shared, ever-incrementing global
-	# counter (see OCTOLIT_OID); its exact value drifts whenever anything earlier in the same db draws
-	# a new oid, so this reference file should not depend on that unrelated global state.
 	yottadb -run %XCMD 'zwrite ^%ydboctoocto("plandirs",*) zwrite ^%ydboctoocto("plan_metadata",*) zwrite ^%ydbAIMOctoCache' 2>&1 \
-		| sed 's/"xref_pgcatalog_oid")=[0-9]*/"xref_pgcatalog_oid")=OID/' | tee -a output.txt
+		| tee -a output.txt
 	verify_output TPP09 output.txt
 }
 

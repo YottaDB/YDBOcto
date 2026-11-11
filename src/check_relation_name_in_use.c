@@ -19,14 +19,13 @@
  * Tables, views and indexes share one namespace, as relations do in PostgreSQL.
  * CREATE TABLE, CREATE VIEW and CREATE INDEX call this to reject a duplicate name.
  * Otherwise the new object would overwrite the existing one's ^%ydboctoschema(name) nodes.
- * Auto-index naming calls it too, so a synthesized name never takes a name in use.
+ * An automatic index makes the same $DATA check in M instead (see storeAutoIndex^%ydboctoIndex).
  *
  * All four kinds keep their nodes under ^%ydboctoschema(name), so one $DATA call covers them.
  * That avoids loading and caching a whole table definition just to test a name.
  *
  * Returns the ydb_data_s() status, and reports no error: the caller does that.
  * So a CREATE statement issues only the YottaDB error, and not also "already exists".
- * A ydb_tp_s() callback can also pass YDB_TP_RESTART back to ydb_tp_s() unreported.
  * On an error "*in_use" is TRUE, rather than risk overwriting something.
  */
 int check_relation_name_in_use(const char *name, boolean_t *in_use) {

@@ -221,3 +221,27 @@ $(index_query names)
 OCTO
   verify_output TRDI10 output.txt noinfo nodebug
 }
+
+@test "TRDI11 : native \d and ROcto's pg_catalog list the same indexes, since both read the same index records" {
+  echo "# Make two automatic indexes, then a CREATE INDEX that adopts one of them, and an expression index" > output.txt
+  run_psql $test_port <<OCTO > setup_output.txt 2>&1
+SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX idx_upper ON names (upper(lastName));
+OCTO
+  grep -x "CREATE INDEX" setup_output.txt >> output.txt
+  echo "# Index names that ROcto's pg_catalog lists, in name order" >> output.txt
+  run_psql $test_port "" "--no-align --tuples-only" <<OCTO 2>&1 > rocto_names.txt
+SELECT c2.relname FROM pg_catalog.pg_class c, pg_catalog.pg_class c2, pg_catalog.pg_index i
+WHERE c.relname = 'names' AND c.oid = i.indrelid AND i.indexrelid = c2.oid ORDER BY c2.relname;
+OCTO
+  cat rocto_names.txt >> output.txt
+  echo "# Index names that native \d lists, in the order it lists them" >> output.txt
+  octo <<OCTO 2>&1 | sed -n 's/^    "\([^"]*\)" btree .*/\1/p' > octo_names.txt
+\d names
+OCTO
+  cat octo_names.txt >> output.txt
+  echo "# Both list the same names in the same order: $(cmp -s rocto_names.txt octo_names.txt && echo yes || echo no)" >> output.txt
+  verify_output TRDI11 output.txt noinfo nodebug
+}

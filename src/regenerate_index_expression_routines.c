@@ -53,51 +53,10 @@ static int find_index_using_cache_key(char *table_name, char *cache_key, char *i
 	}
 }
 
-/* Rewrites the pg_index "defsuffix" of "index_name" from the column texts in "index_defn".
- * It is ^%ydboctoocto("tables","pg_catalog","pg_index",oid,"defsuffix"), as "store_index_in_pg_catalog()" builds it.
- * Returns YDB_OK on success, or a YDB_ERR_* status (already reported) on failure.
- */
-static int rewrite_defsuffix(char *index_name, IndexDefinition *index_defn) {
-	ydb_buffer_t schema_global, octo_global, subs[5], value_buff;
-	char	     oid_str[INT64_TO_STRING_MAX + 1], *defsuffix, *ptr;
-	size_t	     defsuffix_size;
-	int	     status;
-
-	/* ^%ydboctoschema(index_name,"pg_index")=oid */
-	YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
-	YDB_STRING_TO_BUFFER(index_name, &subs[0]);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_PG_INDEX, &subs[1]);
-	OCTO_SET_NULL_TERMINATED_BUFFER(value_buff, oid_str);
-	status = ydb_get_s(&schema_global, 2, &subs[0], &value_buff);
-	if (status == YDB_ERR_GVUNDEF)
-		return YDB_OK; /* No pg_catalog row to update */
-	YDB_ERROR_CHECK(status);
-	if (status != YDB_OK)
-		return status;
-
-	defsuffix_size = strlen(" USING btree ()") + index_defn->num_columns * (OCTO_MAX_INDEX_COLUMN_TEXT + 2) + 1;
-	defsuffix = malloc(defsuffix_size);
-	ptr = defsuffix + sprintf(defsuffix, " USING btree (");
-	for (int col = 0; col < index_defn->num_columns; col++)
-		ptr += sprintf(ptr, "%s%s", (col == 0) ? "" : ", ", index_defn->column_names[col]);
-	sprintf(ptr, ")");
-
-	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLES, &subs[0]);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_PG_CATALOG, &subs[1]);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_PG_INDEX, &subs[2]);
-	subs[3] = value_buff;
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_PG_INDEX_DEFSUFFIX, &subs[4]);
-	YDB_STRING_TO_BUFFER(defsuffix, &value_buff);
-	status = ydb_set_s(&octo_global, 5, &subs[0], &value_buff);
-	YDB_ERROR_CHECK(status);
-	free(defsuffix);
-	return status;
-}
-
 /* Rewrites the stored display text of each expression element whose routine is "cache_key", in every index on
- * "table_name", when it differs from "display_text". It is ^%ydboctoschema(index,"columns",n) plus the pg_index
- * "defsuffix". Indexes that share a routine share its source text, so they share its display text too.
+ * "table_name", when it differs from "display_text". It is ^%ydboctoschema(index,"columns",n), which
+ * setColumnText^%ydboctoIndex writes. Native "\d" and pg_get_indexdef() both read it from there.
+ * Indexes that share a routine share its source text, so they share its display text too.
  *
  * A newer Octo may print an expression differently, so this function refreshes the stored text.
  * Avoid such changes: an index whose refresh fails keeps stale text, and queries then stop using it.
@@ -106,16 +65,17 @@ static int rewrite_defsuffix(char *index_name, IndexDefinition *index_defn) {
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
  */
 static int refresh_index_display_text(char *table_name, char *cache_key, char *display_text) {
-	ydb_buffer_t	 octo_global, schema_global, tid_subs[3], subs[3], value_buff;
-	char		 index_name[OCTO_MAX_IDENT + 1], col_num_str[INT32_TO_STRING_MAX + 1];
+	ydb_buffer_t	 octo_global, tid_subs[3];
+	ydb_string_t	 ci_index, ci_text;
+	char		 index_name[OCTO_MAX_IDENT + 1];
 	IndexDefinition *index_defn;
-	boolean_t	 changed;
 	size_t		 display_text_len;
 	int		 status;
 
 	display_text_len = strlen(display_text);
+	ci_text.address = display_text;
+	ci_text.length = display_text_len;
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-	YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &tid_subs[0]);
 	YDB_STRING_TO_BUFFER(table_name, &tid_subs[1]);
 	tid_subs[2].buf_addr = index_name;
@@ -135,7 +95,8 @@ static int refresh_index_display_text(char *table_name, char *cache_key, char *d
 		index_name[tid_subs[2].len_used] = '\0';
 		if (!find_index(index_name, index_defn))
 			continue;
-		changed = FALSE;
+		ci_index.address = index_name;
+		ci_index.length = strlen(index_name);
 		for (int col = 0; col < index_defn->num_columns; col++) {
 			if (strcmp(index_defn->cache_keys[col], cache_key) != 0)
 				continue;
@@ -147,21 +108,12 @@ static int refresh_index_display_text(char *table_name, char *cache_key, char *d
 				return 1;
 			}
 			/* ^%ydboctoschema(index_name,"columns",n)=display_text */
-			YDB_STRING_TO_BUFFER(index_name, &subs[0]);
-			YDB_LITERAL_TO_BUFFER(OCTOLIT_COLUMNS, &subs[1]);
-			subs[2].buf_addr = col_num_str;
-			subs[2].len_alloc = sizeof(col_num_str);
-			subs[2].len_used = snprintf(col_num_str, sizeof(col_num_str), "%d", col + 1);
-			YDB_STRING_TO_BUFFER(display_text, &value_buff);
-			status = ydb_set_s(&schema_global, 3, &subs[0], &value_buff);
+			status = ydb_ci("_ydboctoSetIndexColumnText", &ci_index, (ydb_int_t)(col + 1), &ci_text);
 			YDB_ERROR_CHECK(status);
 			if (status != YDB_OK)
 				break;
 			memcpy(index_defn->column_names[col], display_text, display_text_len + 1);
-			changed = TRUE;
 		}
-		if (status == YDB_OK && changed)
-			status = rewrite_defsuffix(index_name, index_defn);
 		if (status != YDB_OK)
 			break;
 	}

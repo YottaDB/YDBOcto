@@ -183,7 +183,7 @@ static int qualify_create_index_expression_helper(SqlStatement *stmt, SqlTable *
 			break;
 		/* Note down the function name and hash, so a later DROP FUNCTION can issue an error while this index exists.
 		 * Lvn - %ydboctoIndexDependency("ACNPAD","%ydboctoFNxK2...")=""
-		 * CREATE INDEX moves it to gvns with "store_index_function_dependencies()".
+		 * CREATE INDEX moves it to gvns in storeIndex^%ydboctoIndex (see "_ydboctoIndex.m").
 		 * Other callers leave it set, but CREATE INDEX clears it before use.
 		 */
 		SqlFunction *function;

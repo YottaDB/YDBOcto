@@ -1,0 +1,23 @@
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+# Simulate a stop after the build but before the record: delete the record and the completed flag
+# pg_index rows: 0
+# The next query reruns the cross reference's plan, which records the automatic index without a DISCARD
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+# The record's type and the completed flag (expect AUTOINDEX 1)
+AUTOINDEX 1
+# pg_class index row: names_firstname_autoindex
+# pg_index rows: 1

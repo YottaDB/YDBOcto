@@ -43,10 +43,8 @@ id|firstname|lastname
 ^%ydbAIMDxref("^names","^%ydbAIMDERzGTIrQTVBoOhdanoKcC7")=""
 ^%ydbAIMOctoCache("names","firstname","completed?")=1
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
-^%ydbAIMOctoCache("names","lastname","autoindex_name")="names_lastname_autoindex"
 ^%ydbAIMOctoCache("names","lastname","completed?")=1
 ^%ydbAIMOctoCache("names","lastname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)"
-^%ydbAIMOctoCache("names","lastname","xref_pgcatalog_oid")=1092
 # 3. Discard xrefs using Octo command
  --> DISCARD all xrefs
 # 4. Verify all xrefs are deleted (i.e. no cross references are seen)
@@ -168,14 +166,10 @@ customer_id|first_name|last_name|email|address|city|state|zipcode
 ^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(12)="+^customers -command=kill -name=%ydbYC1ZzbpHR6f2IPlJaI1tB70 -xecute=<<"_$C(10)_" ; KILL: turn the KILL into ZKILLs, so that the ZKILL triggers retire the entries of every node that goes"_$C(10)_" ; a node with no children ($ZTDATA under 10) is ZKILLed outright; a subtree is walked depth first by dft"_$C(10)_"  if '($ztdata\10) set var=$reference zkill:$ztdata @var quit"_$C(10)_" do dft($reference) quit"_$C(10)_" ; never reached: keeps the label below inside the trigger code (YDB#799)"_$C(10)_" if ^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7"_$C(10)_"dft(var)"_$C(10)_" ; depth first: recurse into each child that has children, ZKILL each that has none, then ZKILL the node itself"_$C(10)_" new sub,vard,vars,varsd,vsroot"_$C(10)_" set vard=$data(@var)"_$C(10)_" do:vard\10"_$C(10)_" . if $qlength(var) set vsroot=$zextract(var,1,$zlength(var)-1)_"","""_$C(10)_" . else  set vsroot=var_""("""_$C(10)_" . set vars=vsroot_""sub)"""_$C(10)_" . set sub="""" for  do  set sub=$order(@vars) quit:'$zlength(sub)"_$C(10)_" . . set varsd=$data(@vars)"_$C(10)_" . . if varsd\10 do dft(vsroot_$zwrite(sub)_"")"")"_$C(10)_" . . else  zkill:varsd#10 @(vsroot_$zwrite(sub)_"")"")"_$C(10)_" zkill:vard#10 @var"_$C(10)_" quit"_$C(10)
 ^%ydbAIMDxref("^customers","^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7")=""
 ^%ydbAIMDxref("^names","^%ydbAIMDERzGTIrQTVBoOhdanoKcC7")=""
-^%ydbAIMOctoCache("customers","first_name","autoindex_name")="customers_first_name_autoindex"
 ^%ydbAIMOctoCache("customers","first_name","completed?")=1
 ^%ydbAIMOctoCache("customers","first_name","location")="^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(1)"
-^%ydbAIMOctoCache("customers","first_name","xref_pgcatalog_oid")=1107
-^%ydbAIMOctoCache("customers","last_name","autoindex_name")="customers_last_name_autoindex"
 ^%ydbAIMOctoCache("customers","last_name","completed?")=1
 ^%ydbAIMOctoCache("customers","last_name","location")="^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(2)"
-^%ydbAIMOctoCache("customers","last_name","xref_pgcatalog_oid")=1108
 ^%ydbAIMOctoCache("names","firstname","completed?")=1
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
 ^%ydbAIMOctoCache("names","lastname","completed?")=1
@@ -209,14 +203,10 @@ customer_id|first_name|last_name|email|address|city|state|zipcode
 ^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(11,2)="xref for table customers column last_name"
 ^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(12)="+^customers -command=kill -name=%ydbYC1ZzbpHR6f2IPlJaI1tB70 -xecute=<<"_$C(10)_" ; KILL: turn the KILL into ZKILLs, so that the ZKILL triggers retire the entries of every node that goes"_$C(10)_" ; a node with no children ($ZTDATA under 10) is ZKILLed outright; a subtree is walked depth first by dft"_$C(10)_"  if '($ztdata\10) set var=$reference zkill:$ztdata @var quit"_$C(10)_" do dft($reference) quit"_$C(10)_" ; never reached: keeps the label below inside the trigger code (YDB#799)"_$C(10)_" if ^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7"_$C(10)_"dft(var)"_$C(10)_" ; depth first: recurse into each child that has children, ZKILL each that has none, then ZKILL the node itself"_$C(10)_" new sub,vard,vars,varsd,vsroot"_$C(10)_" set vard=$data(@var)"_$C(10)_" do:vard\10"_$C(10)_" . if $qlength(var) set vsroot=$zextract(var,1,$zlength(var)-1)_"","""_$C(10)_" . else  set vsroot=var_""("""_$C(10)_" . set vars=vsroot_""sub)"""_$C(10)_" . set sub="""" for  do  set sub=$order(@vars) quit:'$zlength(sub)"_$C(10)_" . . set varsd=$data(@vars)"_$C(10)_" . . if varsd\10 do dft(vsroot_$zwrite(sub)_"")"")"_$C(10)_" . . else  zkill:varsd#10 @(vsroot_$zwrite(sub)_"")"")"_$C(10)_" zkill:vard#10 @var"_$C(10)_" quit"_$C(10)
 ^%ydbAIMDxref("^customers","^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7")=""
-^%ydbAIMOctoCache("customers","first_name","autoindex_name")="customers_first_name_autoindex"
 ^%ydbAIMOctoCache("customers","first_name","completed?")=1
 ^%ydbAIMOctoCache("customers","first_name","location")="^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(1)"
-^%ydbAIMOctoCache("customers","first_name","xref_pgcatalog_oid")=1107
-^%ydbAIMOctoCache("customers","last_name","autoindex_name")="customers_last_name_autoindex"
 ^%ydbAIMOctoCache("customers","last_name","completed?")=1
 ^%ydbAIMOctoCache("customers","last_name","location")="^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(2)"
-^%ydbAIMOctoCache("customers","last_name","xref_pgcatalog_oid")=1108
 # 5. Re-Run SQL query to re-generate xrefs
 id|firstname|lastname
 0|Zero|Cool
@@ -281,14 +271,10 @@ id|firstname|lastname
 ^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(12)="+^customers -command=kill -name=%ydbYC1ZzbpHR6f2IPlJaI1tB70 -xecute=<<"_$C(10)_" ; KILL: turn the KILL into ZKILLs, so that the ZKILL triggers retire the entries of every node that goes"_$C(10)_" ; a node with no children ($ZTDATA under 10) is ZKILLed outright; a subtree is walked depth first by dft"_$C(10)_"  if '($ztdata\10) set var=$reference zkill:$ztdata @var quit"_$C(10)_" do dft($reference) quit"_$C(10)_" ; never reached: keeps the label below inside the trigger code (YDB#799)"_$C(10)_" if ^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7"_$C(10)_"dft(var)"_$C(10)_" ; depth first: recurse into each child that has children, ZKILL each that has none, then ZKILL the node itself"_$C(10)_" new sub,vard,vars,varsd,vsroot"_$C(10)_" set vard=$data(@var)"_$C(10)_" do:vard\10"_$C(10)_" . if $qlength(var) set vsroot=$zextract(var,1,$zlength(var)-1)_"","""_$C(10)_" . else  set vsroot=var_""("""_$C(10)_" . set vars=vsroot_""sub)"""_$C(10)_" . set sub="""" for  do  set sub=$order(@vars) quit:'$zlength(sub)"_$C(10)_" . . set varsd=$data(@vars)"_$C(10)_" . . if varsd\10 do dft(vsroot_$zwrite(sub)_"")"")"_$C(10)_" . . else  zkill:varsd#10 @(vsroot_$zwrite(sub)_"")"")"_$C(10)_" zkill:vard#10 @var"_$C(10)_" quit"_$C(10)
 ^%ydbAIMDxref("^customers","^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7")=""
 ^%ydbAIMDxref("^names","^%ydbAIMDERzGTIrQTVBoOhdanoKcC7")=""
-^%ydbAIMOctoCache("customers","first_name","autoindex_name")="customers_first_name_autoindex"
 ^%ydbAIMOctoCache("customers","first_name","completed?")=1
 ^%ydbAIMOctoCache("customers","first_name","location")="^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(1)"
-^%ydbAIMOctoCache("customers","first_name","xref_pgcatalog_oid")=1107
-^%ydbAIMOctoCache("customers","last_name","autoindex_name")="customers_last_name_autoindex"
 ^%ydbAIMOctoCache("customers","last_name","completed?")=1
 ^%ydbAIMOctoCache("customers","last_name","location")="^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7(2)"
-^%ydbAIMOctoCache("customers","last_name","xref_pgcatalog_oid")=1108
 ^%ydbAIMOctoCache("names","firstname","completed?")=1
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
 ^%ydbAIMOctoCache("names","lastname","completed?")=1

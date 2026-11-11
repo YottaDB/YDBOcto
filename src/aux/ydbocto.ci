@@ -17,3 +17,6 @@ _ydboctoDiscardXREFColumn     :void        discardXREFColumn^%ydboctoDiscard(I:y
 _ydboctoDiscardXREFColumnData :void        discardXREFColumnData^%ydboctoDiscard(I:ydb_string_t*,I:ydb_string_t*)
 _ydboctoDiscardIndexXformPlan :void        discardIndexXformPlan^%ydboctoDiscard(I:ydb_string_t*,I:ydb_string_t*)
 _ydboctoDiscardTablePlans     :void        discardTablePlans^%ydboctoDiscard(I:ydb_string_t*)
+_ydboctoStoreIndex            :void        storeIndex^%ydboctoIndex(I:ydb_string_t*,I:ydb_string_t*,I:ydb_string_t*,I:ydb_string_t*)
+_ydboctoSetIndexColumnText    :void        setColumnText^%ydboctoIndex(I:ydb_string_t*,I:ydb_int_t,I:ydb_string_t*)
+_ydboctoDropIndex             :ydb_int_t*  dropIndex^%ydboctoIndex(I:ydb_string_t*)

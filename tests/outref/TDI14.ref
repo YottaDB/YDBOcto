@@ -1,0 +1,17 @@
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+CREATE INDEX
+# The table has one CREATE INDEX record and one automatic index record
+names_firstname INDEX
+names_lastname_autoindex AUTOINDEX
+DROP TABLE
+# DROP TABLE issues INFO_INDEX_DROPPED_WITH_TABLE for the CREATE INDEX object only
+1
+# No index records, dependencies or pg_catalog rows of either index are left (expect 0 0 0 0 0)
+0 0 0 0 0

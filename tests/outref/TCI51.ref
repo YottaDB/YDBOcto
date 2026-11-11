@@ -1,5 +1,6 @@
 CREATE INDEX
 # Simulate an upgrade that changed the routine, and make its AIM rebuild fail
+[ERROR]: ERR_YOTTADB: ...
 [ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
 count(*)
 6

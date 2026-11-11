@@ -159,7 +159,7 @@ SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
 OCTO
   echo "# AIM cross reference before CREATE INDEX -- auto-created, unowned (unquoted identifiers fold to lowercase)" >> output.txt
   yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","index_count")' >> output.txt || true
+  yottadb -run %XCMD 'write ^%ydboctoschema("names_firstname_autoindex"),!' >> output.txt
   octo -vv <<OCTO > cmd_output.txt 2>&1
 CREATE INDEX names_firstName ON names (firstName);
 OCTO
@@ -169,8 +169,9 @@ OCTO
   sed -n 's/.*\(INFO_REUSE_M_PLAN:.*\)/\1/p' cmd_output.txt | sed 's#\[/[^]]*\]#[PLANFILE]#' >> output.txt
   echo "# AIM cross reference after CREATE INDEX must be byte-identical -- same location, not rebuilt" >> output.txt
   yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt
-  echo "# The pre-existing auto xref is now adopted/owned by the new index" >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","index_count")' >> output.txt
+  echo "# The pre-existing auto xref is now adopted by the new index, whose record replaces the automatic one" >> output.txt
+  yottadb -run %XCMD 'write ^%ydboctoschema("names_firstname")," ",$data(^%ydboctoschema("names_firstname_autoindex")),!' \
+    >> output.txt
   verify_output TCI11 output.txt noinfo nodebug
 }
 
@@ -362,7 +363,7 @@ DISCARD XREFS names_lastname_autoindex;
 \d names_lastname_autoindex;
 OCTO
   echo "# The auto-index must survive all of the above (unquoted identifiers fold to lowercase)" >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","lastname","autoindex_name")' >> output.txt
+  yottadb -run %XCMD 'write ^%ydboctoschema("names_lastname_autoindex"),!' >> output.txt
   verify_output TCI39 output.txt noinfo nodebug
 }
 
@@ -460,7 +461,7 @@ CREATE INDEX idx1 ON names (concat(firstName, '!'));
 DROP INDEX idx1;
 \d names
 OCTO
-  echo "# The AIM cache entry (keyed by the transform routine name) is gone -- release_index() discarded it" >> output.txt
+  echo "# The AIM cache entry (keyed by the transform routine name) is gone -- DROP INDEX discarded it" >> output.txt
   yottadb -run %XCMD 'write $order(^%ydbAIMOctoCache("names",""))_"",!' >> output.txt
   verify_output TCI31 output.txt noinfo nodebug
 }
@@ -530,8 +531,9 @@ OCTO
 SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
 OCTO
   echo "# Before DROP TABLE: the auto-xref's pg_class/pg_index rows exist (unquoted identifiers fold to lowercase)" >> output.txt
-  yottadb -run %XCMD 'set oid=$GET(^%ydbAIMOctoCache("names","lastname","xref_pgcatalog_oid")) zwrite ^%ydboctoocto("tables","pg_catalog","pg_class",oid)' >> output.txt
-  yottadb -run %XCMD 'set oid=$GET(^%ydbAIMOctoCache("names","lastname","xref_pgcatalog_oid")) zwrite ^%ydboctoocto("tables","pg_catalog","pg_index",oid)' >> output.txt
+  oid_of='set oid=$GET(^%ydboctoschema("names_lastname_autoindex","pg_class"))'
+  yottadb -run %XCMD "$oid_of"' zwrite ^%ydboctoocto("tables","pg_catalog","pg_class",oid)' >> output.txt
+  yottadb -run %XCMD "$oid_of"' zwrite ^%ydboctoocto("tables","pg_catalog","pg_index",oid)' >> output.txt
   octo <<OCTO 2>&1 | tee -a output.txt
 DROP TABLE names;
 OCTO
@@ -791,18 +793,19 @@ OCTO
   echo "# Simulate an upgrade that changed the routine, and make its AIM rebuild fail" >> output.txt
   store_stale_body_hash
   yottadb -run %XCMD 'set ^%ydboctoocto("indexxformcheck")=1'
-  count_node='^%ydbAIMOctoCache("names",^%ydboctoschema("idx_upper","cachekeys",1),"index_count")'
-  count=$(yottadb -run %XCMD "write $count_node,!")
-  yottadb -run %XCMD "kill $count_node"
-  octo <<OCTO 2>&1 | tee -a output.txt
+  # A location that is not a global name makes the teardown fail before it calls AIM
+  location_node='^%ydbAIMOctoCache("names",^%ydboctoschema("idx_upper","cachekeys",1),"location")'
+  location=$(yottadb -run %XCMD "write $location_node,!")
+  yottadb -run %XCMD "set $location_node=\"not a global name\""
+  octo <<OCTO 2>&1 | sed 's/^\(\[ERROR\]: ERR_YOTTADB: \).*/\1.../' | tee -a output.txt
 SELECT COUNT(*) FROM names;
 OCTO
+  yottadb -run %XCMD "set $location_node=\"$location\""
   echo "# The body hash stays empty until a rebuild succeeds: $([[ -z $(xform_body_hash) ]] && echo yes || echo no)" >> output.txt
   echo "# The rebuild failed before AIM tore anything down, so the marker remains" >> output.txt
   print_aim_marker >> output.txt
   print_check_pending >> output.txt
   echo "# Let the rebuild succeed at the next start" >> output.txt
-  yottadb -run %XCMD "set $count_node=$count"
   octo <<OCTO 2>&1 | tee -a output.txt
 SELECT COUNT(*) FROM names;
 OCTO
@@ -836,14 +839,9 @@ OCTO
   verify_output TCI61 output.txt noinfo nodebug
 }
 
-# Prints the M name of the node holding the stored pg_get_indexdef() tail of index $1
-defsuffix_node() {
-  echo "^%ydboctoocto(\"tables\",\"pg_catalog\",\"pg_index\",^%ydboctoschema(\"$1\",\"pg_index\"),\"defsuffix\")"
-}
-
-# Prints the stored pg_get_indexdef() tail of index $1
-print_defsuffix() {
-  yottadb -run %XCMD "write \"# $1 defsuffix: \",$(defsuffix_node $1),!"
+# Prints what pg_get_indexdef() returns for index $1
+print_indexdef() {
+  yottadb -run %XCMD "write \"# \",\$\$pgGetIndexDef^%ydboctopgfunctions(^%ydboctoschema(\"$1\",\"pg_class\"),0,0),!"
 }
 
 @test "TCI62 : a plan-format upgrade rewrites stale stored index expression text, without rebuilding the AIM data" {
@@ -856,18 +854,17 @@ OCTO
   echo "# Store an old spelling of the expression text, as an older octo might have printed it" >> output.txt
   yottadb -run %XCMD 'set ^%ydboctoschema("idx_upper","columns",1)="UPPER(firstName)"'
   yottadb -run %XCMD 'set ^%ydboctoschema("idx_both","columns",2)="UPPER(firstName)"'
-  yottadb -run %XCMD "set $(defsuffix_node idx_both)=\" USING btree (lastname, UPPER(firstName))\""
   octo <<OCTO 2>&1 | tee -a output.txt
 \d names
 OCTO
-  print_defsuffix idx_both >> output.txt
+  print_indexdef idx_both >> output.txt
   simulate_plan_format_upgrade
   echo "# After the upgrade, both indexes show the canonical text again" >> output.txt
   octo <<OCTO 2>&1 | tee -a output.txt
 \d names
 OCTO
-  print_defsuffix idx_upper >> output.txt
-  print_defsuffix idx_both >> output.txt
+  print_indexdef idx_upper >> output.txt
+  print_indexdef idx_both >> output.txt
   echo "# The AIM data was not rebuilt, so the marker is still there" >> output.txt
   print_aim_marker >> output.txt
   verify_output TCI62 output.txt noinfo nodebug
@@ -1158,4 +1155,121 @@ OCTO
   echo "# Transform routine registrations (10 means some):" >> output.txt
   yottadb -run %XCMD 'write $data(^%ydboctoocto("indexxformplans")),!' >> output.txt
   verify_output TCI78 output.txt noinfo nodebug
+}
+
+# Prints the name of every index row (relkind "i") in pg_class, in oid order, and the number of pg_index rows
+print_pg_class_index_names() {
+  yottadb -run %XCMD 'set oid="" for  set oid=$order(^%ydboctoocto("tables","pg_catalog","pg_class",oid)) quit:oid=""  '`
+	`'set row=^(oid) write:$piece(row,"|",16)="i" "# pg_class index row: ",$piece(row,"|",1),!'
+  echo "# pg_index rows: $(yottadb -run %XCMD 'zwrite ^%ydboctoocto("tables","pg_catalog","pg_index",*)' \
+    | grep -c '"pg_index",[0-9]*)=')"
+}
+
+@test "TCI79 : an automatic index rebuilt by a cached plan after DISCARD XREFS shows again in \d and pg_catalog" {
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+\d names;
+DISCARD XREFS names;
+\d names;
+OCTO
+  echo "# DISCARD XREFS removed the automatic index record and its pg_class row" >> output.txt
+  yottadb -run %XCMD 'write $data(^%ydboctoschema("names_firstname_autoindex")),!' >> output.txt
+  print_pg_class_index_names >> output.txt
+  echo "# The same query, from its cached plan, rebuilds the cross reference, which records the automatic index again" >> output.txt
+  octo -vv <<OCTO > cmd_output.txt 2>&1
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+OCTO
+  sed -n 's/.*\(INFO_REUSE_M_PLAN:.*\)/\1/p' cmd_output.txt | sed 's#\[/[^]]*\]#[PLANFILE]#' >> output.txt
+  grep -A3 '^id|firstname|lastname' cmd_output.txt >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+\d names
+OCTO
+  echo "# Its pg_class row is back too" >> output.txt
+  print_pg_class_index_names >> output.txt
+  verify_output TCI79 output.txt noinfo nodebug
+}
+
+@test "TCI80 : CREATE INDEX adopting an automatic index leaves one pg_class row, and DROP INDEX discards the cross reference" {
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+CREATE INDEX names_firstName ON names (firstName);
+\d names
+OCTO
+  echo "# Only the record of the new index, and its one pg_class row, remain" >> output.txt
+  print_pg_class_index_names >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX names_firstName;
+OCTO
+  echo "# DROP INDEX discarded the adopted cross reference, and left no record (expect 0 0)" >> output.txt
+  yottadb -run %XCMD 'write $data(^%ydbAIMOctoCache("names","firstname"))," ",$data(^%ydboctoschema("names_firstname")),!' \
+    >> output.txt
+  print_pg_class_index_names >> output.txt
+  echo "# The next qualifying query rebuilds it as an automatic index" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+OCTO
+  print_pg_class_index_names >> output.txt
+  verify_output TCI80 output.txt noinfo nodebug
+}
+
+# Prints every index function dependency node, with each function's hash masked
+print_index_function_dependencies() {
+  yottadb -run %XCMD 'zwrite ^%ydboctoocto("functionindexdependency",*),^%ydboctoocto("indexdependency",*)' \
+    | sed 's/%ydboctoF[A-Za-z0-9]*/%ydboctoF.../'
+}
+
+@test "TCI81 : an index using two functions stores a pair of dependency nodes for each, and DROP INDEX deletes all four" {
+  load_fixture gsimple.sql
+  load_fixture gsimple.zwr
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE FUNCTION ACNPAD2(VARCHAR) RETURNS VARCHAR AS \$\$PAD^acn;
+CREATE INDEX names_two ON names (ACNPAD2(ACNPAD(firstName)));
+OCTO
+  echo "# The index depends on both functions" >> output.txt
+  print_index_function_dependencies >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX names_two;
+OCTO
+  echo "# No index dependency nodes are left (expect 0 0)" >> output.txt
+  yottadb -run %XCMD 'write $data(^%ydboctoocto("functionindexdependency"))," ",$data(^%ydboctoocto("indexdependency")),!' \
+    >> output.txt
+  verify_output TCI81 output.txt noinfo nodebug
+}
+
+@test "TCI82 : a two-column index using one function twice stores one pair of dependency nodes" {
+  load_fixture gsimple.sql
+  load_fixture gsimple.zwr
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_twice ON names (ACNPAD(firstName), ACNPAD(lastName));
+OCTO
+  echo "# One pair of nodes, for the one function" >> output.txt
+  print_index_function_dependencies >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX names_twice;
+OCTO
+  echo "# No index dependency nodes are left (expect 0 0)" >> output.txt
+  yottadb -run %XCMD 'write $data(^%ydboctoocto("functionindexdependency"))," ",$data(^%ydboctoocto("indexdependency")),!' \
+    >> output.txt
+  verify_output TCI82 output.txt noinfo nodebug
+}
+
+@test "TCI83 : an automatic index whose build stopped before its record is recorded by the next query" {
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+OCTO
+  echo "# Simulate a stop after the build but before the record: delete the record and the completed flag" >> output.txt
+  yottadb -run %XCMD 'do deleteIndex^%ydboctoIndex("names_firstname_autoindex")'
+  yottadb -run %XCMD 'kill ^%ydbAIMOctoCache("names","firstname","completed?")'
+  print_pg_class_index_names >> output.txt
+  echo "# The next query reruns the cross reference's plan, which records the automatic index without a DISCARD" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+\d names
+OCTO
+  echo "# The record's type and the completed flag (expect AUTOINDEX 1)" >> output.txt
+  local type=$(yottadb -run %XCMD 'write $get(^%ydboctoschema("names_firstname_autoindex"))')
+  local completed=$(yottadb -run %XCMD 'write $get(^%ydbAIMOctoCache("names","firstname","completed?"))')
+  echo "$type $completed" >> output.txt
+  print_pg_class_index_names >> output.txt
+  verify_output TCI83 output.txt noinfo nodebug
 }

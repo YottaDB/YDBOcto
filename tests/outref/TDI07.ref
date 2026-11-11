@@ -3,7 +3,6 @@ CREATE INDEX
 DROP INDEX
 # names_firstName2's catalog entry and the shared AIM data must both survive (unquoted identifiers fold to lowercase)
 ^%ydboctoschema("names_firstname2")="INDEX"
-^%ydbAIMOctoCache("names","firstname","index_count")=1
 ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7="^names"
 ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(0)="*YottaDB*"
 ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)=1

@@ -1,0 +1,10 @@
+CREATE FUNCTION
+CREATE INDEX
+# The index depends on both functions
+^%ydboctoocto("functionindexdependency","acnpad","%ydboctoF...","names_two")="names"
+^%ydboctoocto("functionindexdependency","acnpad2","%ydboctoF...","names_two")="names"
+^%ydboctoocto("indexdependency","names_two","functions","acnpad","%ydboctoF...")=""
+^%ydboctoocto("indexdependency","names_two","functions","acnpad2","%ydboctoF...")=""
+DROP INDEX
+# No index dependency nodes are left (expect 0 0)
+0 0

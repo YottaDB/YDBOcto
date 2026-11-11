@@ -192,13 +192,6 @@
 #define OCTOLIT_PARAMETERS  "parameters"   /* keep this in sync with PP_PARAMETERS in "template_helpers.h" */
 #define OCTOLIT_ROW_COUNT   "RowCount"	   /* keep this in sync with PP_ROW_COUNT in "template_helpers.h" */
 #define OCTOLIT_XREF_STATUS "xref_status"  /* keep this in sync with PP_XREF_STATUS in "template_helpers.h" */
-#define OCTOLIT_INDEX_COUNT                                                                                       \
-	"index_count" /* ^%ydbAIMOctoCache(table,column,"index_count") = count of CREATE INDEX objects currently  \
-		       * referencing this column's AIM cross reference. Multiple independent indexes on the same  \
-		       * column are allowed (matches PostgreSQL); atomically incremented by CREATE INDEX and      \
-		       * decremented by DROP INDEX (see release_index() in run_query.c).                          \
-		       * The underlying AIM data is only torn down once the count reaches zero. Keep in sync with \
-		       * the same literal string in "src/aux/_ydboctoDiscard.m". */
 #define OCTO_LEFT_JOIN_LIT  "octoLeftJoin" /* keep this in sync with PP_OCTO_LEFT_JOIN in "template_helpers.h" */
 #define OCTO_EXTRACT_LIT    "octoExtract"  /* keep this in sync with PP_OCTO_EXTRACT in "template_helpers.h" */
 #define OCTO_ITERATOR_LIT   "octoIterator" /* keep this in sync with PP_OCTO_ITERATOR in "template_helpers.h" */
@@ -239,8 +232,8 @@
 #define OCTOLIT_FILES			    "files"
 #define OCTOLIT_FROMVIEW		    "fromview"
 #define OCTOLIT_FUNCTIONVIEWDEPENDENCY	    "functionviewdependency"
-#define OCTOLIT_FUNCTIONINDEXDEPENDENCY	    "functionindexdependency" /* See "store_index_function_dependencies()" */
-#define OCTOLIT_INDEXDEPENDENCY		    "indexdependency"	      /* See "store_index_function_dependencies()" */
+#define OCTOLIT_FUNCTIONINDEXDEPENDENCY	    "functionindexdependency" /* See and keep in sync with "_ydboctoIndex.m" */
+#define OCTOLIT_INDEXDEPENDENCY		    "indexdependency"	      /* See and keep in sync with "_ydboctoIndex.m" */
 #define OCTOLIT_AN_INDEX_OBJECT		    "index" /* ERR_DROP_FUNCTION_DEPENDS 2nd parameter; not like OCTOLIT_INDEX */
 #define OCTOLIT_FUNCTIONS		    "functions"
 #define OCTOLIT_FUNCTIONS_MAP		    "functions_map"
@@ -249,7 +242,7 @@
 /* ^%ydboctoocto("indexxformplans",tableName,cachekey)=plan_filename registers an expression index's transform
  * routine (see "generate_index_column_expression_routine()"). The routine belongs to the index, not the plan cache.
  * AIM's trigger on the table calls it on every write, so it lives exactly as long as that trigger.
- * DISCARD ALL keeps it, and only the last DROP INDEX of "cachekey" deletes it (see "discardXREFColumn()").
+ * DISCARD ALL keeps it, and only the last DROP INDEX of "cachekey" deletes it (see "dropIndex^%ydboctoIndex").
  * Its "bodyhash" subnode (OCTOLIT_BODYHASH) lets a plan-format upgrade detect a stale routine cheaply.
  */
 #define OCTOLIT_INDEXXFORMPLANS		    "indexxformplans"
@@ -277,13 +270,7 @@
 #define OCTOLIT_PG_ATTRIBUTE		    "pg_attribute"
 #define OCTOLIT_PG_CATALOG		    "pg_catalog"
 #define OCTOLIT_PG_CLASS		    "pg_class"
-#define OCTOLIT_PG_INDEX		    "pg_index"
 #define OCTOLIT_PG_AM			    "pg_am"
-/* defsuffix: ^%ydboctoocto("tables","pg_catalog","pg_index",oid,"defsuffix") is the
- * precomputed tail "USING btree (col1, col2)" of the output of pg_get_indexdef() for this index.
- * It is stashed at CREATE INDEX time so pgGetIndexDef^%ydboctopgfunctions
- * never has to decode indkey/pg_attribute back into column names. */
-#define OCTOLIT_PG_INDEX_DEFSUFFIX	    "defsuffix"
 #define OCTOLIT_PG_SETTINGS		    "pg_settings"
 #define OCTOLIT_PLANDIRS		    "plandirs"
 #define OCTOLIT_PLANFMT			    "planfmt"
@@ -310,6 +297,7 @@
 #define OCTOLIT_TABLES			    "tables"
 #define OCTOLIT_TABLE			    "TABLE"
 #define OCTOLIT_INDEX			    "INDEX"
+#define OCTOLIT_AUTOINDEX		    "AUTOINDEX" /* keep this in sync with the same literal string in "_ydboctoIndex.m" */
 #define OCTOLIT_INDEX_TABLE_NAME	    "table" /* ^%ydboctoschema(index_name,"table") subscript; not like OCTOLIT_TABLE (varname) */
 #define OCTOLIT_INDEX_CACHEKEYS		    "cachekeys" /* ^%ydboctoschema(index_name,"cachekeys",n); see IndexDefinition.cache_keys */
 #define OCTOLIT_TABLE_ID		    "table_id"
@@ -343,24 +331,11 @@
 #define OCTOLIT_DATE_TIME_TEXT		    "text"
 
 #define OCTOLIT_YDBOCTOVIEWDEPENDENCY "%ydboctoViewDependency"
-#define OCTOLIT_YDBOCTOINDEXDEPENDENCY "%ydboctoIndexDependency"
+#define OCTOLIT_YDBOCTOINDEXDEPENDENCY "%ydboctoIndexDependency" /* keep in sync with storeIndex^%ydboctoIndex */
 #define OCTOLIT_AIM_OCTO_CACHE	      "^%ydbAIMOctoCache"
 #define OCTOLIT_AIM_SUB_COMPLETED     "completed?"
 #define OCTOLIT_AIM_SUB_LOCATION      "location"
 #define OCTOLIT_AIM_SUB_CANCELXREF    "aimXref"
-/* autoindex_name: ^%ydbAIMOctoCache(table,column,"autoindex_name") is Octo's synthesized display name for "\d tablename"
- * for auto-created AIM xrefs on (table,column). It is generated once, the first time such an xref is displayed,
- * by "lp_optimize_where_multi_equals_ands.c". It is independent of OCTOLIT_AIM_SUB_XREF_PGCATALOG_OID below:
- * each synthesized name goes into its own storage, generated at a different point (display time vs. xref-build time).
- */
-#define OCTOLIT_AIM_SUB_AUTOINDEX_NAME "autoindex_name"
-/* xref_pgcatalog_oid: ^%ydbAIMOctoCache(table,column,"xref_pgcatalog_oid") an oid of pg_class/pg_index (same oid for both).
- * The oid is of the catalog row that rocto "\d" needs to show an auto-created AIM xref on (table,column).
- * It is written once, the first time such an xref is built, by "lp_optimize_where_multi_equals_ands.c".
- * Its presence also means "already cataloged" to that same code, since it runs on every qualifying query,
- * not just the first.
- */
-#define OCTOLIT_AIM_SUB_XREF_PGCATALOG_OID "xref_pgcatalog_oid"
 #define OCTOLIT_XC_PATH		      "xc_path"
 
 /* Max length of a ^%ydbAIMOctoCache(table,column,"location") value, e.g. "^%ydbAIMDXTIlxwLhDMDgDyahUM0VL0(2)" or an
@@ -377,8 +352,8 @@
  */
 #define OCTO_MAX_INDEX_COLUMN_TEXT 511
 
-/* A catalog-read description of an index created by CREATE INDEX, as read back by
- * "find_index()" from "^%ydboctoschema(index_name,...)". An index has one or more columns, each with its own
+/* A catalog-read description of an index record, as read back by "find_index()" or "find_index_or_autoindex()"
+ * from "^%ydboctoschema(index_name,...)". An index has one or more columns, each with its own
  * independent AIM cross reference.
  *   "column_names[0..num_columns-1]" holds each list element's DISPLAY text, in the order the element appeared
  *      in the CREATE INDEX column list (catalog subscript "columns",n for n = 1..num_columns): a plain column's
@@ -388,7 +363,7 @@
  *      "column_names[n]" for a plain column, or the generated transform routine's name for an expression element
  *      (see "SqlKey.index_column_expression_routine" in logical_plan.h for why expression elements need a
  *      distinct key). Used wherever code needs to address "^%ydbAIMOctoCache(table_name,KEY,...)" -- i.e.
- *      "release_index()" and the "\d tablename" Global-location lookup in "describe_table_or_view_name.c" --
+ *      the "\d tablename" Global-location lookup in "describe_table_or_view_name.c" --
  *      rather than the (potentially much longer, and not necessarily even a valid M name) display text.
  */
 typedef struct IndexDefinition {
@@ -529,7 +504,9 @@ typedef struct IndexDefinition {
 // Default buffer allocated for $zroutines
 #define ZRO_INIT_ALLOC 512
 
-/* Maximum size of each fragment a table or function binary or text definition is split into in M nodes */
+/* Maximum size of each fragment a table or function binary or text definition is split into in M nodes.
+ * Keep in sync with the same value in storeIndex^%ydboctoIndex ("_ydboctoIndex.m").
+ */
 #define MAX_DEFINITION_FRAGMENT_SIZE 32768
 
 #define YDB_MAX_KEY_SZ 1023 /* 1023 can be replaced by MAX_STR_LEN (from YDB repo) if it is exposed in libyottadb.h */
@@ -1569,6 +1546,7 @@ PSQL_TypeSize get_type_size_from_psql_type(PSQL_TypeOid type);
 SqlStatement *get_deepest_column_alias_stmt(SqlStatement *new_column_alias_stmt, SqlStatement *column_alias_to_cmp_stmt);
 SqlStatement *find_view_or_table(const char *table_name);
 boolean_t     find_index(const char *index_name, IndexDefinition *index_defn_out);
+boolean_t     find_index_or_autoindex(const char *index_name, IndexDefinition *index_defn_out, boolean_t *is_auto);
 int	      build_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine);
 boolean_t     aim_xref_already_built(const char *table_name, const char *column_name);
 SqlFunction  *find_function(const char *function_name, const char *function_hash);
@@ -1661,6 +1639,7 @@ SqlColumnListAlias *get_encapsulated_cla_list(SqlStatement *table_stmt, SqlState
 SqlStatement	   *drill_to_table_alias(SqlStatement *sqlStmt);
 SqlColumn	   *get_column_under_column_list_alias(SqlColumnListAlias *cla);
 int		    get_column_piece_number(SqlColumnAlias *column_alias, SqlTableAlias *table_alias);
+int		    get_pg_attribute_number(SqlTable *table, SqlColumn *column);
 int		    get_column_number_from_column_list_alias(SqlColumnListAlias *input_cla, SqlTableAlias *table_alias);
 SqlColumnListAlias *get_column_list_alias_n_from_table_alias(SqlTableAlias *table_alias, int column_number);
 SqlColumnAlias	   *get_column_alias_for_column_list_alias(SqlColumnListAlias *col_cla, SqlStatement *matching_alias_stmt);
@@ -1682,12 +1661,9 @@ int   store_table_or_view_in_pg_class(SqlStatement *table_or_view_stmt, ydb_buff
 int   store_view_dependencies(char *view_name, ydb_buffer_t *view_name_buffer);
 int   store_table_dependencies(SqlTable *table, char *table_name, ydb_buffer_t *table_name_buffer);
 int   delete_table_or_view_from_pg_class(ydb_buffer_t *table_name_buffer);
-int   store_index_in_pg_catalog(const char *index_name, SqlTable *table, boolean_t is_unique, SqlColumn **columns,
-				char **column_display_text, boolean_t *is_expression, int num_columns, long long *oid_out);
-int   delete_index_from_pg_catalog(const char *index_name);
+int   store_index_in_pg_catalog(const char *index_name, SqlTable *table, SqlColumn **columns, char **column_display_text,
+				char **cache_keys, boolean_t *is_expression, int num_columns, char *text, int text_length);
 int   clear_index_function_dependencies(void);
-int   store_index_function_dependencies(char *index_name, char *table_name);
-int   delete_index_function_dependencies(char *index_name);
 void  cleanup_tables(void);
 int   store_function_in_pg_proc(SqlFunction *function, char *function_hash);
 int   delete_function_from_pg_proc(ydb_buffer_t *function_name_buffer, ydb_buffer_t *function_hash_buffer);

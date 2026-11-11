@@ -85,54 +85,32 @@
 		CLEANUP_QUERY_LOCK_AND_MEMORY_CHUNKS_SKIP_PARAMETER_LVN(QUERY_LOCK, MEMORY_CHUNKS); \
 	}
 
-/* Decrements the CREATE INDEX reference count ("^%ydbAIMOctoCache(table_name,column_name,"index_count")")
- * for the AIM cross reference on (table_name, column_name) and, if that count reaches zero, tears
- * down the cross reference (trigger + AIM backing global + the reference-count node itself) via the
- * "_ydboctoDiscardXREFColumn" M call-in.
+/* Deletes the record of index "index_name", including its pg_class and pg_index rows and the functions it uses.
+ * In the same transaction, tears down each AIM cross reference it named, unless another CREATE INDEX object still names it.
+ * Wraps dropIndex^%ydboctoIndex, which does the work. See M code in "_ydboctoIndex.m".
  *
  * Multiple independent CREATE INDEX objects can reference the same column's single underlying AIM cross
  * reference (matching PostgreSQL, which allows more than one index on the same column); the physical AIM data is
  * shared and only removed once the last such index referencing it is dropped. Used by both DROP INDEX
  * and DROP TABLE's index cascade.
  *
- * On success (YDB_OK), sets "*discarded" to TRUE if the cross reference was actually torn down (last reference
- * gone) or FALSE if another CREATE INDEX object still shares it (nothing physically changed) -- callers use this
+ * On success (YDB_OK), sets "*discarded" to TRUE if any cross reference was actually torn down
+ * or FALSE if other CREATE INDEX objects still share them all -- callers use this
  * to decide whether the table's cached SELECT plans actually need discarding.
  *
- * Returns the YDB status of the underlying ydb_incr_s()/ydb_ci() calls. No error message is issued.
+ * Returns the YDB status of the underlying ydb_ci() call. No error message is issued.
  */
-static int release_index(const char *table_name, const char *column_name, boolean_t *discarded) {
-	ydb_buffer_t aim_cache_global, count_subs[3], minus_one_buff, new_count_buff;
-	char	     new_count_buff_str[INT32_TO_STRING_MAX + 1];
-	long	     new_count;
+static int drop_index_and_xrefs(const char *index_name, boolean_t *discarded) {
+	ydb_string_t ci_index;
+	ydb_int_t    released;
 	int	     status;
 
 	*discarded = FALSE;
-	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
-	YDB_STRING_TO_BUFFER((char *)table_name, &count_subs[0]);
-	YDB_STRING_TO_BUFFER((char *)column_name, &count_subs[1]);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX_COUNT, &count_subs[2]);
-	YDB_LITERAL_TO_BUFFER("-1", &minus_one_buff);
-	OCTO_SET_NULL_TERMINATED_BUFFER(new_count_buff, new_count_buff_str);
-	status = ydb_incr_s(&aim_cache_global, 3, &count_subs[0], &minus_one_buff, &new_count_buff);
-	if (status != YDB_OK)
-		return status;
-	new_count_buff.buf_addr[new_count_buff.len_used] = '\0';
-	new_count = strtol(new_count_buff_str, NULL, 10);
-	if (0 < new_count) {
-		/* At least one CREATE INDEX object still references this xref: keep AIM data */
-		return YDB_OK;
-	}
-	/* Last (or only) reference gone: tear down the cross reference now. */
-	ydb_string_t discard_ci_table, discard_ci_column;
-
-	discard_ci_table.address = (char *)table_name;
-	discard_ci_table.length = strlen(table_name);
-	discard_ci_column.address = (char *)column_name;
-	discard_ci_column.length = strlen(column_name);
-	status = ydb_ci("_ydboctoDiscardXREFColumn", &discard_ci_table, &discard_ci_column);
-	if (YDB_OK == status)
-		*discarded = TRUE;
+	ci_index.address = (char *)index_name;
+	ci_index.length = strlen(index_name);
+	status = ydb_ci("_ydboctoDropIndex", &released, &ci_index);
+	if (status == YDB_OK)
+		*discarded = released != 0;
 	return status;
 }
 
@@ -534,13 +512,15 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				switch (status) {
 				case YDB_OK:
 					// A node of the given name exists in ^%ydboctoschema.
-					// Note whether its stored value marks a table; views and indexes are rejected below.
+					// Note whether its stored value marks a table; views and both kinds of index are rejected
+					// below.
 					assert(node_value.len_alloc > node_value.len_used); /* Ensure space for null terminator */
 					node_value.buf_addr[node_value.len_used] = '\0';    /* Null terminate string */
 					is_table = strcmp(node_value.buf_addr, OCTOLIT_TABLE) == 0;
-					// Any value other than table, view or index means the schema is corrupt.
+					// Any value other than table, view, index or automatic index means the schema is corrupt.
 					assert(is_table || strcmp(node_value.buf_addr, OCTOLIT_VIEW) == 0
-					       || strcmp(node_value.buf_addr, OCTOLIT_INDEX) == 0);
+					       || strcmp(node_value.buf_addr, OCTOLIT_INDEX) == 0
+					       || strcmp(node_value.buf_addr, OCTOLIT_AUTOINDEX) == 0);
 					break;
 				case YDB_ERR_GVUNDEF:
 					// No nodes of the given name exist
@@ -553,13 +533,13 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 					break;
 				}
 				if (!node_found) {
-					/* No type node: either no such name, or an auto-index, which has none */
+					/* No type node, so no such name */
 					issue_unknown_relation_error(tablename, NULL, TRUE);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}
 				if (!is_table) {
-					/* The name is a view or an index instead */
+					/* The name is a view, an index or an automatic index instead */
 					ERROR(ERR_WRONG_TYPE, tablename, OCTOLIT_A_TABLE);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
@@ -811,8 +791,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				 */
 				IndexDefinition *dep_index_defn = octo_cmalloc(memory_chunks, sizeof(IndexDefinition));
 				for (;;) {
-					boolean_t    found;
-					ydb_buffer_t dep_index_name_buff2;
+					boolean_t found, is_auto;
 
 					status = ydb_subscript_next_s(&idx_octo_global, 3, &idx_dep_subs[0], &idx_dep_subs[2]);
 					if (status == YDB_ERR_NODEEND)
@@ -821,38 +800,18 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 									 &cursor_ydb_buff);
 					idx_dep_subs[2].buf_addr[idx_dep_subs[2].len_used] = '\0';
 
-					found = find_index(idx_dep_subs[2].buf_addr, dep_index_defn);
+					found = find_index_or_autoindex(idx_dep_subs[2].buf_addr, dep_index_defn, &is_auto);
 					assert(found);
 					if (!found)
 						continue; /* Should not happen; skip defensively */
-					/* Release each column's ref count and at 0 discard the xref */
-					for (int col = 0; col < dep_index_defn->num_columns; col++) {
-						boolean_t unused_discarded;
-						status = release_index(dep_index_defn->table_name, dep_index_defn->cache_keys[col],
-								       &unused_discarded);
-						CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer,
-										 query_lock, &cursor_ydb_buff);
-					}
-
-					/* Remove this dependent index's pg_catalog rows too.
-					 * Otherwise dropping the table would leak its pg_class/pg_index rows.
-					 * Must run before the "^%ydboctoschema(dep_index_name)" KILL just below.
-					 * That KILL (YDB_DEL_TREE) wipes out the cross references this call needs.
-					 * It needs them to find the oid to clean up.
-					 */
-					status = delete_index_from_pg_catalog(idx_dep_subs[2].buf_addr);
-					if (status)
-						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
-									      &cursor_ydb_buff);
-
-					YDB_STRING_TO_BUFFER(idx_dep_subs[2].buf_addr, &dep_index_name_buff2);
-					status = ydb_delete_s(&schema_global, 1, &dep_index_name_buff2, YDB_DEL_TREE);
+					/* Delete the index's record, and its xrefs unless another index's record names them */
+					boolean_t unused_discarded;
+					status = drop_index_and_xrefs(idx_dep_subs[2].buf_addr, &unused_discarded);
 					CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
 									 &cursor_ydb_buff);
-					status = delete_index_function_dependencies(idx_dep_subs[2].buf_addr);
-					CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
-									 &cursor_ydb_buff);
-					INFO(INFO_INDEX_DROPPED_WITH_TABLE, idx_dep_subs[2].buf_addr, tablename);
+					/* An autoindex isn't user-created, so needs no msg that it was dropped. */
+					if (!is_auto)
+						INFO(INFO_INDEX_DROPPED_WITH_TABLE, idx_dep_subs[2].buf_addr, tablename);
 				}
 				/* Now that all dependent indexes are gone, remove the (now-empty) dependency subtree itself. */
 				status = ydb_delete_s(&idx_octo_global, 2, &idx_dep_subs[0], YDB_DEL_TREE);
@@ -1299,7 +1258,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		if (drop_index_STATEMENT == result_type) {
 			SqlDropIndexStatement *drop_index;
 			char		      *indexname;
-			ydb_buffer_t	       idx_name_buff, idx_table_buff;
+			ydb_buffer_t	       idx_table_buff;
 
 			/* "IndexDefinition" is large (its "column_names"/"cache_keys" arrays are sized for the worst
 			 * case of MAX_KEY_COUNT columns each up to OCTO_MAX_INDEX_COLUMN_TEXT bytes long); allocate it
@@ -1328,45 +1287,12 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 									&cursor_ydb_buff);
 				}
 			}
-			/* Release each column's ref count and at 0 discard the xref */
-			YDB_STRING_TO_BUFFER(index_defn->table_name, &idx_table_buff);
-			boolean_t any_column_actually_discarded = FALSE;
-			for (int col = 0; col < index_defn->num_columns; col++) {
-				boolean_t column_discarded;
-				status = release_index(index_defn->table_name, index_defn->cache_keys[col], &column_discarded);
-				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
-								 &cursor_ydb_buff);
-				if (column_discarded)
-					any_column_actually_discarded = TRUE;
-			}
-
-			/* Remove this index's pg_catalog (pg_class/pg_index) rows, if any.
-			 * See "delete_index_from_pg_catalog.c".
-			 * Must run before the "^%ydboctoschema(index_name)" KILL just below.
-			 * That KILL (YDB_DEL_TREE) wipes out the cross references this call needs.
-			 * It needs them to find the oid to clean up.
-			 * After that KILL, the pg_class/pg_index rows would be unreachable and leak forever.
+			/* Delete the index's record, and discard each column's xref unless another index's record names it.
+			 * Forgetting the functions it uses lets DROP FUNCTION succeed again.
 			 */
-			status = delete_index_from_pg_catalog(indexname);
-			if (status)
-				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-
-			/* KILL ^%ydboctoschema(index_name) */
-			YDB_STRING_TO_BUFFER(indexname, &idx_name_buff);
-			status = ydb_delete_s(&schema_global, 1, &idx_name_buff, YDB_DEL_TREE);
-			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-
-			/* KILL ^%ydboctoocto("tableindexdependency",table_name,index_name) */
-			ydb_buffer_t tid_subs[3];
-			YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-			YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &tid_subs[0]);
-			tid_subs[1] = idx_table_buff;
-			tid_subs[2] = idx_name_buff;
-			status = ydb_delete_s(&octo_global, 3, &tid_subs[0], YDB_DEL_TREE);
-			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-
-			/* Forget the functions this index used, so DROP FUNCTION can succeed again */
-			status = delete_index_function_dependencies(indexname);
+			YDB_STRING_TO_BUFFER(index_defn->table_name, &idx_table_buff);
+			boolean_t any_column_actually_discarded;
+			status = drop_index_and_xrefs(indexname, &any_column_actually_discarded);
 			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 
 			/* Discard the table's cached M plans if any column's AIM xref was removed.
@@ -1403,7 +1329,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			/* The transform routine of an expression element, generated in memory while validating */
 			char			*routine_texts[MAX_KEY_COUNT] = {NULL}, *body_hashes[MAX_KEY_COUNT] = {NULL};
 			int			 num_columns, col_i;
-			ydb_buffer_t		 idx_name_buff, idx_tablename_buff, val_buff;
+			ydb_buffer_t		 idx_tablename_buff;
 
 			UNPACK_SQL_STATEMENT(create_index, result, create_index);
 			UNPACK_SQL_STATEMENT(value, create_index->indexName, value);
@@ -1583,119 +1509,17 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				}
 			}
 
-			/* Write the catalog entries: a numbered "columns" array holding each column's name in order.
-			 * There is no combined AIM location stored here for a multi-column index -- each column's own
-			 * independent AIM location already lives in ^%ydbAIMOctoCache(table,column,"location"), so the
-			 * catalog only needs to record which columns belong to this index.
+			/* Store the index's record, including its pg_class and pg_index rows, the functions it uses and the
+			 * text of this CREATE INDEX statement. Recording the functions makes DROP FUNCTION fail while the index
+			 * exists. The text is stored rather than a compressed statement, since text survives binary-format
+			 * changes. It adopts any automatic index on these cross references. There is no combined AIM location
+			 * for a multi-column index: each column's own independent AIM location already lives in
+			 * ^%ydbAIMOctoCache(table,key,"location").
 			 */
-			YDB_STRING_TO_BUFFER(indexname, &idx_name_buff);
 			YDB_STRING_TO_BUFFER(idx_tablename, &idx_tablename_buff);
-
-			ydb_buffer_t schema_subs[3];
-			schema_subs[0] = idx_name_buff;
-
-			/* ^%ydboctoschema(index_name) = "INDEX" */
-			YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX, &val_buff);
-			status = ydb_set_s(&schema_global, 1, &schema_subs[0], &val_buff);
-			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-
-			/* Store the text of the CREATE INDEX statement: ^%ydboctoschema(index_name,OCTOLIT_TEXT,n).
-			 * A plan-format upgrade re-parses it to regenerate expression transform routines (see
-			 * "regenerate_index_expression_routines()"). Text survives binary-format changes, unlike a
-			 * compressed statement. Store it for plain-column indexes too: it is small, and one rule is simpler.
-			 * Store it only after the bare "INDEX" value above. A text node without that value looks like an old
-			 * table to "auto_upgrade_binary_table_definition()", whose upgrade of it would then fail every start.
-			 */
-			status = store_table_definition(&idx_name_buff, input_buffer_combined + old_input_index,
-							cur_input_index - old_input_index, TRUE);
-			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-
-			/* ^%ydboctoschema(index_name,"table") = table_name */
-			YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX_TABLE_NAME, &schema_subs[1]);
-			status = ydb_set_s(&schema_global, 2, &schema_subs[0], &idx_tablename_buff);
-			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-
-			/* ^%ydboctoschema(index_name,"columns",n) = column display text, for n = 1..num_columns */
-			YDB_LITERAL_TO_BUFFER(OCTOLIT_COLUMNS, &schema_subs[1]);
-			for (col_i = 0; col_i < num_columns; col_i++) {
-				ydb_buffer_t col_num_buff, col_name_buff;
-				char	     col_num_buff_str[INT32_TO_STRING_MAX + 1];
-
-				col_num_buff.buf_addr = col_num_buff_str;
-				col_num_buff.len_alloc = sizeof(col_num_buff_str);
-				col_num_buff.len_used = snprintf(col_num_buff_str, sizeof(col_num_buff_str), "%d", col_i + 1);
-				schema_subs[2] = col_num_buff;
-				YDB_STRING_TO_BUFFER(display_texts[col_i], &col_name_buff);
-				status = ydb_set_s(&schema_global, 3, &schema_subs[0], &col_name_buff);
-				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
-								 &cursor_ydb_buff);
-			}
-
-			/* ^%ydboctoschema(index_name,"cachekeys",n) = AIM bookkeeping key, for n = 1..num_columns -- see
-			 * comments on "IndexDefinition.cache_keys" (octo.h).
-			 */
-			YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX_CACHEKEYS, &schema_subs[1]);
-			for (col_i = 0; col_i < num_columns; col_i++) {
-				ydb_buffer_t col_num_buff, col_name_buff;
-				char	     col_num_buff_str[INT32_TO_STRING_MAX + 1];
-
-				col_num_buff.buf_addr = col_num_buff_str;
-				col_num_buff.len_alloc = sizeof(col_num_buff_str);
-				col_num_buff.len_used = snprintf(col_num_buff_str, sizeof(col_num_buff_str), "%d", col_i + 1);
-				schema_subs[2] = col_num_buff;
-				YDB_STRING_TO_BUFFER(cache_keys[col_i], &col_name_buff);
-				status = ydb_set_s(&schema_global, 3, &schema_subs[0], &col_name_buff);
-				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
-								 &cursor_ydb_buff);
-			}
-
-			/* ^%ydboctoschema(index_name,"columns") = num_columns (count) */
-			YDB_LITERAL_TO_BUFFER(OCTOLIT_COLUMNS, &schema_subs[1]);
-			char count_buff_str[INT32_TO_STRING_MAX + 1];
-			val_buff.buf_addr = count_buff_str;
-			val_buff.len_alloc = sizeof(count_buff_str);
-			val_buff.len_used = snprintf(count_buff_str, sizeof(count_buff_str), "%d", num_columns);
-			status = ydb_set_s(&schema_global, 2, &schema_subs[0], &val_buff);
-			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-
-			/* ^%ydboctoocto("tableindexdependency",table_name,index_name) = "" */
-			ydb_buffer_t tid_subs[3], empty_buff;
-			YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-			YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &tid_subs[0]);
-			tid_subs[1] = idx_tablename_buff;
-			tid_subs[2] = idx_name_buff;
-			YDB_LITERAL_TO_BUFFER("", &empty_buff);
-			status = ydb_set_s(&octo_global, 3, &tid_subs[0], &empty_buff);
-			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-
-			/* Record the functions this index uses, so DROP FUNCTION fails while the index exists */
-			status = store_index_function_dependencies(indexname, idx_tablename);
-			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-
-			/* ^%ydbAIMOctoCache(table_name,column_name,"index_count") += 1 (once per column) -- tracks how many
-			 * CREATE INDEX objects currently reference each column's AIM cross reference (multiple independent
-			 * indexes on the same column are allowed, matching PostgreSQL). A nonzero count also causes DISCARD
-			 * XREFS to skip that column, and DROP INDEX only tears down the underlying AIM data once the count
-			 * is decremented back to zero (see release_index()).
-			 */
-			for (col_i = 0; col_i < num_columns; col_i++) {
-				ydb_buffer_t owned_subs[3], aim_cache_global, new_count_buff, col_name_buff;
-				char	     new_count_buff_str[INT32_TO_STRING_MAX + 1];
-
-				YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
-				YDB_STRING_TO_BUFFER(cache_keys[col_i], &col_name_buff);
-				owned_subs[0] = idx_tablename_buff;
-				owned_subs[1] = col_name_buff;
-				YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX_COUNT, &owned_subs[2]);
-				OCTO_SET_NULL_TERMINATED_BUFFER(new_count_buff, new_count_buff_str);
-				status = ydb_incr_s(&aim_cache_global, 3, &owned_subs[0], NULL, &new_count_buff);
-				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
-								 &cursor_ydb_buff);
-			}
-
-			/* Populate ROcto's pg_catalog (pg_class/pg_index) so psql's "\d tablename" can show this index */
-			status = store_index_in_pg_catalog(indexname, idx_table, FALSE /* is_unique: no CREATE UNIQUE INDEX yet */,
-							   columns, display_texts, is_expression, num_columns, NULL);
+			status = store_index_in_pg_catalog(indexname, idx_table, columns, display_texts, cache_keys, is_expression,
+							   num_columns, input_buffer_combined + old_input_index,
+							   cur_input_index - old_input_index);
 			if (status)
 				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 
@@ -1963,7 +1787,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				}
 				/* Check if an index relies on this function. If so, disallow the DROP FUNCTION.
 				 * Its routine calls the function, so AIM's trigger would fail on every write to the table.
-				 * See "store_index_function_dependencies()" for the gvn node layout:
+				 * See "_ydboctoIndex.m" for the gvn node layout:
 				 *	^%ydboctoocto("functionindexdependency","ACNPAD","%ydboctoFNxK2...","gsimple_pad")="gsimple"
 				 */
 				YDB_LITERAL_TO_BUFFER(OCTOLIT_FUNCTIONINDEXDEPENDENCY, &gvn_subs[1]);

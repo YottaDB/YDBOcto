@@ -79,12 +79,11 @@ int auto_upgrade_binary_table_definition(void) {
 			 */
 			assert(node_value.len_alloc > node_value.len_used); /* Ensure space for null terminator */
 			node_value.buf_addr[node_value.len_used] = '\0';    /* Null terminate string */
-			/* A CREATE INDEX object also gets a bare "^%ydboctoschema(index_name)=OCTOLIT_INDEX" value
-			 * (run_query.c). Like the reverse-lookup case below, it has no DDL text of its own to
-			 * upgrade -- skip it instead of mistaking it for a table (YDBOcto#1141 covered only the
-			 * no-bare-value case; this is the same gap for an index that does have one).
+			/* An index record has a bare "^%ydboctoschema(index_name)=OCTOLIT_INDEX" or OCTOLIT_AUTOINDEX value
+			 * (storeRecord^%ydboctoIndex). It has no binary table definition to upgrade -- skip it
+			 * instead of mistaking it for a table.
 			 */
-			if (0 == strcmp(node_value.buf_addr, OCTOLIT_INDEX))
+			if (0 == strcmp(node_value.buf_addr, OCTOLIT_INDEX) || 0 == strcmp(node_value.buf_addr, OCTOLIT_AUTOINDEX))
 				continue;
 			is_view = (0 == strcmp(node_value.buf_addr, OCTOLIT_VIEW)) ? TRUE : FALSE;
 			break;
@@ -92,14 +91,6 @@ int auto_upgrade_binary_table_definition(void) {
 			/* No bare value here. This can mean an old, pre-fragmentation table: a
 			 * ^%ydboctoschema(name,OCTOLIT_TEXT) or, older still, ^%ydboctoschema(name,OCTOLIT_T)
 			 * node exists instead. Invoking the helper with `table_name` handles that upgrade.
-			 *
-			 * Or it can be an index's reverse-lookup entry:
-			 * ^%ydboctoschema(index_name,OCTOLIT_PG_CLASS/OCTOLIT_PG_INDEX). That's written by
-			 * "store_index_in_pg_catalog.c". An index has no DDL text of its own to upgrade. Skip
-			 * it instead of mistaking it for a legacy table (YDBOcto#1141).
-			 *
-			 * A real table also gets an unrelated OCTOLIT_PG_CLASS subnode of its own (OID bookkeeping),
-			 * so presence of that subnode alone can't distinguish the two cases.
 			 */
 			ydb_buffer_t text_subs[2];
 			unsigned int text_data_ret;

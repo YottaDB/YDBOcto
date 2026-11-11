@@ -2,6 +2,6 @@ CREATE INDEX
 DROP INDEX
 # Catalog entry must be fully gone (unquoted identifiers fold to lowercase)
 Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydboctoschema("names_firstname")
-# index_count reference count (and the rest of the AIM cache node) must be cleared
+# The AIM cache node must be cleared
 Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache
 # AIM global must be gone

@@ -16,6 +16,10 @@ Indexes:
     "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
 # The plan walks the cross reference instead of sorting
 [no sort] : SELECT * FROM names ORDER BY firstName, id
-# The auto-index name, and the pg_class row that ROcto's pg_catalog shows for it
-^%ydbAIMOctoCache("names","firstname","autoindex_name")="names_firstname_autoindex"
+# The auto-index record, and the name in the pg_class row that ROcto's pg_catalog shows for it
+^%ydboctoschema("names_firstname_autoindex")="AUTOINDEX"
+^%ydboctoschema("names_firstname_autoindex","cachekeys",1)="firstname"
+^%ydboctoschema("names_firstname_autoindex","columns")=1
+^%ydboctoschema("names_firstname_autoindex","columns",1)="firstname"
+^%ydboctoschema("names_firstname_autoindex","table")="names"
 names_firstname_autoindex

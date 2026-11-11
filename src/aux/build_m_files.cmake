@@ -25,6 +25,7 @@ set(aux_files
   aux/_ydboctofLOCALTIME.m
   aux/_ydboctofLPAD.m
   aux/_ydboctofTRUNCATE.m
+  aux/_ydboctoIndex.m
   aux/_ydboctoInit.m
   aux/_ydboctoUtils.m
   aux/_ydboctopgfunctions.m

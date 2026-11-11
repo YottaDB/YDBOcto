@@ -1,0 +1,199 @@
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;								;
+; Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	;
+; All rights reserved.						;
+;								;
+;	This source code contains the intellectual property	;
+;	of its copyright holder(s), and is made available	;
+;	under a license.  If you do not know the terms of	;
+;	the license, please stop and do not read further.	;
+;								;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+; -------------------------------------------------------------
+; The one writer and the one deleter of index records.
+;
+; Every index has one record, whether CREATE INDEX made it or a query's automatic cross reference did:
+;   ^%ydboctoschema(name)="INDEX" or "AUTOINDEX"
+;   ^%ydboctoschema(name,"table")=table name
+;   ^%ydboctoschema(name,"columns")=column count
+;   ^%ydboctoschema(name,"columns",n)=display text of column n
+;   ^%ydboctoschema(name,"cachekeys",n)=key of column n's cross reference in ^%ydbAIMOctoCache(table,key)
+;   ^%ydboctoschema(name,"pg_class")=oid of its pg_class and pg_index rows
+; Native \d reads the record. The derived entries below let ROcto's \d read the same data, and they let a table find
+; its indexes. They are written and deleted only here, in one transaction with the record, so they cannot disagree:
+;   ^%ydboctoocto("tables","pg_catalog","pg_class",oid) and ^%ydboctoocto("tables","pg_catalog","pg_index",oid)
+;   ^%ydboctoocto("tableindexdependency",table,name)
+; These are stored, as SQL reads the pg_catalog rows directly, and a table's indexes must be found without a scan.
+; pg_get_indexdef()'s "USING btree (...)" text is not stored. defSuffix() builds it from the record on each call.
+; Each function an expression index uses also gets two entries, written and deleted in that same transaction.
+; Example, where "ACNPAD" is the function name, "%ydboctoFN..." its hash, and "gsimple_pad" an index on table "gsimple":
+;   ^%ydboctoocto("functionindexdependency","ACNPAD","%ydboctoFNxK2...","gsimple_pad")="gsimple"
+;   ^%ydboctoocto("indexdependency","gsimple_pad","functions","ACNPAD","%ydboctoFNxK2...")=""
+; The first makes DROP FUNCTION fail while the index exists, and names the table in its error.
+; The second lets deleteIndex() find the first without walking every function.
+; ^%ydbAIMOctoCache(table,key) holds only the state of the built cross reference.
+; A cross reference stays while the record of a CREATE INDEX object names it.
+; -------------------------------------------------------------
+
+%ydboctoIndex	;
+	QUIT
+
+storeIndex(indexName,tableName,indkey,text)	;
+	; Called by CREATE INDEX (store_index_in_pg_catalog() C function), which sets %ydboctoIndexDef first.
+	; Before that, qualify_create_index_expression() C function sets %ydboctoIndexDependency(fn,hash) for each function used.
+	; Adopting a column's automatic cross reference replaces its record, so \d and pg_catalog show one index.
+	; "text" is the CREATE INDEX statement. A plan-format upgrade re-parses it to regenerate expression transform routines
+	; (see regenerate_index_expression_routines() C function). Plain-column indexes store it too: it is small.
+	; Storing it in this transaction means a crash cannot leave an index without its text.
+	; Its layout matches store_table_definition() C function: fragments of MAX_DEFINITION_FRAGMENT_SIZE (32768) bytes.
+	NEW num,fn,hash,len,i
+	TSTART ()
+	SET num="" FOR  SET num=$ORDER(%ydboctoIndexDef("cachekeys",num))  QUIT:""=num  DO
+	. DO deleteAutoIndex(tableName,%ydboctoIndexDef("cachekeys",num))
+	DO storeRecord(indexName,tableName,"INDEX",indkey)
+	; Store the CREATE INDEX text
+	SET len=$ZLENGTH(text)
+	FOR i=0:1 QUIT:i*32768'<len  SET ^%ydboctoschema(indexName,"text",i)=$ZEXTRACT(text,i*32768+1,i+1*32768)
+	SET ^%ydboctoschema(indexName,"text_length")=len
+	; Store the entries for the functions the index uses (see the top of this file)
+	SET fn="" FOR  SET fn=$ORDER(%ydboctoIndexDependency(fn))  QUIT:""=fn  DO
+	. SET hash="" FOR  SET hash=$ORDER(%ydboctoIndexDependency(fn,hash))  QUIT:""=hash  DO
+	. . SET ^%ydboctoocto("functionindexdependency",fn,hash,indexName)=tableName
+	. . SET ^%ydboctoocto("indexdependency",indexName,"functions",fn,hash)=""
+	TCOMMIT
+	KILL %ydboctoIndexDef,%ydboctoIndexDependency
+	QUIT
+
+storeAutoIndex(tableName,column,indexName,attnum)	;
+	; Called by a generated xrefPlan after it builds a cross reference, including a rebuild from a cached plan.
+	; It runs before xrefPlan marks the cross reference complete, so an interrupted xrefPlan reruns and records it.
+	; So the record exists exactly when the cross reference does, whichever query path built it.
+	; When CREATE INDEX initiates this build, it later adopts the index by replacing this record with its own.
+	; So if a later column of that CREATE INDEX fails, the columns built so far are still listed.
+	; If the name is taken, the cross reference still works, but \d and pg_catalog do not list it.
+	NEW %ydboctoIndexDef
+	SET %ydboctoIndexDef("columns",1)=column,%ydboctoIndexDef("cachekeys",1)=column
+	; Several SELECTs can build at once, as they hold only the shared DDL lock. The transaction makes the checks atomic.
+	TSTART ()
+	; Store only if index not already recorded && name not already taken
+	DO:'$$indexOnXref(tableName,column,0)&'$DATA(^%ydboctoschema(indexName)) storeRecord(indexName,tableName,"AUTOINDEX",attnum)
+	TCOMMIT
+	QUIT
+
+storeRecord(indexName,tableName,type,indkey)	;
+	; Writes a new index record and its derived entries from %ydboctoIndexDef. See "octo-seed.sql" for the pg_class and
+	; pg_index column order. Most fields are placeholders that make the rows look as a psql client expects.
+	; 403 is the btree access method oid. See the "pg_am" seed row in "tests/fixtures/octo-seed.zwr".
+	NEW oid,numColumns,num,rowStart
+	SET oid=$INCREMENT(^%ydboctoocto("oid"))
+	SET numColumns=$ORDER(%ydboctoIndexDef("columns",""),-1)
+	SET rowStart=indexName_"|2200|16388|0|16385|403|16386|0|0|0|0|16389|1|0|p|i|"_numColumns
+	SET ^%ydboctoocto("tables","pg_catalog","pg_class",oid)=rowStart_"|0|0|1|0|0|0|0|0|1|d|0|571|1||||"_oid
+	SET rowStart=oid_"|"_$GET(^%ydboctoschema(tableName,"pg_class"))_"|"_numColumns_"|"_numColumns
+	SET ^%ydboctoocto("tables","pg_catalog","pg_index",oid)=rowStart_"|0|0|0|1|0|1|0|1|1|0|"_indkey_"||||||"_oid
+	SET ^%ydboctoschema(indexName)=type
+	SET ^%ydboctoschema(indexName,"table")=tableName
+	SET ^%ydboctoschema(indexName,"columns")=numColumns
+	FOR num=1:1:numColumns  DO
+	. SET ^%ydboctoschema(indexName,"columns",num)=%ydboctoIndexDef("columns",num)
+	. SET ^%ydboctoschema(indexName,"cachekeys",num)=%ydboctoIndexDef("cachekeys",num)
+	SET ^%ydboctoschema(indexName,"pg_class")=oid
+	SET ^%ydboctoocto("tableindexdependency",tableName,indexName)=""
+	QUIT
+
+defSuffix(indexName)	;
+	; Returns the "USING btree (...)" tail that pg_get_indexdef() shows, built from the display text in the index record.
+	; Building it on each call means it cannot disagree with the record, which native \d reads.
+	NEW suffix,num
+	SET suffix=" USING btree ("
+	FOR num=1:1:^%ydboctoschema(indexName,"columns")  DO
+	. SET suffix=suffix_$SELECT(num=1:"",1:", ")_^%ydboctoschema(indexName,"columns",num)
+	QUIT suffix_")"
+
+setColumnText(indexName,num,text)	;
+	; Called by a plan-format upgrade (refresh_index_display_text() C function), when Octo prints an expression differently.
+	; Sets the display text of column "num" of an index record. Native \d and pg_get_indexdef() both read it from there.
+	; A one-line function may seem unnecessary but having it here keeps _ydboctoIndex.m as the sole writer of index records.
+	SET ^%ydboctoschema(indexName,"columns",num)=text
+	QUIT
+
+deleteIndex(indexName)	;
+	; Deletes an index record and all its derived entries, but not its cross references (see dropIndex() for those).
+	; Also deletes the entries for the functions the index uses (see the top of this file).
+	; So a crash cannot leave them behind, blocking DROP FUNCTION for an index that no longer exists.
+	NEW oid,tableName,fn,hash
+	TSTART ()
+	SET oid=$GET(^%ydboctoschema(indexName,"pg_class")),tableName=$GET(^%ydboctoschema(indexName,"table"))
+	IF ""'=oid  DO
+	. KILL ^%ydboctoocto("tables","pg_catalog","pg_class",oid)
+	. KILL ^%ydboctoocto("tables","pg_catalog","pg_index",oid)
+	KILL:""'=tableName ^%ydboctoocto("tableindexdependency",tableName,indexName)
+	; Delete the entries for the functions the index uses
+	SET fn="" FOR  SET fn=$ORDER(^%ydboctoocto("indexdependency",indexName,"functions",fn))  QUIT:""=fn  DO
+	. SET hash="" FOR  SET hash=$ORDER(^%ydboctoocto("indexdependency",indexName,"functions",fn,hash))  QUIT:""=hash  DO
+	. . KILL ^%ydboctoocto("functionindexdependency",fn,hash,indexName)
+	KILL ^%ydboctoocto("indexdependency",indexName)
+	KILL ^%ydboctoschema(indexName)
+	TCOMMIT
+	QUIT
+
+deleteAutoIndex(tableName,cacheKey)	;
+	; Deletes the automatic index record of cross reference (tableName,cacheKey), if it has one.
+	NEW name
+	SET name=$$autoIndexOnXref(tableName,cacheKey)
+	DO:""'=name deleteIndex(name)
+	QUIT
+
+dropIndex(indexName)	;
+	; Called by DROP INDEX and the DROP TABLE cascade (drop_index_and_xrefs() C function).
+	; Deletes an index record, and tears down each cross reference it named, unless another CREATE INDEX record names it.
+	; Both happen in one transaction, so a crash cannot leave a built cross reference that no record names.
+	; Transform routine files are deleted after the commit, since a rollback cannot restore a deleted file.
+	; If Octo stops before then, the routine is an orphan that nothing calls, and DISCARD ALL deletes it.
+	; Returns 1 if it tore down any cross reference, and 0 otherwise.
+	NEW tableName,num,keys,torn,key
+	TSTART ()
+	KILL keys,torn
+	SET tableName=$GET(^%ydboctoschema(indexName,"table"))
+	FOR num=1:1:$GET(^%ydboctoschema(indexName,"columns"))  SET keys(num)=^%ydboctoschema(indexName,"cachekeys",num)
+	DO deleteIndex(indexName)
+	SET num="" FOR  SET num=$ORDER(keys(num))  QUIT:""=num  DO
+	. QUIT:$$indexOnXref(tableName,keys(num),1)
+	. DO discardXREFColumnData^%ydboctoDiscard(tableName,keys(num))
+	. SET torn(keys(num))=""
+	TCOMMIT
+	SET key="" FOR  SET key=$ORDER(torn(key))  QUIT:""=key  DO discardIndexXformPlan^%ydboctoDiscard(tableName,key)
+	QUIT ''$DATA(torn)
+
+indexOnXref(tableName,cacheKey,userOnly)	;
+	; Returns 1 if the record of an index on "tableName" names cross reference "cacheKey", and 0 otherwise.
+	; If "userOnly" is 1, it considers only CREATE INDEX objects, and ignores automatic index records.
+	NEW name,num,found
+	SET found=0,name=""
+	FOR  SET name=$ORDER(^%ydboctoocto("tableindexdependency",tableName,name))  QUIT:(""=name)!found  DO
+	. QUIT:userOnly&("INDEX"'=$GET(^%ydboctoschema(name)))
+	. SET num="" FOR  SET num=$ORDER(^%ydboctoschema(name,"cachekeys",num))  QUIT:(""=num)!found  DO
+	. . SET:cacheKey=^%ydboctoschema(name,"cachekeys",num) found=1
+	QUIT found
+
+autoIndexOnXref(tableName,cacheKey)	;
+	; Returns the name of the automatic index record of cross reference (tableName,cacheKey), or "" if it has none.
+	NEW name,result
+	SET result="",name=""
+	FOR  SET name=$ORDER(^%ydboctoocto("tableindexdependency",tableName,name))  QUIT:(""=name)!(""'=result)  DO
+	. QUIT:"AUTOINDEX"'=$GET(^%ydboctoschema(name))
+	. SET:cacheKey=$GET(^%ydboctoschema(name,"cachekeys",1)) result=name
+	QUIT result
+
+deleteStaleAutoIndexes(tableName)	;
+	; Deletes the automatic index records of "tableName" whose cross reference no longer exists.
+	; A cross reference can vanish without its record, e.g. if the AIM region is wiped or recreated.
+	; ^%ydbAIMOctoCache lives in that region, but index records live in Octo's regions, so they stay behind.
+	NEW name,key
+	SET name=""
+	FOR  SET name=$ORDER(^%ydboctoocto("tableindexdependency",tableName,name))  QUIT:""=name  DO
+	. QUIT:"AUTOINDEX"'=$GET(^%ydboctoschema(name))
+	. SET key=$GET(^%ydboctoschema(name,"cachekeys",1))
+	. DO:(""=key)!'$DATA(^%ydbAIMOctoCache(tableName,key)) deleteIndex(name)
+	QUIT

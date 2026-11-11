@@ -47,7 +47,7 @@ discardALL	;
 	NEW srcPlan,keepPlan,tableName,cacheKey
 	SET tableName="" FOR  SET tableName=$ORDER(^%ydboctoocto("indexxformplans",tableName))  QUIT:""=tableName  DO
 	. SET cacheKey="" FOR  SET cacheKey=$ORDER(^%ydboctoocto("indexxformplans",tableName,cacheKey))  QUIT:""=cacheKey  DO
-	. . IF '$DATA(^%ydbAIMOctoCache(tableName,cacheKey,"index_count")) DO discardIndexXformPlan(tableName,cacheKey) QUIT
+	. . IF '$$indexOnXref^%ydboctoIndex(tableName,cacheKey,1) DO discardIndexXformPlan(tableName,cacheKey) QUIT
 	. . SET keepPlan(^%ydboctoocto("indexxformplans",tableName,cacheKey))=""
 	SET srcPlan="" FOR  SET srcPlan=$ORDER(^%ydboctoocto("plandirs",srcPlan))  QUIT:""=srcPlan  DO
 	. DO:'$DATA(keepPlan(srcPlan)) discardPlan(srcPlan)
@@ -66,25 +66,24 @@ discardXREFS	;
 discardXREFTable(tableName)
 	; Delete all generated cross references, and the triggers that maintain them, associated with columns in "tableName",
 	; except for columns whose AIM entry is still referenced by at least one CREATE INDEX object
-	; (^%ydbAIMOctoCache(tableName,column,"index_count") is set, i.e. its count is nonzero) -- those require an explicit
-	; DROP INDEX/TABLE to remove.
+	; -- those require an explicit DROP INDEX/TABLE to remove.
 	; The cross references of a table stored in a global variable are AIM cross references. A table stored in a local
 	; variable (e.g. pg_settings) keeps its cross references in the local variable %ydboctoxref, which lives and dies
 	; with the process, so there is nothing to discard for it here.
 	NEW column
 	; Remove AIM data (xref and triggers) stored in the AIM global
 	SET column="" FOR  SET column=$ORDER(^%ydbAIMOctoCache(tableName,column))  QUIT:""=column  DO
-	.  QUIT:$DATA(^%ydbAIMOctoCache(tableName,column,"index_count"))
+	.  QUIT:$$indexOnXref^%ydboctoIndex(tableName,column,1)
 	.  DO discardXREFAIMData(tableName,column)
+	DO deleteStaleAutoIndexes^%ydboctoIndex(tableName)
 	QUIT
 
 discardXREFColumn(tableName,column)	;
 	; Unconditionally discard the AIM cross reference (trigger + AIM backing global + bookkeeping) for a
-	; single (tableName,column). Called from the C side (run_query.c's release_index())
-	; only once the "index_count" reference count described above has reached zero, i.e. once the last CREATE
-	; INDEX object referencing this column's cross reference has been dropped (or, for a DROP TABLE cascade,
-	; once each of a column's possibly-multiple indexes has been accounted for). Unlike discardXREFTable()'s
-	; loop above, this never skips an entry -- by the time it is called, nothing legitimately owns it any more.
+	; single (tableName,column), once no CREATE INDEX record names it. dropIndex^%ydboctoIndex does the same two
+	; steps itself, but deletes the transform routine only after its transaction commits.
+	; Unlike discardXREFTable()'s loop above, this never skips an entry -- by the time it is called,
+	; nothing legitimately owns it any more.
 	DO discardXREFColumnData(tableName,column)
 	; An expression index's transform routine lives exactly as long as the trigger that calls it
 	DO discardIndexXformPlan(tableName,column)
@@ -166,21 +165,8 @@ discardXREFAIMData(tableName,column)	;
 	.  .  .  IF $EXTRACT($QSUBSCRIPT(aimgbl,0),1,9)="^%ydbAIMS" DO UNXREFSUB^%YDBAIM(aimgbl) IF 1
 	.  .  .  ELSE  DO UNXREFDATA^%YDBAIM(aimgbl)
 	.  .  ELSE  KILL @aimgbl
-	; Clean up this xref's ROcto pg_catalog entry, if it has one.
-	; Otherwise the pg_class/pg_index rows leak -- same as a real DROP INDEX without delete_index_from_pg_catalog().
-	; "xref_pgcatalog_oid" is written by lp_synthesize_autoindex_catalog_entry() C function.
-	NEW pgCatalogOid
-	SET pgCatalogOid=$GET(^%ydbAIMOctoCache(tableName,column,"xref_pgcatalog_oid"))
-	IF pgCatalogOid'="" DO
-	.  NEW indexName
-	.  SET indexName=$PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_class",pgCatalogOid)),"|",1)
-	.  KILL ^%ydboctoocto("tables","pg_catalog","pg_class",pgCatalogOid)
-	.  KILL ^%ydboctoocto("tables","pg_catalog","pg_index",pgCatalogOid)
-	.  IF indexName'="" DO
-	.  .  KILL ^%ydboctoschema(indexName,"pg_class")
-	.  .  KILL ^%ydboctoschema(indexName,"pg_index")
-	; This also clears any "index_count" reference count CREATE INDEX may have set beneath this node.
-	; It also clears the "autoindex_name"/"xref_pgcatalog_oid" nodes above.
+	; An automatic cross reference's index record goes with it. A CREATE INDEX object's record stays until DROP INDEX.
+	DO deleteAutoIndex^%ydboctoIndex(tableName,column)
 	KILL ^%ydbAIMOctoCache(tableName,column)
 	QUIT
 

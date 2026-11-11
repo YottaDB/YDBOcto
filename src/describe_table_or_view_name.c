@@ -279,8 +279,8 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 		cur_column = cur_column->next;
 	} while (cur_column != start_column);
 
-	/* Next output UNIQUE constraints (if any), CREATE INDEX-created indexes, and auto-created (unowned) AIM cross
-	 * references. All three sections share one "Indexes:\n" header.
+	/* Next output UNIQUE constraints (if any), then the table's index records, of both kinds.
+	 * Both sections share one "Indexes:\n" header.
 	 * It prints exactly once, by whichever section has an entry first.
 	 */
 	boolean_t first_unique_constraint;
@@ -370,7 +370,7 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 		buffer_orig = NULL;
 	}
 
-	/* Next output CREATE INDEX-created indexes (if any) */
+	/* Next output the table's index records (if any). ROcto's pg_catalog rows are written from the same records. */
 	ydb_buffer_t octo_global, idx_dep_subs[3];
 	char	     dep_index_name_buff[OCTO_MAX_IDENT + 1];
 
@@ -384,7 +384,7 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 	 */
 	IndexDefinition *index_defn = octo_cmalloc(memory_chunks, sizeof(IndexDefinition));
 	for (;;) {
-		boolean_t found;
+		boolean_t found, is_auto;
 
 		status = ydb_subscript_next_s(&octo_global, 3, &idx_dep_subs[0], &idx_dep_subs[2]);
 		if (status == YDB_ERR_NODEEND)
@@ -394,54 +394,12 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 			break;
 		dep_index_name_buff[idx_dep_subs[2].len_used] = '\0';
 
-		found = find_index(dep_index_name_buff, index_defn);
+		found = find_index_or_autoindex(dep_index_name_buff, index_defn, &is_auto);
 		assert(found);
 		if (!found)
 			continue; /* Should not happen; skip defensively */
 		print_index_entry(memstream, index_defn->table_name, dep_index_name_buff, index_defn->column_names,
 				  index_defn->cache_keys, index_defn->num_columns);
-	}
-
-	/* Next output auto-created indexes (unowned AIM cross references), if any. */
-	ydb_buffer_t aim_cache_global, subs[3];
-	char	     column_buff[OCTO_MAX_IDENT + 1];
-
-	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
-	YDB_STRING_TO_BUFFER(tablename, &subs[0]);
-	OCTO_SET_NULL_TERMINATED_BUFFER(subs[1], column_buff);
-	for (;;) {
-		unsigned int data_ret;
-		ydb_buffer_t name_buff;
-		char	     name_buff_str[OCTO_MAX_IDENT + 1];
-		char	     col_name_buff[OCTO_MAX_INDEX_COLUMN_TEXT + 1];
-		char	     cache_key_buff[OCTO_MAX_IDENT + 1];
-
-		status = ydb_subscript_next_s(&aim_cache_global, 2, &subs[0], &subs[1]);
-		if (status == YDB_ERR_NODEEND)
-			break;
-		YDB_ERROR_CHECK(status);
-		if (status != YDB_OK)
-			break;
-		column_buff[subs[1].len_used] = '\0';
-
-		/* Skip a column already listed above (owned by at least one CREATE INDEX object) */
-		YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX_COUNT, &subs[2]);
-		status = ydb_data_s(&aim_cache_global, 3, &subs[0], &data_ret);
-		YDB_ERROR_CHECK(status);
-		if ((status == YDB_OK) && (data_ret != 0))
-			continue;
-
-		/* Read the synthesized display name. If absent, it hasn't finished building so skip */
-		YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_AUTOINDEX_NAME, &subs[2]);
-		OCTO_SET_NULL_TERMINATED_BUFFER(name_buff, name_buff_str);
-		status = ydb_get_s(&aim_cache_global, 3, &subs[0], &name_buff);
-		if (status != YDB_OK)
-			continue;
-		name_buff_str[name_buff.len_used] = '\0';
-
-		memcpy(col_name_buff, column_buff, sizeof(column_buff));
-		memcpy(cache_key_buff, column_buff, sizeof(column_buff));
-		print_index_entry(memstream, tablename, name_buff_str, &col_name_buff, &cache_key_buff, 1);
 	}
 
 	/* Next output CHECK constraints (if any) */

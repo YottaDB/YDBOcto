@@ -228,6 +228,7 @@ xrefPlan(cursorId)
     NEW aimglobal SET aimglobal=$$XREFSUB^%YDBAIM(base,.subs,snum,0,1,0,0,1,comment)
     ; Now that xref building is complete, cleanup saved cancel related state information
     KILL %ydboctoCancel("test","fname","aimXref")
+    DO storeAutoIndex^%ydboctoIndex("test","fname","test_fname_autoindex",2)
     ; And mark that we are done with building xref so we won't try to build again
     SET ^%ydbAIMOctoCache("test","fname","completed?")=1
     ; This is redundant, but is here just in case the ^%ydbAIMOctoCache global is deleted.
@@ -235,7 +236,6 @@ xrefPlan(cursorId)
     SET ^%ydbAIMOctoCache("test","fname","location")=$name(@aimglobal@(snum))
     QUIT
     ;
-
 ;; This is a generated file; do not modify.
 ;; ---------------------------------------------------------
 ;; Generated M code maintains cross reference for dobf column in dater table
@@ -253,6 +253,7 @@ xrefPlan(cursorId)
     NEW aimglobal SET aimglobal=$$XREFSUB^%YDBAIM(base,.subs,snum,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,17,36,""%Y-%m-%d"")",comment)
     ; Now that xref building is complete, cleanup saved cancel related state information
     KILL %ydboctoCancel("dater","dobf","aimXref")
+    DO storeAutoIndex^%ydboctoIndex("dater","dobf","dater_dobf_autoindex",2)
     ; And mark that we are done with building xref so we won't try to build again
     SET ^%ydbAIMOctoCache("dater","dobf","completed?")=1
     ; This is redundant, but is here just in case the ^%ydbAIMOctoCache global is deleted.
@@ -260,4 +261,3 @@ xrefPlan(cursorId)
     SET ^%ydbAIMOctoCache("dater","dobf","location")=$name(@aimglobal@(snum))
     QUIT
     ;
-

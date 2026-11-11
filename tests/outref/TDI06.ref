@@ -3,8 +3,7 @@ CREATE INDEX
 DROP INDEX
 # names_firstName2's own catalog entry must be untouched
 ^%ydboctoschema("names_firstname2")="INDEX"
-# The shared AIM cache entry must still exist -- one reference (names_firstName2) remains (unquoted identifiers fold to lowercase)
-^%ydbAIMOctoCache("names","firstname","index_count")=1
+# The shared AIM cache entry must still exist, as the record of names_firstName2 still names it
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
 # names_firstName's own catalog entry must be gone, but the query it indexed still works via names_firstName2
 id|firstname|lastname

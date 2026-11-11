@@ -210,6 +210,7 @@ add_library(libocto OBJECT
   check_column_lists_for_type_match.c
   check_relation_name_in_use.c
   cleanup_tables.c
+  clear_index_function_dependencies.c
   compare_column_count_and_column_type_of_tables.c
   compress_statement.c
   constraint_name_auto_generate.c
@@ -217,7 +218,6 @@ add_library(libocto OBJECT
   copy_sql_statement.c
   create_cursor.c
   decompress_statement.c
-  delete_index_from_pg_catalog.c
   delete_table_or_view_from_pg_class.c
   delete_function_from_pg_proc.c
   describe_table_or_view_name.c
@@ -249,6 +249,7 @@ add_library(libocto OBJECT
   get_column_list_alias_n_from_table_alias.c
   get_column_number_from_column_list_alias.c
   get_column_piece_number.c
+  get_pg_attribute_number.c
   get_deepest_column_alias_stmt.c
   get_full_path_of_generated_m_file.c
   get_full_path_of_generated_o_file.c
@@ -422,7 +423,6 @@ add_library(libocto OBJECT
   store_function_definition.c
   store_function_dependencies.c
   store_function_in_pg_proc.c
-  store_index_function_dependencies.c
   store_index_in_pg_catalog.c
   store_plandirs_gvn.c
   store_table_definition.c

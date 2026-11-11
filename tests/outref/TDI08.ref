@@ -8,6 +8,11 @@ id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
-# The new AIM cache entry has a location (auto-built) but no index_count -- unowned, since no CREATE INDEX built it (unquoted identifiers fold to lowercase)
+# The new AIM cache entry has a location (auto-built), and its record is an automatic index
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
-Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache("names","firstname","index_count")
+^%ydboctoschema("names_firstname_autoindex")="AUTOINDEX"
+^%ydboctoschema("names_firstname_autoindex","cachekeys",1)="firstname"
+^%ydboctoschema("names_firstname_autoindex","columns")=1
+^%ydboctoschema("names_firstname_autoindex","columns",1)="firstname"
+^%ydboctoschema("names_firstname_autoindex","pg_class")=OID
+^%ydboctoschema("names_firstname_autoindex","table")="names"

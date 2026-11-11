@@ -20,21 +20,25 @@
 
 /* Looks up "index_name" in the catalog `^%ydboctoschema(index_name)` using a series of plain "ydb_get_s()" calls.
  *
- * If "index_defn_out" is NULL, only checks existence (used by the duplicate-name check in CREATE INDEX).
+ * If "index_defn_out" is NULL, only checks existence.
  * Otherwise also fills it in with the index's table and (one or more) columns: catalog subscript
  * "columns" holds the column count, and "columns",n (for n = 1..num_columns) holds the nth column's
  * name, in CREATE INDEX's original order.
  *
- * Returns TRUE if "index_name" was created by CREATE INDEX, FALSE otherwise (including if it does not exist
- * at all, or if it exists but is a table/view instead).
+ * Returns TRUE if "index_name" is an index record, FALSE otherwise (including if it does not exist
+ * at all, or if it exists but is a table/view instead). Sets "*is_auto" to TRUE if it is an automatic index,
+ * which a query made for a cross reference, and FALSE otherwise.
+ * If "autoindex_ok" is FALSE, returns FALSE for an automatic index, without reading its definition.
  */
-boolean_t find_index(const char *index_name, IndexDefinition *index_defn_out) {
+static boolean_t find_index_record(const char *index_name, IndexDefinition *index_defn_out, boolean_t *is_auto,
+				   boolean_t autoindex_ok) {
 	ydb_buffer_t schema_global, subs[3];
 	ydb_buffer_t type_buff;
 	char	     type_buff_str[OCTO_MAX_IDENT + 1];
 	ydb_buffer_t detail_buff;
 	int	     status;
 
+	*is_auto = FALSE;
 	YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
 	YDB_STRING_TO_BUFFER((char *)index_name, &subs[0]);
 	OCTO_SET_NULL_TERMINATED_BUFFER(type_buff, type_buff_str);
@@ -49,12 +53,16 @@ boolean_t find_index(const char *index_name, IndexDefinition *index_defn_out) {
 		YDB_ERROR_CHECK(status);
 		return FALSE;
 	}
-	/* Check whether type_buff == "INDEX" */
+	/* Check whether type_buff is "INDEX" or "AUTOINDEX" */
 	type_buff.buf_addr[type_buff.len_used] = '\0';
-	if (0 != strcmp(type_buff.buf_addr, OCTOLIT_INDEX)) {
+	*is_auto = strcmp(type_buff.buf_addr, OCTOLIT_AUTOINDEX) == 0;
+	if (*is_auto) {
+		/* Queries comparing an expression walk every index of a table, so skip reading an automatic one */
+		if (!autoindex_ok)
+			return FALSE;
+	} else if (strcmp(type_buff.buf_addr, OCTOLIT_INDEX) != 0)
 		/* "index_name" is a table or view, not an index */
 		return FALSE;
-	}
 	if (index_defn_out == NULL)
 		return TRUE;
 
@@ -118,4 +126,18 @@ boolean_t find_index(const char *index_name, IndexDefinition *index_defn_out) {
 		index_defn_out->cache_keys[col][detail_buff.len_used] = '\0';
 	}
 	return TRUE;
+}
+
+/* Returns TRUE if "index_name" is an index record, of either kind. See "find_index_record()" for the parameters. */
+boolean_t find_index_or_autoindex(const char *index_name, IndexDefinition *index_defn_out, boolean_t *is_auto) {
+	return find_index_record(index_name, index_defn_out, is_auto, TRUE);
+}
+
+/* Returns TRUE if "index_name" was created by CREATE INDEX, FALSE otherwise (including if it does not exist at all, or
+ * if it is an automatic index or a table/view instead). See "find_index_record()" for "index_defn_out".
+ */
+boolean_t find_index(const char *index_name, IndexDefinition *index_defn_out) {
+	boolean_t is_auto;
+
+	return find_index_record(index_name, index_defn_out, &is_auto, FALSE);
 }

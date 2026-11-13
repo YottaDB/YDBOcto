@@ -1,0 +1,29 @@
+# Two automatic cross references: DISCARD XREFS removes both, and then the AIM global
+id
+0
+5
+(2 rows)
+id
+0
+5
+(2 rows)
+0
+# An index on firstName and an automatic cross reference on lastName
+CREATE INDEX
+id
+0
+5
+(2 rows)
+^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
+^%ydbAIMOctoCache("names","lastname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)"
+# DISCARD XREFS removes only the cache entry of lastName, and keeps the AIM global for the index
+10
+0
+id
+0
+5
+(2 rows)
+AIM:  SELECT id FROM names WHERE firstName = 'Zero';
+# DROP INDEX removes the last cache entry, and with it the AIM global
+DROP INDEX
+0

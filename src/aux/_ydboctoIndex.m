@@ -152,9 +152,12 @@ dropIndex(indexName)	;
 	; Transform routine files are deleted after the commit, since a rollback cannot restore a deleted file.
 	; If Octo stops before then, the routine is an orphan that nothing calls, and DISCARD ALL deletes it.
 	; Returns 1 if it tore down any cross reference, and 0 otherwise.
-	NEW tableName,num,keys,torn,key
+	NEW tableName,num,keys,torn,key,aimGblRefs
 	TSTART ()
-	KILL keys,torn
+	KILL keys,torn,aimGblRefs
+	; Count the users of each AIM global once for all of this index's columns, not once per column.
+	; Build it inside the transaction, so a restart recounts from the restarted state.
+	DO buildAimGblRefs^%ydboctoDiscard
 	SET tableName=$GET(^%ydboctoschema(indexName,"table"))
 	FOR num=1:1:$GET(^%ydboctoschema(indexName,"columns"))  SET keys(num)=^%ydboctoschema(indexName,"cachekeys",num)
 	DO deleteIndex(indexName)

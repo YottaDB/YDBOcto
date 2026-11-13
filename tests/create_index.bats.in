@@ -1407,3 +1407,71 @@ OCTO
   sed -i 's/%ydboctoP[A-Za-z0-9]*/%ydboctoP.../' output.txt
   verify_output TCI88 output.txt noinfo nodebug
 }
+
+@test "TCI89 : DISCARD XREFS on one of two tables that map one global keeps the cross reference they share" {
+  # The fixture's names and namesWithAges both map firstName to piece 1 of ^names(id).
+  # So AIM gives their two cache entries one AIM global.
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT id FROM names WHERE firstName = 'Zero';
+SELECT id FROM namesWithAges WHERE firstName = 'Zero';
+OCTO
+  echo "# Both cache entries name the same AIM global" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("nameswithages","firstname","location")' >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DISCARD XREFS names;
+OCTO
+  echo "# Only the cache entry of names is gone: names, then namesWithAges" >> output.txt
+  yottadb -run %XCMD 'write $data(^%ydbAIMOctoCache("names")),!,$data(^%ydbAIMOctoCache("nameswithages")),!' >> output.txt
+  echo "# The AIM global keeps its index entries" >> output.txt
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  echo "# Its trigger still keeps it current, and namesWithAges still reads it" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+INSERT INTO names VALUES (6, 'Zero', 'New');
+SELECT id FROM namesWithAges WHERE firstName = 'Zero';
+OCTO
+  print_plan_aim_use >> output.txt
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  echo "# DISCARD XREFS on namesWithAges removes the last cache entry, and with it the AIM global" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DISCARD XREFS namesWithAges;
+OCTO
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  verify_output TCI89 output.txt noinfo nodebug
+}
+
+@test "TCI90 : columns whose cross references share an AIM global keep it until the last of them goes" {
+  # firstName and lastName are pieces 1 and 2 of ^names(id). So AIM puts both cross references in one AIM global.
+  echo "# Two automatic cross references: DISCARD XREFS removes both, and then the AIM global" > output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT id FROM names WHERE firstName = 'Zero';
+SELECT id FROM names WHERE lastName = 'Cool';
+DISCARD XREFS names;
+OCTO
+  yottadb -run %XCMD 'write $data(^%ydbAIMOctoCache("names")),!' >> output.txt
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  echo "# An index on firstName and an automatic cross reference on lastName" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX names_first ON names (firstName);
+SELECT id FROM names WHERE lastName = 'Cool';
+OCTO
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","lastname","location")' >> output.txt
+  echo "# DISCARD XREFS removes only the cache entry of lastName, and keeps the AIM global for the index" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DISCARD XREFS names;
+OCTO
+  yottadb -run %XCMD 'write $data(^%ydbAIMOctoCache("names","firstname")),!,$data(^%ydbAIMOctoCache("names","lastname")),!' \
+    >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT id FROM names WHERE firstName = 'Zero';
+OCTO
+  print_plan_aim_use >> output.txt
+  echo "# DROP INDEX removes the last cache entry, and with it the AIM global" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX names_first;
+OCTO
+  yottadb -run %XCMD 'write $data(^%ydbAIMOctoCache("names")),!' >> output.txt
+  yottadb -run zwriteAIMData^aimutils >> output.txt
+  verify_output TCI90 output.txt noinfo nodebug
+}

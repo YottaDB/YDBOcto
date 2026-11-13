@@ -32,7 +32,8 @@ killGvnTree(gvnlist)	;
 discardALL	;
 	; Discard plans, xrefs and triggers for ALL tables
 	; Discard plans for ALL views
-	NEW tableOrViewName
+	NEW tableOrViewName,aimGblRefs
+	DO buildAimGblRefs
 	; Go through list of all tables and views
 	SET tableOrViewName="" FOR  SET tableOrViewName=$ORDER(^%ydboctoschema(tableOrViewName))  QUIT:""=tableOrViewName  DO
 	. if ("view"=$GET(^%ydboctoschema(tableOrViewName))) DO discardView(tableOrViewName) IF 1
@@ -59,6 +60,8 @@ discardALL	;
 
 discardXREFS	;
 	; Remove AIM data (xref and triggers) stored in the AIM global
+	NEW aimGblRefs
+	DO buildAimGblRefs
 	SET tableOrViewName="" FOR  SET tableOrViewName=$ORDER(^%ydboctoschema(tableOrViewName))  QUIT:""=tableOrViewName  DO
 	. DO discardXREFTable(tableOrViewName) ;  For each table/view discard xref & triggers
 	QUIT
@@ -72,6 +75,9 @@ discardXREFTable(tableName)
 	; with the process, so there is nothing to discard for it here.
 	NEW column,discarded
 	SET discarded=0
+	; Callers that discard many tables build this once. Otherwise, build it here for this one table.
+	NEW:'$DATA(aimGblRefs) aimGblRefs
+	DO:'$DATA(aimGblRefs) buildAimGblRefs
 	; Remove AIM data (xref and triggers) stored in the AIM global
 	SET column="" FOR  SET column=$ORDER(^%ydbAIMOctoCache(tableName,column))  QUIT:""=column  DO
 	.  QUIT:$$indexOnXref^%ydboctoIndex(tableName,column,1)
@@ -135,9 +141,24 @@ aimGblFromLocation(location)	;
 	IF gbleref'="" SET gbl="^|"""_gbleref_"""|"_$ZPIECE(gbl,"^",2)
 	QUIT gbl
 
+buildAimGblRefs	;
+	; Sets aimGblRefs(aimgbl), a variable the caller NEWed, to the number of cache entries that point at each AIM global.
+	; discardXREFAIMData() decrements these counts. So discarding many columns reads the whole cache only once.
+	; The root node marks the map as built, even if the cache is empty.
+	NEW table,column
+	SET aimGblRefs=1
+	SET table="" FOR  SET table=$ORDER(^%ydbAIMOctoCache(table)) QUIT:""=table  DO
+	.  SET column="" FOR  SET column=$ORDER(^%ydbAIMOctoCache(table,column)) QUIT:""=column  DO
+	.  .  QUIT:'($DATA(^%ydbAIMOctoCache(table,column,"location"))#10)
+	.  .  IF $INCREMENT(aimGblRefs($$aimGblFromLocation(^%ydbAIMOctoCache(table,column,"location"))))
+	QUIT
+
 discardXREFAIMData(tableName,column)	;
 	; Remove AIM data (xref and triggers) stored in the AIM global for (tableName,column).
 	NEW aimgbl
+	; Callers that discard many columns build this once. Otherwise, build it here for this one column.
+	NEW:'$DATA(aimGblRefs) aimGblRefs
+	DO:'$DATA(aimGblRefs) buildAimGblRefs
 	; A missing "location" node means there is no AIM cross reference left to identify or tear down here --
 	; e.g. bookkeeping left behind by an earlier interrupted CREATE INDEX. Skip straight to this column's own
 	; catalog cleanup below instead of erroring on the undefined read.
@@ -152,19 +173,14 @@ discardXREFAIMData(tableName,column)	;
 	.  ; their trailing piece-number subscript (e.g. "...(1)" vs "...(2)"), not in the underlying global
 	.  ; itself. UNXREFDATA^%YDBAIM has no notion of removing just one piece's data -- it always deletes
 	.  ; the ENTIRE destination global (confirmed by reading its "unxref" internal tag: "KILL @xrefgbl").
-	.  ; So before tearing down "aimgbl" for "column", check whether any OTHER (table,column) entry in the
-	.  ; AIM cache still points at this same physical global; if so, only remove this column's own
-	.  ; bookkeeping below and leave the shared physical data (and its trigger) alone for the other
-	.  ; column(s) still using it -- it is reclaimed once the last column sharing it is itself discarded.
-	.  NEW otherTable,otherColumn,stillShared
-	.  SET stillShared=0
-	.  SET otherTable="" FOR  SET otherTable=$ORDER(^%ydbAIMOctoCache(otherTable)) QUIT:(otherTable="")!stillShared  DO
-	.  .  SET otherColumn=""
-	.  .  FOR  SET otherColumn=$ORDER(^%ydbAIMOctoCache(otherTable,otherColumn)) QUIT:(otherColumn="")!stillShared  DO
-	.  .  .  QUIT:(otherTable=tableName)&(otherColumn=column)
-	.  .  .  QUIT:'$DATA(^%ydbAIMOctoCache(otherTable,otherColumn,"location"))#10
-	.  .  .  SET:aimgbl=$$aimGblFromLocation(^%ydbAIMOctoCache(otherTable,otherColumn,"location")) stillShared=1
-	.  IF 'stillShared DO
+	.  ; So "aimGblRefs" counts the remaining (table,column) entries in the AIM cache that point at "aimgbl".
+	.  ; If any remain after this column's, only remove this column's own bookkeeping below. Leave the shared
+	.  ; physical data (and its trigger) alone for the other column(s) still using it -- it is reclaimed once the
+	.  ; last column sharing it is itself discarded.
+	.  ; The other entry can belong to another table, if two tables map the same source global.
+	.  ; So "aimGblRefs" counts the entries of every table, not just of "tableName".
+	.  SET aimGblRefs(aimgbl)=$GET(aimGblRefs(aimgbl))-1
+	.  IF aimGblRefs(aimgbl)'>0 DO
 	.  .  ; The AIM global is built in two steps. At plan generation time (emit_physical_plan.c),
 	.  .  ; "xrefMetadata" only reserves the AIM global NAME (it calls XREFDATA^%YDBAIM with nmonly=1, so AIM
 	.  .  ; itself creates nothing) and records ^%ydbAIMOctoCache(tableName,column,"completed?")=0 along with
@@ -176,8 +192,8 @@ discardXREFAIMData(tableName,column)	;
 	.  .  ; GVUNDEF error. No cross reference, trigger or ^%ydbAIMDxref entry exists to be removed in that
 	.  .  ; case, so KILL the leftover nodes directly instead of asking AIM to undo work it never did.
 	.  .  ; A primary key column's cross reference is a subscript cross reference, ^%ydbAIMS* (YDBOcto#660), which
-	.  .  ; UNXREFSUB^%YDBAIM removes. All key columns of a table share one when their type agrees. The "stillShared"
-	.  .  ; check above then keeps it until the last of those columns is discarded.
+	.  .  ; UNXREFSUB^%YDBAIM removes. All key columns of a table share one when their type agrees. The "aimGblRefs"
+	.  .  ; count above then keeps it until the last of those columns is discarded.
 	.  .  IF $DATA(@aimgbl)#10  DO
 	.  .  .  IF $EXTRACT($QSUBSCRIPT(aimgbl,0),1,9)="^%ydbAIMS" DO UNXREFSUB^%YDBAIM(aimgbl) IF 1
 	.  .  .  ELSE  DO UNXREFDATA^%YDBAIM(aimgbl)

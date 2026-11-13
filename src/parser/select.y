@@ -356,12 +356,20 @@ table_reference
 	$sql_identifier_minus_a_few->v.value->type = COLUMN_REFERENCE;
 	INVOKE_TABLE_REFERENCE($$, $sql_identifier_minus_a_few, $correlation_specification, plan_id);
     }
-  | qualified_cast_type_prefix UNNEST LEFT_PAREN value_expression RIGHT_PAREN correlation_specification {
-	/* Octo does not implement real SQL array types, so it cannot evaluate a genuine "unnest(array)" table
-	 * function. See "unnest_table_reference()" for why folding this to a fixed, single-NULL-row result is
-	 * safe for every known caller (psql "\d tablename" query). "$value_expression" (the array being
-	 * "unnested") is deliberately unused -- there is no real array to iterate over.
+  | column_name PERIOD UNNEST LEFT_PAREN value_expression RIGHT_PAREN correlation_specification {
+	/* Octo has no array types, so it cannot implement the "unnest(array)" table function.
+	 * Its only accepted use is psql's "\d tablename" query, "pg_catalog.unnest(stxkeys) s(attnum)".
+	 * That reads the always-empty "pg_catalog.pg_statistic_ext", so it never evaluates this against a real row.
+	 * So the argument must be a column named "stxkeys", and is otherwise unused. See "unnest_table_reference()".
+	 * Any other argument would get a wrong answer, so issue an error instead.
+	 * The schema prefix is required, as psql always sends it. Without one, "unnest" is an ordinary table name.
 	 */
+	INVOKE_VALIDATE_TYPE_SCHEMA($column_name);
+	if (!is_column_named($value_expression, "stxkeys")) {
+		ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "pg_catalog.unnest() of anything other than psql's \"stxkeys\"");
+		yyerror(&yyloc, NULL, NULL, NULL, NULL, NULL);
+		YYERROR; /* Unlike YYABORT, this skips the rest of the statement, so it is not parsed as a new one */
+	}
 	INVOKE_UNNEST_TABLE_REFERENCE($$, $correlation_specification, plan_id);
     }
   ;

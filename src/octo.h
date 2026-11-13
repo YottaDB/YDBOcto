@@ -1719,6 +1719,7 @@ SqlStatement *table_expression(SqlStatement *from, SqlStatement *where, SqlState
 SqlStatement *table_reference(SqlStatement *column_name, SqlStatement *correlation_specification, int *plan_id,
 			      boolean_t only_table_possible);
 SqlStatement *unnest_table_reference(SqlStatement *correlation_specification, int *plan_id);
+boolean_t     is_column_named(SqlStatement *stmt, const char *name);
 SqlStatement *function_definition(SqlStatement *identifier, SqlStatement *function_parameter_type_list, SqlStatement *data_type,
 				  SqlStatement *m_function, boolean_t if_not_exists_specified);
 SqlStatement *drop_function(SqlStatement *identifier, SqlStatement *function_parameter_type_list, boolean_t if_exists_specified);

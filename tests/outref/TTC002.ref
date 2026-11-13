@@ -69,11 +69,11 @@ OCTO> select 954::pg_catalog
 regtype
 unknown
 (1 row)
-[ERROR]: ERR_TYPE_SCHEMA_UNKNOWN: Unknown schema "badschema" in type cast; only "pg_catalog" is accepted
+[ERROR]: ERR_TYPE_SCHEMA_UNKNOWN: Unknown schema "badschema"; only "pg_catalog" is accepted
 LINE 18:1: select 1::badschema.integer;
                      ^^^^^^^^^^
 OCTO> select 1::badschema.integer;
-[ERROR]: ERR_TYPE_SCHEMA_UNKNOWN: Unknown schema "public" in type cast; only "pg_catalog" is accepted
+[ERROR]: ERR_TYPE_SCHEMA_UNKNOWN: Unknown schema "public"; only "pg_catalog" is accepted
 LINE 19:1: select 1::public.integer;
                      ^^^^^^^
 OCTO> select 1::public.integer;

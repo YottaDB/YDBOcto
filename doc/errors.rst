@@ -1744,9 +1744,9 @@ ERR_TYPE_NOT_COMPATIBLE
 ERR_TYPE_SCHEMA_UNKNOWN
 +++++++++++++++++++++++++
 
-  Text: Unknown schema "xxx" in type cast; only "pg_catalog" is accepted
+  Text: Unknown schema "xxx"; only "pg_catalog" is accepted
 
-  Description/Action: This error is generated when the schema-qualified :code:`::schema_name.typename` CAST syntax names a schema other than :code:`pg_catalog` (implemented only for psql \d query support). This catalog is where PostgreSQL keeps its built-in pseudo-types such as :code:`regclass`/:code:`regproc`/:code:`regtype`. Octo has no type catalog, so it cannot resolve a type in any other schema. Remove the schema name, or replace it with :code:`pg_catalog`. PSQL Error Code: 42601
+  Description/Action: This error is generated when the schema-qualified :code:`::schema_name.typename` CAST syntax, or a :code:`schema_name.unnest(...)` table reference, names a schema other than :code:`pg_catalog` (implemented only for psql \d query support). This catalog is where PostgreSQL keeps its built-in pseudo-types such as :code:`regclass`/:code:`regproc`/:code:`regtype`. Octo has no type catalog, so it cannot resolve a type in any other schema. Remove the schema name, or replace it with :code:`pg_catalog`. PSQL Error Code: 42601
 
 +++++++++++++++++++++++++++++++++
 ERR_UNGROUPED_OUTER_QUERY_COLUMN

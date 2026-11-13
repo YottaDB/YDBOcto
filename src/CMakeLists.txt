@@ -366,6 +366,7 @@ add_library(libocto OBJECT
   parser/function_definition.c
   parser/grouping_column_reference.c
   parser/insert_statement.c
+  parser/is_column_named.c
   parser/natural_join_condition.c
   parser/parse_literal_to_parameter.c
   parser/query_specification.c

@@ -1,0 +1,20 @@
+min
+Burn
+(1 row)
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_lastname_autoindex" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+# The plan reads the cross reference instead of scanning the table
+[xref] : SELECT MIN(lastName) FROM names
+# The auto-index record, and the name in the pg_class row that ROcto's pg_catalog shows for it
+^%ydboctoschema("names_lastname_autoindex")="AUTOINDEX"
+^%ydboctoschema("names_lastname_autoindex","cachekeys",1)="lastname"
+^%ydboctoschema("names_lastname_autoindex","columns")=1
+^%ydboctoschema("names_lastname_autoindex","columns",1)="lastname"
+^%ydboctoschema("names_lastname_autoindex","table")="names"
+names_lastname_autoindex

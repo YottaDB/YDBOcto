@@ -1,0 +1,45 @@
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+id|firstname|lastname
+1|Acid|Burn
+0|Zero|Cool
+5|Zero|Cool
+2|Cereal|Killer
+3|Lord|Nikon
+4|Joey|
+(6 rows)
+max
+Nikon
+(1 row)
+# DISCARD XREFS discards the plans along with the cross references they built
+ls: cannot access '_ydboctoP*.m': No such file or directory
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+id|firstname|lastname
+1|Acid|Burn
+0|Zero|Cool
+5|Zero|Cool
+2|Cereal|Killer
+3|Lord|Nikon
+4|Joey|
+(6 rows)
+max
+Nikon
+(1 row)
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+# No new plan reads a cross reference
+[scan] : SELECT * FROM names ORDER BY lastName, id
+[scan] : SELECT * FROM names WHERE firstName = 'Zero'
+[scan] : SELECT MAX(lastName) FROM names
+# AIM cache must have no entry
+Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache

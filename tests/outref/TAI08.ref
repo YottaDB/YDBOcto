@@ -1,0 +1,14 @@
+max
+Nikon
+(1 row)
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+# The plan scans the table, as it has no cross reference to read
+[scan] : SELECT MAX(lastName) FROM names
+# AIM cache must have no entry for this column
+Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache

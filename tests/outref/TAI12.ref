@@ -1,0 +1,7 @@
+CREATE INDEX
+max
+Nikon
+(1 row)
+# The cross reference belongs to CREATE INDEX, so DISCARD XREFS keeps it and the plan that reads it
+[xref] : SELECT MAX(lastName) FROM names
+1

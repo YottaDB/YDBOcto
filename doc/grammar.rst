@@ -1836,7 +1836,7 @@ DISCARD XREFS
      DISCARD XREFS;
      DISCARD XREFS table_name;
 
-  :code:`DISCARD XREFS` removes all metadata (cross references and statistics). :code:`DISCARD XREFS table_name` does the same but for a specific table. Octo automatically recreates the metadata as needed. Note however, that recreating metadata causes the first query that needs it to run more slowly. See `Indexes`_.
+  :code:`DISCARD XREFS` removes all metadata (cross references and statistics). :code:`DISCARD XREFS table_name` does the same but for a specific table. Octo automatically recreates the metadata as needed. Note however, that recreating metadata causes the first query that needs it to run more slowly. It also discards the cached query plans of each table that lost a cross reference, so each query replans on next use. With :code:`autoindex = false` in :code:`octo.conf`, the new plans do not recreate those cross references. See `Indexes`_.
 
   DISCARD XREFS does **not** remove an index created via CREATE INDEX; see that command's description for removal of such an index.
 

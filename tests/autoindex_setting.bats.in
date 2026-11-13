@@ -112,3 +112,89 @@ OCTO
 	`' write $piece(^%ydboctoocto("tables","pg_catalog","pg_class",oid),"|",1),!' >> output.txt
   verify_output TAI07 output.txt noinfo nodebug
 }
+
+# Appends "[xref]" or "[scan]" for each SELECT plan, to show whether MIN/MAX read an AIM cross reference
+show_min_max_xref() {
+  for plan in _ydboctoP*.m; do
+    query=$(grep -m 1 '^;  SELECT' $plan | sed 's/^;  //;s/;$//g')
+    if grep -q '\^%ydbAIM' $plan; then
+      echo "[xref] : $query"
+    else
+      echo "[scan] : $query"
+    fi
+  done | LC_ALL=C sort >> output.txt
+}
+
+@test "TAI08 : autoindex = false prevents MIN/MAX on a non-key column from building an AIM cross reference" {
+  echo 'autoindex = false' > octo.conf
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT MAX(lastName) FROM names;
+\d names
+OCTO
+  echo "# The plan scans the table, as it has no cross reference to read" >> output.txt
+  show_min_max_xref
+  echo "# AIM cache must have no entry for this column" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","lastname")' >> output.txt || true
+  verify_output TAI08 output.txt noinfo nodebug
+}
+
+@test "TAI09 : a cross reference built only by MIN/MAX gets an auto-index name, \d and pg_catalog entry" {
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT MIN(lastName) FROM names;
+\d names
+OCTO
+  echo "# The plan reads the cross reference instead of scanning the table" >> output.txt
+  show_min_max_xref
+  echo "# The auto-index record, and the name in the pg_class row that ROcto's pg_catalog shows for it" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_lastname_autoindex",*)' | grep -v '"pg_class")=' >> output.txt
+  yottadb -run %XCMD 'set oid=^%ydboctoschema("names_lastname_autoindex","pg_class")'`
+	`' write $piece(^%ydboctoocto("tables","pg_catalog","pg_class",oid),"|",1),!' >> output.txt
+  verify_output TAI09 output.txt noinfo nodebug
+}
+
+@test "TAI10 : autoindex = false still lets MIN/MAX read a cross reference built by CREATE INDEX" {
+  echo 'autoindex = false' > octo.conf
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_lastName ON names (lastName);
+SELECT MAX(lastName) FROM names;
+OCTO
+  echo "# The plan reads the cross reference of the index instead of scanning the table" >> output.txt
+  show_min_max_xref
+  verify_output TAI10 output.txt noinfo nodebug
+}
+
+@test "TAI11 : DISCARD XREFS then autoindex = false keeps cached plans from rebuilding the cross references" {
+  # These are the steps doc/config.rst gives to turn automatic cross references off
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT * FROM names WHERE firstName = 'Zero';
+SELECT * FROM names ORDER BY lastName, id;
+SELECT MAX(lastName) FROM names;
+DISCARD XREFS;
+OCTO
+  echo "# DISCARD XREFS discards the plans along with the cross references they built" >> output.txt
+  ls _ydboctoP*.m >> output.txt 2>&1 || true
+  echo 'autoindex = false' > octo.conf
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT * FROM names WHERE firstName = 'Zero';
+SELECT * FROM names ORDER BY lastName, id;
+SELECT MAX(lastName) FROM names;
+\d names
+OCTO
+  echo "# No new plan reads a cross reference" >> output.txt
+  show_min_max_xref
+  echo "# AIM cache must have no entry" >> output.txt
+  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache' >> output.txt || true
+  verify_output TAI11 output.txt noinfo nodebug
+}
+
+@test "TAI12 : DISCARD XREFS keeps cached plans when it keeps every cross reference" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_lastName ON names (lastName);
+SELECT MAX(lastName) FROM names;
+DISCARD XREFS names;
+OCTO
+  echo "# The cross reference belongs to CREATE INDEX, so DISCARD XREFS keeps it and the plan that reads it" >> output.txt
+  show_min_max_xref
+  yottadb -run %XCMD 'write $get(^%ydbAIMOctoCache("names","lastname","completed?")),!' >> output.txt
+  verify_output TAI12 output.txt noinfo nodebug
+}

@@ -231,6 +231,14 @@ boolean_t is_octo617_optimization_possible(PhysicalPlan *pplan) {
 				 * and reclaim the allocated memory anyways at the end of the query so nothing is lost.
 				 */
 				SqlTableAlias *table_alias;
+				SqlValue      *table_name, *column_name;
+
+				/* With "autoindex" off, use a cross reference only if it is already built (e.g. by CREATE INDEX) */
+				UNPACK_SQL_STATEMENT(table_name, table->tableName, value);
+				UNPACK_SQL_STATEMENT(column_name, aggr_column->columnName, value);
+				if (!config->autoindex
+				    && !aim_xref_already_built(table_name->v.reference, column_name->v.reference))
+					return FALSE;
 				UNPACK_SQL_STATEMENT(table_alias, column_alias->table_alias_stmt, table_alias);
 				af->extra_detail.lp_aggregate_function.octo617_xref_plan
 				    = lp_generate_xref_plan(table, aggr_column, table_alias->unique_id, NULL);

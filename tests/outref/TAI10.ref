@@ -1,0 +1,6 @@
+CREATE INDEX
+max
+Nikon
+(1 row)
+# The plan reads the cross reference of the index instead of scanning the table
+[xref] : SELECT MAX(lastName) FROM names

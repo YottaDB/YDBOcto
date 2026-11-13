@@ -70,12 +70,17 @@ discardXREFTable(tableName)
 	; The cross references of a table stored in a global variable are AIM cross references. A table stored in a local
 	; variable (e.g. pg_settings) keeps its cross references in the local variable %ydboctoxref, which lives and dies
 	; with the process, so there is nothing to discard for it here.
-	NEW column
+	NEW column,discarded
+	SET discarded=0
 	; Remove AIM data (xref and triggers) stored in the AIM global
 	SET column="" FOR  SET column=$ORDER(^%ydbAIMOctoCache(tableName,column))  QUIT:""=column  DO
 	.  QUIT:$$indexOnXref^%ydboctoIndex(tableName,column,1)
 	.  DO discardXREFAIMData(tableName,column)
+	.  SET discarded=1
 	DO deleteStaleAutoIndexes^%ydboctoIndex(tableName)
+	; A cached plan of this table would rebuild a discarded cross reference, even with "autoindex" off.
+	; So discard the plans too, as DROP INDEX does. Each query then replans for the current "autoindex" setting.
+	DO:discarded discardTablePlans(tableName)
 	QUIT
 
 discardXREFColumn(tableName,column)	;
@@ -186,7 +191,7 @@ discardTablePlans(tableName)	;
 	; Delete all regular _ydboctoP*.m SELECT M plans and their metadata associated with "tableName" --
 	; but not its cross references (see discardXREFTable() and discardTableXREFPlans() for those).
 	;
-	; Used both by DROP TABLE and CREATE/DROP INDEX.
+	; Used by DROP TABLE, CREATE/DROP INDEX and DISCARD XREFS.
 	; Discarding a plan forces the table's next query to replan against the new index state.
 	NEW planName
 	SET planName="" FOR  SET planName=$ORDER(^%ydboctoocto("tableplans",tableName,planName))  QUIT:""=planName  DO

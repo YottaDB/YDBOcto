@@ -2167,7 +2167,7 @@ ORDER BY
   .. note::
      A collation is a set of rules to compare characters in a character set.
 
-  The collate clause consists of the word COLLATE and the relevant collation name.
+  The collate clause consists of the word COLLATE and the relevant collation name. Octo accepts only the default collation, :code:`pg_catalog.default`, which changes nothing. Any other collation raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
 
   The ordering specification lets you further choose whether to order the returned columns in ascending (ASC) or descending (DESC) order.
 
@@ -3044,6 +3044,8 @@ Operators
     * BETWEEN  : This operator selects values within a given range, begin and end values included.
     * EXISTS   : The result is TRUE if the evaluated subquery returns at least one row. It is FALSE if the evaluated subquery returns no rows.
     * ANY/SOME : The result is TRUE if any true result is obtained when the expression is evaluated and compared to each row of the subquery result. It is FALSE if no true result is found or if the subquery returns no rows.
+
+  ANY, SOME and ALL against a value rather than a subquery raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`, as Octo has no array types. The exceptions are columns named :code:`polroles` and :code:`stxkind`, for the hidden queries of psql's :code:`\d`. They always evaluate to FALSE. That is correct for the always-empty :code:`pg_catalog.pg_policy` and :code:`pg_catalog.pg_statistic_ext`, but would be a wrong answer for a user's own column of either name.
 
 .. _sql-alias:
 

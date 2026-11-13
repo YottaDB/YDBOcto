@@ -47,17 +47,20 @@ teardown() {
 	verify_output TAO04 output.txt noinfo
 }
 
-@test "TAO05 : #141 : ANY/ALL/SOME against a plain value (not just a subquery) parses and folds to FALSE" {
-	# Default (non-verbose) run: confirms the fudge is silent by default -- its diagnostic is logged at
-	# INFO severity specifically so it does NOT show up on every plain "\d tablename" (see src/parser.y).
+@test "TAO05 : #141 : ANY/ALL/SOME against a plain value, and COLLATE, issue errors except for psql's \\d fudges" {
+	# Default (non-verbose) run: confirms the "polroles" and "stxkind" fudge is silent by default.
+	# Its diagnostic is logged at INFO severity, so it does NOT show up on every plain "\d tablename" (see src/parser.y).
 	load_fixture TAO05.sql subtest novv
 	verify_output TAO05 output.txt noinfo
 }
 
-@test "TAO06 : #141 : the ANY/ALL/SOME-against-a-value fudge's diagnostic is still visible with -vv" {
-	# Same queries as TAO05, but run verbose (no "novv", no "noinfo") to pin that the INFO-severity
-	# diagnostic TAO05 confirms is silent by default is still discoverable by anyone who asks for it.
+@test "TAO06 : #141 : the ANY/ALL/SOME \"polroles\" and \"stxkind\" fudge's diagnostic is still visible with -vv" {
+	# TAO05's queries, but run verbose (no "novv").
+	# This pins that the INFO-severity diagnostic, silent by default in TAO05, is still visible to anyone who asks.
+	# Its line is over the 132-column limit for reference files, so count it rather than diff a reference file.
+	# Only the "polroles" and "stxkind" queries issue it.
 	load_fixture TAO05.sql subtest
-	verify_output TAO06 output.txt
+	run grep -c "WARN_FEATURE_NOT_IMPLEMENTED: .*ANY/ALL/SOME against a value" output.txt
+	[[ "$output" == "2" ]]
 }
 

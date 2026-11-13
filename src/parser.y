@@ -934,17 +934,21 @@ quantified_comparison_predicate
   | row_value_constructor comp_op quantifier LEFT_PAREN value_expression RIGHT_PAREN {
 	/* Octo does not implement real SQL array types, so it cannot evaluate a genuine ANY/ALL
 	 * membership test against an array-typed value (as opposed to a subquery, which the rule
-	 * above already handles). Rather than error, mirror the array-indexing fudge in "numeric_primary"
-	 * below: accept the syntax and fold to a fixed, harmless result. This is known to be safe today
-	 * because every current caller (psql's "\d tablename" query, "oid = ANY (pol.polroles)"
-	 * against Octo's always-empty "pg_catalog.pg_policy") can never actually evaluate this against a
-	 * real row. If a real caller is ever found, this needs a genuine array-membership implementation
-	 * instead, not an extension of this fudge.
-	 * Note: this is INFO, not WARNING, deliberately -- unlike the array-indexing fudge (a rare access
-	 * pattern), this fires on every plain "\d tablename" (a routine, frequent command), and WARNING
-	 * severity is always relayed to the client (see src/errors.h) regardless of verbosity settings.
+	 * above already handles). Always returning FALSE would give a wrong answer for any table that has rows.
+	 * So issue an error.
+	 * The exceptions are psql's "\d tablename" queries "oid = ANY (pol.polroles)" and "'d' = ANY (stxkind)".
+	 * They read Octo's always-empty "pg_catalog.pg_policy" and "pg_catalog.pg_statistic_ext".
+	 * So they never evaluate this against a real row.
+	 * Hence a column named "polroles" or "stxkind" is the only operand accepted.
+	 * Comparisons containing those return FALSE.
+	 * Note: this is INFO, not WARNING, deliberately -- it fires on every plain "\d tablename", a frequent command.
+	 * WARNING severity is always relayed to the client (see src/errors.h), regardless of verbosity settings.
 	 * INFO stays silent by default and is still visible to anyone diagnosing with "-v"/"-vv".
 	 */
+	if (!is_column_named($value_expression, "polroles") && !is_column_named($value_expression, "stxkind")) {
+		ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "ANY/ALL/SOME against a value (only a subquery is supported)");
+		YYABORT;
+	}
 	INFO(WARN_FEATURE_NOT_IMPLEMENTED, "ANY/ALL/SOME against a value (only a subquery is fully supported)");
 	SQL_VALUE_STATEMENT($$, BOOLEAN_VALUE, "0");
 	INVOKE_PARSE_LITERAL_TO_PARAMETER(parse_context, ($$)->v.value, FALSE);
@@ -1172,15 +1176,21 @@ factor_tail
   ;
 
 collate_clause
-  /* Severity INFO: Octo has no per-column collation support, and anyway, the collation is discarded
-   * (see factor_tail above). But psql's "\d tablename" query always includes a literal
-   * "... COLLATE pg_catalog.default" clause, so this fires on every plain "\d" (a routine, frequent
-   * command). Avoid WARNING/ERROR severity which is always relayed to
-   * the client (see src/errors.h) regardless of verbosity settings, which would make every "\d" look
-   * like it failed. INFO stays silent by default and is still visible to anyone diagnosing with
-   * "-v"/"-vv". Mirrors the ANY/ALL/SOME fudge above for the same reason.
+  /* Octo has no per-column collation support, and the collation is discarded (see factor_tail above).
+   * So any collation that would change a result is an error.
+   * But psql's "\d tablename" query always includes a literal "... COLLATE pg_catalog.default" clause.
+   * Asking for the default collation changes nothing, so accept it.
    */
-  : COLLATE collation_name { INFO(WARN_FEATURE_NOT_IMPLEMENTED, "COLLATE clause"); $$ = $collation_name; }
+  : COLLATE collation_name {
+	SqlValue *collation;
+
+	UNPACK_SQL_STATEMENT(collation, $collation_name, value);
+	if (strcmp(collation->v.reference, "pg_catalog.default") != 0 && strcmp(collation->v.reference, "default") != 0) {
+		ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "COLLATE clause");
+		YYABORT;
+	}
+	$$ = $collation_name;
+    }
   ;
 
 collation_name

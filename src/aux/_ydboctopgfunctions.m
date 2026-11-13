@@ -10,55 +10,50 @@
 ;								;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-pgArrayLower(array,dimension) ; TODO this is just a placeholder
-	QUIT 0
+; Functions that return a fixed value, because Octo does not have the feature they report on.
+; Most are correct for Octo, which has one role, no privileges, no recovery, no partitions and no publications.
+; Those marked 'stub' give only rough answers. Clients may call them on real rows, so they do not raise errors.
+pgArrayLower(array,dimension) QUIT 0	; stub
+pgArrayUpper(array,dimension) QUIT 0	; stub
+pgBackendPid() QUIT ""	; stub
+pgCurrentCatalog() QUIT "octo"
+pgCurrentDatabase() QUIT "octo"
+pgCurrentSchema() QUIT "public"	; Until schemas are supported (YDBOcto#99 and/or YDBOcto#417)
+pgCurrentSchemas(implicit) QUIT ""	; stub
+pgEncodingToChar(encnum) QUIT "SQL_ASCII"	; Until pg_database is fully implemented (YDBOcto#417)
+pgGenerateSeries(start,stop) QUIT 0	; stub
+pgGetConstraintDef(constraintoid,pretty) QUIT ""	; stub
+pgGetExpr(a,b,c,d,e,f) QUIT ""	; stub
+pgGetPartKeyDef(tableoid) QUIT $ZYSQLNULL	; No partitioned tables
+pgGetRuleDef(ruleoid,pretty) QUIT ""	; stub
+pgGetUserById(a) QUIT "octo"	; The only role
+pgHasDatabasePrivilege(user,database,privilege) QUIT 1	; No privileges, so the two-argument form would also be TRUE
+pgIsInRecovery() QUIT 0	; No recovery from backups
+pgIsXlogReplayPaused() QUIT 0	; No recovery from backups
+pgObjDescription(a,b) QUIT "No description"	; stub: PostgreSQL returns NULL when an object has no description
+pgRelationIsPublishable(oid) QUIT 0	; No publications
+pgRelationSize(tableoid) QUIT ""	; stub
+pgStatGetNumScans(tableoid) QUIT 0	; No statistics collection
+pgTableIsVisible(a) QUIT 1	; Until schemas are supported, every table is on the search path
+pgTableSpaceLocation(tablespaceoid) QUIT $ZYSQLNULL	; No tablespaces
+pgTotalRelationSize(tableoid) QUIT ""	; stub
 
-pgArrayToString(arr,delim)
-	; Approximates Postgres's array_to_string(anyarray, text). Octo has no real array type -- ARRAY(subquery)
-	; already renders as a brace-delimited, comma-joined string (e.g. "{a,b,c}"), so this just strips the outer
-	; braces. Does NOT re-join with "delim" (the caller-supplied delimiter is ignored) since Octo's caller
-	; ("\d tablename"'s policy-list query, against an always-empty pg_policy) only ever passes an empty array
-	; ("{}" -> ""), for which no re-delimiting is observable either way. A real implementation would need to
-	; split on Octo's own "," separator and rejoin with "delim" -- not done here as it's dead code for now.
-	QUIT:'$ZYISSQLNULL(arr) $ZEXTRACT(arr,2,$LENGTH(arr)-1)
-	QUIT arr
+; Placeholders for PostgreSQL functions that Octo cannot implement yet, mostly because it has no array types.
+; Octo rejects a query that calls an unknown function, even if no row would reach the call.
+; So these are registered only so that psql's "\d tablename" queries compile.
+; Those queries call them only over always-empty catalog tables, so they never run.
+; Any call that does run would get a wrong answer, so each raises ERR_FEATURE_NOT_IMPLEMENTED instead.
+; Note that "string_agg()" is an aggregate in PostgreSQL, but is registered here as an ordinary function.
+pgArrayToString(arr,delim) QUIT $$FeatureNotImplemented("pg_catalog.array_to_string()")
+pgGetStatisticsObjDefColumns(stxoid) QUIT $$FeatureNotImplemented("pg_catalog.pg_get_statisticsobjdef_columns()")
+pgQuoteIdent(str) QUIT $$FeatureNotImplemented("pg_catalog.quote_ident()")
+pgStringAgg(val,delim) QUIT $$FeatureNotImplemented("pg_catalog.string_agg()")
 
-pgArrayUpper(array,dimension) ; TODO this is just a placeholder
-	QUIT 0
-
-pgBackendPid()
-	QUIT ""
-
-pgCurrentCatalog() ; TODO this is just a placeholder
-	QUIT "octo"
-
-pgCurrentDatabase() ; TODO this is just a placeholder
-	QUIT "octo"
-
-pgCurrentSchema() ; TODO this is just a placeholder
-	; Until schemas (YDBOcto#99 and/or YDBOcto#417) are supported, "public" is the current schema.
-	QUIT "public"
-
-pgCurrentSchemas(implicit) ; TODO this is just a placeholder
-	QUIT ""
-
-pgGenerateSeries(start,stop) ; TODO this is just a placeholder
-	QUIT 0
-
-pgGetUserById(a) ; TODO this is just a placeholder
-	; Returns a role's name given its OID.
-	; Octo currently doesn't distinguish between roles so return "octo" as it is the only role present
-        QUIT "octo"
-
-pgIsInRecovery() ; TODO this is just a placeholder
-	; This function returns true if the database is in the process of recovering from a failure by restoring a backup.
-	; Since Octo doesn't support this feature presently, just return false (0).
-	QUIT 0
-
-pgIsXlogReplayPaused() ; TODO this is just a placeholder
-	; This function returns true if the database has paused the process of recovering from a failure by restoring a backup.
-	; Since Octo doesn't support this feature presently, just return false (0).
-	QUIT 0
+FeatureNotImplemented(feature)
+	; Raise ERR_FEATURE_NOT_IMPLEMENTED for "feature". See the FEATURENOTIMPLEMENTED case in "src/ydb_error_check.c".
+	SET %ydboctoerror("FEATURENOTIMPLEMENTED",1)=feature	; pass parameter to `src/ydb_error_check.c`
+	ZMESSAGE %ydboctoerror("FEATURENOTIMPLEMENTED")
+	QUIT ""	; not reached
 
 pgUser()
 	; Look up the name of the currently active user. Note that this function currently implements three SQL functions:
@@ -72,38 +67,8 @@ pgUser()
 	; to include the session_id as a subscript for the lookup of the username.
 	QUIT $GET(%ydboctosession("user"))
 
-pgEncodingToChar(encnum)
-	; Convert encoding from INTEGER representation to VARCHAR.
-	; Until pg_database is fully implemented (#417), always return SQL_ASCII.
-	QUIT "SQL_ASCII"
-
-pgGetExpr(a,b,c,d,e,f) ; TODO this is just a placeholder
-	QUIT ""
-
-pgTotalRelationSize(tableoid) ; TODO this is just a placeholder
-	QUIT ""
-
-pgRelationSize(tableoid) ; TODO this is just a placeholder
-	QUIT ""
-
-pgHasDatabasePrivilege(user,database,privilege)
-	; Since Octo currently does not implement privileges, always return TRUE.
-	; Note that there is a two-argument version of this function as well. If Octo ever implements privileges,
-	; logic for that version must be implemented as well.
-	QUIT 1
-
-pgObjDescription(a,b)
-	QUIT "No description"
-
 pgRowNumber()
 	QUIT $I(%ydboctopgRowNumber)
-
-pgTableIsVisible(a) ; TODO this is just a placeholder
-	; This function returns true i.e 1 if a certain object
-	; is visible in the current schema search path.
-	; For example, a table is said to be visible if its containing
-	; schema is in the search path and no table of the same name appears earlier in the search path.
-        QUIT 1
 
 setConfig(setting,value,local)
 	SET %ydboctosession(0,"variables",setting)=value
@@ -205,20 +170,6 @@ pgFormatType(typeoid,typemod)
 	QUIT:typeoid=1184 "timestamp with time zone" ; Refers PSQL_TypeOid_timestamptz
 	QUIT "unknown"
 
-pgGetPartKeyDef(tableoid)	;
-	; This implements the "pg_catalog.pg_get_partkeydef(tableoid)" function.
-	; This is a system function returning the definition of a partition key
-	; See https://pgpedia.info/p/pg_get_partkeydef.html for more details
-	;
-	; Since Octo currently does not support partitioning of tables, this function currently returns NULL always.
-	QUIT $ZYSQLNULL
-
-pgGetConstraintDef(constraintoid,pretty)	; TODO this is just a placeholder
-	; This implements the "pg_catalog.pg_get_constraintdef()" function.
-	; See https://pgpedia.info/p/pg_get_constraintdef.html for more details.
-	; Octo currently returns the empty string for the constraint definition.
-	QUIT ""
-
 pgGetIndexDef(indexrelid,colno,pretty)	;
 	; This implements the "pg_catalog.pg_get_indexdef()" function.
 	; See https://pgpedia.info/p/pg_get_indexdef.html for more details.
@@ -257,53 +208,3 @@ pgSubString(str,start,len)	;
 	IF (0>=start) SET len=start+len-1,start=1
 	ELSE  SET len=start+len-1
 	QUIT $EXTRACT(str,start,len)
-
-pgStatGetNumScans(tableoid)	;
-	; This implements the "pg_catalog.pg_stat_get_numscans()" function.
-	; See https://www.postgresql.org/docs/9.1/monitoring-stats.html for more details.
-	; Since Octo currently does not currently support statistics collection, this function currently returns 0 always.
-	QUIT 0
-
-pgTableSpaceLocation(tablespaceoid)	;
-	; This implements the "pg_catalog.pg_tablespace_location()" function.
-	; See https://pgpedia.info/p/pg_tablespace_location.html for more details.
-	; Since Octo currently does not currently support tablespaces, this function currently returns NULL always.
-	QUIT $ZYSQLNULL
-
-pgGetRuleDef(ruleoid,pretty)	; TODO this is just a placeholder
-	; This implements the "pg_catalog.pg_get_ruledef()" function.
-	; See https://pgpedia.info/p/pg_get_ruledef.html for more details.
-	; Octo currently returns the empty string for the rule definition.
-	QUIT ""
-
-pgGetStatisticsObjDefColumns(stxoid)
-	; This implements "pg_catalog.pg_get_statisticsobjdef_columns()", used by psql's "\d tablename"
-	; 'extended-statistics-objects' query. Dead code in practice: Octo has no CREATE STATISTICS support, so
-	; "pg_catalog.pg_statistic_ext" (this function's only caller) is always empty.
-	QUIT ""
-
-pgRelationIsPublishable(oid)
-	; This implements "pg_catalog.pg_relation_is_publishable()", used by psql's "\d tablename"
-	; 'publications' query. Octo has no CREATE PUBLICATION support, so nothing is ever publishable.
-	QUIT 0
-
-pgQuoteIdent(str)
-	; This implements "pg_catalog.quote_ident()", used (as "quote_ident(attname)") by psql's "\d tablename"
-	; 'extended-statistics-objects' query, itself only ever reached via the "unnest_table_reference()" fudge
-	; (src/parser/unnest_table_reference.c) that guarantees this is never actually called against a real row
-	; (dead code). A real implementation would wrap "str" in double quotes when it isn't already a valid plain
-	; identifier (mixed case, special characters, a reserved word, etc.); not done here since no known caller
-	; can observe the difference.
-	QUIT str
-
-pgStringAgg(val,delim)
-	; This implements "pg_catalog.string_agg()", used by psql's "\d tablename" 'extended-statistics-objects'
-	; query. Postgres's "string_agg" is an aggregate (no GROUP BY needed: one output row per query, NULL
-	; if there were no input rows); Octo instead registers it here as an ordinary two-argument function, which
-	; is enough for its only known caller: the "unnest_table_reference()" fudge (src/parser/unnest_table_reference.c)
-	; guarantees the "FROM pg_catalog.unnest(...) JOIN pg_catalog.pg_attribute ..." this is called over always
-	; has zero rows, so this is never actually invoked (dead code) -- there is no aggregation to get wrong.
-	; Do NOT reuse this for a real "string_agg(...) ... GROUP BY ..." usage; it has none of the real aggregate's
-	; multi-row semantics.
-	QUIT val
-

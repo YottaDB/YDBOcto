@@ -1,9 +1,9 @@
 %ydboctodatetimeoutputformat=36
 %ydboctodatetimeoutputformat=36
 %ydboctodatetimeoutputformat=36
-%ydboctoerrcodemax=1073741839
-%ydboctoerrcodemax=1073741839
-%ydboctoerrcodemax=1073741839
+%ydboctoerrcodemax=1073741840
+%ydboctoerrcodemax=1073741840
+%ydboctoerrcodemax=1073741840
 %ydboctoerrcodemin=1073741824
 %ydboctoerrcodemin=1073741824
 %ydboctoerrcodemin=1073741824
@@ -16,6 +16,9 @@
 %ydboctoerror("DUPLICATEKEYVALUE")=1073741832
 %ydboctoerror("DUPLICATEKEYVALUE")=1073741832
 %ydboctoerror("DUPLICATEKEYVALUE")=1073741832
+%ydboctoerror("FEATURENOTIMPLEMENTED")=1073741839
+%ydboctoerror("FEATURENOTIMPLEMENTED")=1073741839
+%ydboctoerror("FEATURENOTIMPLEMENTED")=1073741839
 %ydboctoerror("INVALIDBOOLEANSYNTAX")=1073741826
 %ydboctoerror("INVALIDBOOLEANSYNTAX")=1073741826
 %ydboctoerror("INVALIDBOOLEANSYNTAX")=1073741826

@@ -58,9 +58,11 @@
 #   (4) the "Indexes:" body -- already worked once reached (confirmed standalone, with (1)'s oid
 #       substituted directly, bypassing (2)/(3)); TRDI01-06 already cover its catalog correctness.
 #   (5) row-security policies ("Policies:") -- "x = ANY (value)" (as opposed to the pre-existing
-#       "x = ANY (SELECT ...)" subquery form) now parses, warns, and folds to a fixed FALSE (Octo has
-#       no real SQL array type, so this can't be genuine membership -- same fudge philosophy as the
-#       pre-existing array-indexing fudge in src/parser.y). "pg_catalog.pg_policy" and
+#       "x = ANY (SELECT ...)" subquery form) now parses, logs at INFO, and always returns FALSE.
+#       Octo has no real SQL array type, so this can't be genuine membership.
+#       So it is accepted only for a column named "polroles", or "stxkind" for (6) below.
+#       Any other operand is an error.
+#       "pg_catalog.pg_policy" and
 #       "pg_catalog.array_to_string()" now exist too (both always/necessarily empty-input in
 #       practice).
 #   (6) extended statistics objects -- turned out to be a materially bigger gap than originally
@@ -187,8 +189,8 @@ OCTO
   # (used to hit the OPERATOR(pg_catalog.~) syntax error and ERR_TYPE_MISMATCH on c.oid = '955').
   run_psql $test_port TRDI07.sql 2>&1 | tee output.txt
   # psql's hidden name-resolution query sends a literal "... COLLATE pg_catalog.default" clause.
-  # Octo has no real per-column collation, so "collate_clause" in src/parser.y treats that as a
-  # harmless no-op fudge, logged at INFO -- not ERROR/WARNING.
+  # Octo has no real per-column collation, so "collate_clause" in src/parser.y errors on any other collation.
+  # But it accepts the default collation silently, as a no-op.
   # A plain "\d names" must not leave any ERROR-severity line in rocto's own log.
   echo "---" >> output.txt
   echo "ERROR-severity lines in rocto.log (expect none):" >> output.txt

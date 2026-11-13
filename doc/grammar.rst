@@ -1668,11 +1668,11 @@ CREATE INDEX
 
   The CREATE INDEX statement adds a persistent, named cross reference on one or more columns of an existing table, and gives them a permanent, catalog-tracked identity (unlike Octo's automatic cross references, which are lazily built the first time a matching query needs them, and which are discarded by DISCARD XREFS, see below). Index names share the same namespace as table and view names, so an index cannot have the same name as an existing table, view, or another index; doing so raises :code:`ERR_CANNOT_CREATE_INDEX`.
 
-  When more than one column is listed, CREATE INDEX builds a separate, independent cross reference for each column rather than a single combined multi-column index (because YottaDB's AIM plugin, which Octo's cross references are built on, has no native multi-column index primitive). A query with an :code:`AND`-ed WHERE clause over more than one indexed column still benefits: Octo's optimizer picks whichever of the independent cross references is most useful to narrow the scan, and evaluates the remaining predicate(s) as an ordinary row-level filter.
+  When more than one column is listed, CREATE INDEX builds a separate, independent cross reference for each column. YottaDB's AIM plugin, which Octo's cross references are built on, has no native multi-column index primitive. So :code:`CREATE INDEX i ON t (a, b)` works like two indexes, one on :code:`a` and one on :code:`b`. Yet ``\d`` and :code:`pg_get_indexdef()` show it as :code:`btree (a, b)`. It has none of the leading-column benefits of a PostgreSQL composite index. A WHERE clause that ANDs predicates on several indexed columns uses the cross reference of the first such column. Octo uses it even if another would narrow the scan more, and checks the remaining predicates on each row.
 
   An index built by CREATE INDEX precludes any subsequent lazy creation of the underlying cross reference(s) and they are not discarded by DISCARD XREFS; only by DROP INDEX or DROP TABLE. CREATE INDEX may be used multiple times on the same table and column. A column's underlying cross reference is not discarded until the last index referencing that column is dropped.
 
-  If a column already has an automatic cross reference, CREATE INDEX adopts it rather than rebuilding it, and :code:`\d` then lists only the new index. DROP INDEX does not hand an adopted cross reference back: dropping the last index on the column discards the cross reference. So the next query that qualifies for one, if :code:`autoindex` is on, rebuilds it as an automatic cross reference.
+  If a column already has an automatic cross reference, CREATE INDEX adopts it rather than rebuilding it, and ``\d`` then lists only the new index. DROP INDEX does not hand an adopted cross reference back: dropping the last index on the column discards the cross reference. So the next query that qualifies for one, if :code:`autoindex` is on, rebuilds it as an automatic cross reference.
 
   Example:
 
@@ -1683,7 +1683,7 @@ CREATE INDEX
 
   A column name may not appear more than once in the column list; doing so raises :code:`ERR_DUPLICATE_COLUMN`.
 
-  A column list element may also be an expression rather than a plain column name, as long as the expression reads at most one column of the table (YottaDB's AIM plugin, which the index is built on, watches a single column's raw value per cross reference). The expression is recomputed automatically on every :code:`INSERT`, :code:`UPDATE`, or :code:`DELETE`, via AIM's own trigger maintenance, so the index stays correct with no separate maintenance step. Aggregate functions and subqueries may not appear in the expression. Nor may the expression read a column defined via `Extracting a character range (SUBSTR)`_, or a column read through more than one level of PIECE (a piece of a piece, see `Extracting a nested piece (DELIMS / PIECES)`_). Errors for these conditions are: :code:`ERR_EXPRESSION_ONE_COLUMN_ONLY`, :code:`ERR_EXPRESSION_NO_AGGREGATE`, and :code:`ERR_EXPRESSION_NO_SUBQUERY`.
+  A column list element may also be an expression rather than a plain column name, as long as the expression reads exactly one column of the table (YottaDB's AIM plugin, which the index is built on, watches a single column's raw value per cross reference). The expression is recomputed automatically on every :code:`INSERT`, :code:`UPDATE`, or :code:`DELETE`, via AIM's own trigger maintenance, so the index stays correct with no separate maintenance step. Aggregate functions and subqueries may not appear in the expression. Nor may the expression read a column defined via `Extracting a character range (SUBSTR)`_, or a column read through more than one level of PIECE (a piece of a piece, see `Extracting a nested piece (DELIMS / PIECES)`_). Errors for these conditions are: :code:`ERR_EXPRESSION_ONE_COLUMN_ONLY`, :code:`ERR_EXPRESSION_NO_AGGREGATE`, and :code:`ERR_EXPRESSION_NO_SUBQUERY`.
 
   Example:
 
@@ -1704,12 +1704,11 @@ CREATE INDEX
       lastname   | varchar(30) |           |          |
       age        | integer     |           |          |
      Indexes:
-         "names_pkey" PRIMARY KEY, btree (id)
          "names_upperfirstname" btree (upper(firstname))
 
   ``\d`` shows an expression in a canonical form, rebuilt by Octo, rather than as it was typed. Unquoted names are lowercase, extra spaces and table qualifiers are dropped, and each binary operation is wrapped in parentheses. A name keeps its double quotes only if it needs them, e.g. :code:`"MixedCase"`. For example, :code:`UPPER( names.firstName )` and :code:`upper("firstname")` both show as :code:`upper(firstname)`, and :code:`firstName || '!'` shows as :code:`(firstname || '!')`, as in PostgreSQL.
 
-  A query makes use of an expression index when its WHERE or ON clause compares the indexed expression with a literal or parameter using :code:`=` or with a list of them using :code:`IN (...)`, or tests the expression with :code:`IS NULL`. "The indexed expression" means any expression with the same canonical form, as :code:`\d` shows it. So :code:`WHERE UPPER( n.firstName ) = 'ZERO'` makes use of the index above, and so does :code:`WHERE 'ZERO' = upper(firstName)`. But :code:`WHERE substring(firstName,1,4) = 'Zero'` does not make use of an index on :code:`substring(firstName,1,3)`. Each CREATE INDEX builds its own cross reference, even for a differently spelled copy of an expression.
+  A query makes use of an expression index when its WHERE or ON clause compares the indexed expression with a literal or parameter using :code:`=` or with a list of them using :code:`IN (...)`, or tests the expression with :code:`IS NULL`. "The indexed expression" means any expression with the same canonical form, as ``\d`` shows it. So :code:`WHERE UPPER( n.firstName ) = 'ZERO'` makes use of the index above, and so does :code:`WHERE 'ZERO' = upper(firstName)`. But :code:`WHERE substring(firstName,1,4) = 'Zero'` does not make use of an index on :code:`substring(firstName,1,3)`. Each CREATE INDEX builds its own cross reference, even for a differently spelled copy of an expression.
 
   :code:`CREATE INDEX` has the following limitations:
 
@@ -1719,7 +1718,7 @@ CREATE INDEX
     mechanism that :code:`CREATE INDEX`'s AIM-based build cannot target; this raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
   - Primary key columns are not supported and raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
   - Columns computed by :code:`EXTRACT` are not supported and raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`. An expression index may be an alternative.
-  - Expression length (in :code:`\d tablename` and in :code:`pg_get_indexdef()`) is limited to 511 characters; exceeding it raises :code:`ERR_INDEX_EXPRESSION_TOO_LONG`.
+  - Expression length (in ``\d tablename`` and in :code:`pg_get_indexdef()`) is limited to 511 characters; exceeding it raises :code:`ERR_INDEX_EXPRESSION_TOO_LONG`.
   - An expression must return a string or a number. Date/time and boolean results raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
   - An expression index stores a NULL result and an empty string result the same way, following `SQL NULL Values`_.
     But a function like :code:`substring(firstname,9,1)` may return an empty string that Octo does not correctly treat as NULL (issue #1174).
@@ -3045,7 +3044,7 @@ Operators
     * EXISTS   : The result is TRUE if the evaluated subquery returns at least one row. It is FALSE if the evaluated subquery returns no rows.
     * ANY/SOME : The result is TRUE if any true result is obtained when the expression is evaluated and compared to each row of the subquery result. It is FALSE if no true result is found or if the subquery returns no rows.
 
-  ANY, SOME and ALL against a value rather than a subquery raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`, as Octo has no array types. The exceptions are columns named :code:`polroles` and :code:`stxkind`, for the hidden queries of psql's :code:`\d`. They always evaluate to FALSE. That is correct for the always-empty :code:`pg_catalog.pg_policy` and :code:`pg_catalog.pg_statistic_ext`, but would be a wrong answer for a user's own column of either name.
+  ANY, SOME and ALL against a value rather than a subquery raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`, as Octo has no array types. The exceptions are columns named :code:`polroles` and :code:`stxkind`, for the hidden queries of psql's ``\d``. They always evaluate to FALSE. That is correct for the always-empty :code:`pg_catalog.pg_policy` and :code:`pg_catalog.pg_statistic_ext`, but would be a wrong answer for a user's own column of either name.
 
 .. _sql-alias:
 

@@ -1093,7 +1093,6 @@ numeric_value_expression
       ($$)->v.binary->operation = ADDITION;
       ($$)->v.binary->operands[0] = ($1);
       ($$)->v.binary->operands[1] = ($term);
-      ($$)->loc = @$;
     }
   | numeric_value_expression MINUS term {
       SQL_STATEMENT($$, binary_STATEMENT);
@@ -1101,7 +1100,6 @@ numeric_value_expression
       ($$)->v.binary->operation = SUBTRACTION;
       ($$)->v.binary->operands[0] = ($1);
       ($$)->v.binary->operands[1] = ($term);
-      ($$)->loc = @$;
     }
   | numeric_value_expression OVER partition_by_clause {
       // We use WARNING and not ERROR below because some SquirrelSQL queries fail otherwise
@@ -1118,7 +1116,6 @@ term
       ($$)->v.binary->operation = MULTIPLICATION;
       ($$)->v.binary->operands[0] = ($1);
       ($$)->v.binary->operands[1] = ($factor);
-      ($$)->loc = @$;
     }
   | term SOLIDUS factor {
       SQL_STATEMENT($$, binary_STATEMENT);
@@ -1126,7 +1123,6 @@ term
       ($$)->v.binary->operation = DIVISION;
       ($$)->v.binary->operands[0] = ($1);
       ($$)->v.binary->operands[1] = ($factor);
-      ($$)->loc = @$;
     }
   | term PERCENT factor {
       SQL_STATEMENT($$, binary_STATEMENT);
@@ -1134,7 +1130,6 @@ term
       ($$)->v.binary->operation = MODULO;
       ($$)->v.binary->operands[0] = ($1);
       ($$)->v.binary->operands[1] = ($factor);
-      ($$)->loc = @$;
     }
   | term concatenation_operator factor {
       SQL_STATEMENT($$, binary_STATEMENT);
@@ -1142,7 +1137,6 @@ term
       ($$)->v.binary->operation = CONCAT;
       ($$)->v.binary->operands[0] = ($1);
       ($$)->v.binary->operands[1] = ($factor);
-      ($$)->loc = @$;
     }
   ;
 
@@ -1158,14 +1152,12 @@ factor
       MALLOC_STATEMENT($$, unary, SqlUnaryOperation);
       ($$)->v.unary->operation = FORCE_NUM;
       ($$)->v.unary->operand = ($numeric_primary);
-      ($$)->loc = @$;
     }
   | MINUS numeric_primary factor_tail {
       SQL_STATEMENT($$, unary_STATEMENT);
       MALLOC_STATEMENT($$, unary, SqlUnaryOperation);
       ($$)->v.unary->operation = NEGATIVE;
       ($$)->v.unary->operand = ($numeric_primary);
-      ($$)->loc = @$;
     }
   | numeric_primary factor_tail { $$ = $numeric_primary; }
   ;
@@ -1332,7 +1324,6 @@ simple_case
       cas->value = $value_expression;
       cas->branches = $simple_when_clause;
       cas->optional_else = $optional_else_clause;
-      ($$)->loc = @$;
     }
   | CASE simple_when_clause optional_else_clause END {
       SQL_STATEMENT($$, cas_STATEMENT);
@@ -1342,7 +1333,6 @@ simple_case
       cas->value = NULL;
       cas->branches = $simple_when_clause;
       cas->optional_else = $optional_else_clause;
-      ($$)->loc = @$;
     }
   ;
 
@@ -1764,6 +1754,10 @@ create_index_definition
  */
 index_elem_list
   : value_expression index_elem_list_tail {
+	/* Record the element's source span here only, for "get_source_text_for_loc()". Binary, unary and CASE nodes
+	 * get no "loc" elsewhere. Otherwise existing type errors would also report on them, adding a second "LINE n:" block.
+	 */
+	$value_expression->loc = @value_expression;
 	$$ = create_sql_column_list($value_expression, $index_elem_list_tail, &yyloc);
     }
   ;

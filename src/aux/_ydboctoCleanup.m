@@ -13,12 +13,14 @@
 run
   ; Cancellation with YDBAIM only throws aways the Octo-level metadata, rather than the entire AIM level cross-reference. This
   ; means that cancellation deletes ^%ydbAIMOctoCache(<table>,<column>) but keeps the ^%ydbAIMD* globals. The cross-reference stays
-  ; in a half-built ; state and may be resumed by another query.
+  ; in a half-built state and may be resumed by another query.
   ;
   ; Note: _ydboctoX*.m has the corresponding sets of %ydboctoCancel lvn which are used here.
   NEW tableName,columnName
   SET tableName="",columnName=""
-  FOR  SET tableName=$ORDER(%ydboctoCancel(tableName)) QUIT:""=tableName  DO
+  ; Make a canceled non-autoindex build keep these entries. CREATE INDEX needs them to tear its cross references down.
+  ; See "xrefBuild^%ydboctoselect".
+  IF '$DATA(%ydboctoForcedIndexBuild) FOR  SET tableName=$ORDER(%ydboctoCancel(tableName)) QUIT:""=tableName  DO
   . FOR  SET columnName=$ORDER(%ydboctoCancel(tableName,columnName)) QUIT:""=columnName  DO
   . . KILL:$DATA(%ydboctoCancel(tableName,columnName,"aimXref")) ^%ydbAIMOctoCache(tableName,columnName)
   . . KILL:$DATA(%ydboctoCancel(tableName,columnName,"localTableXref")) @%ydboctoCancel(tableName,columnName,"localTableXref")

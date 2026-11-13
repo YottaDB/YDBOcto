@@ -73,6 +73,11 @@ int build_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_
 	ci_routine_name.length = strlen(routine_name);
 	status = ydb_ci("_ydboctoxrefBuild", &ci_routine_name);
 	YDB_ERROR_CHECK(status);
+	/* "_ydboctoxrefBuild" set this for "run^%ydboctoCleanup" in case of a cancel. Delete it so cancel of a later query doesn't
+	 * see it. */
+	ydb_buffer_t forced_index_build;
+	YDB_LITERAL_TO_BUFFER("%ydboctoForcedIndexBuild", &forced_index_build);
+	ydb_delete_s(&forced_index_build, 0, NULL, YDB_DEL_NODE);
 	if (status != YDB_OK)
 		return 1;
 	return 0;

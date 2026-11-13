@@ -19,7 +19,7 @@ void ydb_error_check(int status, char *file, int line) {
 	ydb_buffer_t varname, ret_value;
 	int	     severity = 0, ydboctoerrcodemin, ydboctoerrcodemax, ydboctoerrcode, positive_status;
 	unsigned int ydb_data_ret_value;
-	boolean_t    is_octo_internal_error;
+	boolean_t    is_octo_internal_error, octo_routines_found;
 
 	/* First check for known YDB error codes that do not populate $ZSTATUS */
 	switch (status) {
@@ -59,7 +59,8 @@ void ydb_error_check(int status, char *file, int line) {
 	 * defined. If so, one can safely do a `ydb_get_s()`. If not skip that part and assume it is a YDB error.
 	 */
 	ydb_data_s(&varname, 0, NULL, &ydb_data_ret_value);
-	if (ydb_data_ret_value) {
+	octo_routines_found = ydb_data_ret_value != 0;
+	if (octo_routines_found) {
 		status = ydb_get_s(&varname, 0, NULL, &ret_value);
 		if (YDB_ERR_INVSTRLEN == status) {
 			EXPAND_YDB_BUFFER_T_ALLOCATION(ret_value);
@@ -446,6 +447,15 @@ void ydb_error_check(int status, char *file, int line) {
 		default:
 			break;
 		}
+	}
+	if (octo_routines_found) { /* avoid a second ZLINKFILE error */
+		/* Set $ETRAP again, as "trap^%ydboctoErrorTrap" clears it once it has handled an error. See "arm" in that routine.
+		 * Do this last, so it can't change $ZSTATUS before it is read above.
+		 * Do not pass its status to YDB_ERROR_CHECK, which would call this function again.
+		 */
+		status = ydb_ci("_ydboctoErrorTrapArm");
+		assert(status == YDB_OK);
+		UNUSED(status); // Prevent 'value never read' compiler warning
 	}
 	YDB_FREE_BUFFER(&ret_value);
 }

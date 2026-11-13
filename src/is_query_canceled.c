@@ -31,7 +31,8 @@ boolean_t is_query_canceled(callback_fnptr_t callback) {
 		FATAL(ERR_UNKNOWN_KEYWORD_STATE, "");
 		return TRUE;
 	}
-	if (0 != cancel_result) {
+	/* Only %ydboctoCancel with a value = cancel. Subscripts to aid cleanup may be left by a build fail that wasn't canceled */
+	if (cancel_result & 1) {
 		if (config->is_rocto) {
 			// Omit results after handling CancelRequest
 			/* Note: All parameters to "*callback()" (which is basically the "handle_query_response()" function

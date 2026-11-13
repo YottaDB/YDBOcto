@@ -1,0 +1,24 @@
+CREATE TABLE
+INSERT 0 2
+[ERROR]: ERR_INVALID_INTEGER_SYNTAX: Invalid input syntax for type integer: 'abc'
+???
+The next statement is not reported as canceled
+(1 row)
+INSERT 0 1
+UPDATE 1
+DELETE 1
+id|c
+1|1
+2|def
+(2 rows)
+# Nothing of the failed index remains
+# indexxformplans 0, AIM cache 0, AIM scan 0, error relay 0
+# AIM triggers: 0
+# With the data repaired, the same CREATE INDEX succeeds, and a query reads it
+UPDATE 1
+CREATE INDEX
+id
+2
+(1 row)
+AIM:  SELECT id FROM t84 WHERE cast(c AS INTEGER) = 2;
+scan: SELECT 'The next statement is not reported as canceled';

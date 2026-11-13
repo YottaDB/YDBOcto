@@ -114,6 +114,28 @@ static int drop_index_and_xrefs(const char *index_name, boolean_t *discarded) {
 	return status;
 }
 
+/* Undoes what a failed or canceled CREATE INDEX set up for each of its "num_columns" columns whose cross reference it
+ * was supposed to build ("freshly_built[]"), and clears the state that the failed build left in this process.
+ * Leaves a cross reference that existed before the statement, as an index or a query may be using it.
+ * Without this, the half-built cross reference's trigger fails every write of a value its expression rejects.
+ * Errors are issued, but do not stop the remaining columns from being undone.
+ */
+static void discard_failed_index_columns(char *table_name, char **cache_keys, boolean_t *freshly_built, int num_columns) {
+	ydb_string_t ci_table, ci_column;
+	int	     col_i, status;
+
+	ci_table.address = table_name;
+	ci_table.length = strlen(table_name);
+	for (col_i = 0; col_i < num_columns; col_i++) {
+		if (!freshly_built[col_i])
+			continue;
+		ci_column.address = cache_keys[col_i];
+		ci_column.length = strlen(cache_keys[col_i]);
+		status = ydb_ci("_ydboctoDiscardFailedIndexColumn", &ci_table, &ci_column);
+		YDB_ERROR_CHECK(status);
+	}
+}
+
 /* Runs a query that has already been read and parsed. Creates a logical and physical plan if necessary. And executes it.
  * Returns
  *	 0 for normal
@@ -1482,30 +1504,52 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				cur_cl = cur_cl->next;
 			} while (cur_cl != start_cl);
 
+			/* Note which columns' cross references this statement builds, rather than adopts unchanged because
+			 * they already exist. If the statement fails, it must undo only those.
+			 */
+			boolean_t freshly_built[MAX_KEY_COUNT];
+			boolean_t any_column_freshly_built = FALSE;
+			for (col_i = 0; col_i < num_columns; col_i++) {
+				freshly_built[col_i] = !aim_xref_already_built(idx_tablename, cache_keys[col_i]);
+				if (freshly_built[col_i])
+					any_column_freshly_built = TRUE;
+			}
+
 			/* Every element is valid, so it is now safe to write the transform routines */
 			for (col_i = 0; col_i < num_columns; col_i++)
 				if (is_expression[col_i]
 				    && write_index_column_expression_routine(idx_table, cache_keys[col_i], routine_texts[col_i],
-									     body_hashes[col_i]))
+									     body_hashes[col_i])) {
+					discard_failed_index_columns(idx_tablename, cache_keys, freshly_built, num_columns);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
+				}
 
 			/* Build one independent AIM cross reference per column -- N independent single-column AIM
 			 * cross references per index, since AIM has no native multi-column index primitive.
-			 * A column whose xref already exists is adopted unchanged rather than rebuilt
+			 * A column whose xref already exists is adopted unchanged rather than rebuilt.
+			 * If a build fails, for example because a row's value makes the expression fail, or is canceled, undo
+			 * the columns this statement builds. That includes those built before it, and the routines of later ones.
 			 */
-			boolean_t any_column_freshly_built = FALSE;
 			for (col_i = 0; col_i < num_columns; col_i++) {
-				if (!aim_xref_already_built(idx_tablename, cache_keys[col_i]))
-					any_column_freshly_built = TRUE;
-				/* Run the following regardless of the above because it does its own already_built
+				/* Run the following regardless of "freshly_built[]" because it does its own already_built
 				 * check and outputs INFO_REUSE_M_PLAN message which test TCI11 uses
 				 */
 				status = build_index_via_aim(idx_table, columns[col_i],
 							     is_expression[col_i] ? cache_keys[col_i] : NULL);
 				if (status) {
+					discard_failed_index_columns(idx_tablename, cache_keys, freshly_built, num_columns);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
+				}
+				/* A rocto CancelRequest during the build makes "run^%ydboctoCleanup" end it, and the call-in
+				 * returns no error. So check for the cancel here. "is_query_canceled()" reports it.
+				 */
+				if (is_query_canceled(callback)) {
+					discard_failed_index_columns(idx_tablename, cache_keys, freshly_built, num_columns);
+					CLEANUP_AND_RETURN_COMMON(memory_chunks, buffer, spcfc_buffer, query_lock,
+								  &cursor_ydb_buff);
+					return QUERY_CANCELED;
 				}
 			}
 
@@ -1520,8 +1564,11 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			status = store_index_in_pg_catalog(indexname, idx_table, columns, display_texts, cache_keys, is_expression,
 							   num_columns, input_buffer_combined + old_input_index,
 							   cur_input_index - old_input_index);
-			if (status)
+			if (status) {
+				/* No record names the cross references built above, so nothing would ever discard them */
+				discard_failed_index_columns(idx_tablename, cache_keys, freshly_built, num_columns);
 				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
+			}
 
 			/* Discard the table's cached M plans, but only if a column's AIM xref was rebuilt above.
 			 * Without this, a plan would never benefit from the new cross reference.

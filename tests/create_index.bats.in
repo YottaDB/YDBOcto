@@ -1273,3 +1273,137 @@ OCTO
   print_pg_class_index_names >> output.txt
   verify_output TCI83 output.txt noinfo nodebug
 }
+
+# Prints what a failed CREATE INDEX on table "$1" could leave behind, each as a $DATA value (0 means none).
+# These are its transform routine registrations, its AIM cache entries, AIM's scan metadata and Octo's error relay.
+# Then it prints the number of AIM triggers.
+print_failed_index_leftovers() {
+  yottadb -run %XCMD 'write "# indexxformplans ",$data(^%ydboctoocto("indexxformplans","'$1'")),'`
+	`'", AIM cache ",$data(^%ydbAIMOctoCache("'$1'")),", AIM scan ",$data(^%ydbAIMtmp),'`
+	`'", error relay ",$data(^%ydboctoocto("errorrelay")),!'
+  echo "# AIM triggers: $(yottadb -run %XCMD 'if $ztrigger("select")' | grep -c '^;trigger name: %ydb')"
+}
+
+@test "TCI84 : a CREATE INDEX that fails on a row's value reports that value, and leaves nothing to block later writes" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE TABLE t84 (id INTEGER PRIMARY KEY, c VARCHAR);
+INSERT INTO t84 VALUES (1, '1'), (2, 'abc');
+CREATE INDEX t84_ix ON t84 ((cast(c AS INTEGER)));
+SELECT 'The next statement is not reported as canceled';
+INSERT INTO t84 VALUES (3, 'xyz');
+UPDATE t84 SET c = 'def' WHERE id = 2;
+DELETE FROM t84 WHERE id = 3;
+SELECT * FROM t84 ORDER BY id;
+OCTO
+  echo "# Nothing of the failed index remains" >> output.txt
+  print_failed_index_leftovers t84 >> output.txt
+  echo "# With the data repaired, the same CREATE INDEX succeeds, and a query reads it" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+UPDATE t84 SET c = '2' WHERE id = 2;
+CREATE INDEX t84_ix ON t84 ((cast(c AS INTEGER)));
+SELECT id FROM t84 WHERE cast(c AS INTEGER) = 2;
+OCTO
+  print_plan_aim_use >> output.txt
+  verify_output TCI84 output.txt noinfo nodebug
+}
+
+@test "TCI85 : a multi-column CREATE INDEX whose last column fails removes the other columns it built, but not one it adopted" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE TABLE t85 (id INTEGER PRIMARY KEY, a INTEGER, b VARCHAR, c VARCHAR);
+INSERT INTO t85 VALUES (1, 1, 'x', 'zzz');
+CREATE INDEX t85_b ON t85 (b);
+CREATE INDEX t85_ix ON t85 (a, (a + 1), b, (cast(c AS INTEGER)));
+OCTO
+  echo "# Only the cross reference of t85_b remains, and only its record" >> output.txt
+  yottadb -run %XCMD 'set k="" for  set k=$order(^%ydbAIMOctoCache("t85",k)) quit:k=""  write "# AIM cache entry: ",k,!' \
+    >> output.txt
+  yottadb -run %XCMD 'write "# Records of t85_b, t85_ix, t85_a_autoindex: ",$data(^%ydboctoschema("t85_b"))," ",'`
+	`'$data(^%ydboctoschema("t85_ix"))," ",$data(^%ydboctoschema("t85_a_autoindex")),!' >> output.txt
+  yottadb -run %XCMD 'write "# indexxformplans: ",$data(^%ydboctoocto("indexxformplans","t85")),!' >> output.txt
+  echo "# AIM triggers: $(yottadb -run %XCMD 'if $ztrigger("select")' | grep -c '^;trigger name: %ydb')" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+INSERT INTO t85 VALUES (2, 2, 'y', 'not a number');
+SELECT id FROM t85 WHERE b = 'y';
+OCTO
+  verify_output TCI85 output.txt noinfo nodebug
+}
+
+@test "TCI86 : a write that makes a built expression index fail reports the value, and stores nothing" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE TABLE t86 (id INTEGER PRIMARY KEY, c VARCHAR, n INTEGER);
+INSERT INTO t86 VALUES (1, '1', 1);
+CREATE INDEX t86_ix ON t86 ((cast(c AS INTEGER)));
+INSERT INTO t86 VALUES (2, 'abc', 1);
+UPDATE t86 SET c = 'x''y"z' WHERE id = 1;
+SELECT 'Neither write was stored', * FROM t86 ORDER BY id;
+SELECT 'An ordinary error, outside any index', cast('pqr' AS INTEGER);
+CREATE INDEX t86_div ON t86 ((10 / n));
+INSERT INTO t86 VALUES (3, '3', 0);
+SELECT 'Still one row', count(*) FROM t86;
+OCTO
+  echo "# A YottaDB error in a worker of an index build is reported too" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX t86_div;
+UPDATE t86 SET n = 0;
+CREATE INDEX t86_div ON t86 ((10 / n));
+SELECT 'After the failed build', count(*) FROM t86;
+OCTO
+  echo "# Only t86_ix remains" >> output.txt
+  print_failed_index_leftovers t86 >> output.txt
+  # Mask the name of the transform routine, which is a hash of its text
+  sed -i 's/%ydboctoX[A-Za-z0-9]*/%ydboctoX.../' output.txt
+  verify_output TCI86 output.txt noinfo nodebug
+}
+
+@test "TCI87 : a CREATE INDEX canceled during its build removes the cross reference it built" {
+  # The index's function sends this octo process the signal that a Ctrl-C or a CancelRequest would send.
+  # It runs in a worker of AIM's scan. "ppid" is AIM's name for the pid of the process that started the worker.
+  cat > tci87.m <<'M'
+cancel(x)
+	if '$data(^tci87sent) set ^tci87sent=1 if $zsigproc(ppid,"USR2")
+	quit x
+M
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE TABLE t87 (id INTEGER PRIMARY KEY, c VARCHAR);
+INSERT INTO t87 VALUES (1, 'a'), (2, 'b');
+CREATE FUNCTION tci87cancel(VARCHAR) RETURNS VARCHAR AS \$\$cancel^tci87;
+CREATE INDEX t87_ix ON t87 ((tci87cancel(c)));
+SELECT 'The next statement is not reported as canceled';
+\d t87
+OCTO
+  echo "# Nothing of the canceled index remains" >> output.txt
+  print_failed_index_leftovers t87 >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+INSERT INTO t87 VALUES (3, 'c');
+SELECT count(*) FROM t87;
+OCTO
+  verify_output TCI87 output.txt noinfo nodebug
+}
+
+@test "TCI88 : an error discards the error data that a trap left over, so a later error reports its own value" {
+  # off() leaves error data behind with the trap off, as if a path had missed setting the trap again.
+  # The next error reaches "ydb_error_check.c", which must discard that data before it sets the trap again.
+  # Otherwise the same-named error after it would report the value 'stale' instead of 'xyz'.
+  cat > tci88.m <<'M'
+off(x)
+	set $etrap="",$ztwormhole="INVALIDINTEGERSYNTAX"_$char(0)_"1="_$zwrite("stale")
+	set ^%ydboctoocto("errorrelay",$job)="stale"
+	quit x
+relay(x)
+	quit $data(^%ydboctoocto("errorrelay",$job))_" "_($ztwormhole'="")_" "_($etrap="")
+M
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE TABLE t88 (id INTEGER PRIMARY KEY, c VARCHAR);
+INSERT INTO t88 VALUES (1, '0'), (2, 'xyz');
+CREATE FUNCTION tci88off(INTEGER) RETURNS INTEGER AS \$\$off^tci88;
+CREATE FUNCTION tci88relay(INTEGER) RETURNS VARCHAR AS \$\$relay^tci88;
+SELECT 'Left over: relay, wormhole, trap off', tci88off(1), tci88relay(1);
+SELECT 'Still left over before the error', tci88relay(1);
+SELECT 1 / cast(c AS INTEGER) FROM t88 WHERE id = 1;
+SELECT 'After an error: relay, wormhole, trap off', tci88relay(1);
+SELECT cast(c AS INTEGER) FROM t88 WHERE id = 2;
+OCTO
+  # Mask the plan routine's name, which is a hash of its query
+  sed -i 's/%ydboctoP[A-Za-z0-9]*/%ydboctoP.../' output.txt
+  verify_output TCI88 output.txt noinfo nodebug
+}

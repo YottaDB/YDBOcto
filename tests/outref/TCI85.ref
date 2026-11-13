@@ -1,0 +1,13 @@
+CREATE TABLE
+INSERT 0 1
+CREATE INDEX
+[ERROR]: ERR_INVALID_INTEGER_SYNTAX: Invalid input syntax for type integer: 'zzz'
+# Only the cross reference of t85_b remains, and only its record
+# AIM cache entry: b
+# Records of t85_b, t85_ix, t85_a_autoindex: 11 0 0
+# indexxformplans: 0
+# AIM triggers: 4
+INSERT 0 1
+id
+2
+(1 row)

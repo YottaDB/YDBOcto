@@ -89,6 +89,18 @@ discardXREFColumn(tableName,column)	;
 	DO discardIndexXformPlan(tableName,column)
 	QUIT
 
+discardFailedIndexColumn(tableName,column)	;
+	; Undo what a failed or canceled CREATE INDEX set up for the cross reference on (tableName,column).
+	; Without this, the half-built cross reference's trigger fails every write of a value its expression rejects.
+	; Also clear the state that the failed build left in this process. Its "aimXref" cancel subscript would otherwise
+	; make the next query report that it was canceled. Because AIM keeps its scan metadata after a scan fails.
+	KILL %ydboctoCancel(tableName,column),%ydboctoForcedIndexBuild
+	KILL ^%ydbAIMtmp("%YDBAIM",$JOB),^%ydboctoocto("errorrelay",$JOB)
+	; Keep a cross reference that a CREATE INDEX record names, such as one a failed plan-format upgrade left unbuilt
+	QUIT:$$indexOnXref^%ydboctoIndex(tableName,column,1)
+	DO discardXREFColumn(tableName,column)
+	QUIT
+
 discardXREFColumnData(tableName,column)	;
 	; Discard the trigger, AIM data and bookkeeping of the cross reference on (tableName,column).
 	; Unlike discardXREFColumn(), which calls this, keep an expression index's transform routine.

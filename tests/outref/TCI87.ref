@@ -1,0 +1,20 @@
+CREATE TABLE
+INSERT 0 2
+CREATE FUNCTION
+[ERROR]: ERR_QUERY_CANCELED: canceling statement due to user request
+???
+The next statement is not reported as canceled
+(1 row)
+Table "t87" stored in Global: ^%ydboctoDComnKE6so05Z3CHdaWoGLA(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+c|VARCHAR|||
+Indexes:
+    "t87_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^%ydboctoDComnKE6so05Z3CHdaWoGLA(id)
+# Nothing of the canceled index remains
+# indexxformplans 0, AIM cache 0, AIM scan 0, error relay 0
+# AIM triggers: 0
+INSERT 0 1
+count(*)
+3
+(1 row)

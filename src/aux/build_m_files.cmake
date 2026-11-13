@@ -19,6 +19,7 @@ set(aux_files
   aux/_ydboctoCleanup.m
   aux/_ydboctoCreateTable.m
   aux/_ydboctoDiscard.m
+  aux/_ydboctoErrorTrap.m
   aux/_ydboctofCONCAT.m
   aux/_ydboctofCURRENTTIME.m
   aux/_ydboctofCURRENTTIMESTAMP.m

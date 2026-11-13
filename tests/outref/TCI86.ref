@@ -1,0 +1,24 @@
+CREATE TABLE
+INSERT 0 1
+CREATE INDEX
+[ERROR]: ERR_INVALID_INTEGER_SYNTAX: Invalid input syntax for type integer: 'abc'
+[ERROR]: ERR_INVALID_INTEGER_SYNTAX: Invalid input syntax for type integer: 'x'y"z'
+???|id|c|n
+Neither write was stored|1|1|1
+(1 row)
+[ERROR]: ERR_INVALID_INTEGER_SYNTAX: Invalid input syntax for type integer: 'pqr'
+CREATE INDEX
+[ERROR]: ERR_YOTTADB: YottaDB error: 150373210,XFORM+2^%ydboctoX...,%YDB-E-DIVZERO, Attempt to divide by zero
+???|count(*)
+Still one row|1
+(1 row)
+# A YottaDB error in a worker of an index build is reported too
+DROP INDEX
+UPDATE 1
+[ERROR]: ERR_YOTTADB: YottaDB error: 150373210,XFORM+2^%ydboctoX...,%YDB-E-DIVZERO, Attempt to divide by zero
+???|count(*)
+After the failed build|1
+(1 row)
+# Only t86_ix remains
+# indexxformplans 10, AIM cache 10, AIM scan 0, error relay 0
+# AIM triggers: 4

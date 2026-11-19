@@ -22,3 +22,5 @@ _ydboctoDiscardTablePlans     :void        discardTablePlans^%ydboctoDiscard(I:y
 _ydboctoStoreIndex            :void        storeIndex^%ydboctoIndex(I:ydb_string_t*,I:ydb_string_t*,I:ydb_string_t*,I:ydb_string_t*)
 _ydboctoSetIndexColumnText    :void        setColumnText^%ydboctoIndex(I:ydb_string_t*,I:ydb_int_t,I:ydb_string_t*)
 _ydboctoDropIndex             :ydb_int_t*  dropIndex^%ydboctoIndex(I:ydb_string_t*)
+_ydboctoListIndexRebuilds     :ydb_int_t*  listRebuilds^%ydboctoIndex()
+_ydboctoFinishIndexRebuilds   :void        finishRebuilds^%ydboctoIndex(I:ydb_int_t)

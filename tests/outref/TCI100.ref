@@ -1,0 +1,25 @@
+CREATE FUNCTION
+CREATE INDEX
+# Start 1 fails to rebuild the index, and does not mark the AIM region repaired
+WARN_AIM_REGION_RECREATED: The AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
+ERR_YOTTADB: YottaDB error: 150373210,fail+1^tci100,%YDB-E-DIVZERO, Attempt to divide by zero
+WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_f on table names after the AIM region was recreated
+# Automatic index record: AUTOINDEX
+# Mark: 0
+# Start 2 fails to rebuild the index, and does not mark the AIM region repaired
+WARN_AIM_REGION_RECREATED: The AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
+ERR_YOTTADB: YottaDB error: 150373210,fail+1^tci100,%YDB-E-DIVZERO, Attempt to divide by zero
+WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_f on table names after the AIM region was recreated
+# Automatic index record: AUTOINDEX
+# Mark: 0
+# Once the function works, the next start rebuilds the index, and marks the AIM region repaired
+WARN_AIM_REGION_RECREATED: The AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
+# Mark: 1
+id
+0
+5
+(2 rows)
+AIM:  SELECT id FROM names WHERE tci100(lastName) = 'Cool' ORDER BY id;

@@ -249,7 +249,7 @@
 #define OCTOLIT_BODYHASH		    "bodyhash"
 /* ^%ydboctoocto("indexxformcheck") is set by a plan-format upgrade to request a staleness check of every routine
  * under OCTOLIT_INDEXXFORMPLANS. It is killed only once every routine was checked, so a failed or interrupted
- * check is retried at the next process start (see "check_index_expression_routines()").
+ * check is retried at the next process start (see "check_index_definitions()").
  * So while one routine keeps failing, every process start repeats the full check under the DDL lock. This is deliberate:
  * the check is cheap, and WARN_INDEX_NOT_REGENERATED names the index to fix. Only a repeatedly failing AIM
  * rebuild is costly, since each start rebuilds that index's AIM data again.
@@ -337,6 +337,14 @@
 #define OCTOLIT_AIM_SUB_LOCATION      "location"
 #define OCTOLIT_AIM_SUB_CANCELXREF    "aimXref"
 #define OCTOLIT_XC_PATH		      "xc_path"
+
+/* Set when an index record is created while none exists (storeRecord^%ydboctoIndex), and after a full repair
+ * (finishRebuilds^%ydboctoIndex).
+ * Its absence while index records exist means the AIM region was recreated, and a repair is pending.
+ */
+#define OCTOLIT_AIM_OCTO_GEN "^%ydbAIMOctoGen"
+/* Lists the indexes to rebuild after the AIM region was recreated. Keep in sync with listRebuilds^%ydboctoIndex. */
+#define OCTOLIT_YDBOCTOINDEXREBUILD "%ydboctoIndexRebuild"
 
 /* Max length of a ^%ydbAIMOctoCache(table,column,"location") value, e.g. "^%ydbAIMDXTIlxwLhDMDgDyahUM0VL0(2)" or an
  * extended reference form thereof.
@@ -1777,7 +1785,7 @@ int get_full_path_of_generated_o_file(char *filename, int filename_len, char *o_
 int auto_load_octo_seed(void);
 int auto_load_octo_seed_if_needed(void);
 int auto_upgrade_plan_definition_if_needed(void);
-int check_index_expression_routines(void);
+int check_index_definitions(void);
 int auto_upgrade_binary_definition_if_needed(void);
 int auto_upgrade_binary_function_definition(void);
 int auto_upgrade_binary_table_definition(void);

@@ -1674,6 +1674,8 @@ CREATE INDEX
 
   If a column already has an automatic cross reference, CREATE INDEX adopts it rather than rebuilding it, and ``\d`` then lists only the new index. DROP INDEX does not hand an adopted cross reference back: dropping the last index on the column discards the cross reference. So the next query that qualifies for one, if :code:`autoindex` is on, rebuilds it as an automatic cross reference.
 
+  An index's definition is stored with Octo's other definitions, but its cross references live in the AIM database region. That region is not journaled, so crash recovery may recreate it empty, as may a restore of only Octo's regions. Then the next Octo or ROcto process start rebuilds every CREATE INDEX index, plain or expression, from its stored definition. It first issues :code:`WARN_AIM_REGION_RECREATED`, since a rebuild of a large table can take a while. Then it logs :code:`INFO_INDEX_REBUILDING` for each index. The rebuild holds the DDL lock, so it first waits up to 10 seconds for concurrently running queries to finish. Other processes that start meanwhile wait up to 10 seconds for the rebuild. Either one fails on a timeout, and can be restarted once the other is done. Automatic cross references are not rebuilt then; the next query that qualifies for one rebuilds it, if :code:`autoindex` is on. An index that cannot be rebuilt raises :code:`WARN_INDEX_NOT_REBUILT`, and the next start tries it again. If the AIM region's database file is missing while an index exists, Octo does not start, and reports the YottaDB error.
+
   Example:
 
   .. code-block:: SQL

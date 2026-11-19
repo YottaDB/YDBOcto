@@ -1415,9 +1415,10 @@ int octo_init(int argc, char **argv) {
 			}
 			/* Regenerate expression index routines that are missing, or after a plan-format upgrade also stale.
 			 * DISCARD ALL above kept them, but code generation may have changed since. And a deleted ".m" file
-			 * would fail every write to the table. This needs the upgraded table definitions, so do it last.
+			 * would fail every write to the table. Then rebuild the cross references of all indexes, if the AIM
+			 * region was recreated. This needs the upgraded table definitions, so do it last.
 			 */
-			status = check_index_expression_routines();
+			status = check_index_definitions();
 			if (status != YDB_OK) {
 				/* Error message would have been printed already inside the above function call */
 				break;

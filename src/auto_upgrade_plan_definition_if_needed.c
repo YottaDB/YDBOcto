@@ -36,7 +36,7 @@
 
 /* Checks if the plan definitions need to be auto upgraded. If so, discard them as these are easily regenerated when needed.
  * If it did this upgrade (i.e. discard), it also sets ^%ydboctoocto(OCTOLIT_INDEXXFORMCHECK). Once the table definitions
- * are upgraded too, "check_index_expression_routines()" then checks every expression index routine for staleness.
+ * are upgraded too, "check_index_definitions()" then checks every expression index routine for staleness.
  * Returns YDB_OK on success and a non-zero (YDB_ERR_* status code or 1) on errors.
  * Note: This code is similar to "src/auto_upgrade_binary_definition_if_needed.c".
  */

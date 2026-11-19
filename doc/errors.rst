@@ -706,6 +706,14 @@ INFO_INDEX_DROPPED_WITH_TABLE
 
   Description/Action: This message lets the user know that :code:`DROP TABLE` also dropped an index that was created via :code:`CREATE INDEX` on the table. PSQL Error Code: 00000
 
++++++++++++++++++++++
+INFO_INDEX_REBUILDING
++++++++++++++++++++++
+
+  Text: Rebuilding index xxx on table xxx
+
+  Description/Action: This message is issued at Octo startup for each index created by :code:`CREATE INDEX` whose cross reference Octo rebuilds, after :code:`WARN_AIM_REGION_RECREATED`. The index definition is stored in Octo's regions, but its cross reference lives in the AIM region, which crash recovery or a restore may recreate empty. A rebuild of a large table can take a while. No action is needed. PSQL Error Code: 00000
+
 +++++++++++++++++
 ERR_INIT_SCANNER
 +++++++++++++++++
@@ -1290,6 +1298,14 @@ INFO_PROCESSING_MESSAGE_TYPE
 
   Description/Action: This debug message indicates that a PostgreSQL wire protocol message of a particular type is being processed. PSQL Error Code: 00000
 
++++++++++++++++++++++++++
+WARN_AIM_REGION_RECREATED
++++++++++++++++++++++++++
+
+  Text: The AIM region was recreated; rebuilding indexes may take a while
+
+  Description/Action: This warning is issued once at Octo startup, before Octo rebuilds the indexes created by :code:`CREATE INDEX`. Index definitions are stored in Octo's regions, but their cross references live in the AIM region, which crash recovery or a restore may recreate empty. Octo then logs :code:`INFO_INDEX_REBUILDING` for each index, if the verbosity includes INFO messages. The rebuild holds the DDL lock, so other processes that start meanwhile wait for it, for up to 10 seconds. If the rebuild takes longer, they fail with a lock timeout, and can be restarted once it ends. No action is needed, but check why the AIM region was recreated. PSQL Error Code: 00000
+
 ++++++++++++++++++++++++++++
 WARN_FEATURE_NOT_IMPLEMENTED
 ++++++++++++++++++++++++++++
@@ -1297,6 +1313,14 @@ WARN_FEATURE_NOT_IMPLEMENTED
   Text: Feature not implemented but some of its usages are allowed: xxx
 
   Description/Action: This warning message indicates a feature is used that is yet to be fully implemented. Some of its usages are being allowed to enable the working of a few clients that is why the query didn't issue an error but instead a warning was logged. Refer to the message or `Grammar <https://docs.yottadb.com/Octo/grammar.html>` section for more details on the usages that are allowed. PSQL Error Code: 0A000
+
+++++++++++++++++++++++
+WARN_INDEX_NOT_REBUILT
+++++++++++++++++++++++
+
+  Text: Cannot rebuild index xxx on table xxx after the AIM region was recreated
+
+  Description/Action: This warning is issued at Octo startup when Octo cannot rebuild the cross reference of an index created by :code:`CREATE INDEX`, after the AIM region was recreated empty (see :code:`INFO_INDEX_REBUILDING`). A preceding error message usually gives the reason, e.g. a row's value on which the index expression fails. Until it is fixed, queries may not use the index. Fix the reported cause, or run DROP INDEX for the named index. Octo issues this warning at every startup until the index is rebuilt. PSQL Error Code: 00000
 
 ++++++++++++++++++++++++++
 WARN_INDEX_NOT_REGENERATED

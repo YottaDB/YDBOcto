@@ -1,0 +1,8 @@
+CREATE INDEX
+# A new plan reads the rebuilt index
+[ WARN]: WARN_AIM_REGION_RECREATED: The AIM region was recreated; rebuilding indexes may take a while
+id
+0
+5
+(2 rows)
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;

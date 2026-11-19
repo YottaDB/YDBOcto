@@ -1,0 +1,13 @@
+CREATE INDEX
+[ WARN]: WARN_AIM_REGION_RECREATED: The AIM region was recreated; rebuilding indexes may take a while
+# Simulate a stop during the build of lastName, after that of firstName
+WARN_AIM_REGION_RECREATED: The AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_both on table names
+# Cross references built (one plan each): 1
+# Completed flags of firstName and upper(lastName)
+1 1
+id
+0
+5
+(2 rows)
+AIM:  SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;

@@ -1,0 +1,20 @@
+CREATE INDEX
+CREATE INDEX
+# The AIM cache is empty: 0
+# The next start rebuilds both indexes
+WARN_AIM_REGION_RECREATED: The AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_upper on table names
+# Xref plans regenerated: 2
+# Completed: 1 1
+# Queries read both indexes
+id
+0
+5
+(2 rows)
+id
+0
+5
+(2 rows)
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;

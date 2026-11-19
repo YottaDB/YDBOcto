@@ -56,6 +56,7 @@ ERROR_DEF(INFO_TABLE_DOES_NOT_EXIST, "Table \"%s\" does not exist, skipping", PS
 ERROR_DEF(INFO_VIEW_DOES_NOT_EXIST, "View \"%s\" does not exist, skipping", PSQL_Code_Success)
 ERROR_DEF(INFO_INDEX_DOES_NOT_EXIST, "Index \"%s\" does not exist, skipping", PSQL_Code_Success)
 ERROR_DEF(INFO_INDEX_DROPPED_WITH_TABLE, "Index \"%s\" on table \"%s\" dropped along with the table", PSQL_Code_Success)
+ERROR_DEF(INFO_INDEX_REBUILDING, "Rebuilding index %s on table %s", PSQL_Code_Success)
 ERROR_DEF(INFO_FUNCTION_ALREADY_EXISTS, "Function %s already exists, skipping", PSQL_Code_Duplicate_Function)
 ERROR_DEF(INFO_FUNCTION_DOES_NOT_EXIST, "Function %s does not exist, skipping", PSQL_Code_Success)
 // ROCTO //
@@ -237,6 +238,8 @@ ERROR_DEF(WARN_READLINE_LOAD_FAIL, "Failed to load history file %s (check your f
 ERROR_DEF(WARN_READLINE_SAVE_FAIL, "Failed to save history file %s (check your file name and permissions)", PSQL_Code_Success)
 ERROR_DEF(WARN_FEATURE_NOT_IMPLEMENTED, "Feature not implemented but some of its usages are allowed: %s", PSQL_Code_Feature_Not_Supported)
 ERROR_DEF(WARN_INDEX_NOT_REGENERATED, "Cannot regenerate the routine of index %s on table %s", PSQL_Code_Success)
+ERROR_DEF(WARN_INDEX_NOT_REBUILT, "Cannot rebuild index %s on table %s after the AIM region was recreated", PSQL_Code_Success)
+ERROR_DEF(WARN_AIM_REGION_RECREATED, "The AIM region was recreated; rebuilding indexes may take a while", PSQL_Code_Success)
 // ROCTO //
 ERROR_DEF(INFO_ROCTO_CHILD_STATE_UPDATED, "Process %d switched to state %d", PSQL_Code_Success)
 ERROR_DEF(INFO_ROCTO_CLEAN_DISCONNECT, "connection closed cleanly", PSQL_Code_Success)

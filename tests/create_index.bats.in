@@ -1475,3 +1475,207 @@ OCTO
   yottadb -run zwriteAIMData^aimutils >> output.txt
   verify_output TCI90 output.txt noinfo nodebug
 }
+
+# Recreates the AIM region's database file empty, as crash recovery of the unjournaled AIM region or a restore can.
+# The index records in Octo's regions survive, but their cross references and ^%ydbAIMOctoCache do not.
+recreate_aim_region() {
+  rm "$test_temp/aim.dat"
+  $ydb_dist/mupip create -region=AIMREG > /dev/null 2>&1
+}
+
+# Prints the "Rebuilding index" lines and any warnings of an "octo -v" run, from the file "$1", without their prefix.
+print_index_rebuilds() {
+  grep -E "INFO_INDEX_REBUILDING|WARN_|ERR_" "$1" | sed 's/^.*\(INFO_\|WARN_\|ERR_\)/\1/' || true
+}
+
+@test "TCI91 : after the AIM region is recreated, the next start rebuilds plain and expression indexes, and queries read them" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_first ON names (firstName);
+CREATE INDEX names_upper ON names (upper(lastName));
+OCTO
+  recreate_aim_region
+  # Also delete the generated routines, as when restoring onto a machine without the plan directory.
+  # So the start must recreate the transform routine, then regenerate each xref plan, before it builds the index.
+  rm _ydbocto*.m _ydbocto*.o
+  echo "# The AIM cache is empty: $(yottadb -run %XCMD 'write $data(^%ydbAIMOctoCache)')" >> output.txt
+  echo "# The next start rebuilds both indexes" >> output.txt
+  octo -v <<OCTO > start.txt 2>&1
+OCTO
+  print_index_rebuilds start.txt >> output.txt
+  echo "# Xref plans regenerated: $(grep -c INFO_GENERATING_XREF start.txt)" >> output.txt
+  yottadb -run %XCMD 'write "# Completed: ",^%ydbAIMOctoCache("names","firstname","completed?"),'`
+	`'" ",^%ydbAIMOctoCache("names",^%ydboctoschema("names_upper","cachekeys",1),"completed?"),!' >> output.txt
+  echo "# Queries read both indexes" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+OCTO
+  print_plan_aim_use >> output.txt
+  verify_output TCI91 output.txt noinfo nodebug
+}
+
+@test "TCI92 : after the rebuild, writes update an expression index again" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_upper ON names (upper(lastName));
+OCTO
+  recreate_aim_region
+  octo <<OCTO 2>&1 | tee -a output.txt
+INSERT INTO names VALUES (6, 'Six', 'Cool');
+UPDATE names SET lastName = 'Cool' WHERE id = 1;
+DELETE FROM names WHERE id = 0;
+SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+OCTO
+  print_plan_aim_use >> output.txt
+  verify_output TCI92 output.txt noinfo nodebug
+}
+
+@test "TCI93 : the repair deletes automatic index records, and \d lists them again once a query rebuilds them" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_first ON names (firstName);
+SELECT id FROM names WHERE lastName = 'Cool';
+\d names
+OCTO
+  recreate_aim_region
+  echo "# The automatic index is gone after the next start, but the CREATE INDEX one is not" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+\d names
+OCTO
+  echo "# A query rebuilds the automatic index, and records it again" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT id FROM names WHERE lastName = 'Cool';
+\d names
+OCTO
+  verify_output TCI93 output.txt noinfo nodebug
+}
+
+@test "TCI94 : a start with no indexes and a moved-away AIM database file succeeds, with no error or warning" {
+  mv "$test_temp/aim.dat" "$test_temp/aim.dat.save"
+  octo <<OCTO 2>&1 | tee output.txt
+SELECT id, firstName FROM names WHERE id = 1;
+OCTO
+  verify_output TCI94 output.txt noinfo nodebug
+}
+
+@test "TCI95 : a start with indexes and an intact AIM region rebuilds nothing" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_first ON names (firstName);
+CREATE INDEX names_upper ON names (upper(lastName));
+OCTO
+  octo -v <<OCTO > start.txt 2>&1
+OCTO
+  echo "# Rebuilds: $(grep -c INFO_INDEX_REBUILDING start.txt)" >> output.txt
+  verify_output TCI95 output.txt noinfo nodebug
+}
+
+@test "TCI96 : a repair stopped before it marks the AIM region repaired reruns at the next start, and rebuilds nothing" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_first ON names (firstName);
+OCTO
+  recreate_aim_region
+  octo -v <<OCTO > start.txt 2>&1
+OCTO
+  print_index_rebuilds start.txt >> output.txt
+  echo "# Simulate a stop after the rebuilds but before the mark" >> output.txt
+  yottadb -run %XCMD 'kill ^%ydbAIMOctoGen'
+  octo -v <<OCTO > start.txt 2>&1
+OCTO
+  echo "# Rebuilds: $(grep -c INFO_INDEX_REBUILDING start.txt)" >> output.txt
+  echo "# The mark is set again: $(yottadb -run %XCMD 'write $get(^%ydbAIMOctoGen)')" >> output.txt
+  verify_output TCI96 output.txt noinfo nodebug
+}
+
+@test "TCI97 : with autoindex off, a new plan reads a repaired plain CREATE INDEX column" {
+  echo 'autoindex = false' > octo.conf
+  # Without the repair, a new plan would not read the index, as its cross reference would not be built
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_first ON names (firstName);
+OCTO
+  recreate_aim_region
+  echo "# A new plan reads the rebuilt index" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+OCTO
+  print_plan_aim_use >> output.txt
+  verify_output TCI97 output.txt noinfo nodebug
+}
+
+@test "TCI98 : a start with indexes and a moved-away AIM database file fails" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_first ON names (firstName);
+OCTO
+  mv "$test_temp/aim.dat" "$test_temp/aim.dat.save"
+  octo <<OCTO > start.txt 2>&1 || true
+SELECT 'not reached';
+OCTO
+  # Keep only the YottaDB error mnemonics: the rest names paths
+  grep -o "%YDB-[EIWF]-[A-Z]*" start.txt >> output.txt
+  grep -c "not reached" start.txt >> output.txt || true
+  verify_output TCI98 output.txt noinfo nodebug
+}
+
+@test "TCI99 : a start stopped during a rebuild rebuilds only the incomplete column at the next start" {
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE INDEX names_both ON names (firstName, (upper(lastName)));
+OCTO
+  recreate_aim_region
+  octo <<OCTO 2>&1 | tee -a output.txt
+OCTO
+  echo "# Simulate a stop during the build of lastName, after that of firstName" >> output.txt
+  yottadb -run %XCMD 'kill ^%ydbAIMOctoGen'
+  yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names",^%ydboctoschema("names_both","cachekeys",2),"completed?")=0'
+  octo -v <<OCTO > start.txt 2>&1
+OCTO
+  print_index_rebuilds start.txt >> output.txt
+  echo "# Cross references built (one plan each): $(grep -c 'INFO_REUSE_M_PLAN.*_ydboctoX' start.txt)" >> output.txt
+  echo "# Completed flags of firstName and upper(lastName)" >> output.txt
+  yottadb -run %XCMD 'write ^%ydbAIMOctoCache("names","firstname","completed?")," ",'`
+	`'^%ydbAIMOctoCache("names",^%ydboctoschema("names_both","cachekeys",2),"completed?"),!' >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+OCTO
+  print_plan_aim_use >> output.txt
+  verify_output TCI99 output.txt noinfo nodebug
+}
+
+@test "TCI100 : an index that cannot be rebuilt gets a warning at each start, until a start rebuilds it" {
+  # The index's function fails while ^tci100fail is set. That global is not in the AIM region, so it survives.
+  cat > tci100.m <<'M'
+fail(x)
+	quit:$get(^tci100fail) 1/0
+	quit x
+M
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE FUNCTION tci100(VARCHAR) RETURNS VARCHAR AS \$\$fail^tci100;
+CREATE INDEX names_f ON names ((tci100(lastName)));
+OCTO
+  recreate_aim_region
+  yottadb -run %XCMD 'set ^tci100fail=1'
+  local start query
+  for start in 1 2; do
+    echo "# Start $start fails to rebuild the index, and does not mark the AIM region repaired" >> output.txt
+    # Start 1 then records an automatic index. That record must not mark the AIM region repaired either.
+    # Else start 2 would skip the repair, and names_f would stay empty without any warning.
+    query=""
+    if [[ $start == 1 ]]; then
+      query="SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+    fi
+    octo -v <<OCTO > start.txt 2>&1
+$query
+OCTO
+    print_index_rebuilds start.txt >> output.txt
+    echo "# Automatic index record: $(yottadb -run %XCMD 'write $get(^%ydboctoschema("names_firstname_autoindex"))')" \
+      >> output.txt
+    echo "# Mark: $(yottadb -run %XCMD 'write $data(^%ydbAIMOctoGen)')" >> output.txt
+  done
+  echo "# Once the function works, the next start rebuilds the index, and marks the AIM region repaired" >> output.txt
+  yottadb -run %XCMD 'kill ^tci100fail'
+  octo -v <<OCTO > start.txt 2>&1
+OCTO
+  print_index_rebuilds start.txt >> output.txt
+  echo "# Mark: $(yottadb -run %XCMD 'write $data(^%ydbAIMOctoGen)')" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT id FROM names WHERE tci100(lastName) = 'Cool' ORDER BY id;
+OCTO
+  print_plan_aim_use >> output.txt
+  verify_output TCI100 output.txt noinfo nodebug
+}

@@ -1,0 +1,17 @@
+CREATE TABLE
+INSERT 0 4
+CREATE INDEX
+# The index survives
+1
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,1)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,3)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,1)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,2)=""
+# Without the index, an automatic cross reference on b goes with DISCARD XREFS
+DROP INDEX
+a|b|c
+1|2|y
+2|2|z
+(2 rows)
+AUTOINDEX
+0

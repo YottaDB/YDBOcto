@@ -1384,6 +1384,13 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 			}
 			UNPACK_SQL_STATEMENT(idx_table, table_or_view_stmt, create_table);
+			/* An ITERATOR decides which subscripts of the table's global are rows. An index is built from every stored
+			 * node without calling the ITERATOR, so no query uses an index of such a table, on any column.
+			 */
+			if (idx_table->has_iterator) {
+				ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on a table with an ITERATOR");
+				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
+			}
 
 			/* Validate every column in the list up front, in order, before building any AIM cross reference
 			 * below -- this checks for errors before any AIM data is built, so a rejected statement never
@@ -1446,13 +1453,14 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}
-				/* Prevent CREATE INDEX on primary key columns and EXTRACT columns.
-				 * A primary-key column is a subscript of the table's global, not a piece of its node, so AIM
-				 * has no piece to cross reference. An EXTRACT column is computed from arbitrary M code, so AIM
-				 * cannot maintain it.
+				/* A primary key column is a subscript of the table's global. Its index is the same subscript
+				 * cross reference (XREFSUB^%YDBAIM) that a query builds for it automatically (YDBOcto#660).
+				 * Reject an expression on a key column: XREFSUB^%YDBAIM accepts a transformation function, but Octo
+				 * does not yet pass it the expression's routine, nor read the key's value back from the index.
+				 * An EXTRACT column is computed from arbitrary M code, so AIM cannot maintain its index.
 				 */
-				if (get_keyword(columns[num_columns], OPTIONAL_KEY_NUM) != NULL) {
-					ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on a primary key column");
+				if (IS_KEY_COLUMN(columns[num_columns]) && cur_is_expression) {
+					ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on an expression of a primary key column");
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}

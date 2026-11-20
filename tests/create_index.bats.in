@@ -127,17 +127,23 @@ OCTO
   verify_output TCI10 output.txt noinfo nodebug
 }
 
-@test "TCI42 : CREATE INDEX on a primary key or EXTRACT column is not supported" {
+@test "TCI42 : CREATE INDEX on a key column expression, a table with an ITERATOR, or an EXTRACT column is not supported" {
   load_fixture composite.sql
-  echo "# A single primary key column, plain and inside an expression" > output.txt
+  echo "# An expression on a single primary key column" > output.txt
   octo <<OCTO 2>&1 | tee -a output.txt
-CREATE INDEX idx1 ON names (id);
 CREATE INDEX idx2 ON names ((id + 1));
 OCTO
-  echo "# A non-leading column of a composite primary key, plain and inside an expression" >> output.txt
+  echo "# An expression on a non-leading column of a composite primary key" >> output.txt
   octo <<OCTO 2>&1 | tee -a output.txt
-CREATE INDEX idx3 ON composite (id1);
 CREATE INDEX idx4 ON composite ((id1 + 1));
+OCTO
+  echo "# Any column of a table with an ITERATOR: a key column, a non-key column and an expression" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE TABLE iternames (id INTEGER PRIMARY KEY ITERATOR "\$O(^names(keys(""id"")))", firstName VARCHAR(30))
+  GLOBAL "^names(keys(""id""))" READONLY;
+CREATE INDEX idx8 ON iternames (id);
+CREATE INDEX idx9 ON iternames (firstName);
+CREATE INDEX idx10 ON iternames (upper(firstName));
 OCTO
   echo "# A computed (EXTRACT) column, plain and inside an expression" >> output.txt
   octo <<OCTO 2>&1 | tee -a output.txt
@@ -148,7 +154,7 @@ CREATE INDEX idx6 ON extractnames (upper(fullname));
 OCTO
   echo "# A rejected column listed after a valid one rejects the whole statement" >> output.txt
   octo <<OCTO 2>&1 | tee -a output.txt
-CREATE INDEX idx7 ON names (firstName, id);
+CREATE INDEX idx7 ON names (firstName, (id + 1));
 OCTO
   verify_output TCI42 output.txt noinfo nodebug
 }
@@ -927,7 +933,8 @@ print_plan_aim_use() {
   local plan
   for plan in _ydboctoP*.m; do
     [[ -e $plan ]] || continue
-    if grep -q 'ydbAIMD' "$plan"; then
+    # A key column's cross reference is a ^%ydbAIMS global (YDBOcto#660), and any other column's is a ^%ydbAIMD global
+    if grep -q 'ydbAIM[DS]' "$plan"; then
       echo "AIM:  $(sed -n '3s/^;  //p' "$plan")"
     else
       echo "scan: $(sed -n '3s/^;  //p' "$plan")"
@@ -1678,4 +1685,143 @@ SELECT id FROM names WHERE tci100(lastName) = 'Cool' ORDER BY id;
 OCTO
   print_plan_aim_use >> output.txt
   verify_output TCI100 output.txt noinfo nodebug
+}
+
+# Creates table "kb" with a two-column primary key (a, b), and four rows.
+# Not every "a" has every "b", so an index on "b" finds rows that the loop over "a" would have to search for.
+create_key_table() {
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE TABLE kb (a INTEGER, b INTEGER, c VARCHAR, PRIMARY KEY (a, b)) GLOBAL "^kb";
+INSERT INTO kb VALUES (1, 1, 'x'), (1, 2, 'y'), (2, 2, 'z'), (3, 1, 'w');
+OCTO
+}
+
+@test "TCI101 : CREATE INDEX on a later primary key column builds its subscript cross reference, and queries read it" {
+  # With autoindex off, only the CREATE INDEX can build it
+  echo 'autoindex = false' > octo.conf
+  create_key_table
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX kb_b ON kb (b);
+OCTO
+  echo "# A key column's index is a subscript cross reference, in a ^%ydbAIMS global" >> output.txt
+  yottadb -run %XCMD 'write $qsubscript(^%ydbAIMOctoCache("kb","b","location"),0)?1"^%ydbAIMS".E,!' >> output.txt
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  echo "# Its record is a CREATE INDEX one, and \d lists it" >> output.txt
+  yottadb -run %XCMD 'write ^%ydboctoschema("kb_b"),!' >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+\d kb
+OCTO
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT * FROM kb WHERE b = 2 ORDER BY a;
+SELECT * FROM kb WHERE b > 1 ORDER BY a;
+SELECT MIN(b), MAX(b) FROM kb;
+OCTO
+  print_plan_aim_use >> output.txt
+  echo "# A write updates the index" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+INSERT INTO kb VALUES (4, 2, 'v');
+DELETE FROM kb WHERE a = 1 AND b = 2;
+SELECT * FROM kb WHERE b = 2 ORDER BY a;
+OCTO
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  verify_output TCI101 output.txt noinfo nodebug
+}
+
+@test "TCI102 : CREATE INDEX on a first VARCHAR primary key column serves LIKE prefixes and ORDER BY" {
+  echo 'autoindex = false' > octo.conf
+  # The global holds the canonical numbers '12' and '120' before every other string, '12a' among them.
+  # So only the index keeps the values that start with '12' together, in order.
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE TABLE ks (s VARCHAR PRIMARY KEY, v INTEGER) GLOBAL "^ks";
+INSERT INTO ks VALUES ('12', 1), ('120', 2), ('12a', 3), ('2', 4), ('abc', 5);
+CREATE INDEX ks_s ON ks (s);
+SELECT * FROM ks WHERE s LIKE '12%' ORDER BY s;
+SELECT * FROM ks ORDER BY s;
+OCTO
+  print_plan_aim_use >> output.txt
+  verify_output TCI102 output.txt noinfo nodebug
+}
+
+@test "TCI103 : two key column indexes share one ^%ydbAIMS global, and it stays until the last of them is dropped" {
+  create_key_table
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX kb_a ON kb (a);
+CREATE INDEX kb_b ON kb (b);
+OCTO
+  echo "# Both cache entries name the same AIM global" >> output.txt
+  yottadb -run %XCMD 'write $qsubscript(^%ydbAIMOctoCache("kb","a","location"),0)'`
+	`'=$qsubscript(^%ydbAIMOctoCache("kb","b","location"),0),!' >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX kb_a;
+OCTO
+  # The AIM global holds the entries of both key columns, under subscripts 1 (a) and 2 (b). UNXREFSUB^%YDBAIM removes
+  # the whole global, so the entries of "a" stay until both indexes are dropped. The trigger keeps both current.
+  echo "# The index on b keeps the AIM global, its entries and its trigger" >> output.txt
+  yottadb -run %XCMD 'write $data(^%ydbAIMOctoCache("kb","a")),!,$data(^%ydbAIMOctoCache("kb","b")),!' >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+INSERT INTO kb VALUES (4, 2, 'v');
+SELECT * FROM kb WHERE b = 2 ORDER BY a;
+OCTO
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  echo "# DROP INDEX of the last one removes the AIM global" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX kb_b;
+OCTO
+  yottadb -run %XCMD 'write $data(^%ydbAIMOctoCache("kb")),!' >> output.txt
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  verify_output TCI103 output.txt noinfo nodebug
+}
+
+@test "TCI104 : DISCARD XREFS keeps a CREATE INDEX key column index, and discards an automatic one" {
+  create_key_table
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX kb_b ON kb (b);
+DISCARD XREFS kb;
+OCTO
+  echo "# The index survives" >> output.txt
+  yottadb -run %XCMD 'write ^%ydbAIMOctoCache("kb","b","completed?"),!' >> output.txt
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  echo "# Without the index, an automatic cross reference on b goes with DISCARD XREFS" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX kb_b;
+SELECT * FROM kb WHERE b = 2 ORDER BY a;
+OCTO
+  yottadb -run %XCMD 'write $get(^%ydboctoschema("kb_b_autoindex")),!' >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DISCARD XREFS kb;
+OCTO
+  yottadb -run %XCMD 'write $data(^%ydbAIMOctoCache("kb")),!' >> output.txt
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  verify_output TCI104 output.txt noinfo nodebug
+}
+
+@test "TCI105 : after the AIM region is recreated, the next start rebuilds a key column index" {
+  echo 'autoindex = false' > octo.conf
+  create_key_table
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX kb_b ON kb (b);
+OCTO
+  recreate_aim_region
+  octo -v <<OCTO > start.txt 2>&1
+OCTO
+  print_index_rebuilds start.txt >> output.txt
+  yottadb -run %XCMD 'write "# Completed: ",^%ydbAIMOctoCache("kb","b","completed?"),!' >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT * FROM kb WHERE b = 2 ORDER BY a;
+OCTO
+  print_plan_aim_use >> output.txt
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  verify_output TCI105 output.txt noinfo nodebug
+}
+
+@test "TCI106 : an index on a key column gives the right rows when every value of the column before it has a match" {
+  # Every "a" has a row with "b" = 3
+  octo <<OCTO 2>&1 | tee output.txt
+CREATE TABLE kd (a INTEGER, b INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kd";
+INSERT INTO kd VALUES (1, 1), (1, 3), (2, 3), (3, 2), (3, 3);
+SELECT * FROM kd WHERE b = 3 ORDER BY a;
+CREATE INDEX kd_b ON kd (b);
+SELECT * FROM kd WHERE b = 3 ORDER BY a;
+OCTO
+  verify_output TCI106 output.txt noinfo nodebug
 }

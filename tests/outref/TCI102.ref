@@ -1,0 +1,17 @@
+CREATE TABLE
+INSERT 0 5
+CREATE INDEX
+s|v
+12|1
+120|2
+12a|3
+(3 rows)
+s|v
+12|1
+120|2
+12a|3
+2|4
+abc|5
+(5 rows)
+AIM:  SELECT * FROM ks ORDER BY s;
+AIM:  SELECT * FROM ks WHERE s LIKE '12%' ORDER BY s;

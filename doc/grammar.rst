@@ -1299,7 +1299,9 @@ Indexes
   * A column computed by :code:`EXTRACT`, and a table kept in a local variable, have no index.
   * A table with an :code:`ITERATOR` has no index on any of its columns: the :code:`ITERATOR` function decides which rows the table has, and an index is built without calling it.
 
-  :code:`DISCARD XREFS table_name` removes the indexes of one table, and :code:`DISCARD XREFS` those of every table. Octo builds them again as queries need them, so the first query to use each one runs more slowly again. This frees the space they take in the database, and is how to recover if an index gets out of sync with the data. See `DISCARD XREFS`_.
+  :code:`DISCARD XREFS table_name` removes the indexes of one table, and :code:`DISCARD XREFS` those of every table. Octo builds them again as queries need them, so the first query to use each one runs more slowly again. This frees the space they take in the database, and is how to recover if an index gets out of sync with the data. DISCARD XREFS keeps an index made by `CREATE INDEX`_. See `DISCARD XREFS`_.
+
+  With :code:`autoindex = false` in :code:`octo.conf`, queries build no new index. They use only the indexes that already exist. `CREATE INDEX`_ builds an index ahead of time, and gives it a name. ``\d table_name`` lists the indexes of a table, both automatic and named ones.
 
 Extracting a nested piece (DELIMS / PIECES)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1666,7 +1668,7 @@ CREATE INDEX
 
      CREATE INDEX index_name ON table_name (column_name [, column_name ...]);
 
-  The CREATE INDEX statement adds a persistent, named cross reference on one or more columns of an existing table, and gives them a permanent, catalog-tracked identity (unlike Octo's automatic cross references, which are lazily built the first time a matching query needs them, and which are discarded by DISCARD XREFS, see below). Index names share the same namespace as table and view names, so an index cannot have the same name as an existing table, view, or another index; doing so raises :code:`ERR_CANNOT_CREATE_INDEX`.
+  The CREATE INDEX statement adds a persistent, named index on one or more columns of an existing table, and gives them a permanent, catalog-tracked identity (unlike Octo's automatic indexes, which are lazily built the first time a matching query needs them, and which are discarded by DISCARD XREFS, see below). An index of a column serves the same queries as its automatic index would, as `Indexes`_ describes. Octo builds each index as an AIM cross reference. Index names share the same namespace as table and view names, so an index cannot have the same name as an existing table, view, or another index; doing so raises :code:`ERR_CANNOT_CREATE_INDEX`.
 
   When more than one column is listed, CREATE INDEX builds a separate, independent cross reference for each column. YottaDB's AIM plugin, which Octo's cross references are built on, has no native multi-column index primitive. So :code:`CREATE INDEX i ON t (a, b)` works like two indexes, one on :code:`a` and one on :code:`b`. Yet ``\d`` and :code:`pg_get_indexdef()` show it as :code:`btree (a, b)`. It has none of the leading-column benefits of a PostgreSQL composite index. A WHERE clause that ANDs predicates on several indexed columns uses the cross reference of the first such column. Octo uses it even if another would narrow the scan more, and checks the remaining predicates on each row.
 
@@ -1684,6 +1686,18 @@ CREATE INDEX
      CREATE INDEX names_fullName ON names (firstName, lastName);
 
   A column name may not appear more than once in the column list; doing so raises :code:`ERR_DUPLICATE_COLUMN`.
+
+  A column may be a primary key column. Its index holds each value of the column with the key columns of its rows. All key columns of a table that have the same type share one AIM global. That global stays until the last index on any of them is dropped.
+
+  The table's global holds the values of a numeric first key column in SQL order. So :code:`=`, ranges and :code:`ORDER BY` on it need no index. An index on it helps only :code:`MIN` and :code:`MAX`, and only when the table has more than one key column. A string first key column is different: M puts canonical numbers such as :code:`'12'` before all other strings, such as :code:`'12a'`. So its index serves :code:`LIKE 'prefix%'`, :code:`ORDER BY`, :code:`MIN` and :code:`MAX`. An index on a later key column serves every query that `Indexes`_ lists.
+
+  Example:
+
+  .. code-block:: SQL
+
+     CREATE TABLE kb (a INTEGER, b INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kb";
+     CREATE INDEX kb_b ON kb (b);
+     SELECT * FROM kb WHERE b = 2;
 
   A column list element may also be an expression rather than a plain column name, as long as the expression reads exactly one column of the table (YottaDB's AIM plugin, which the index is built on, watches a single column's raw value per cross reference). The expression is recomputed automatically on every :code:`INSERT`, :code:`UPDATE`, or :code:`DELETE`, via AIM's own trigger maintenance, so the index stays correct with no separate maintenance step. Aggregate functions and subqueries may not appear in the expression. Nor may the expression read a column defined via `Extracting a character range (SUBSTR)`_, or a column read through more than one level of PIECE (a piece of a piece, see `Extracting a nested piece (DELIMS / PIECES)`_). Errors for these conditions are: :code:`ERR_EXPRESSION_ONE_COLUMN_ONLY`, :code:`ERR_EXPRESSION_NO_AGGREGATE`, and :code:`ERR_EXPRESSION_NO_SUBQUERY`.
 
@@ -1718,7 +1732,9 @@ CREATE INDEX
   - Tables backed by a YDB local variable rather than a global variable (for example the :code:`pg_catalog` system
     tables such as :code:`pg_settings`) are not supported, since these use a structurally different cross-reference
     mechanism that :code:`CREATE INDEX`'s AIM-based build cannot target; this raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
-  - Primary key columns are not supported and raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
+  - An expression on a primary key column is not supported and raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
+  - A table with an :code:`ITERATOR` is not supported and raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
+    The :code:`ITERATOR` decides which rows the table has, and an index is built without calling it.
   - Columns computed by :code:`EXTRACT` are not supported and raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`. An expression index may be an alternative.
   - Expression length (in ``\d tablename`` and in :code:`pg_get_indexdef()`) is limited to 511 characters; exceeding it raises :code:`ERR_INDEX_EXPRESSION_TOO_LONG`.
   - An expression must return a string or a number. Date/time and boolean results raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
@@ -1726,6 +1742,7 @@ CREATE INDEX
     But a function like :code:`substring(firstname,9,1)` may return an empty string that Octo does not correctly treat as NULL (issue #1174).
     So an :code:`IS NULL` search via an expression index will find rows whose firstname is shorter than 9 characters, whereas a full table scan would not.
   - Queries make use of an expression index only for :code:`=`, :code:`IN (...)` and :code:`IS NULL`. Ranges such as :code:`>` and :code:`LIKE` do not use an index yet.
+    An index on a plain column serves every query that `Indexes`_ lists.
   - A query never makes use of an expression index whose expression holds a date/time literal, e.g. :code:`DATE '01/02/2023'`.
     Its meaning depends on ``datestyle``, which the canonical form cannot show.
   - A query makes use of an expression index only on a table named in the query itself, not on one read through a view.

@@ -105,3 +105,46 @@ measure_query() {
   verify_no_octo_or_ydb_error "stderr.txt"
   [ "$deltaB" -lt "$deltaA" ]
 }
+
+# Creates table "kb" with a two-column primary key (a, b), and the 10 rows ^kb(i,i) for i = 0 to 9.
+# "b" is sparse across "a": each "a" has one "b". So without an index, a query on "b" walks every "a".
+# A dense "b", where every "a" has every "b", would make both counts about the same.
+# The tests index "b", not "a". The global already holds "a" in order, so a query on "a" stops early without an index.
+create_key_table() {
+  octo >/dev/null <<<'CREATE TABLE kb (a INTEGER, b INTEGER, c VARCHAR, PRIMARY KEY (a, b)) GLOBAL "^kb";'
+  yottadb -run %XCMD 'for i=0:1:9 set ^kb(i,i)="v"_i'
+}
+
+# Measures query "$1" on table "kb" without, then with, an index on its key column "b".
+# Prints the two counts, separated by a space.
+measure_key_query() {
+  local deltaA deltaB
+  deltaA=$(measure_query "$1")
+  octo >/dev/null <<<"CREATE INDEX kb_b ON kb (b);"
+  deltaB=$(measure_query "$1")
+  echo "$deltaA $deltaB"
+}
+
+@test "TIAC04: an indexed lookup on a later primary key column is faster than the unindexed baseline" {
+  create_key_table
+  read -r deltaA deltaB < <(measure_key_query "SELECT * FROM kb WHERE b = 3;")
+  echo "# TIAC04: unindexed ($deltaA) is greater effort than indexed ($deltaB)"
+  verify_no_octo_or_ydb_error "stderr.txt"
+  [ "$deltaB" -lt "$deltaA" ]
+}
+
+@test "TIAC05: MIN on a later primary key column is faster with an index" {
+  create_key_table
+  read -r deltaA deltaB < <(measure_key_query "SELECT MIN(b) FROM kb;")
+  echo "# TIAC05: unindexed ($deltaA) is greater effort than indexed ($deltaB)"
+  verify_no_octo_or_ydb_error "stderr.txt"
+  [ "$deltaB" -lt "$deltaA" ]
+}
+
+@test "TIAC06: ORDER BY a later primary key column with a LIMIT is faster with an index" {
+  create_key_table
+  read -r deltaA deltaB < <(measure_key_query "SELECT * FROM kb ORDER BY b LIMIT 2;")
+  echo "# TIAC06: unindexed ($deltaA) is greater effort than indexed ($deltaB)"
+  verify_no_octo_or_ydb_error "stderr.txt"
+  [ "$deltaB" -lt "$deltaA" ]
+}

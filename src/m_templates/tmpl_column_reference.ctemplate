@@ -99,7 +99,7 @@ TEMPLATE(tmpl_column_reference, PhysicalPlan *pplan, SqlColumnAlias *column_alia
 			if (key->unique_id == unique_id) {
 				/* The key of an expression index on "column" holds the expression's value, not the column's */
 				if ((key->column == column) && key->index_column_expression_routine == NULL
-				    && IS_TRANSFORMED_KEY_COLUMN_XREF(key) && (cur_plan == pplan)) {
+				    && WALKS_TRANSFORMED_PK_INDEX(key) && (cur_plan == pplan)) {
 					/* Use the cross reference value of a READONLY date/time or boolean key column
 					 *
 					 * The plan walks the cross reference of this key column, whose subscripts are the column's
@@ -122,7 +122,7 @@ TEMPLATE(tmpl_column_reference, PhysicalPlan *pplan, SqlColumnAlias *column_alia
 					return;
 				}
 				if ((key->column == column) && key->index_column_expression_routine == NULL
-				    && !IS_TRANSFORMED_KEY_COLUMN_XREF(key)) {
+				    && !WALKS_TRANSFORMED_PK_INDEX(key)) {
 					/* The cross reference key of a READONLY date/time or boolean key column holds the converted
 					 * value, not the column's (YDBOcto#660): skip it. The column's own key comes later in
 					 * "iterKeys" (it is advanced from the cross reference, see "lp_generate_xref_keys()") and

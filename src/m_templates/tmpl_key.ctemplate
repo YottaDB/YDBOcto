@@ -33,7 +33,7 @@ TEMPLATE(tmpl_key, SqlKey *key) {
 		columnName = value->v.reference;
 	}
 	%{}{{ config->global_names.cursor }}(cursorId,{{ PP_KEYS }},{{ key->unique_id|%d }},"{{ tableName }}","{{ columnName }}"{}%
-	if (IS_TRANSFORMED_KEY_COLUMN_XREF(key)) {
+	if (WALKS_TRANSFORMED_PK_INDEX(key)) {
 		/* The cross reference key of a key column whose cross reference holds converted values (YDBOcto#660). It holds a
 		 * converted value, and the column's own key, which is advanced from the cross reference after it, holds the value
 		 * in its stored form. So the two need different variables.

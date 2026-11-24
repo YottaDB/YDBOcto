@@ -50,10 +50,10 @@ TEMPLATE(tmpl_key_skip, SqlKey *key, SqlKey *xref_key, int dot_count) {
 	skip_kw = get_keyword(key->column, OPTIONAL_SKIP);
 	cond_kw = get_keyword(key->column, OPTIONAL_SKIPCONDITION);
 	/* "deferred_column" is the key column whose SKIPCONDITION may have to be emitted at another key than its own */
-	if ((NULL != cond_kw) && IS_KEY_COLUMN_XREF(key)) {
+	if ((NULL != cond_kw) && WALKS_PK_INDEX(key)) {
 		deferred_column = key->column;
 		deferred_kw = cond_kw;
-	} else if ((NULL != xref_key) && IS_KEY_COLUMN_XREF(xref_key)) {
+	} else if ((NULL != xref_key) && WALKS_PK_INDEX(xref_key)) {
 		deferred_column = xref_key->column;
 		deferred_kw = get_keyword(deferred_column, OPTIONAL_SKIPCONDITION);
 	} else {

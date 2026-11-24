@@ -136,7 +136,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 			SqlKey	*xref_key;
 
 			xref_key = pplan->iterKeys[table_key];
-			if (!IS_KEY_COLUMN_XREF(xref_key)) {
+			if (!WALKS_PK_INDEX(xref_key)) {
 				continue;
 			}
 			key_xref_from = table_key;
@@ -553,7 +553,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 						 * "EmitSourceForm_KeyFix" does but for all usages and not just the last key column
 						 * like what is currently implemented in "tmpl_emit_source").
 						 */
-						if (!IS_KEY_COLUMN_XREF(key) && !IS_TRANSFORMED_KEY_COLUMN_XREF(key)) {
+						if (!WALKS_PK_INDEX(key) && !WALKS_TRANSFORMED_PK_INDEX(key)) {
 							assert(NULL == get_keyword(key->column, OPTIONAL_END));
 							TMPL(tmpl_key_start_endpoint, key, dot_count, TRUE, cur_key);
 						}
@@ -690,7 +690,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 			 * after this key, tests them in its FOR loop.
 			 */
 			boolean_t	is_transformed_key;
-			is_transformed_key = IS_TRANSFORMED_KEY_COLUMN_XREF(key);
+			is_transformed_key = WALKS_TRANSFORMED_PK_INDEX(key);
 			if (!is_transformed_key) {
 				TMPL(tmpl_key_skip, key, key->cross_reference_output_key, body_dot_count);
 			}
@@ -700,7 +700,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 			 * here for it, except on the cross reference of a key column (YDBOcto#660), which tests them here in
 			 * every case, END included (see the range case above).
 			 */
-			if ((fixed_to_one_value || IS_KEY_COLUMN_XREF(key)) && !is_transformed_key) {
+			if ((fixed_to_one_value || WALKS_PK_INDEX(key)) && !is_transformed_key) {
 				TMPL(tmpl_key_start_endpoint, key, body_dot_count, FALSE, cur_key);
 			}
 			dot_count = body_dot_count;
@@ -751,7 +751,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 			 */
 			boolean_t	is_key_column, is_value_transformed;
 			is_key_column = IS_KEY_COLUMN(key->column);
-			is_value_transformed = IS_TRANSFORMED_KEY_COLUMN_XREF(key);
+			is_value_transformed = WALKS_TRANSFORMED_PK_INDEX(key);
 			if (is_key_column) {
 				TMPL(tmpl_print_dots, dot_count);
 				%{}SET {{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }})={}%
@@ -869,7 +869,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 		 * down, once the FOR loop it attaches to has been generated.
 		 */
 		needs_row_guard = key_needs_row_existence_guard(pplan, key, cur_key, total_keys,
-						drop_xref_output_key || (right_join_second_half && IS_KEY_COLUMN_XREF(key)));
+						drop_xref_output_key || (right_join_second_half && WALKS_PK_INDEX(key)));
 		if (drop_xref_output_key) {
 			/* Temporarily save cross-reference output key and clear it to generate correct key loop
 			 * for second half of the right join.
@@ -916,7 +916,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 				/* In the second half of a RIGHT/FULL JOIN, the cross reference key of a key column is a loop over the
 				 * table's global, which "tmpl_key_advance" emits; "tmpl_key_source" would name the cross reference.
 				 */
-				if ((NULL == fixed_xref_key) && !(right_join_second_half && IS_KEY_COLUMN_XREF(key))) {
+				if ((NULL == fixed_xref_key) && !(right_join_second_half && WALKS_PK_INDEX(key))) {
 					TMPL(tmpl_key_source, pplan, key, EmitSourceForm_Value);
 				} else {
 					TMPL(tmpl_key_advance, pplan, key);

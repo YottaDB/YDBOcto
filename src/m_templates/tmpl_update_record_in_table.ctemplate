@@ -53,10 +53,10 @@ TEMPLATE(tmpl_update_record_in_table, PhysicalPlan *pplan, int dot_count) {
 	 * When the table's only key column is read through its cross reference (YDBOcto#660, e.g. "WHERE id LIKE 'A%'" with
 	 * "id VARCHAR PRIMARY KEY"), that last key is the cross reference key, for which "tmpl_key_source" would emit the
 	 * node of the cross reference instead: the UPDATE would then read, KILL and SET the cross reference, not the row.
-	 * This key holds the key column's value (IS_KEY_COLUMN_XREF), so "TMPL_ROW_SOURCE" below has "tmpl_key_source" treat
+	 * This key holds the key column's value (WALKS_PK_INDEX), so "TMPL_ROW_SOURCE" below has "tmpl_key_source" treat
 	 * it as that column's own key.
 	 */
-	is_only_key_xref = IS_KEY_COLUMN_XREF(key);
+	is_only_key_xref = WALKS_PK_INDEX(key);
 
 	/* Define the local variable name under which we will store column numbers that have PP_COL(i) initialized.
 	 * This will later help us determine list of remaining table columns whose PP_COL(i) has not been initialized.

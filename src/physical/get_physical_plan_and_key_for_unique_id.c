@@ -42,7 +42,7 @@ PhysicalPlan *get_physical_plan_and_key_for_unique_id(PhysicalPlan *pplan, int u
 					*matching_key = key;
 					break;
 				}
-				if (IS_KEY_COLUMN_XREF(key) && (NULL == *matching_key)) {
+				if (WALKS_PK_INDEX(key) && (NULL == *matching_key)) {
 					*matching_key = key; /* Used if the table has no other key (see above) */
 				}
 			}

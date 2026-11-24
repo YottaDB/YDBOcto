@@ -68,7 +68,7 @@ boolean_t key_needs_row_existence_guard(PhysicalPlan *pplan, SqlKey *key, unsign
 		 * key column (YDBOcto#660) in the second half of a right join: the caller emits it as that key column's
 		 * own $ORDER over the table's global ("xref_output_key_ignored"), so it is a table key like any other.
 		 */
-		walks_cross_reference = !(IS_KEY_COLUMN_XREF(key) && xref_output_key_ignored);
+		walks_cross_reference = !(WALKS_PK_INDEX(key) && xref_output_key_ignored);
 	} else {
 		/* A table key advanced from a cross reference, unless the caller drops the cross reference */
 		walks_cross_reference = ((NULL != key->cross_reference_output_key) && !xref_output_key_ignored);

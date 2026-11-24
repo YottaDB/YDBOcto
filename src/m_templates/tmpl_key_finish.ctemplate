@@ -17,7 +17,7 @@
 
 /* Invoked when we are done processing a key FOR loop and need to clean up related lvns */
 TEMPLATE(tmpl_key_finish, SqlKey *key) {
-	if (IS_TRANSFORMED_KEY_COLUMN_XREF(key) && key->is_order_by_xref_walk) {
+	if (WALKS_TRANSFORMED_PK_INDEX(key) && key->is_order_by_xref_walk) {
 		/* The ORDER BY walk of the cross reference of a key column whose cross reference holds converted values
 		 * (YDBOcto#660). It sets no key value, as the column's own key, which follows it, has the value, and it has no
 		 * NULL phase (see "tmpl_tablejoin"). The same key fixed by a condition is finished as any other below.

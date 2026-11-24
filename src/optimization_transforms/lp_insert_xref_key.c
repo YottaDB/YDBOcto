@@ -111,10 +111,9 @@ SqlKey *lp_insert_xref_key(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *c
 	 */
 	key = generated_xref_keys->v.lp_default.operand[0]->v.lp_key.key;
 	assert(key->is_cross_reference_key);
-	if (routine != NULL) {
-		key->index_column_expression_routine = routine;
+	assert(key->index_column_expression_routine == routine); /* Set by "lp_generate_xref_keys()" */
+	if (routine != NULL)
 		key->index_column_expression_is_string = index_expression_match->is_string;
-	}
 	if (LP_CRITERIA == before_first_key->type) {
 		before_first_key->v.lp_default.operand[0] = generated_xref_keys;
 	} else {

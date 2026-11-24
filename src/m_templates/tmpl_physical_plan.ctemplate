@@ -368,8 +368,12 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 				%{}NEW snum SET snum=$$keySub(){}%
 				%{}`n{{ PLAN_LINE_START }}{}%
 				%{}NEW aimglobal SET aimglobal=$$XREFSUB^%%YDBAIM(base,.subs,snum,0,1,0,{}%
-				/* The type and transformation function as for a column without a record anchor (XREFSUB has none) */
-				TMPL(tmpl_xref_type_transform, table, column, FALSE, FALSE, NULL, NULL, NULL);
+				/* The type and transformation function as for a column without a record anchor (XREFSUB has none).
+				 * An expression index passes its routine, as XREFDATA does. AIM then keeps the column's own
+				 * subscript in each entry, after the expression's value.
+				 */
+				TMPL(tmpl_xref_type_transform, table, column, FALSE, FALSE, NULL, NULL,
+				     pplan->outputKey->index_column_expression_routine);
 				if (needs_anchor) {
 					/* The depth follows the comment: replace the call's closing ")" emitted above */
 					(*buffer_index)--;
@@ -485,8 +489,9 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 				%{}NEW snum SET snum=$$keySub(){}%
 				%{}`n{{ PLAN_LINE_START }}{}%
 				%{}NEW aimglobal SET aimglobal=$$XREFSUB^%%YDBAIM(base,.subs,snum,1,1,0,{}%
-				/* The type and transformation function as for a column without a record anchor (XREFSUB has none) */
-				TMPL(tmpl_xref_type_transform, table, column, FALSE, FALSE, NULL, NULL, NULL);
+				/* The same type and transformation function as the nmonly=0 build call above */
+				TMPL(tmpl_xref_type_transform, table, column, FALSE, FALSE, NULL, NULL,
+				     pplan->outputKey->index_column_expression_routine);
 				if (needs_anchor) {
 					/* The depth follows the comment: replace the call's closing ")" emitted above */
 					(*buffer_index)--;

@@ -1,7 +1,3 @@
-# An expression on a single primary key column
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on an expression of a primary key column
-# An expression on a non-leading column of a composite primary key
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on an expression of a primary key column
 # Any column of a table with an ITERATOR: a key column, a non-key column and an expression
 CREATE TABLE
 [ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a table with an ITERATOR
@@ -12,4 +8,5 @@ CREATE TABLE
 [ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a computed (EXTRACT) column
 [ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a computed (EXTRACT) column
 # A rejected column listed after a valid one rejects the whole statement
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on an expression of a primary key column
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a computed (EXTRACT) column
+# Index records: 0

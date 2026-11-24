@@ -148,3 +148,16 @@ measure_key_query() {
   verify_no_octo_or_ydb_error "stderr.txt"
   [ "$deltaB" -lt "$deltaA" ]
 }
+
+@test "TIAC07: an expression on a later VARCHAR primary key column is faster with an index" {
+  # The rows ^kv(i,"v"_i) for i = 0 to 9. Without an index, the query computes upper(c) for every row.
+  octo >/dev/null <<<'CREATE TABLE kv (a INTEGER, c VARCHAR, PRIMARY KEY (a, c)) GLOBAL "^kv";'
+  yottadb -run %XCMD 'for i=0:1:9 set ^kv(i,"v"_i)=""'
+  query="SELECT * FROM kv WHERE upper(c) = 'V3';"
+  deltaA=$(measure_query "$query")
+  octo >/dev/null <<<"CREATE INDEX kv_upper ON kv (upper(c));"
+  deltaB=$(measure_query "$query")
+  echo "# TIAC07: unindexed ($deltaA) is greater effort than indexed ($deltaB)"
+  verify_no_octo_or_ydb_error "stderr.txt"
+  [ "$deltaB" -lt "$deltaA" ]
+}

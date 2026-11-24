@@ -1,0 +1,15 @@
+CREATE TABLE
+INSERT 0 5
+CREATE INDEX
+CREATE INDEX
+# The two AIM globals differ: 1
+# DROP INDEX of the plain index keeps the expression index
+DROP INDEX
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#P",1,"p")=""
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#P",2,"P")=""
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#Q",1,"Q")=""
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#Q",3,"q")=""
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#R",3,"r")=""
+# DROP INDEX of the expression index removes its AIM global
+DROP INDEX
+0

@@ -127,17 +127,8 @@ OCTO
   verify_output TCI10 output.txt noinfo nodebug
 }
 
-@test "TCI42 : CREATE INDEX on a key column expression, a table with an ITERATOR, or an EXTRACT column is not supported" {
-  load_fixture composite.sql
-  echo "# An expression on a single primary key column" > output.txt
-  octo <<OCTO 2>&1 | tee -a output.txt
-CREATE INDEX idx2 ON names ((id + 1));
-OCTO
-  echo "# An expression on a non-leading column of a composite primary key" >> output.txt
-  octo <<OCTO 2>&1 | tee -a output.txt
-CREATE INDEX idx4 ON composite ((id1 + 1));
-OCTO
-  echo "# Any column of a table with an ITERATOR: a key column, a non-key column and an expression" >> output.txt
+@test "TCI42 : CREATE INDEX on a table with an ITERATOR, or on an EXTRACT column, is not supported" {
+  echo "# Any column of a table with an ITERATOR: a key column, a non-key column and an expression" > output.txt
   octo <<OCTO 2>&1 | tee -a output.txt
 CREATE TABLE iternames (id INTEGER PRIMARY KEY ITERATOR "\$O(^names(keys(""id"")))", firstName VARCHAR(30))
   GLOBAL "^names(keys(""id""))" READONLY;
@@ -154,8 +145,9 @@ CREATE INDEX idx6 ON extractnames (upper(fullname));
 OCTO
   echo "# A rejected column listed after a valid one rejects the whole statement" >> output.txt
   octo <<OCTO 2>&1 | tee -a output.txt
-CREATE INDEX idx7 ON names (firstName, (id + 1));
+CREATE INDEX idx7 ON extractnames (firstName, fullname);
 OCTO
+  yottadb -run %XCMD 'write "# Index records: ",$data(^%ydboctoschema("idx7")),!' >> output.txt
   verify_output TCI42 output.txt noinfo nodebug
 }
 
@@ -1824,4 +1816,128 @@ CREATE INDEX kd_b ON kd (b);
 SELECT * FROM kd WHERE b = 3 ORDER BY a;
 OCTO
   verify_output TCI106 output.txt noinfo nodebug
+}
+
+# Creates table "ks" with the only key column "s", and rows whose keys differ only in case
+create_string_key_table() {
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE TABLE ks (s VARCHAR PRIMARY KEY, v INTEGER) GLOBAL "^ks";
+INSERT INTO ks VALUES ('abc', 1), ('ABC', 2), ('Abd', 3), ('x', 4);
+OCTO
+}
+
+# Creates table "kv" with key columns (a, b), where "b" holds strings that differ only in case
+create_string_later_key_table() {
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE TABLE kv (a INTEGER, b VARCHAR, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kv";
+INSERT INTO kv VALUES (1, 'p', 1), (1, 'Q', 2), (2, 'P', 3), (3, 'q', 4), (3, 'r', 5);
+OCTO
+}
+
+@test "TCI107 : an expression index on the only key column serves =, IN and IS NULL, with the rows of a full scan" {
+  echo 'autoindex = false' > octo.conf
+  create_string_key_table
+  cat > queries.sql <<SQL
+SELECT * FROM ks WHERE upper(s) = 'ABC' ORDER BY v;
+SELECT * FROM ks WHERE upper(s) IN ('ABD', 'X') ORDER BY v;
+SELECT * FROM ks WHERE nullif(s, 'Abd') IS NULL ORDER BY v;
+SQL
+  octo -f queries.sql > scan.txt 2>&1
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX ks_upper ON ks (upper(s));
+CREATE INDEX ks_nullif ON ks (nullif(s, 'Abd'));
+OCTO
+  # Each expression has its own AIM global. An entry holds the expression's value, then the key's own value.
+  echo "# The index entries" >> output.txt
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  # CREATE INDEX discarded the plans of the full scan, so the queries now get plans that read the indexes
+  octo -f queries.sql > indexed.txt 2>&1
+  cat indexed.txt >> output.txt
+  echo "# Same rows as a full scan: $(cmp -s scan.txt indexed.txt && echo yes || echo no)" >> output.txt
+  print_plan_aim_use >> output.txt
+  verify_output TCI107 output.txt noinfo nodebug
+}
+
+@test "TCI108 : writes keep an expression index on a later key column current" {
+  echo 'autoindex = false' > octo.conf
+  create_string_later_key_table
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX kv_upper ON kv (upper(b));
+SELECT * FROM kv WHERE upper(b) = 'P' ORDER BY a;
+INSERT INTO kv VALUES (4, 'P', 6);
+DELETE FROM kv WHERE a = 1 AND b = 'p';
+UPDATE kv SET b = 'Pz' WHERE a = 2 AND b = 'P';
+SELECT * FROM kv WHERE upper(b) = 'P' ORDER BY a;
+SELECT * FROM kv WHERE upper(b) = 'PZ' ORDER BY a;
+OCTO
+  print_plan_aim_use >> output.txt
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  verify_output TCI108 output.txt noinfo nodebug
+}
+
+@test "TCI109 : a plain and an expression index on one key column have separate AIM globals" {
+  create_string_later_key_table
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX kv_b ON kv (b);
+CREATE INDEX kv_upper ON kv (upper(b));
+OCTO
+  echo "# The two AIM globals differ: $(yottadb -run %XCMD 'set k=^%ydboctoschema("kv_upper","cachekeys",1) '`
+	`'write $qsubscript(^%ydbAIMOctoCache("kv","b","location"),0)'"'"'=$qsubscript(^%ydbAIMOctoCache("kv",k,"location"),0)')" \
+    >> output.txt
+  echo "# DROP INDEX of the plain index keeps the expression index" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX kv_b;
+OCTO
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  echo "# DROP INDEX of the expression index removes its AIM global" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+DROP INDEX kv_upper;
+OCTO
+  yottadb -run %XCMD 'write $data(^%ydbAIMOctoCache("kv")),!' >> output.txt
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  verify_output TCI109 output.txt noinfo nodebug
+}
+
+@test "TCI110 : DISCARD XREFS keeps a numeric expression index on a first key column, and the startup rebuild restores it" {
+  echo 'autoindex = false' > octo.conf
+  # The keys -2 and 2 of the first key column "a" have the same "abs(a)", so each is a row of its own
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE TABLE kn (a INTEGER, b INTEGER, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kn";
+INSERT INTO kn VALUES (-2, 1, 1), (2, 1, 2), (2, 5, 3), (3, 1, 4);
+CREATE INDEX kn_abs ON kn (abs(a));
+DISCARD XREFS kn;
+OCTO
+  echo "# The index survives DISCARD XREFS" >> output.txt
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  recreate_aim_region
+  octo -v <<OCTO > start.txt 2>&1
+OCTO
+  print_index_rebuilds start.txt >> output.txt
+  echo "# The rebuilt index serves a query" >> output.txt
+  octo <<OCTO 2>&1 | tee -a output.txt
+SELECT * FROM kn WHERE abs(a) = 2 ORDER BY c;
+OCTO
+  print_plan_aim_use >> output.txt
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  verify_output TCI110 output.txt noinfo nodebug
+}
+
+@test "TCI111 : a plan-format upgrade rebuilds a changed expression index on a key column" {
+  create_string_later_key_table
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE INDEX kv_upper ON kv (upper(b));
+OCTO
+  # Mark the AIM global. A rebuild of its AIM data deletes the mark.
+  yottadb -run %XCMD 'set k=^%ydboctoschema("kv_upper","cachekeys",1),g=$qsubscript(^%ydbAIMOctoCache("kv",k,"location"),0) '`
+	`'set n=g_"(""marker"")" set @n=1'
+  echo "# Simulate a code generator change: store a wrong body hash" >> output.txt
+  yottadb -run %XCMD 'set ^%ydboctoocto("indexxformplans","kv",^%ydboctoschema("kv_upper","cachekeys",1),"bodyhash")="stale"'
+  simulate_plan_format_upgrade
+  octo <<OCTO 2>&1 | tee -a output.txt
+INSERT INTO kv VALUES (4, 'R', 6);
+OCTO
+  yottadb -run %XCMD 'set k=^%ydboctoschema("kv_upper","cachekeys",1),g=$qsubscript(^%ydbAIMOctoCache("kv",k,"location"),0) '`
+	`'set n=g_"(""marker"")" write "# AIM marker present: ",$select($data(@n):"yes",1:"no"),!' >> output.txt
+  yottadb -run zwriteAIMIndex^aimutils >> output.txt
+  verify_output TCI111 output.txt noinfo nodebug
 }

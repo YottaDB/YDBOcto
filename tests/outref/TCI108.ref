@@ -1,0 +1,25 @@
+CREATE TABLE
+INSERT 0 5
+CREATE INDEX
+a|b|c
+1|p|1
+2|P|3
+(2 rows)
+INSERT 0 1
+DELETE 1
+UPDATE 1
+a|b|c
+4|P|6
+(1 row)
+a|b|c
+2|Pz|3
+(1 row)
+AIM:  SELECT * FROM kv WHERE upper(b) = 'P' ORDER BY a;
+scan: DELETE FROM kv WHERE a = 1 AND b = 'p';
+scan: INSERT INTO kv VALUES (4, 'P', 6);
+scan: UPDATE kv SET b = 'Pz' WHERE a = 2 AND b = 'P';
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#P",4,"P")=""
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#PZ",2,"Pz")=""
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#Q",1,"Q")=""
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#Q",3,"q")=""
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#R",3,"r")=""

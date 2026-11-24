@@ -214,13 +214,15 @@ LogicalPlan *lp_generate_xref_keys(LogicalPlan *plan, SqlTable *table, SqlColumn
 	 */
 	memset(advance_key_columns, 0, MAX_KEY_COUNT * sizeof(SqlColumn *));
 	max_key = get_key_columns(table, key_columns);
-	if (IS_KEY_COLUMN(column) && IS_XREF_VALUE_TRANSFORMED(table, column)) {
-		/* A key column whose cross reference holds its values converted by a transformation function (YDBOcto#660).
+	if (IS_KEY_COLUMN(column) && (IS_XREF_VALUE_TRANSFORMED(table, column) || index_column_expression_routine != NULL)) {
+		/* A key column whose cross reference holds its values converted by a transformation function (YDBOcto#660),
+		 * or the values of an expression on it (CREATE INDEX on e.g. "upper(k)").
 		 * The cross reference key holds a converted value, which is not a subscript of the table's global. But every
 		 * entry of the cross reference has, after the converted value, the subscripts of the global in their stored
 		 * form, this column's included. So the key columns up to and including this one are advanced from the cross
 		 * reference, as for a non-key column, and the key columns after it from the table's own global. One converted
-		 * value can have several stored forms (e.g. the booleans 1 and "Y"), each of them a row of its own.
+		 * value can have several stored forms (e.g. the booleans 1 and "Y", or 'a' and 'A' for "upper(k)"), each of
+		 * them a row of its own.
 		 */
 		num_xref_keys = 0;
 		for (cur_key = 0; cur_key <= max_key; cur_key++) {
@@ -281,6 +283,8 @@ LogicalPlan *lp_generate_xref_keys(LogicalPlan *plan, SqlTable *table, SqlColumn
 	/* The first key is the cross reference key of the column */
 	xref_key = lp_make_key(column_alias);
 	xref_key->v.lp_key.key->is_cross_reference_key = TRUE;
+	/* Set it here, with the key: whether the key of a key column is WALKS_PK_INDEX depends on it */
+	xref_key->v.lp_key.key->index_column_expression_routine = index_column_expression_routine;
 	/* Determine whether the cross-reference should be stored in a YDB local or global variable. See comment for
 	 * SqlKey.xref_prefix in logical_plan.h for additional background.
 	 */

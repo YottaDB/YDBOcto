@@ -98,35 +98,31 @@ typedef enum {
 	 && (IS_DATE_TIME_DATA_TYPE((COLUMN)->data_type_struct.data_type) \
 	     || (BOOLEAN_TYPE == (COLUMN)->data_type_struct.data_type)))
 
-/* Test if a key walks the cross reference of a key column, and holds that column's values
+/* Test if a key walks the cross reference of a key column, and holds that column's values (YDBOcto#660)
  *
- * TRUE if the loop variable KEY is for a PRIMARY KEY column (YDBOcto#660), walks that column's cross reference rather
- * than the table's global, and that cross reference holds the column's actual values. KEY then replaces the column's
- * loop key, so the code that builds a row's primary key from the plan's keys (IS_ROW_KEY) uses it as that column's
- * subscript. That code skips the cross reference key of a non-key column, whose value is not part of the primary key.
- * A key column whose cross reference holds converted values (IS_XREF_VALUE_TRANSFORMED) is the exception: its cross
- * reference key holds a converted value, not the column's, so it is treated as that of a non-key column, and the
- * column's own key is advanced from the cross reference (see "lp_generate_xref_keys()").
+ * Not TRUE if the cross reference holds converted values (IS_XREF_VALUE_TRANSFORMED) or an expression's values,
+ * e.g. "upper(k)" (vs WALKS_TRANSFORMED_PK_INDEX() below).
  */
 #define WALKS_PK_INDEX(KEY)                                                                                                 \
 	((KEY)->is_cross_reference_key && (NULL != (KEY)->column) && IS_KEY_COLUMN((KEY)->column) && (NULL != (KEY)->table) \
-	 && !IS_XREF_VALUE_TRANSFORMED((KEY)->table, (KEY)->column))
+	 && !(IS_XREF_VALUE_TRANSFORMED((KEY)->table, (KEY)->column) || (KEY)->index_column_expression_routine != NULL))
 
 /* Test if a key holds the value of a key column of the row
  *
  * TRUE for a key that holds the value of one of the row's primary key columns: a key of the table itself, or the cross
  * reference key of a primary key column (WALKS_PK_INDEX). FALSE for the cross reference key of a non-key column, and
- * for that of a key column whose cross reference holds converted values. The code that builds a row's primary key from
- * the plan's keys (e.g. the node that DELETE kills, the row that UPDATE notes) uses the keys for which this is TRUE.
+ * for that of a key column whose cross reference holds converted values or an expression's values. The code that builds
+ * a row's primary key from the plan's keys (e.g. the node that DELETE kills, the row that UPDATE notes) uses the keys
+ * for which this is TRUE.
  */
 #define IS_ROW_KEY(KEY) (!(KEY)->is_cross_reference_key || WALKS_PK_INDEX(KEY))
 
 /* TRUE if the loop variable KEY walks the cross reference of a key column, and that cross
- * reference holds converted values (see above)
+ * reference holds converted values or an expression's values (vs WALKS_PK_INDEX above)
  */
 #define WALKS_TRANSFORMED_PK_INDEX(KEY)                                                                                     \
 	((KEY)->is_cross_reference_key && (NULL != (KEY)->column) && IS_KEY_COLUMN((KEY)->column) && (NULL != (KEY)->table) \
-	 && IS_XREF_VALUE_TRANSFORMED((KEY)->table, (KEY)->column))
+	 && (IS_XREF_VALUE_TRANSFORMED((KEY)->table, (KEY)->column) || (KEY)->index_column_expression_routine != NULL))
 
 /* Test if a key fixing comparison is a range: "<", "<=", ">" or ">=" */
 #define IS_KEY_FIX_RANGE_TYPE(TYPE)                                                                                            \

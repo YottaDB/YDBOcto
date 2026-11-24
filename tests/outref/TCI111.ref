@@ -1,0 +1,12 @@
+CREATE TABLE
+INSERT 0 5
+CREATE INDEX
+# Simulate a code generator change: store a wrong body hash
+INSERT 0 1
+# AIM marker present: no
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#P",1,"p")=""
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#P",2,"P")=""
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#Q",1,"Q")=""
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#Q",3,"q")=""
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#R",3,"r")=""
+^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#R",4,"R")=""

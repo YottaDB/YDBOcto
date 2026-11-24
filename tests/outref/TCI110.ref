@@ -1,0 +1,21 @@
+CREATE TABLE
+INSERT 0 4
+CREATE INDEX
+# The index survives DISCARD XREFS
+^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,-2,1)=""
+^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,2,1)=""
+^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,2,5)=""
+^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,3,3,1)=""
+WARN_AIM_REGION_RECREATED: The AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index kn_abs on table kn
+# The rebuilt index serves a query
+a|b|c
+-2|1|1
+2|1|2
+2|5|3
+(3 rows)
+AIM:  SELECT * FROM kn WHERE abs(a) = 2 ORDER BY c;
+^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,-2,1)=""
+^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,2,1)=""
+^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,2,5)=""
+^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,3,3,1)=""

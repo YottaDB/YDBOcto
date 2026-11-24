@@ -603,8 +603,11 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 				 * to a key column, then we want to skip doing the gvn reference as the primary key can never
 				 * take on a NULL value (even if the xref global does contain "" subscripts for the key columns).
 				 * Hence the "is_key_column" check below.
+				 * An expression on a key column is the exception: it can be NULL, e.g. "nullif(k,'x')", and
+				 * its cross reference has entries for those rows.
 				 */
-				is_key_column = ((NULL != key->column) && IS_KEY_COLUMN(key->column));
+				is_key_column = ((NULL != key->column) && IS_KEY_COLUMN(key->column)
+						 && key->index_column_expression_routine == NULL);
 				if (use_pp_ydb_octo_expr && (is_key_column || !IS_NULL_FIXED_VALUE(key->fixed_to_value))) {
 					/* The value of a range or LIKE prefix walk (!use_pp_ydb_octo_expr) is never $ZYSQLNULL: it
 					 * comes from a $ORDER, or it is the start value of the walk, which the walk tests itself

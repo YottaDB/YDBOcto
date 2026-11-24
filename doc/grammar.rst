@@ -1687,9 +1687,9 @@ CREATE INDEX
 
   A column name may not appear more than once in the column list; doing so raises :code:`ERR_DUPLICATE_COLUMN`.
 
-  A column may be a primary key column. Its index holds each value of the column with the key columns of its rows. All key columns of a table that have the same type share one AIM global. That global stays until the last index on any of them is dropped.
+  A column may be a primary key column. Plain indexes on the key columns of one table share their storage when the columns have the same type. So DROP INDEX on one of them frees no space and speeds no writes while another remains. This does not apply to expression indexes on key columns which have storage of their own.
 
-  The table's global holds the values of a numeric first key column in SQL order. So :code:`=`, ranges and :code:`ORDER BY` on it need no index. An index on it helps only :code:`MIN` and :code:`MAX`, and only when the table has more than one key column. A string first key column is different: M puts canonical numbers such as :code:`'12'` before all other strings, such as :code:`'12a'`. So its index serves :code:`LIKE 'prefix%'`, :code:`ORDER BY`, :code:`MIN` and :code:`MAX`. An index on a later key column serves every query that `Indexes`_ lists.
+  The table's global holds the values of a numeric first key column in SQL order. So :code:`=`, ranges and :code:`ORDER BY` on it need no index. An index on it helps only :code:`MIN` and :code:`MAX`, and only when the table has more than one key column. A string first key column is different: M puts canonical numbers such as :code:`12` before all other strings, such as :code:`12a`. So its index serves :code:`LIKE 'prefix%'`, :code:`ORDER BY`, :code:`MIN` and :code:`MAX`. An index on a later key column serves every query that `Indexes`_ lists.
 
   Example:
 
@@ -1726,13 +1726,20 @@ CREATE INDEX
 
   A query makes use of an expression index when its WHERE or ON clause compares the indexed expression with a literal or parameter using :code:`=` or with a list of them using :code:`IN (...)`, or tests the expression with :code:`IS NULL`. "The indexed expression" means any expression with the same canonical form, as ``\d`` shows it. So :code:`WHERE UPPER( n.firstName ) = 'ZERO'` makes use of the index above, and so does :code:`WHERE 'ZERO' = upper(firstName)`. But :code:`WHERE substring(firstName,1,4) = 'Zero'` does not make use of an index on :code:`substring(firstName,1,3)`. Each CREATE INDEX builds its own cross reference, even for a differently spelled copy of an expression.
 
+  Expressions on primary key columns are also supported. Without such an index, a query on the expression reads every row, as the table's global holds the column's values in order, not the expression's values. For example, this finds the rows whose key is :code:`abc`, :code:`ABC` or :code:`aBc` without reading every row:
+
+  .. code-block:: SQL
+
+     CREATE TABLE ks (s VARCHAR PRIMARY KEY, v INTEGER) GLOBAL "^ks";
+     CREATE INDEX ks_upper ON ks (upper(s));
+     SELECT * FROM ks WHERE upper(s) = 'ABC';
+
   :code:`CREATE INDEX` has the following limitations:
 
   - The :code:`GLOBAL` clause (custom storage location for the index's data) is not supported and raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
   - Tables backed by a YDB local variable rather than a global variable (for example the :code:`pg_catalog` system
     tables such as :code:`pg_settings`) are not supported, since these use a structurally different cross-reference
     mechanism that :code:`CREATE INDEX`'s AIM-based build cannot target; this raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
-  - An expression on a primary key column is not supported and raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
   - A table with an :code:`ITERATOR` is not supported and raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
     The :code:`ITERATOR` decides which rows the table has, and an index is built without calling it.
   - Columns computed by :code:`EXTRACT` are not supported and raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`. An expression index may be an alternative.

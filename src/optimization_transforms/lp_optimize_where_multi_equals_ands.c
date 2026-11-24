@@ -467,10 +467,13 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 		 * by that cross reference ("is_transformed_key_condition" below). The order of the tables is chosen without such
 		 * a condition, as before ("lp_optimize_cross_join()", the caller when "key_unique_id_array" is NULL). IS NULL is
 		 * never true for a key column, so it is checked on each row: a cross reference has nothing to find for it.
-		 * IS NOT NULL is always true for it, and is removed below as for any key column.
+		 * IS NOT NULL is always true for it, and is removed below as for any key column. None of this applies to an
+		 * expression index on such a column, e.g. "dayofmonth(k)": its own cross reference serves the condition, and its
+		 * expression can be NULL.
 		 */
-		if (((LP_COLUMN_ALIAS == left->type) && is_transformed_key_column(left))
-		    || ((LP_COLUMN_ALIAS == right->type) && is_transformed_key_column(right))) {
+		if (index_expression_match == NULL
+		    && (((LP_COLUMN_ALIAS == left->type) && is_transformed_key_column(left))
+			|| ((LP_COLUMN_ALIAS == right->type) && is_transformed_key_column(right)))) {
 			if ((NULL == key_unique_id_array) || (LP_BOOLEAN_IS == type)) {
 				return where;
 			}
@@ -482,9 +485,8 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 			return where;
 			break;
 		}
-		if (is_transformed_key_column(left) && (NULL == key_unique_id_array)) {
+		if (index_expression_match == NULL && is_transformed_key_column(left) && (NULL == key_unique_id_array))
 			return where; /* As for "=" above: the order of the tables is chosen without this condition */
-		}
 		/* Check if right side of IN is a list of values (LP_VALUE). If not, we cannot do key fixing. */
 		list = right;
 		if (LP_COLUMN_LIST != list->type) {
@@ -734,9 +736,12 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 	/* The key to fix is now "left" (the operands were swapped above if needed: a column of a later table is fixed to a
 	 * value or to a column of an earlier table). If it is a key column whose cross reference holds converted values, only
 	 * its cross reference can serve the condition: the value it is fixed to, a constant or the column of the other table,
-	 * is in the converted form, as the cross reference is (YDBOcto#660).
+	 * is in the converted form, as the cross reference is (YDBOcto#660). This does not apply to an expression index, e.g.
+	 * "dayofmonth(k)" on a date key column "k": its routine converts the raw value itself, and its own cross reference
+	 * serves the condition.
 	 */
-	is_transformed_key_condition = ((LP_COLUMN_ALIAS == left->type) && is_transformed_key_column(left));
+	is_transformed_key_condition
+	    = index_expression_match == NULL && LP_COLUMN_ALIAS == left->type && is_transformed_key_column(left);
 	assert((LP_BOOLEAN_EQUALS == type) || (LP_BOOLEAN_LESS_THAN == type) || (LP_BOOLEAN_GREATER_THAN == type)
 	       || (LP_BOOLEAN_LESS_THAN_OR_EQUALS == type) || (LP_BOOLEAN_GREATER_THAN_OR_EQUALS == type) || (LP_BOOLEAN_IN == type)
 	       || (LP_BOOLEAN_IS == type) || (LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX_ONLY == type)

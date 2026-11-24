@@ -1,0 +1,357 @@
+# TCI112 : an expression index on a piece-of-piece column serves =, IN and IS NULL, with the rows of a full scan
+# A piece-of-piece column has DELIMS (..) PIECES (..). AIM extracts its inner (first) piece, and the routine of
+# the expression index extracts the other levels from that piece, before it computes the expression.
+# Columns: 2 levels (VARCHAR, INTEGER, DATE, BOOLEAN), 3 levels, and a $CHAR delimiter at level 2.
+# Rows 4, 5 and 6 have NULL columns: an inner piece with data but an empty value in it, missing pieces, an empty node.
+
+# === The data, and the table ===
+^pp(1)="66^A1!b~Alpha~g!101^73!28!!!!!mg/dL^k"_$C(9)_"Tab1^2024-01-15!true"
+^pp(2)="70^A2!b~beta~g!102^73!28!!!!!MG/DL^k"_$C(9)_"tab1^2023-02-20!false"
+^pp(3)="71^A3!b~ALPHA~g!101^73!28!!!!!mg/dl^k"_$C(9)_"TAB2^2024-03-15!TRUE"
+^pp(4)="72^A4!!^73!28^k^"
+^pp(5)=73
+^pp(6)=""
+OCTO> CREATE TABLE pp (id INTEGER PRIMARY KEY, units VARCHAR DELIMS ("^","!") PIECES (3,7), code INTEGER DELIMS ("^","!") PIECES (2,3),
+  deep VARCHAR DELIMS ("^","!","~") PIECES (2,2,2), cdel VARCHAR DELIMS ("^",$CHAR(9)) PIECES (4,2), d DATE DELIMS ("^","!") PIECES (5,1),
+  flag BOOLEAN DELIMS ("^","!") PIECES (5,2))
+  GLOBAL "^pp(keys(""id""))" DELIM "^" READONLY;
+CREATE TABLE
+OCTO> SELECT * FROM pp;
+id|units|code|deep|cdel|d|flag
+1|mg/dL|101|Alpha|Tab1|2024-01-15|t
+2|MG/DL|102|beta|tab1|2023-02-20|f
+3|mg/dl|101|ALPHA|TAB2|2024-03-15|t
+4||||||
+5||||||
+6||||||
+(6 rows)
+OCTO> 
+
+# === Step 1 : the rows of each query by a full scan, as there is no index yet ===
+OCTO> SELECT id, units FROM pp WHERE upper(units) = 'MG/DL' ORDER BY id;
+id|units
+1|mg/dL
+2|MG/DL
+3|mg/dl
+(3 rows)
+OCTO> SELECT id, units FROM pp WHERE upper(units) IN ('MG/DL', 'IU/L') ORDER BY id;
+id|units
+1|mg/dL
+2|MG/DL
+3|mg/dl
+(3 rows)
+OCTO> SELECT id, units FROM pp WHERE upper(units) IS NULL ORDER BY id;
+id|units
+4|
+5|
+6|
+(3 rows)
+OCTO> SELECT id, units FROM pp WHERE coalesce(units, 'none') = 'none' ORDER BY id;
+id|units
+4|
+5|
+6|
+(3 rows)
+OCTO> SELECT id, code FROM pp WHERE code + 0 = 101 ORDER BY id;
+id|code
+1|101
+3|101
+(2 rows)
+OCTO> SELECT id, code FROM pp WHERE code + 0 IS NULL ORDER BY id;
+id|code
+4|
+5|
+6|
+(3 rows)
+OCTO> SELECT id, deep FROM pp WHERE lower(deep) = 'alpha' ORDER BY id;
+id|deep
+1|Alpha
+3|ALPHA
+(2 rows)
+OCTO> SELECT id, cdel FROM pp WHERE upper(cdel) = 'TAB1' ORDER BY id;
+id|cdel
+1|Tab1
+2|tab1
+(2 rows)
+OCTO> SELECT id, d FROM pp WHERE dayofmonth(d) = 15 ORDER BY id;
+id|d
+1|2024-01-15
+3|2024-03-15
+(2 rows)
+OCTO> SELECT id, flag FROM pp WHERE cast(flag AS INTEGER) = 1 ORDER BY id;
+id|flag
+1|t
+3|t
+(2 rows)
+OCTO> SELECT id, flag FROM pp WHERE cast(flag AS INTEGER) IS NULL ORDER BY id;
+id|flag
+4|
+5|
+6|
+(3 rows)
+OCTO> SELECT id, flag FROM pp WHERE (CASE WHEN flag THEN 'yes' ELSE 'no' END) = 'no' ORDER BY id;
+id|flag
+2|f
+4|
+5|
+6|
+(4 rows)
+OCTO> 
+# No plan so far reads an AIM cross reference
+scan: SELECT * FROM pp;
+scan: SELECT id, cdel FROM pp WHERE upper(cdel) = 'TAB1' ORDER BY id;
+scan: SELECT id, code FROM pp WHERE code + 0 = 101 ORDER BY id;
+scan: SELECT id, code FROM pp WHERE code + 0 IS NULL ORDER BY id;
+scan: SELECT id, d FROM pp WHERE dayofmonth(d) = 15 ORDER BY id;
+scan: SELECT id, deep FROM pp WHERE lower(deep) = 'alpha' ORDER BY id;
+scan: SELECT id, flag FROM pp WHERE (CASE WHEN flag THEN 'yes' ELSE 'no' END) = 'no' ORDER BY id;
+scan: SELECT id, flag FROM pp WHERE cast(flag AS INTEGER) = 1 ORDER BY id;
+scan: SELECT id, flag FROM pp WHERE cast(flag AS INTEGER) IS NULL ORDER BY id;
+scan: SELECT id, units FROM pp WHERE coalesce(units, 'none') = 'none' ORDER BY id;
+scan: SELECT id, units FROM pp WHERE upper(units) = 'MG/DL' ORDER BY id;
+scan: SELECT id, units FROM pp WHERE upper(units) IN ('MG/DL', 'IU/L') ORDER BY id;
+scan: SELECT id, units FROM pp WHERE upper(units) IS NULL ORDER BY id;
+
+# === Step 2 : CREATE INDEX ===
+OCTO> CREATE INDEX pp_units ON pp (upper(units));
+CREATE INDEX
+OCTO> CREATE INDEX pp_units_none ON pp (coalesce(units, 'none'));
+CREATE INDEX
+OCTO> CREATE INDEX pp_code ON pp (code + 0);
+CREATE INDEX
+OCTO> CREATE INDEX pp_deep ON pp (lower(deep));
+CREATE INDEX
+OCTO> CREATE INDEX pp_cdel ON pp (upper(cdel));
+CREATE INDEX
+OCTO> CREATE INDEX pp_day ON pp (dayofmonth(d));
+CREATE INDEX
+OCTO> CREATE INDEX pp_flag_int ON pp (cast(flag AS INTEGER));
+CREATE INDEX
+OCTO> CREATE INDEX pp_flag_case ON pp ((CASE WHEN flag THEN 'yes' ELSE 'no' END));
+CREATE INDEX
+OCTO> 
+# The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM
+# extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
+# or 6 (the same with a record specification). The routine's first line extracts the column's value from rawValue.
+# (CASE WHEN flag THEN 'yes' ELSE 'no' END) : AIM type 2 passes piece 5 by "^" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE(rawValue,"!",2)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$ForceBoolean^%ydboctoplanhelpers(rawValue)
+ SET rawValue=$SELECT((rawValue)=(1):("yes"),1:"no")
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# cast(flag AS INTEGER) : AIM type 2 passes piece 5 by "^" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE(rawValue,"!",2)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$ForceBoolean^%ydboctoplanhelpers(rawValue)
+ SET rawValue=((rawValue)\1)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# coalesce(units, 'none') : AIM type 2 passes piece 3 by "^" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE(rawValue,"!",7)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$SELECT('$ZYISSQLNULL(rawValue):rawValue,'$ZYISSQLNULL("none"):"none",1:$ZYSQLNULL)
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# code + 0 : AIM type 2 passes piece 2 by "^" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE(rawValue,"!",3)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=(rawValue+0)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# dayofmonth(d) : AIM type 2 passes piece 5 by "^" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE(rawValue,"!",1)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
+ SET rawValue=$$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d"))
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# lower(deep) : AIM type 2 passes piece 2 by "^" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE($PIECE(rawValue,"!",2),"~",2)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$LOWER^%ydboctosqlfunctions(rawValue)
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# upper(cdel) : AIM type 2 passes piece 4 by "^" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE(rawValue,$CHAR(9),2)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# upper(units) : AIM type 2 passes piece 3 by "^" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE(rawValue,"!",7)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# The index entries
+^%ydbAIMD4rkbpXoMqT0pURocfLuC8C(4,"#",4)=""
+^%ydbAIMD4rkbpXoMqT0pURocfLuC8C(4,"#",5)=""
+^%ydbAIMD4rkbpXoMqT0pURocfLuC8C(4,"#",6)=""
+^%ydbAIMD4rkbpXoMqT0pURocfLuC8C(4,"#TAB1",1)=""
+^%ydbAIMD4rkbpXoMqT0pURocfLuC8C(4,"#TAB1",2)=""
+^%ydbAIMD4rkbpXoMqT0pURocfLuC8C(4,"#TAB2",3)=""
+^%ydbAIMDAbGc10cWwSCK91dAxFrz23(3,"#MG/DL",2)=""
+^%ydbAIMDAbGc10cWwSCK91dAxFrz23(3,"#mg/dL",1)=""
+^%ydbAIMDAbGc10cWwSCK91dAxFrz23(3,"#mg/dl",3)=""
+^%ydbAIMDAbGc10cWwSCK91dAxFrz23(3,"#none",4)=""
+^%ydbAIMDAbGc10cWwSCK91dAxFrz23(3,"#none",5)=""
+^%ydbAIMDAbGc10cWwSCK91dAxFrz23(3,"#none",6)=""
+^%ydbAIMDRbX6Ksbd8SI16EjIrbfD61(5,"",4)=""
+^%ydbAIMDRbX6Ksbd8SI16EjIrbfD61(5,"",5)=""
+^%ydbAIMDRbX6Ksbd8SI16EjIrbfD61(5,"",6)=""
+^%ydbAIMDRbX6Ksbd8SI16EjIrbfD61(5,0,2)=""
+^%ydbAIMDRbX6Ksbd8SI16EjIrbfD61(5,1,1)=""
+^%ydbAIMDRbX6Ksbd8SI16EjIrbfD61(5,1,3)=""
+^%ydbAIMDXbiKPZRVZGCZJCscyKLuC9(5,"#no",2)=""
+^%ydbAIMDXbiKPZRVZGCZJCscyKLuC9(5,"#no",4)=""
+^%ydbAIMDXbiKPZRVZGCZJCscyKLuC9(5,"#no",5)=""
+^%ydbAIMDXbiKPZRVZGCZJCscyKLuC9(5,"#no",6)=""
+^%ydbAIMDXbiKPZRVZGCZJCscyKLuC9(5,"#yes",1)=""
+^%ydbAIMDXbiKPZRVZGCZJCscyKLuC9(5,"#yes",3)=""
+^%ydbAIMDdQzKpgdhDH7ANBYms9HxBD(3,"#",4)=""
+^%ydbAIMDdQzKpgdhDH7ANBYms9HxBD(3,"#",5)=""
+^%ydbAIMDdQzKpgdhDH7ANBYms9HxBD(3,"#",6)=""
+^%ydbAIMDdQzKpgdhDH7ANBYms9HxBD(3,"#MG/DL",1)=""
+^%ydbAIMDdQzKpgdhDH7ANBYms9HxBD(3,"#MG/DL",2)=""
+^%ydbAIMDdQzKpgdhDH7ANBYms9HxBD(3,"#MG/DL",3)=""
+^%ydbAIMDgst76wmJBhqY0eQedpEP5E(5,"",4)=""
+^%ydbAIMDgst76wmJBhqY0eQedpEP5E(5,"",5)=""
+^%ydbAIMDgst76wmJBhqY0eQedpEP5E(5,"",6)=""
+^%ydbAIMDgst76wmJBhqY0eQedpEP5E(5,15,1)=""
+^%ydbAIMDgst76wmJBhqY0eQedpEP5E(5,15,3)=""
+^%ydbAIMDgst76wmJBhqY0eQedpEP5E(5,20,2)=""
+^%ydbAIMDqTuDObhgVZbypSCGp2dQ26(2,"#",4)=""
+^%ydbAIMDqTuDObhgVZbypSCGp2dQ26(2,"#",5)=""
+^%ydbAIMDqTuDObhgVZbypSCGp2dQ26(2,"#",6)=""
+^%ydbAIMDqTuDObhgVZbypSCGp2dQ26(2,"#alpha",1)=""
+^%ydbAIMDqTuDObhgVZbypSCGp2dQ26(2,"#alpha",3)=""
+^%ydbAIMDqTuDObhgVZbypSCGp2dQ26(2,"#beta",2)=""
+^%ydbAIMDxVXus5wkuS4VBuOvbkBVD3(2,"",4)=""
+^%ydbAIMDxVXus5wkuS4VBuOvbkBVD3(2,"",5)=""
+^%ydbAIMDxVXus5wkuS4VBuOvbkBVD3(2,"",6)=""
+^%ydbAIMDxVXus5wkuS4VBuOvbkBVD3(2,101,1)=""
+^%ydbAIMDxVXus5wkuS4VBuOvbkBVD3(2,101,3)=""
+^%ydbAIMDxVXus5wkuS4VBuOvbkBVD3(2,102,2)=""
+# Same rows by the indexes as by the full scan of step 1: yes
+AIM:  SELECT id, cdel FROM pp WHERE upper(cdel) = 'TAB1' ORDER BY id;
+AIM:  SELECT id, code FROM pp WHERE code + 0 = 101 ORDER BY id;
+AIM:  SELECT id, code FROM pp WHERE code + 0 IS NULL ORDER BY id;
+AIM:  SELECT id, d FROM pp WHERE dayofmonth(d) = 15 ORDER BY id;
+AIM:  SELECT id, deep FROM pp WHERE lower(deep) = 'alpha' ORDER BY id;
+AIM:  SELECT id, flag FROM pp WHERE (CASE WHEN flag THEN 'yes' ELSE 'no' END) = 'no' ORDER BY id;
+AIM:  SELECT id, flag FROM pp WHERE cast(flag AS INTEGER) = 1 ORDER BY id;
+AIM:  SELECT id, flag FROM pp WHERE cast(flag AS INTEGER) IS NULL ORDER BY id;
+AIM:  SELECT id, units FROM pp WHERE coalesce(units, 'none') = 'none' ORDER BY id;
+AIM:  SELECT id, units FROM pp WHERE upper(units) = 'MG/DL' ORDER BY id;
+AIM:  SELECT id, units FROM pp WHERE upper(units) IN ('MG/DL', 'IU/L') ORDER BY id;
+AIM:  SELECT id, units FROM pp WHERE upper(units) IS NULL ORDER BY id;
+
+# === Step 3 : change the data in M, outside Octo ===
+change	;
+	set ^pp(7)="80^A7!b~alpha~g!101^73!28!!!!!Mg/dL^k"_$char(9)_"tAb1^2024-09-15!true"	; a new row
+	kill ^pp(2)										; a row removed
+	set $piece(^pp(3),"^",3)="73!28!!!!!IU/L"						; units changed
+	set $piece(^pp(4),"^",3)="73!28!!!!!mg/dL"						; units NULL, now a value
+	quit
+# The data now
+^pp(1)="66^A1!b~Alpha~g!101^73!28!!!!!mg/dL^k"_$C(9)_"Tab1^2024-01-15!true"
+^pp(3)="71^A3!b~ALPHA~g!101^73!28!!!!!IU/L^k"_$C(9)_"TAB2^2024-03-15!TRUE"
+^pp(4)="72^A4!!^73!28!!!!!mg/dL^k^"
+^pp(5)=73
+^pp(6)=""
+^pp(7)="80^A7!b~alpha~g!101^73!28!!!!!Mg/dL^k"_$C(9)_"tAb1^2024-09-15!true"
+
+# === Step 4 : the rows of each query by the indexes, which the triggers of AIM kept current ===
+OCTO> SELECT id, units FROM pp WHERE upper(units) = 'MG/DL' ORDER BY id;
+id|units
+1|mg/dL
+4|mg/dL
+7|Mg/dL
+(3 rows)
+OCTO> SELECT id, units FROM pp WHERE upper(units) IN ('MG/DL', 'IU/L') ORDER BY id;
+id|units
+1|mg/dL
+3|IU/L
+4|mg/dL
+7|Mg/dL
+(4 rows)
+OCTO> SELECT id, units FROM pp WHERE upper(units) IS NULL ORDER BY id;
+id|units
+5|
+6|
+(2 rows)
+OCTO> SELECT id, units FROM pp WHERE coalesce(units, 'none') = 'none' ORDER BY id;
+id|units
+5|
+6|
+(2 rows)
+OCTO> SELECT id, code FROM pp WHERE code + 0 = 101 ORDER BY id;
+id|code
+1|101
+3|101
+7|101
+(3 rows)
+OCTO> SELECT id, code FROM pp WHERE code + 0 IS NULL ORDER BY id;
+id|code
+4|
+5|
+6|
+(3 rows)
+OCTO> SELECT id, deep FROM pp WHERE lower(deep) = 'alpha' ORDER BY id;
+id|deep
+1|Alpha
+3|ALPHA
+7|alpha
+(3 rows)
+OCTO> SELECT id, cdel FROM pp WHERE upper(cdel) = 'TAB1' ORDER BY id;
+id|cdel
+1|Tab1
+7|tAb1
+(2 rows)
+OCTO> SELECT id, d FROM pp WHERE dayofmonth(d) = 15 ORDER BY id;
+id|d
+1|2024-01-15
+3|2024-03-15
+7|2024-09-15
+(3 rows)
+OCTO> SELECT id, flag FROM pp WHERE cast(flag AS INTEGER) = 1 ORDER BY id;
+id|flag
+1|t
+3|t
+7|t
+(3 rows)
+OCTO> SELECT id, flag FROM pp WHERE cast(flag AS INTEGER) IS NULL ORDER BY id;
+id|flag
+4|
+5|
+6|
+(3 rows)
+OCTO> SELECT id, flag FROM pp WHERE (CASE WHEN flag THEN 'yes' ELSE 'no' END) = 'no' ORDER BY id;
+id|flag
+4|
+5|
+6|
+(3 rows)
+OCTO> 
+DROP INDEX
+DROP INDEX
+DROP INDEX
+DROP INDEX
+DROP INDEX
+DROP INDEX
+DROP INDEX
+DROP INDEX
+# Same rows by a full scan, now that the indexes are dropped: yes
+scan: SELECT id, cdel FROM pp WHERE upper(cdel) = 'TAB1' ORDER BY id;
+scan: SELECT id, code FROM pp WHERE code + 0 = 101 ORDER BY id;
+scan: SELECT id, code FROM pp WHERE code + 0 IS NULL ORDER BY id;
+scan: SELECT id, d FROM pp WHERE dayofmonth(d) = 15 ORDER BY id;
+scan: SELECT id, deep FROM pp WHERE lower(deep) = 'alpha' ORDER BY id;
+scan: SELECT id, flag FROM pp WHERE (CASE WHEN flag THEN 'yes' ELSE 'no' END) = 'no' ORDER BY id;
+scan: SELECT id, flag FROM pp WHERE cast(flag AS INTEGER) = 1 ORDER BY id;
+scan: SELECT id, flag FROM pp WHERE cast(flag AS INTEGER) IS NULL ORDER BY id;
+scan: SELECT id, units FROM pp WHERE coalesce(units, 'none') = 'none' ORDER BY id;
+scan: SELECT id, units FROM pp WHERE upper(units) = 'MG/DL' ORDER BY id;
+scan: SELECT id, units FROM pp WHERE upper(units) IN ('MG/DL', 'IU/L') ORDER BY id;
+scan: SELECT id, units FROM pp WHERE upper(units) IS NULL ORDER BY id;

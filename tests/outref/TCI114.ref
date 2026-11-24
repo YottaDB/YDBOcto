@@ -1,0 +1,223 @@
+# TCI114 : an expression index on a piece-of-piece column with a multi-byte UTF-8 delimiter has the rows of a full scan
+# The routine of an expression index has the outer delimiters as literals, as a query plan has. So a delimiter of
+# several bytes must give the same pieces in M mode and in UTF-8 mode. This test runs in either mode, at random.
+# The name of the AIM global of table mbinner differs between the modes, so each AIM global is shown by its index.
+# The tables are in tests/fixtures/TCI114.sql, as only a fixture may hold multi-byte characters.
+
+# === The data, and the tables ===
+^ppu1(1)="a䀀b|c䀀d"
+^ppu1(2)="A䀀B|C䀀D"
+^ppu2(1)="p上下q|r上下s"
+^ppu2(2)="P上下Q|R上下S"
+^ppu3(1)="mY上n|oY上p"
+^ppu3(2)="MY上N|OY上P"
+^ppu3(4)="k|l"
+OCTO> -- TCI114 : tables whose DELIMS (..) have a multi-byte UTF-8 delimiter. The data is that of TX15-G.zwr.
+
+-- A multi-byte character as the outer (level 2) delimiter, which the routine of an expression index extracts.
+-- "䀀" is U+4000 (bytes E4.80.80). ^ppu1 nodes are "<v1>䀀<v2>|<v3>䀀<v4>".
+CREATE TABLE mbchar (id INTEGER PRIMARY KEY, v2 VARCHAR DELIMS ("|","䀀") PIECES (1,2), v4 VARCHAR DELIMS ("|","䀀") PIECES (2,2))
+  GLOBAL "^ppu1(keys(""id""))";
+CREATE TABLE
+OCTO> SELECT * FROM mbchar;
+id|v2|v4
+1|b|d
+2|B|D
+(2 rows)
+OCTO> -- The same character as the inner (level 1) delimiter, which AIM extracts. The routine extracts the "|" piece.
+CREATE TABLE mbinner (id INTEGER PRIMARY KEY, w2 VARCHAR DELIMS ("䀀","|") PIECES (2,1)) GLOBAL "^ppu1(keys(""id""))";
+CREATE TABLE
+OCTO> SELECT * FROM mbinner;
+id|w2
+1|b
+2|B
+(2 rows)
+OCTO> -- A string of two multi-byte characters as the outer delimiter.
+-- "上下" is U+4E0A U+4E0B (bytes E4.B8.8A E4.B8.8B). ^ppu2 nodes are "<a>上下<b>|<c>上下<d>".
+CREATE TABLE mbstr (id INTEGER PRIMARY KEY, d VARCHAR DELIMS ("|","上下") PIECES (2,2)) GLOBAL "^ppu2(keys(""id""))";
+CREATE TABLE
+OCTO> SELECT * FROM mbstr;
+id|d
+1|s
+2|S
+(2 rows)
+OCTO> -- An ASCII character and a multi-byte character in one outer delimiter. ^ppu3 nodes are "<c>Y上<d>|<e>Y上<f>".
+CREATE TABLE mbmix (id INTEGER PRIMARY KEY, n VARCHAR DELIMS ("|","Y上") PIECES (1,2)) GLOBAL "^ppu3(keys(""id""))";
+CREATE TABLE
+OCTO> SELECT * FROM mbmix;
+id|n
+1|n
+2|N
+4|
+(3 rows)
+OCTO> 
+
+# === Step 1 : the rows of each query by a full scan, as there is no index yet ===
+OCTO> SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
+id|v2
+1|b
+2|B
+(2 rows)
+OCTO> SELECT id, v4 FROM mbchar WHERE lower(v4) IN ('d', 'x') ORDER BY id;
+id|v4
+1|d
+2|D
+(2 rows)
+OCTO> SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;
+id|w2
+1|b
+2|B
+(2 rows)
+OCTO> SELECT id, d FROM mbstr WHERE upper(d) = 'S' ORDER BY id;
+id|d
+1|s
+2|S
+(2 rows)
+OCTO> SELECT id, n FROM mbmix WHERE upper(n) = 'N' ORDER BY id;
+id|n
+1|n
+2|N
+(2 rows)
+OCTO> SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;
+id|n
+4|
+(1 row)
+OCTO> 
+# No plan so far reads an AIM cross reference
+scan: SELECT * FROM mbchar;
+scan: SELECT * FROM mbinner;
+scan: SELECT * FROM mbmix;
+scan: SELECT * FROM mbstr;
+scan: SELECT id, d FROM mbstr WHERE upper(d) = 'S' ORDER BY id;
+scan: SELECT id, n FROM mbmix WHERE upper(n) = 'N' ORDER BY id;
+scan: SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;
+scan: SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
+scan: SELECT id, v4 FROM mbchar WHERE lower(v4) IN ('d', 'x') ORDER BY id;
+scan: SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;
+
+# === Step 2 : CREATE INDEX ===
+OCTO> CREATE INDEX mbchar_v2 ON mbchar (upper(v2));
+CREATE INDEX
+OCTO> CREATE INDEX mbchar_v4 ON mbchar (lower(v4));
+CREATE INDEX
+OCTO> CREATE INDEX mbinner_w2 ON mbinner (upper(w2));
+CREATE INDEX
+OCTO> CREATE INDEX mbstr_d ON mbstr (upper(d));
+CREATE INDEX
+OCTO> CREATE INDEX mbmix_n ON mbmix (upper(n));
+CREATE INDEX
+OCTO> 
+# The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM
+# extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
+# or 6 (the same with a record specification). The routine's first line extracts the column's value from rawValue.
+# lower(v4) : AIM type 2 passes piece 2 by "|" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE(rawValue,"䀀",2)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$LOWER^%ydboctosqlfunctions(rawValue)
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# upper(d) : AIM type 2 passes piece 2 by "|" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE(rawValue,"上下",2)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# upper(n) : AIM type 2 passes piece 1 by "|" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE(rawValue,"Y上",2)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# upper(v2) : AIM type 2 passes piece 1 by "|" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE(rawValue,"䀀",2)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# upper(w2) : AIM type 2 passes piece 2 by "䀀" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE(rawValue,"|",1)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# The index entries
+<AIM global of mbchar_v2>(1,"#B",1)=""
+<AIM global of mbchar_v2>(1,"#B",2)=""
+<AIM global of mbchar_v4>(2,"#d",1)=""
+<AIM global of mbchar_v4>(2,"#d",2)=""
+<AIM global of mbinner_w2>(2,"#B",1)=""
+<AIM global of mbinner_w2>(2,"#B",2)=""
+<AIM global of mbmix_n>(1,"#",4)=""
+<AIM global of mbmix_n>(1,"#N",1)=""
+<AIM global of mbmix_n>(1,"#N",2)=""
+<AIM global of mbstr_d>(2,"#S",1)=""
+<AIM global of mbstr_d>(2,"#S",2)=""
+# Same rows by the indexes as by the full scan of step 1: yes
+AIM:  SELECT id, d FROM mbstr WHERE upper(d) = 'S' ORDER BY id;
+AIM:  SELECT id, n FROM mbmix WHERE upper(n) = 'N' ORDER BY id;
+AIM:  SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;
+AIM:  SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
+AIM:  SELECT id, v4 FROM mbchar WHERE lower(v4) IN ('d', 'x') ORDER BY id;
+AIM:  SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;
+
+# === Step 3 : change the data in M, outside Octo ===
+change	;
+	set ^ppu1(3)="a"_$zchar(228,128,128)_"b|c"_$zchar(228,128,128)_"D"						; a new row
+	kill ^ppu1(1)													; a row removed
+	set ^ppu2(3)="p"_$zchar(228,184,138,228,184,139)_"q|r"_$zchar(228,184,138,228,184,139)_"s"			; a new row
+	set ^ppu3(1)="mY"_$zchar(228,184,138)										; n had a value, and is now NULL
+	quit
+# The data now
+^ppu1(2)="A䀀B|C䀀D"
+^ppu1(3)="a䀀b|c䀀D"
+^ppu2(1)="p上下q|r上下s"
+^ppu2(2)="P上下Q|R上下S"
+^ppu2(3)="p上下q|r上下s"
+^ppu3(1)="mY上"
+^ppu3(2)="MY上N|OY上P"
+^ppu3(4)="k|l"
+
+# === Step 4 : the rows of each query by the indexes, which the triggers of AIM kept current ===
+OCTO> SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
+id|v2
+2|B
+3|b
+(2 rows)
+OCTO> SELECT id, v4 FROM mbchar WHERE lower(v4) IN ('d', 'x') ORDER BY id;
+id|v4
+2|D
+3|D
+(2 rows)
+OCTO> SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;
+id|w2
+2|B
+3|b
+(2 rows)
+OCTO> SELECT id, d FROM mbstr WHERE upper(d) = 'S' ORDER BY id;
+id|d
+1|s
+2|S
+3|s
+(3 rows)
+OCTO> SELECT id, n FROM mbmix WHERE upper(n) = 'N' ORDER BY id;
+id|n
+2|N
+(1 row)
+OCTO> SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;
+id|n
+1|
+4|
+(2 rows)
+OCTO> 
+DROP INDEX
+DROP INDEX
+DROP INDEX
+DROP INDEX
+DROP INDEX
+# Same rows by a full scan, now that the indexes are dropped: yes
+scan: SELECT id, d FROM mbstr WHERE upper(d) = 'S' ORDER BY id;
+scan: SELECT id, n FROM mbmix WHERE upper(n) = 'N' ORDER BY id;
+scan: SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;
+scan: SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
+scan: SELECT id, v4 FROM mbchar WHERE lower(v4) IN ('d', 'x') ORDER BY id;
+scan: SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;

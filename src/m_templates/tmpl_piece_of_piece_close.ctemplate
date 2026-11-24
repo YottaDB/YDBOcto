@@ -27,14 +27,17 @@
  *
  * "delim_list" is the column's OPTIONAL_DELIM keyword value and "piece_list" its OPTIONAL_PIECE keyword value;
  * both are "value_list_STATEMENT"s of equal length (guaranteed at CREATE TABLE time).
+ *
+ * "skip_inner_level" must have the value that was passed to "tmpl_piece_of_piece_open()" (see that template's comment).
  */
-TEMPLATE(tmpl_piece_of_piece_close, SqlStatement *delim_list, SqlStatement *piece_list) {
+TEMPLATE(tmpl_piece_of_piece_close, SqlStatement *delim_list, SqlStatement *piece_list, boolean_t skip_inner_level) {
 	SqlValueList	*start_delim_list, *cur_delim_list, *start_piece_list, *cur_piece_list;
 
 	UNPACK_SQL_STATEMENT(start_delim_list, delim_list, value_list);
 	UNPACK_SQL_STATEMENT(start_piece_list, piece_list, value_list);
-	cur_delim_list = start_delim_list;
-	cur_piece_list = start_piece_list;
+	cur_delim_list = (skip_inner_level ? start_delim_list->next : start_delim_list);
+	cur_piece_list = (skip_inner_level ? start_piece_list->next : start_piece_list);
+	assert(!skip_inner_level || (cur_delim_list != start_delim_list));
 	do {
 		SqlValue	*delim_value, *piece_value;
 		char		*delim_literal;

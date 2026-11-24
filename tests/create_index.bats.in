@@ -1941,3 +1941,382 @@ OCTO
   yottadb -run zwriteAIMIndex^aimutils >> output.txt
   verify_output TCI111 output.txt noinfo nodebug
 }
+
+# Prints each expression index routine in the current directory, in the order of their expressions. Above each routine
+# is a line with the expression, the AIM type of its cross reference and what AIM passes to the routine as "rawValue".
+# For a piece-of-piece or SUBSTR column, the routine's first line extracts the column's value from "rawValue".
+# The type and what AIM passes are read from the XREFDATA call of the xref plan that names the routine: its 3rd and 4th
+# arguments are the separator and the piece number that AIM extracts by itself, and its 9th is the type.
+print_index_routines() {
+  local routine expression name call pattern separator piece type passes
+  for routine in _ydboctoX*.m; do
+    grep -q '^XFORM(' "$routine" || continue
+    echo "$(sed -n 's/^;; Generated M code computes the CREATE INDEX expression column value for: //p' "$routine")|$routine"
+  done | sort_LC_ALL_C > index_routines.txt
+  while IFS='|' read -r expression routine; do
+    name=${routine%.m}
+    name=${name#_}
+    call=$(grep -h "XREFDATA^%YDBAIM(base,.subs,.*XFORM^%${name}()" _ydboctoX*.m | head -1)
+    pattern='.*XREFDATA^%YDBAIM(base,\.subs,\(.*\),\([0-9]*\),[01],[01],[01],[0-9],\([0-9]\),"\$\$XFORM.*'
+    separator=$(sed "s/$pattern/\\1/" <<< "$call")
+    piece=$(sed "s/$pattern/\\2/" <<< "$call")
+    type=$(sed "s/$pattern/\\3/" <<< "$call")
+    if [[ -z $piece ]]; then
+      passes="the whole node"
+    else
+      passes="piece $piece by $separator"
+    fi
+    echo "# $expression : AIM type $type passes $passes to this routine"
+    sed -n '/^XFORM(/,$p' "$routine"
+  done < index_routines.txt
+}
+
+# Prints the entries of every AIM cross reference. If "name_aim_globals_by_index" is "yes", the name of the AIM global of
+# each index in "$@" is replaced by "<AIM global of INDEXNAME>", and the entries are sorted again. A test sets it when
+# the name of an AIM global differs between M mode and UTF-8 mode, so that one reference file serves both modes. AIM
+# makes the name from a hash of its arguments, and a multi-byte separator makes that hash differ between the modes.
+print_index_entries() {
+  local index global
+  if [[ $name_aim_globals_by_index != "yes" ]]; then
+    yottadb -run zwriteAIMIndex^aimutils
+    return
+  fi
+  yottadb -run zwriteAIMIndex^aimutils > index_entries.txt
+  for index in "$@"; do
+    global=$(yottadb -run %XCMD "set i=\"$index\",t=^%ydboctoschema(i,\"table\"),k=^%ydboctoschema(i,\"cachekeys\",1) write \$qsubscript(^%ydbAIMOctoCache(t,k,\"location\"),0)")
+    sed -i "s/^\\${global}(/<AIM global of $index>(/" index_entries.txt
+  done
+  sort_LC_ALL_C < index_entries.txt
+}
+
+# ZWRITEs the globals "$1", e.g. '^a,^b'. It runs in UTF-8 mode whatever the mode of the test is, so that multi-byte
+# data prints the same in both. An M mode ZWRITE would print each byte of such a character as a $C() code.
+zwrite_in_utf8_mode() {
+  env ydb_chset=UTF-8 ydb_routines="$ydb_dist/utf8/libyottadbutil.so" yottadb -run %XCMD "zwrite $1"
+}
+
+# Checks the expression indexes that "indexes.sql" creates against the queries of "queries.sql", and appends the result
+# to "output.txt". $1 is the list of globals that hold the data, e.g. '^a,^b'. $2 is the M entryref that changes the data. The rest are the
+# names of the indexes. The steps:
+#   1. Run the queries with no index, so by a full scan.
+#   2. Create the indexes and run the queries again. The rows must be the same, and every plan must read an index.
+#   3. Change the data in M, outside Octo. The triggers of AIM must keep the indexes current.
+#   4. Run the queries by the indexes, drop the indexes, and run the queries by a full scan. The rows must be the same.
+check_expression_indexes_against_scan() {
+  local globals=$1 change_entryref=$2 index
+  shift 2
+  echo >> output.txt
+  echo "# === Step 1 : the rows of each query by a full scan, as there is no index yet ===" >> output.txt
+  octo -p -f queries.sql > scan.txt 2>&1
+  cat scan.txt >> output.txt
+  echo "# No plan so far reads an AIM cross reference" >> output.txt
+  print_plan_aim_use >> output.txt
+  echo >> output.txt
+  echo "# === Step 2 : CREATE INDEX ===" >> output.txt
+  octo -p -f indexes.sql >> output.txt 2>&1
+  echo "# The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM" >> output.txt
+  echo "# extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)" >> output.txt
+  echo "# or 6 (the same with a record specification). The routine's first line extracts the column's value from rawValue." >> output.txt
+  print_index_routines >> output.txt
+  echo "# The index entries" >> output.txt
+  print_index_entries "$@" >> output.txt
+  # CREATE INDEX discarded the plans of the full scan, so the queries now get plans that read the indexes
+  octo -p -f queries.sql > indexed.txt 2>&1
+  echo "# Same rows by the indexes as by the full scan of step 1: $(cmp -s scan.txt indexed.txt && echo yes || echo no)" >> output.txt
+  print_plan_aim_use >> output.txt
+  echo >> output.txt
+  echo "# === Step 3 : change the data in M, outside Octo ===" >> output.txt
+  sed -n "/^${change_entryref%%^*}/,\$p" "${change_entryref##*^}.m" >> output.txt
+  yottadb -run "$change_entryref"
+  echo "# The data now" >> output.txt
+  zwrite_in_utf8_mode "$globals" >> output.txt
+  echo >> output.txt
+  echo "# === Step 4 : the rows of each query by the indexes, which the triggers of AIM kept current ===" >> output.txt
+  octo -p -f queries.sql > indexed.txt 2>&1
+  cat indexed.txt >> output.txt
+  for index in "$@"; do
+    echo "DROP INDEX $index;"
+  done > drops.sql
+  octo -f drops.sql >> output.txt 2>&1
+  octo -p -f queries.sql > scan.txt 2>&1
+  echo "# Same rows by a full scan, now that the indexes are dropped: $(cmp -s scan.txt indexed.txt && echo yes || echo no)" >> output.txt
+  print_plan_aim_use >> output.txt
+}
+
+@test "TCI112 : an expression index on a piece-of-piece column serves =, IN and IS NULL, with the rows of a full scan" {
+  echo "# $BATS_TEST_DESCRIPTION" > output.txt
+  echo "# A piece-of-piece column has DELIMS (..) PIECES (..). AIM extracts its inner (first) piece, and the routine of" >> output.txt
+  echo "# the expression index extracts the other levels from that piece, before it computes the expression." >> output.txt
+  echo "# Columns: 2 levels (VARCHAR, INTEGER, DATE, BOOLEAN), 3 levels, and a \$CHAR delimiter at level 2." >> output.txt
+  echo "# Rows 4, 5 and 6 have NULL columns: an inner piece with data but an empty value in it, missing pieces, an empty node." >> output.txt
+  echo 'autoindex = false' > octo.conf
+  cat > tci112.m <<'M'
+tci112	;
+	kill ^pp
+	set ^pp(1)="66^A1!b~Alpha~g!101^73!28!!!!!mg/dL^k"_$char(9)_"Tab1^2024-01-15!true"
+	set ^pp(2)="70^A2!b~beta~g!102^73!28!!!!!MG/DL^k"_$char(9)_"tab1^2023-02-20!false"
+	set ^pp(3)="71^A3!b~ALPHA~g!101^73!28!!!!!mg/dl^k"_$char(9)_"TAB2^2024-03-15!TRUE"
+	set ^pp(4)="72^A4!!^73!28^k^"
+	set ^pp(5)="73"
+	set ^pp(6)=""
+	quit
+change	;
+	set ^pp(7)="80^A7!b~alpha~g!101^73!28!!!!!Mg/dL^k"_$char(9)_"tAb1^2024-09-15!true"	; a new row
+	kill ^pp(2)										; a row removed
+	set $piece(^pp(3),"^",3)="73!28!!!!!IU/L"						; units changed
+	set $piece(^pp(4),"^",3)="73!28!!!!!mg/dL"						; units NULL, now a value
+	quit
+M
+  yottadb -run tci112
+  echo >> output.txt
+  echo "# === The data, and the table ===" >> output.txt
+  zwrite_in_utf8_mode '^pp' >> output.txt
+  cat > table.sql <<SQL
+CREATE TABLE pp (id INTEGER PRIMARY KEY, units VARCHAR DELIMS ("^","!") PIECES (3,7), code INTEGER DELIMS ("^","!") PIECES (2,3),
+  deep VARCHAR DELIMS ("^","!","~") PIECES (2,2,2), cdel VARCHAR DELIMS ("^",\$CHAR(9)) PIECES (4,2), d DATE DELIMS ("^","!") PIECES (5,1),
+  flag BOOLEAN DELIMS ("^","!") PIECES (5,2))
+  GLOBAL "^pp(keys(""id""))" DELIM "^" READONLY;
+SELECT * FROM pp;
+SQL
+  octo -p -f table.sql >> output.txt 2>&1
+  cat > queries.sql <<SQL
+SELECT id, units FROM pp WHERE upper(units) = 'MG/DL' ORDER BY id;
+SELECT id, units FROM pp WHERE upper(units) IN ('MG/DL', 'IU/L') ORDER BY id;
+SELECT id, units FROM pp WHERE upper(units) IS NULL ORDER BY id;
+SELECT id, units FROM pp WHERE coalesce(units, 'none') = 'none' ORDER BY id;
+SELECT id, code FROM pp WHERE code + 0 = 101 ORDER BY id;
+SELECT id, code FROM pp WHERE code + 0 IS NULL ORDER BY id;
+SELECT id, deep FROM pp WHERE lower(deep) = 'alpha' ORDER BY id;
+SELECT id, cdel FROM pp WHERE upper(cdel) = 'TAB1' ORDER BY id;
+SELECT id, d FROM pp WHERE dayofmonth(d) = 15 ORDER BY id;
+SELECT id, flag FROM pp WHERE cast(flag AS INTEGER) = 1 ORDER BY id;
+SELECT id, flag FROM pp WHERE cast(flag AS INTEGER) IS NULL ORDER BY id;
+SELECT id, flag FROM pp WHERE (CASE WHEN flag THEN 'yes' ELSE 'no' END) = 'no' ORDER BY id;
+SQL
+  cat > indexes.sql <<SQL
+CREATE INDEX pp_units ON pp (upper(units));
+CREATE INDEX pp_units_none ON pp (coalesce(units, 'none'));
+CREATE INDEX pp_code ON pp (code + 0);
+CREATE INDEX pp_deep ON pp (lower(deep));
+CREATE INDEX pp_cdel ON pp (upper(cdel));
+CREATE INDEX pp_day ON pp (dayofmonth(d));
+CREATE INDEX pp_flag_int ON pp (cast(flag AS INTEGER));
+CREATE INDEX pp_flag_case ON pp ((CASE WHEN flag THEN 'yes' ELSE 'no' END));
+SQL
+  check_expression_indexes_against_scan '^pp' 'change^tci112' pp_units pp_units_none pp_code pp_deep pp_cdel pp_day pp_flag_int pp_flag_case
+  verify_output TCI112 output.txt nodatetimefilter noinfo nodebug
+}
+
+@test "TCI113 : an expression index on a SUBSTR column serves =, IN and IS NULL, with the rows of a full scan" {
+  echo "# $BATS_TEST_DESCRIPTION" > output.txt
+  echo "# A SUBSTR column is a character range of a piece, of a piece-of-piece, or of the whole node. AIM extracts the" >> output.txt
+  echo "# piece or the node, and the routine of the expression index extracts the range, before it computes the expression." >> output.txt
+  echo "# Table sb: PIECE + SUBSTR (a range, a single position, a BOOLEAN), and DELIMS/PIECES + SUBSTR. Table sbw: the whole node." >> output.txt
+  echo "# A range beyond the end of its piece, a missing piece and an empty node all give a NULL column." >> output.txt
+  echo 'autoindex = false' > octo.conf
+  cat > tci113.m <<'M'
+tci113	;
+	kill ^sb
+	set ^sb(1)="Smith^20240115ABC^x!mg/dL^Xtrue"
+	set ^sb(2)="smith^20230220abc^x!MG/DL^Xfalse"
+	set ^sb(3)="Jones^20240301Abc^x!mgx^XTRUE"
+	set ^sb(4)="^2022^x!"
+	set ^sb(5)="Adams"
+	set ^sb(6)=""
+	quit
+change	;
+	set ^sb(7)="SMYTHE^20240909ABC^x!Mg/dL^Xfalse"	; a new row
+	kill ^sb(2)				; a row removed
+	set $piece(^sb(1),"^",2)="2021"		; year changed, and tag is now NULL
+	set $piece(^sb(4),"^",1)="adams"	; initial NULL, now a value
+	quit
+M
+  yottadb -run tci113
+  echo >> output.txt
+  echo "# === The data, and the tables ===" >> output.txt
+  zwrite_in_utf8_mode '^sb' >> output.txt
+  cat > table.sql <<SQL
+CREATE TABLE sb (id INTEGER PRIMARY KEY, yr INTEGER PIECE 2 SUBSTR 1-4, tag VARCHAR PIECE 2 SUBSTR 9-11,
+  initial VARCHAR PIECE 1 SUBSTR 1, unit2 VARCHAR DELIMS ("^","!") PIECES (3,2) SUBSTR 1-2, ok BOOLEAN PIECE 4 SUBSTR 2-6)
+  GLOBAL "^sb(keys(""id""))" DELIM "^" READONLY;
+SELECT * FROM sb;
+CREATE TABLE sbw (id INTEGER PRIMARY KEY, head VARCHAR SUBSTR 1-2) GLOBAL "^sb(keys(""id""))" READONLY;
+SELECT * FROM sbw;
+SQL
+  octo -p -f table.sql >> output.txt 2>&1
+  cat > queries.sql <<SQL
+SELECT id, yr FROM sb WHERE yr + 0 = 2024 ORDER BY id;
+SELECT id, yr FROM sb WHERE yr + 0 IS NULL ORDER BY id;
+SELECT id, tag FROM sb WHERE upper(tag) = 'ABC' ORDER BY id;
+SELECT id, tag FROM sb WHERE upper(tag) IS NULL ORDER BY id;
+SELECT id, initial FROM sb WHERE lower(initial) IN ('s', 'a') ORDER BY id;
+SELECT id, unit2 FROM sb WHERE upper(unit2) = 'MG' ORDER BY id;
+SELECT id, ok FROM sb WHERE cast(ok AS INTEGER) = 1 ORDER BY id;
+SELECT id, ok FROM sb WHERE cast(ok AS INTEGER) IS NULL ORDER BY id;
+SELECT id, head FROM sbw WHERE upper(head) = 'SM' ORDER BY id;
+SELECT id, head FROM sbw WHERE upper(head) IS NULL ORDER BY id;
+SQL
+  cat > indexes.sql <<SQL
+CREATE INDEX sb_yr ON sb (yr + 0);
+CREATE INDEX sb_tag ON sb (upper(tag));
+CREATE INDEX sb_initial ON sb (lower(initial));
+CREATE INDEX sb_unit2 ON sb (upper(unit2));
+CREATE INDEX sb_ok ON sb (cast(ok AS INTEGER));
+CREATE INDEX sbw_head ON sbw (upper(head));
+SQL
+  check_expression_indexes_against_scan '^sb' 'change^tci113' sb_yr sb_tag sb_initial sb_unit2 sb_ok sbw_head
+  verify_output TCI113 output.txt noinfo nodebug
+}
+
+@test "TCI114 : an expression index on a piece-of-piece column with a multi-byte UTF-8 delimiter has the rows of a full scan" {
+  echo "# $BATS_TEST_DESCRIPTION" > output.txt
+  echo "# The routine of an expression index has the outer delimiters as literals, as a query plan has. So a delimiter of" >> output.txt
+  echo "# several bytes must give the same pieces in M mode and in UTF-8 mode. This test runs in either mode, at random." >> output.txt
+  echo "# The name of the AIM global of table mbinner differs between the modes, so each AIM global is shown by its index." >> output.txt
+  echo "# The tables are in tests/fixtures/TCI114.sql, as only a fixture may hold multi-byte characters." >> output.txt
+  echo 'autoindex = false' > octo.conf
+  load_fixture TX15-G.zwr
+  # A row with a NULL column, added to the data of TX15-G.zwr, and the changes of step 3. The delimiters are built with
+  # $ZCHAR, as this file must stay ASCII.
+  cat > tci114.m <<'M'
+tci114	;
+	set ^ppu3(4)="k|l"												; no outer delimiter in piece 1: n is NULL
+	quit
+change	;
+	set ^ppu1(3)="a"_$zchar(228,128,128)_"b|c"_$zchar(228,128,128)_"D"						; a new row
+	kill ^ppu1(1)													; a row removed
+	set ^ppu2(3)="p"_$zchar(228,184,138,228,184,139)_"q|r"_$zchar(228,184,138,228,184,139)_"s"			; a new row
+	set ^ppu3(1)="mY"_$zchar(228,184,138)										; n had a value, and is now NULL
+	quit
+M
+  yottadb -run tci114
+  echo >> output.txt
+  echo "# === The data, and the tables ===" >> output.txt
+  zwrite_in_utf8_mode '^ppu1,^ppu2,^ppu3' >> output.txt
+  grep -v '^#' @PROJECT_SOURCE_DIR@/tests/fixtures/TCI114.sql > table.sql
+  octo -p -f table.sql >> output.txt 2>&1
+  cat > queries.sql <<SQL
+SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
+SELECT id, v4 FROM mbchar WHERE lower(v4) IN ('d', 'x') ORDER BY id;
+SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;
+SELECT id, d FROM mbstr WHERE upper(d) = 'S' ORDER BY id;
+SELECT id, n FROM mbmix WHERE upper(n) = 'N' ORDER BY id;
+SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;
+SQL
+  cat > indexes.sql <<SQL
+CREATE INDEX mbchar_v2 ON mbchar (upper(v2));
+CREATE INDEX mbchar_v4 ON mbchar (lower(v4));
+CREATE INDEX mbinner_w2 ON mbinner (upper(w2));
+CREATE INDEX mbstr_d ON mbstr (upper(d));
+CREATE INDEX mbmix_n ON mbmix (upper(n));
+SQL
+  # Table "mbinner" has the multi-byte character as its INNER delimiter, which AIM gets as an argument. So the name of
+  # the AIM global of its index differs between the two modes. Show each AIM global by the name of its index instead.
+  name_aim_globals_by_index=yes
+  check_expression_indexes_against_scan '^ppu1,^ppu2,^ppu3' 'change^tci114' mbchar_v2 mbchar_v4 mbinner_w2 mbstr_d mbmix_n
+  verify_output TCI114 output.txt noinfo nodebug
+}
+
+@test "TCI115 : an expression index on a SUBSTR column extracts characters, not bytes, from multi-byte UTF-8 values" {
+  # Characters and bytes differ only in UTF-8 mode, and "init_test" picks the mode at random
+  if [[ $ydb_chset != "UTF-8" ]]; then
+    skip "this test needs UTF-8 mode"
+  fi
+  echo "# $BATS_TEST_DESCRIPTION" > output.txt
+  echo "# The routine of the expression index runs \$EXTRACT in the mode of the process, as a query plan does. In UTF-8 mode" >> output.txt
+  echo "# both must take 3 characters. An index entry of 3 bytes would hold part of a character, and match no query." >> output.txt
+  echo "# The queries are in tests/fixtures/TCI115.sql, as only a fixture may hold multi-byte characters." >> output.txt
+  echo "# Rows 1 and 5 have characters of 1, 2 and 3 bytes, and the same first 3. Row 2 has characters of 3 bytes, and row" >> output.txt
+  echo "# 3 is ASCII." >> output.txt
+  echo 'autoindex = false' > octo.conf
+  # The values are built with $ZCHAR, as this file must stay ASCII.
+  #   X=88  e-acute=195,169  CJK day=230,151,165  CJK book=230,156,172  CJK language=232,170,158  Y=89  Z=90
+  # The value of the change is three 3-byte characters: 230,157,177  228,186,172  233,131,189
+  cat > tci115.m <<'M'
+tci115	;
+	kill ^ux
+	set ^ux(1)=$zchar(88,195,169,230,151,165,89)_"|mixed"
+	set ^ux(2)=$zchar(230,151,165,230,156,172,232,170,158)_"|cjk"
+	set ^ux(3)="abcdef|ascii"
+	set ^ux(4)="|empty"
+	set ^ux(5)=$zchar(88,195,169,230,151,165,90)_"|mixed2"
+	quit
+change	;
+	set ^ux(1)=$zchar(230,157,177,228,186,172,233,131,189)_"|mixed"	; a value of other characters
+	zkill ^ux(2)								; a row removed
+	quit
+M
+  yottadb -run tci115
+  echo >> output.txt
+  echo "# === The data, and the table ===" >> output.txt
+  zwrite_in_utf8_mode '^ux' >> output.txt
+  cat > table.sql <<SQL
+CREATE TABLE ux (id INTEGER PRIMARY KEY, label VARCHAR PIECE 2, head3 VARCHAR PIECE 1 SUBSTR 1-3) GLOBAL "^ux(keys(""id""))" READONLY;
+SELECT * FROM ux;
+SQL
+  octo -p -f table.sql >> output.txt 2>&1
+  # Without the comments of the fixture, as "print_plan_aim_use" prints the first line of each query
+  grep -vE '^#|^-- |^$' @PROJECT_SOURCE_DIR@/tests/fixtures/TCI115.sql > queries.sql
+  cat > indexes.sql <<SQL
+CREATE INDEX ux_head3 ON ux (upper(head3));
+SQL
+  check_expression_indexes_against_scan '^ux' 'change^tci115' ux_head3
+  verify_output TCI115 output.txt noinfo nodebug
+}
+
+@test "TCI116 : an expression index on a SUBSTR or piece-of-piece column of a node other than the row's has the rows of a full scan" {
+  echo "# $BATS_TEST_DESCRIPTION" > output.txt
+  echo "# The columns have their own GLOBAL, a node under the row's node, as the fields of a VistA file have. A row can then" >> output.txt
+  echo "# exist without that node. Its column is NULL, and the cross reference must still have the row: AIM type 6, where" >> output.txt
+  echo "# TCI112 to TCI115 have type 2. Column ward is a whole node, as a VistA field stored as E1,10. Column code is a" >> output.txt
+  echo "# piece-of-piece, and column yr a PIECE + SUBSTR, of another node." >> output.txt
+  echo "# Rows 3 and 4 have NULL columns: row 3 has neither node, and row 4 has both nodes empty." >> output.txt
+  echo 'autoindex = false' > octo.conf
+  cat > tci116.m <<'M'
+tci116	;
+	kill ^pt
+	set ^pt(1,0)="Smith",^pt(1,.1)="7A GEN MED",^pt(1,2)="x^a!Ab1^20240115"
+	set ^pt(2,0)="Jones",^pt(2,.1)="7a gen medicine",^pt(2,2)="x^a!aB1^20230220"
+	set ^pt(3,0)="Adams"
+	set ^pt(4,0)="Baker",^pt(4,.1)="",^pt(4,2)=""
+	set ^pt(5,0)="Clark",^pt(5,.1)="3E NORTH",^pt(5,2)="x^a!cd2^20240301"
+	quit
+change	;
+	set ^pt(6,0)="Davis",^pt(6,.1)="7A gen med",^pt(6,2)="x^a!AB1^20240909"	; a new row with both nodes
+	set ^pt(7,0)="Evans"								; a new row with neither node: NULL columns
+	kill ^pt(1,.1)									; ward had a value, and is now NULL
+	kill ^pt(2)									; a row removed
+	set ^pt(3,2)="x^a!ab1^2024"							; code and yr NULL, now values
+	set ^pt(5,.1)="7a Gen Med"							; ward changed
+	quit
+M
+  yottadb -run tci116
+  echo >> output.txt
+  echo "# === The data, and the table ===" >> output.txt
+  zwrite_in_utf8_mode '^pt' >> output.txt
+  cat > table.sql <<SQL
+CREATE TABLE pt (id INTEGER PRIMARY KEY, name VARCHAR GLOBAL "^pt(keys(""id""),0)" PIECE 1,
+  ward VARCHAR SUBSTR 1-10 GLOBAL "^pt(keys(""id""),.1)",
+  code VARCHAR DELIMS ("^","!") PIECES (2,2) GLOBAL "^pt(keys(""id""),2)",
+  yr INTEGER PIECE 3 SUBSTR 1-4 GLOBAL "^pt(keys(""id""),2)")
+  GLOBAL "^pt(keys(""id""))" DELIM "^" READONLY;
+SELECT * FROM pt;
+SQL
+  octo -p -f table.sql >> output.txt 2>&1
+  cat > queries.sql <<SQL
+SELECT id, ward FROM pt WHERE lower(ward) = '7a gen med' ORDER BY id;
+SELECT id, ward FROM pt WHERE lower(ward) IN ('7a gen med', '3e north') ORDER BY id;
+SELECT id, ward FROM pt WHERE lower(ward) IS NULL ORDER BY id;
+SELECT id, code FROM pt WHERE upper(code) = 'AB1' ORDER BY id;
+SELECT id, code FROM pt WHERE upper(code) IS NULL ORDER BY id;
+SELECT id, yr FROM pt WHERE yr + 0 = 2024 ORDER BY id;
+SELECT id, yr FROM pt WHERE yr + 0 IS NULL ORDER BY id;
+SQL
+  cat > indexes.sql <<SQL
+CREATE INDEX pt_ward ON pt (lower(ward));
+CREATE INDEX pt_code ON pt (upper(code));
+CREATE INDEX pt_yr ON pt (yr + 0);
+SQL
+  check_expression_indexes_against_scan '^pt' 'change^tci116' pt_ward pt_code pt_yr
+  verify_output TCI116 output.txt noinfo nodebug
+}

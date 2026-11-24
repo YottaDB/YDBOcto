@@ -26,12 +26,17 @@
  * another column's expression). Both must emit the same nested "$PIECE(...)" shape.
  *
  * "piece_list" is the column's OPTIONAL_PIECE keyword value: a "value_list_STATEMENT" with one PIECE per level.
+ *
+ * "skip_inner_level" is TRUE if the source expression already is the inner (first) piece, so only levels 2 to N are
+ * emitted. That is the case in the routine of an expression index, which AIM calls with the inner piece (see
+ * "generate_index_column_expression_routine()"). The list has at least 2 levels, so at least one opener is emitted.
  */
-TEMPLATE(tmpl_piece_of_piece_open, SqlStatement *piece_list) {
+TEMPLATE(tmpl_piece_of_piece_open, SqlStatement *piece_list, boolean_t skip_inner_level) {
 	SqlValueList	*start_piece_list, *cur_piece_list;
 
 	UNPACK_SQL_STATEMENT(start_piece_list, piece_list, value_list);
-	cur_piece_list = start_piece_list;
+	cur_piece_list = (skip_inner_level ? start_piece_list->next : start_piece_list);
+	assert(!skip_inner_level || (cur_piece_list != start_piece_list));
 	do {
 		%{}$PIECE({}%
 		cur_piece_list = cur_piece_list->next;

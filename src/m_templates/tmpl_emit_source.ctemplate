@@ -245,12 +245,12 @@ TEMPLATE(tmpl_emit_source, SqlTable *table, char *source, char *parm1, int uniqu
 							 * reference nested inside another column's expression.
 							 */
 							assert(NULL != sql_column->delim);
-							TMPL(tmpl_piece_of_piece_open, piece_keyword->v);
+							TMPL(tmpl_piece_of_piece_open, piece_keyword->v, FALSE);
 							%{}$GET({}%
 								TMPL(tmpl_emit_source, table, source_global, table_name,	\
 									unique_id, parm2, MAX_KEY_COUNT, form);
 							%{}){}%
-							TMPL(tmpl_piece_of_piece_close, sql_column->delim, piece_keyword->v);
+							TMPL(tmpl_piece_of_piece_close, sql_column->delim, piece_keyword->v, FALSE);
 						} else if (NULL == piece_keyword) { // DELIM ""
 							/* DELIM "" means the entire node value IS the column value, so emit just
 							 * $GET(source) with no $PIECE wrapper. This matches what a direct reference

@@ -198,10 +198,14 @@ static void prepare_routine_leaf(SqlStatement **leaf_ptr, void *column_alias_stm
  * of "expr" (see "copy_sql_statement()" below), so the caller's own "expr" is left untouched and can still be
  * persisted in its portable, original shape.
  *
- * Deliberately out of scope (rejected with ERR_FEATURE_NOT_IMPLEMENTED): a PIECE/SUBSTR "column". Composing
- * their outer-piece/$EXTRACT extraction correctly inside a freshly generated routine (on top of the date/bool
- * conversion below) is real additional complexity for a narrower case; the plain/DATE/TIME/BOOLEAN column cases
- * this function does support already cover the common CREATE INDEX expression use case.
+ * A piece-of-piece (chained DELIMS/PIECES, YDBOcto#1108) or SUBSTR (YDBOcto#763/#764) "column" needs one more step.
+ * AIM extracts only what its own delimiter and piece arguments describe: the inner (first) piece, or the whole node
+ * for a SUBSTR column without a PIECE. So the routine starts by extracting the rest from that raw value, e.g.
+ *	SET rawValue=$EXTRACT($PIECE(rawValue,"!",7),1,2)
+ * for "DELIMS ("^","!") PIECES (5,7) SUBSTR 1-2". The templates that print a query's reference to such a column
+ * print this line too, so an index entry and a full scan extract the same value.
+ * The NULL check and the date/boolean conversion come after it. A node whose inner piece has data but whose
+ * extracted value is empty is a NULL column value.
  *
  * The routine encodes its result the way AIM encodes a plain column of the same type, so reads need one convention.
  * That depends on the expression's result type, not the column's type:
@@ -231,41 +235,47 @@ static void prepare_routine_leaf(SqlStatement **leaf_ptr, void *column_alias_stm
  */
 int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out,
 					     char **routine_text_out, char *body_hash_out) {
-	SqlStatement   *expr_copy, *table_alias_stmt, *column_alias_stmt;
-	SqlTableAlias  *table_alias;
-	SqlColumnAlias *column_alias;
-	LogicalPlan    *expr_lp;
-	PhysicalPlan	dummy_pplan;
-	char	       *buffer, *routine_name, *source_text;
-	FILE	       *memstream;
-	char	       *outbuf;
-	size_t		outsize, body_offset;
-	uint64_t	buffer_len, buffer_index;
-	hash128_state_t state;
-	ydb_uint16	body_hash;
-	boolean_t	is_date_col, is_bool_col, is_string_result;
-	SqlValueType	result_type;
+	SqlStatement	   *expr_copy, *table_alias_stmt, *column_alias_stmt;
+	SqlTableAlias	   *table_alias;
+	SqlColumnAlias	   *column_alias;
+	LogicalPlan	   *expr_lp;
+	PhysicalPlan	    dummy_pplan;
+	char		   *buffer, *routine_name, *source_text;
+	FILE		   *memstream;
+	char		   *outbuf;
+	size_t		    outsize, body_offset;
+	uint64_t	    buffer_len, buffer_index;
+	hash128_state_t	    state;
+	ydb_uint16	    body_hash;
+	boolean_t	    is_date_col, is_bool_col, is_string_result;
+	SqlValueType	    result_type;
+	SqlOptionalKeyword *piece_keyword, *substr_keyword;
+	char		   *substr_spec;
+	boolean_t	    is_multi_level_piece;
 
-	{
-		/* Every plain column -- not just one with an explicit PIECE/DELIMS clause -- carries an OPTIONAL_PIECE
-		 * keyword: "add_optional_piece_keyword_to_sql_column()" gives every CREATE TABLE column a default one
-		 * (its ordinal position) unless the column overrides it. AIM extracts that single piece natively via
-		 * XREFDATA's own delim/piece arguments -- completely independent of any transform function -- so an
-		 * ordinary single-piece column needs no special handling here at all; "rawValue" below already holds
-		 * exactly that extracted piece. Only a chained/multi-level PIECE (YDBOcto#1108, a "value_list_STATEMENT"
-		 * keyword value instead of a plain one) needs its OUTER levels composed via a transform function
-		 * (PieceOfPieceXform normally), which this function does not yet do -- reject that narrower case only.
-		 */
-		SqlOptionalKeyword *piece_keyword;
+	/* Every plain column -- not just one with an explicit PIECE/DELIMS clause -- carries an OPTIONAL_PIECE
+	 * keyword: "add_optional_piece_keyword_to_sql_column()" gives every CREATE TABLE column a default one
+	 * (its ordinal position) unless the column overrides it. AIM extracts that single piece natively via
+	 * XREFDATA's own delim/piece arguments -- completely independent of any transform function -- so an
+	 * ordinary single-piece column needs no special handling here at all; "rawValue" below already holds
+	 * exactly that extracted piece. Only a chained/multi-level PIECE (YDBOcto#1108, a "value_list_STATEMENT"
+	 * keyword value instead of a plain one) has OUTER levels, and only a SUBSTR column (YDBOcto#763/#764) has
+	 * a character range, that the routine must apply itself. Note both down here for the routine's first line.
+	 */
+	piece_keyword = get_keyword(column, OPTIONAL_PIECE);
+	is_multi_level_piece = ((piece_keyword != NULL) && (piece_keyword->v->type == value_list_STATEMENT));
+	assert(!is_multi_level_piece || ((column->delim != NULL) && (column->delim->type == value_list_STATEMENT)));
 
-		piece_keyword = get_keyword(column, OPTIONAL_PIECE);
-		if ((piece_keyword != NULL && piece_keyword->v->type == value_list_STATEMENT)
-		    || get_keyword(column, OPTIONAL_SUBSTR) != NULL) {
-			ERROR(ERR_FEATURE_NOT_IMPLEMENTED,
-			      "CREATE INDEX on an expression referencing a multi-level PIECE or SUBSTR column");
-			return 1;
-		}
+	substr_keyword = get_keyword(column, OPTIONAL_SUBSTR);
+	if (substr_keyword != NULL) {
+		SqlValue *substr_value;
+
+		UNPACK_SQL_STATEMENT(substr_value, substr_keyword->v, value);
+		substr_spec = substr_value->v.string_literal;
+	} else {
+		substr_spec = NULL;
 	}
+
 	is_date_col = (!table->readwrite && IS_DATE_TIME_DATA_TYPE(column->data_type_struct.data_type));
 	is_bool_col = (!table->readwrite && column->data_type_struct.data_type == BOOLEAN_TYPE);
 
@@ -357,6 +367,30 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	fflush(memstream); /* updates "outsize" to the header length */
 	body_offset = outsize;
 	fprintf(memstream, "%s(%s)\n", INDEX_COL_EXPR_ENTRY_LABEL, INDEX_COL_EXPR_RAW_VALUE_LABEL);
+	/* Extract the column's value from what AIM passed, for a piece-of-piece or SUBSTR column (see function comment).
+	 * This comes before the NULL check below, as an empty extracted value is a NULL column value.
+	 * The order is that of "tmpl_column_reference": "$EXTRACT(" outside, the "$PIECE(" levels inside.
+	 */
+	if (is_multi_level_piece || (substr_spec != NULL)) {
+		fprintf(memstream, " SET %s=%s", INDEX_COL_EXPR_RAW_VALUE_LABEL, ((substr_spec != NULL) ? "$EXTRACT(" : ""));
+		if (is_multi_level_piece) {
+			buffer_index = 0;
+			tmpl_piece_of_piece_open(&buffer, &buffer_len, &buffer_index, piece_keyword->v, TRUE);
+			fprintf(memstream, "%s", buffer);
+		}
+		fprintf(memstream, "%s", INDEX_COL_EXPR_RAW_VALUE_LABEL);
+		if (is_multi_level_piece) {
+			buffer_index = 0;
+			tmpl_piece_of_piece_close(&buffer, &buffer_len, &buffer_index, column->delim, piece_keyword->v, TRUE);
+			fprintf(memstream, "%s", buffer);
+		}
+		if (substr_spec != NULL) {
+			buffer_index = 0;
+			tmpl_substr_close(&buffer, &buffer_len, &buffer_index, substr_spec);
+			fprintf(memstream, "%s", buffer);
+		}
+		fprintf(memstream, "\n");
+	}
 	/* Turn AIM's "" (NULL column) input into $ZYSQLNULL, as query plans do */
 	fprintf(memstream, " SET:%s=\"\" %s=$ZYSQLNULL\n", INDEX_COL_EXPR_RAW_VALUE_LABEL, INDEX_COL_EXPR_RAW_VALUE_LABEL);
 	if (is_date_col) {

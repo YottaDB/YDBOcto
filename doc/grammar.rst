@@ -1734,6 +1734,14 @@ CREATE INDEX
      CREATE INDEX ks_upper ON ks (upper(s));
      SELECT * FROM ks WHERE upper(s) = 'ABC';
 
+  Expressions on a column that uses the chained (piece-of-piece) :code:`DELIMS (..) PIECES (..)` form or the :code:`SUBSTR` keyword are also supported. For example, if a table stores a unit of measure with any capitalization (:code:`mg/dL`, :code:`MG/DL`, :code:`mg/dl`) as the 7th :code:`!` piece of the 5th :code:`^` piece of its node, this finds every spelling without reading every row:
+
+  .. code-block:: SQL
+
+     CREATE TABLE results (id INTEGER PRIMARY KEY, units VARCHAR DELIMS ("^","!") PIECES (5,7)) GLOBAL "^results(keys(""id""))" READONLY;
+     CREATE INDEX results_upper_units ON results (upper(units));
+     SELECT * FROM results WHERE upper(units) = 'MG/DL';
+
   :code:`CREATE INDEX` has the following limitations:
 
   - The :code:`GLOBAL` clause (custom storage location for the index's data) is not supported and raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.

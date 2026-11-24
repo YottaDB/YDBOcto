@@ -294,7 +294,7 @@ TEMPLATE(tmpl_column_reference, PhysicalPlan *pplan, SqlColumnAlias *column_alia
 			/* YDBOcto#1108: Emit one "$PIECE(" opener per nesting level (the matching ",delim,piece)"
 			 * closers are emitted, in the same order, by "tmpl_piece_of_piece_close" after the source below).
 			 */
-			TMPL(tmpl_piece_of_piece_open, piece_keyword->v);
+			TMPL(tmpl_piece_of_piece_open, piece_keyword->v, FALSE);
 		} else if (NULL != piece) {
 			%{}$PIECE({}%
 		}
@@ -370,7 +370,7 @@ TEMPLATE(tmpl_column_reference, PhysicalPlan *pplan, SqlColumnAlias *column_alia
 			/* YDBOcto#1108: Emit one ",delim,piece)" closer per nesting level, matching the "$PIECE("
 			 * openers emitted by "tmpl_piece_of_piece_open" above (innermost level = list head first).
 			 */
-			TMPL(tmpl_piece_of_piece_close, column->delim, piece_keyword->v);
+			TMPL(tmpl_piece_of_piece_close, column->delim, piece_keyword->v, FALSE);
 		} else if (!is_extract && (NULL != piece)) {
 			if (is_dollar_char) {
 				%{},{{ delim }},{{ piece }}){}%

@@ -259,6 +259,22 @@ static int table_has_index(char *table_name, boolean_t *has_index) {
 	return status;
 }
 
+/* Returns TRUE if "left LIKE pattern" (or ILIKE) may walk a cross reference over the prefix of "pattern".
+ * Type check then makes it a LIKE prefix operation (see "get_like_prefix_operation()").
+ * "left" must be a column, or an expression that reads exactly one column of one base table, e.g. "upper(c)".
+ * Only an expression index can serve such an expression (see "is_index_expression_candidate()").
+ * No index is needed here. Without one, the prefix operation is a cheaper per-row check (YDBOcto#1189).
+ * A bound pattern ("upper(c) LIKE $1") is planned again at each Bind, as for a column.
+ */
+boolean_t is_like_prefix_candidate(SqlStatement *left) {
+	CandidateState state;
+
+	if (left->type == column_alias_STATEMENT)
+		return TRUE;
+	memset(&state, 0, sizeof(state));
+	return is_index_expression_candidate(left, &state) && state.column_alias_stmt != NULL;
+}
+
 /* "walk_index_expression_leaves()" visitor. Replaces a column alias leaf with a COLUMN_REFERENCE to the column, as in
  * the CREATE INDEX text, so "get_index_expression_result_type()" can type-check the expression against the table.
  */
@@ -271,9 +287,13 @@ static void column_alias_to_column_reference(SqlStatement **leaf_ptr, void *colu
 	SQL_VALUE_STATEMENT(*leaf_ptr, COLUMN_REFERENCE, column_name->v.reference);
 }
 
-/* Tries to match the comparison "binary" ("expr = value", "expr IN (...)" or "expr IS NULL") with an expression index.
- * On a match, sets "binary->index_expression_match" and swaps "value = expr" to "expr = value", so the expression
- * is always operand[0]. A comparison that does not match stays as it was.
+/* Tries to match the comparison "binary" ("expr = value", "expr IN (...)", "expr IS NULL" or "expr LIKE 'prefix%'") with an
+ * expression index. On a match, sets "binary->index_expression_match". For "=" only, it also swaps "value = expr" to
+ * "expr = value". So the expression is always operand[0]. A comparison that does not match stays as it was.
+ * A LIKE or ILIKE matches only if type check made it a LIKE prefix operation that walks a cross reference over its prefix
+ * (see "get_like_prefix_operation()"), and only on a string expression. It must already have the expression on the
+ * left: LIKE is not symmetric, so "'SMI%' LIKE upper(c)" is not swapped, and does not match.
+ * A bound pattern ("$1") is still a plain LIKE at Parse, so it first matches when Bind plans the query again.
  *
  * The match key is the canonical display text of "expr" from "get_index_expression_display_text()". CREATE INDEX stores
  * the same text per expression element, and "\d tablename" shows it. So "UPPER( n.firstName )" matches an index on
@@ -289,10 +309,11 @@ static int match_comparison(SqlBinaryOperation *binary) {
 	CandidateState	state;
 	SqlValueType	result_type;
 	char	       *display_text, routine[OCTO_MAX_IDENT + 1];
-	boolean_t	found, has_index, swap_operands;
+	boolean_t	found, has_index, swap_operands, is_like_prefix;
 	int		status;
 
 	swap_operands = FALSE;
+	is_like_prefix = FALSE;
 	switch (binary->operation) {
 	case BOOLEAN_EQUALS:
 		if (!is_key_fixing_value(binary->operands[1])) {
@@ -317,6 +338,15 @@ static int match_comparison(SqlBinaryOperation *binary) {
 	case BOOLEAN_IS:
 		if (binary->operands[1]->type != value_STATEMENT || !IS_NUL_VALUE(binary->operands[1]->v.value->type))
 			return 0; /* "expr IS TRUE" etc. */
+		break;
+	case BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX_ONLY:
+	case BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX:
+	case BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX:
+	case BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK:
+		/* Not BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_ONLY (e.g. ILIKE 'pat%'): it has no prefix to walk */
+		if (!is_key_fixing_value(binary->operands[1]))
+			return 0;
+		is_like_prefix = TRUE;
 		break;
 	default:
 		return 0;
@@ -355,6 +385,11 @@ static int match_comparison(SqlBinaryOperation *binary) {
 		assert(FALSE); /* CREATE INDEX rejects other result types */
 		return 0;
 	}
+	/* Only a "#"_value string cross reference keeps the values that share a prefix together. Type check already rejects a
+	 * LIKE on a numeric expression (ERR_TYPE_NOT_COMPATIBLE), so this only guards the walk.
+	 */
+	if (is_like_prefix && result_type != STRING_LITERAL)
+		return 0;
 
 	SqlIndexExpressionMatch *match;
 	size_t			 routine_len;

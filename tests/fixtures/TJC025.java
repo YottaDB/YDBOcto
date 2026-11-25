@@ -17,13 +17,15 @@ import java.util.Properties;
  * the purpose of the test.
  * Usage:
  *	TJC025 <port>				 : For each pattern, print the rows from "v LIKE ?" (which can walk the cross
- *						   reference of column v) next to the rows from "COALESCE(v, NULL) LIKE ?"
+ *						   reference of column v) next to the rows from "v LIKE concat(?, '')"
  *						   (which checks every row). The two lists must be the same.
  *	TJC025 <port> "" <LIKE|ILIKE> <pattern> : Prepare "v LIKE ?" (or ILIKE) and bind it to <pattern> once, on a new
  *						   connection, so the caller can look up the plan that one Bind picked.
  *	TJC025 <port> "" NOT_LIKE <pattern> [<pattern2>] : The same for "v NOT LIKE ?" ("_" stands for the space, as the
  *						   caller splits its arguments on spaces). With <pattern2>, the same prepared
  *						   statement is then bound to <pattern2> and run again (YDBOcto#1189).
+ *	TJC025 <port> "" <expr>:<LIKE|ILIKE> <pattern> : The same for "<expr> LIKE ?" (or ILIKE), e.g. "upper(v):LIKE",
+ *						   which an expression index on <expr> can serve.
  */
 public class TJC025 {
 	static String runQuery(PreparedStatement preparedStatement) throws SQLException {
@@ -53,15 +55,23 @@ public class TJC025 {
 		int    exitStatus = 0;
 		if (4 <= args.length) {
 			// Bind one value once, and then a second value if given (see usage above)
-			String operator = args[2].replace('_', ' '), pattern = args[3];
+			String operator = args[2].replace('_', ' '), pattern = args[3], left = "v";
+			int    colon = operator.indexOf(':');
+
+			if (colon >= 0) {
+				left = operator.substring(0, colon);
+				operator = operator.substring(colon + 1);
+			}
 			try (Connection conn = DriverManager.getConnection(connectionString, props)) {
 				PreparedStatement query
-				    = conn.prepareStatement("SELECT id FROM TJC025 WHERE v " + operator + " ? ORDER BY id");
+				    = conn.prepareStatement("SELECT id FROM TJC025 WHERE " + left + " " + operator
+							    + " ? ORDER BY id");
 				query.setString(1, pattern);
-				System.out.printf("[v %s ?] bound to '%s' -> [%s]%n", operator, pattern, runQuery(query));
+				System.out.printf("[%s %s ?] bound to '%s' -> [%s]%n", left, operator, pattern, runQuery(query));
 				if (5 <= args.length) {
 					query.setString(1, args[4]);
-					System.out.printf("[v %s ?] bound again to '%s' -> [%s]%n", operator, args[4], runQuery(query));
+					System.out.printf("[%s %s ?] bound again to '%s' -> [%s]%n", left, operator, args[4],
+							  runQuery(query));
 				}
 			} catch (SQLException e) {
 				System.err.format("SQL State: %s\n%s\n", e.getSQLState(), e.getMessage());
@@ -75,11 +85,14 @@ public class TJC025 {
 			PreparedStatement columnQuery, everyRowQuery;
 
 			columnQuery = conn.prepareStatement("SELECT id FROM TJC025 WHERE v LIKE ? ORDER BY id");
-			everyRowQuery = conn.prepareStatement("SELECT id FROM TJC025 WHERE COALESCE(v, NULL) LIKE ? ORDER BY id");
+			/* The pattern is not a literal or a bind parameter, so it is never looked at for a prefix, and the regex is
+			 * matched on every row (see "get_like_prefix_operation()")
+			 */
+			everyRowQuery = conn.prepareStatement("SELECT id FROM TJC025 WHERE v LIKE concat(?, '') ORDER BY id");
 			for (String pattern : patterns) {
 				columnQuery.setString(1, pattern);
 				everyRowQuery.setString(1, pattern);
-				System.out.printf("setString('%s') : v LIKE ? -> [%s] : COALESCE(v, NULL) LIKE ? -> [%s]%n", pattern,
+				System.out.printf("setString('%s') : v LIKE ? -> [%s] : v LIKE concat(?, '') -> [%s]%n", pattern,
 						  runQuery(columnQuery), runQuery(everyRowQuery));
 			}
 			/* A pattern that ends in an escape character is an error. "v LIKE ?" must issue it even when no row
@@ -111,16 +124,16 @@ public class TJC025 {
 			String[] ilikePatterns = {"12%", "12A%", "12", "pat%"};
 			PreparedStatement ilikeQuery = conn.prepareStatement("SELECT id FROM TJC025 WHERE v ILIKE ? ORDER BY id");
 			PreparedStatement ilikeEveryRowQuery
-			    = conn.prepareStatement("SELECT id FROM TJC025 WHERE COALESCE(v, NULL) ILIKE ? ORDER BY id");
+			    = conn.prepareStatement("SELECT id FROM TJC025 WHERE v ILIKE concat(?, '') ORDER BY id");
 			for (String pattern : ilikePatterns) {
 				ilikeQuery.setString(1, pattern);
 				ilikeEveryRowQuery.setString(1, pattern);
-				System.out.printf("setString('%s') : v ILIKE ? -> [%s] : COALESCE(v, NULL) ILIKE ? -> [%s]%n", pattern,
+				System.out.printf("setString('%s') : v ILIKE ? -> [%s] : v ILIKE concat(?, '') -> [%s]%n", pattern,
 						  runQuery(ilikeQuery), runQuery(ilikeEveryRowQuery));
 			}
 			/* ORDER BY v DESC (YDBOcto#1160). The walk over the prefix goes down from just after the last value that starts
 			 * with the prefix. 'pat%' with ILIKE has an empty prefix, so that walk starts at the end of the cross reference.
-			 * "COALESCE(v, NULL)" sorts the rows instead, and the two lists must be the same.
+			 * "v LIKE concat(?, '')" checks every row and sorts them instead, and the two lists must be the same.
 			 */
 			String[] descPatterns = {"LIKE PAT%", "LIKE 12%", "LIKE a\u00f1%", "LIKE ZZZ%", "ILIKE 12A%", "ILIKE pat%"};
 			for (String spec : descPatterns) {
@@ -128,17 +141,19 @@ public class TJC025 {
 				PreparedStatement descQuery, descEveryRowQuery;
 
 				descQuery = conn.prepareStatement("SELECT id FROM TJC025 WHERE v " + operator + " ? ORDER BY v DESC, id");
-				descEveryRowQuery = conn.prepareStatement("SELECT id FROM TJC025 WHERE COALESCE(v, NULL) " + operator
-									  + " ? ORDER BY v DESC, id");
+				descEveryRowQuery = conn.prepareStatement("SELECT id FROM TJC025 WHERE v " + operator
+									  + " concat(?, '') ORDER BY v DESC, id");
 				descQuery.setString(1, pattern);
 				descEveryRowQuery.setString(1, pattern);
-				System.out.printf("setString('%s') : v %s ? ORDER BY v DESC -> [%s] : COALESCE(v, NULL) %s ? -> [%s]%n",
+				System.out.printf("setString('%s') : v %s ? ORDER BY v DESC -> [%s] : v %s concat(?, '') -> [%s]%n",
 						  pattern, operator, runQuery(descQuery), operator, runQuery(descEveryRowQuery));
 			}
-			// A value bound without a data type (the client leaves the type to the server)
+			/* A value bound without a data type (the client leaves the type to the server). The baseline gets a
+			 * string, as concat() has no form that takes a value of no type.
+			 */
 			columnQuery.setObject(1, "PAT%", Types.OTHER);
-			everyRowQuery.setObject(1, "PAT%", Types.OTHER);
-			System.out.printf("setObject('PAT%%', Types.OTHER) : v LIKE ? -> [%s] : COALESCE(v, NULL) LIKE ? -> [%s]%n",
+			everyRowQuery.setString(1, "PAT%");
+			System.out.printf("setObject('PAT%%', Types.OTHER) : v LIKE ? -> [%s] : v LIKE concat(?, '') -> [%s]%n",
 					  runQuery(columnQuery), runQuery(everyRowQuery));
 			/* A query longer than the buffer that Bind first reads it into (1024 bytes, "OCTO_INIT_BUFFER_LEN"), so that
 			 * "get_bind_replan_routine()" has to grow the buffer to parse the query again

@@ -2,16 +2,16 @@
 # 1. Run TRTE11.sql in Octo and in PostgreSQL, and check that each statement gives the same result in both.
 # 2. Verify the plan Octo generated above for each statement with a LIKE. A LIKE 'prefix%' on a column checked
 # on each row works out the prefix once, before the loop ([SET %ydboctozlikeprefix(...)=$$likeprefix(...)]), and
-# compares the start of each value with it ([$ZEXTRACT(...)=%ydboctozlikeprefix(...)]). Only the LIKE on
-# COALESCE(v, NULL), which is not a column, and the LIKE of the CHECK constraint of TRTE11c (in the INSERT plan)
-# match a regex ([$$regexmatch]).
+# compares the start of each value with it ([$ZEXTRACT(...)=%ydboctozlikeprefix(...)]).
+# Only the LIKE of concat('PAT%', ''), which is not a literal, and the LIKE of the CHECK constraint
+# of TRTE11c (in the INSERT plan) match a regex ([$$regexmatch]).
 
 SELECT id, v, v NOT LIKE 'PAT%' AS not_like FROM TRTE11 ORDER BY id;
     NEW %ydboctoz,%ydboctoexpr,%ydboctozlikeprefix
     SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1))
     SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZYSQLNULL,1:$ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1))
 
-SELECT id, v, COALESCE(v, NULL) NOT LIKE 'PAT%' AS not_like FROM TRTE11 ORDER BY id;
+SELECT id, v, v NOT LIKE concat('PAT%', '') AS not_like FROM TRTE11 ORDER BY id;
     SET %ydboctoexpr=$$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(2),%ydboctoexpr,1,0)
 
 SELECT id, v FROM TRTE11 WHERE v NOT LIKE 'PAT%' ORDER BY id;

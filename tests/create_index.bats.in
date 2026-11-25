@@ -2320,3 +2320,198 @@ SQL
   check_expression_indexes_against_scan '^pt' 'change^tci116' pt_ward pt_code pt_yr
   verify_output TCI116 output.txt noinfo nodebug
 }
+
+# Prints, for each query of the file $1, the plan it runs. Plans are named A, B, C ... in the order they are first used.
+# The first time, it names the indexes whose AIM cross reference the plan reads, then how it checks the LIKE:
+# [likeprefix] and [$ZEXTRACT] for a walk over the prefix, [regexmatch] for a regex on each row, and
+# [%ydboctozlikeprefix] for a prefix worked out once and compared with the start of each value (YDBOcto#1189).
+# An AIM global name is a hash, so it is mapped to the index it belongs to: ^%ydboctoschema(index,"cachekeys",n) holds
+# the AIM cache key of each element of the index, and ^%ydbAIMOctoCache(table,key,"location") the global of that key.
+print_like_query_plans() {
+  local query plan like_checks indexes global index next_label=0 labels=(A B C D E F G H I J K L M N O P Q R S T U V W X Y Z)
+  local -A plan_label index_of_global
+  cat > likeidx.m <<'M'
+likeidx	; Writes "<AIM global> <index>" for each element of each CREATE INDEX
+	new i,n,t,k,loc
+	set i=""
+	for  set i=$order(^%ydboctoschema(i)) quit:i=""  do:$data(^%ydboctoschema(i,"cachekeys"))
+	. set t=$get(^%ydboctoschema(i,"table")),n=""
+	. for  set n=$order(^%ydboctoschema(i,"cachekeys",n)) quit:n=""  do
+	. . set k=^%ydboctoschema(i,"cachekeys",n),loc=$get(^%ydbAIMOctoCache(t,k,"location"))
+	. . write $piece($extract(loc,2,$length(loc)),"(",1)," ",i,!
+	quit
+M
+  while read -r global index; do
+    index_of_global[$global]=$index
+  done < <(yottadb -run likeidx)
+  like_checks='\$\$likeprefix\^%ydboctoplanhelpers\(%ydboctoexpr(,1)?\)'
+  like_checks+='|SET %ydboctozlikeprefix\([0-9]+\)=[^ ]*'
+  like_checks+='|QUIT:.*\$ZEXTRACT\(%ydboctozkeyfix[^ ]*'
+  like_checks+='|\$\$regexmatch\^%ydboctoplanhelpers\(%ydboctoexpr\([0-9]*\),%ydboctoexpr,[0-9],[0-9]\)'
+  like_checks+='|\$ZEXTRACT\((\$ZCONVERT\()?%ydboctoexpr(,"L"\))?,1,\$ZLENGTH\(%ydboctozlikeprefix\([0-9]+\)\)\)'
+  like_checks+='=%ydboctozlikeprefix\([0-9]+\)'
+  while IFS= read -r query; do
+    echo "$query"
+    plan=$(echo "$query" | octo -vv 2>&1 | grep -oE '_ydboctoP[A-Za-z0-9]+\.m' | tail -1)
+    if [[ -n ${plan_label[$plan]} ]]; then
+      echo "  Plan ${plan_label[$plan]} (same plan as above)"
+      continue
+    fi
+    plan_label[$plan]=${labels[$next_label]}
+    next_label=$((next_label + 1))
+    indexes=""
+    for global in $(grep -oE '%ydbAIM[DS][A-Za-z0-9]+' "$plan" | sort -u); do
+      indexes+="${indexes:+, }${index_of_global[$global]:-a cross reference of no index}"
+    done
+    if [[ -n $indexes ]]; then
+      echo "  Plan ${plan_label[$plan]}: walks index $indexes"
+    else
+      echo "  Plan ${plan_label[$plan]}: no AIM cross reference"
+    fi
+    grep -hoE "$like_checks" "$plan" | sed 's/^/    /'
+  done < "$1"
+}
+
+# Creates table "lk": values that start with SMI in a mix of cases, numeric-looking values, values that hold "%" and "_",
+# a NULL, an empty string, and multi-byte values (ids 20 to 23, built with printf as this file must stay ASCII)
+create_like_table() {
+  {
+    echo 'CREATE TABLE lk (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^lk";'
+    echo "INSERT INTO lk VALUES (1,'Smith'),(2,'SMITH'),(3,'smithson'),(4,'Smyth'),(5,'Smi'),(6,'sMi_th'),(7,'Smi%th');"
+    echo "INSERT INTO lk VALUES (8,'12'),(9,'120'),(10,'12a'),(11,'12A'),(12,'2'),(13,NULL),(14,''),(15,'Asmith');"
+    # The CJK characters for "day" (230,151,165) and "book" (230,156,172), which have no case
+    printf "INSERT INTO lk VALUES (20,'\346\227\245\346\234\254'),(21,'\346\227\245'),(22,'\346\227\245x'),"
+    printf "(23,'\346\234\254');\n"
+  } > table.sql
+  octo -f table.sql >> output.txt 2>&1
+}
+
+@test "TCI117 : an expression index serves LIKE and ILIKE with a literal prefix, with the rows of a full scan" {
+  echo "# $BATS_TEST_DESCRIPTION" > output.txt
+  echo "# upper(c) LIKE 'SMI%' walks the index on upper(c) over SMI, as c LIKE 'SMI%' walks the" >> output.txt
+  echo "# cross reference of c (YDBOcto#1158). The index stores each value as \"#\"_value, which keeps" >> output.txt
+  echo "# the values that share a prefix together. Each query is run before CREATE INDEX (a full scan" >> output.txt
+  echo "# that compares the start of each value with the prefix) and after it. Its rows must also match" >> output.txt
+  echo "# those of a regex on every row: the same query with its pattern in concat(..., ''), which is" >> output.txt
+  echo "# not a literal, so it is never looked at for a prefix. Rows 20 to 22 start with a multi-byte" >> output.txt
+  echo "# character, and row 23 with another one. So the queries show only ids." >> output.txt
+  echo 'autoindex = false' > octo.conf
+  create_like_table
+  echo "# The rows without multi-byte characters" >> output.txt
+  echo 'SELECT * FROM lk WHERE id < 20 ORDER BY id;' | octo >> output.txt 2>&1
+  cat > queries.sql <<'SQL'
+SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id;
+SELECT id FROM lk WHERE upper(c) LIKE '12%' ORDER BY id;
+SELECT id FROM lk WHERE upper(c) LIKE 'SMITH%' ORDER BY id;
+SELECT id FROM lk WHERE upper(c) LIKE 'SMI\%%' ORDER BY id;
+SELECT id FROM lk WHERE upper(c) LIKE 'SMI\_%' ORDER BY id;
+SELECT id FROM lk WHERE upper(c) ILIKE '12%' ORDER BY id;
+SELECT id FROM lk WHERE upper(c) LIKE 'SMI%TH' ORDER BY id;
+SELECT id FROM lk WHERE upper(c) ILIKE '12A%' ORDER BY id;
+SELECT id FROM lk WHERE upper(c) LIKE '%SMI' ORDER BY id;
+SELECT id FROM lk WHERE upper(c) LIKE '_MI%' ORDER BY id;
+SELECT id FROM lk WHERE upper(c) NOT LIKE 'SMI%' ORDER BY id;
+SELECT id FROM lk WHERE upper(c) ILIKE 'smi%' ORDER BY id;
+SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY c;
+SELECT id FROM lk WHERE lower(c) LIKE 'smi%' ORDER BY id;
+SQL
+  # The multi-byte prefix: the CJK character for "day"
+  printf "SELECT id FROM lk WHERE upper(c) LIKE '\346\227\245%%' ORDER BY id;\n" > queries_mb.sql
+  cat queries.sql queries_mb.sql > all_queries.sql
+  octo -f all_queries.sql > scan.txt 2>&1
+  # The same queries with each pattern in concat(), e.g. LIKE concat('SMI%', ''), as in TWO20
+  sed -E "s/(I?LIKE) ('[^']*')/\1 concat(\2, '')/" all_queries.sql > regex_queries.sql
+  octo -f regex_queries.sql > regex.txt 2>&1
+  octo <<OCTO >> output.txt 2>&1
+CREATE INDEX lk_upper ON lk (upper(c));
+CREATE INDEX lk_lower ON lk (lower(c));
+OCTO
+  # CREATE INDEX discarded the plans of the full scan, so the queries now get plans that read the indexes
+  octo -f all_queries.sql > indexed.txt 2>&1
+  echo "# Same rows by the indexes as by the full scan: $(cmp -s scan.txt indexed.txt && echo yes || echo no)" >> output.txt
+  echo "# Same rows by the indexes as by a regex on every row: $(cmp -s regex.txt indexed.txt && echo yes || echo no)" >> output.txt
+  echo >> output.txt
+  echo "# The rows of each query, in the order of the plans below, then the query with a multi-byte prefix" >> output.txt
+  cat indexed.txt >> output.txt
+  echo >> output.txt
+  echo "# The plan of each query. A pattern that is only a prefix followed by % (e.g. 'SMI%', '12%'," >> output.txt
+  echo "# 'SMI\\%%', and the ILIKE '12%', whose prefix has no letter) walks the index and needs no other" >> output.txt
+  echo "# check. Queries that differ only in such a prefix share a plan, as the pattern is a plan" >> output.txt
+  echo "# parameter. 'SMI%TH' walks the index and matches the regex on each row found. ILIKE '12A%'" >> output.txt
+  echo "# walks over 12, and compares the start of each value found, in lower case, with 12a." >> output.txt
+  echo "# '%SMI' and '_MI%' have no prefix, a NOT LIKE cannot walk over its prefix, and ILIKE 'smi%'" >> output.txt
+  echo "# has no prefix as its first character has case: they read every row. ORDER BY c gets its own" >> output.txt
+  echo "# plan, which sorts the rows, as the index is in upper(c) order. lower(c) LIKE 'smi%' walks" >> output.txt
+  echo "# the other index, so it gets another plan too." >> output.txt
+  print_like_query_plans queries.sql >> output.txt
+  echo "# The query with a multi-byte prefix walks the index too, with the plan of 'SMI%'" >> output.txt
+  print_like_query_plans all_queries.sql | tail -1 >> output.txt
+  verify_output TCI117 output.txt noinfo nodebug
+}
+
+@test "TCI118 : an expression index on a key column serves LIKE with a literal prefix and =, with the rows of a full scan" {
+  echo "# $BATS_TEST_DESCRIPTION" > output.txt
+  echo "# ks has the only key column s. kv has the key columns (a, b), and the index is on upper(b)." >> output.txt
+  echo "# Whether a = 1 comes before or after the LIKE, it fixes the first key, and the LIKE is checked" >> output.txt
+  echo "# on each row of that key. The index is not walked, as fixing a is the cheaper plan." >> output.txt
+  echo "# Both orders give the same rows. The same goes for upper(b) = 'P' in either order. A range" >> output.txt
+  echo "# a > 0 also keeps the index from being walked, as it may constrain the first key." >> output.txt
+  echo 'autoindex = false' > octo.conf
+  create_string_key_table
+  create_string_later_key_table
+  cat > queries.sql <<'SQL'
+SELECT * FROM ks WHERE upper(s) LIKE 'AB%' ORDER BY v;
+SELECT * FROM ks WHERE upper(s) LIKE 'AB%D' ORDER BY v;
+SELECT * FROM kv WHERE upper(b) LIKE 'Q%' ORDER BY c;
+SELECT * FROM kv WHERE a = 1 AND upper(b) LIKE 'P%' ORDER BY c;
+SELECT * FROM kv WHERE upper(b) LIKE 'P%' AND a = 1 ORDER BY c;
+SELECT * FROM kv WHERE a = 3 AND upper(b) LIKE 'Q%' ORDER BY c;
+SELECT * FROM kv WHERE a = 1 AND upper(b) = 'P' ORDER BY c;
+SELECT * FROM kv WHERE upper(b) = 'P' AND a = 1 ORDER BY c;
+SELECT * FROM kv WHERE a > 0 AND upper(b) = 'P' ORDER BY c;
+SQL
+  octo -f queries.sql > scan.txt 2>&1
+  octo <<OCTO >> output.txt 2>&1
+CREATE INDEX ks_upper ON ks (upper(s));
+CREATE INDEX kv_upper ON kv (upper(b));
+OCTO
+  octo -f queries.sql > indexed.txt 2>&1
+  echo "# Same rows by the indexes as by the full scan: $(cmp -s scan.txt indexed.txt && echo yes || echo no)" >> output.txt
+  cat indexed.txt >> output.txt
+  echo >> output.txt
+  echo "# The plan of each query" >> output.txt
+  print_like_query_plans queries.sql >> output.txt
+  verify_output TCI118 output.txt noinfo nodebug
+}
+
+@test "TCI119 : a view that stores a LIKE prefix on an expression gives the rows of the same query without a view" {
+  echo "# $BATS_TEST_DESCRIPTION" > output.txt
+  echo "# Now that upper(c) LIKE 'SMI%' becomes a prefix operation at type check, CREATE VIEW stores it" >> output.txt
+  echo "# in that form, as it does c LIKE 'SMI%' (YDBOcto#1158). This checks two things a view could break." >> output.txt
+  echo "# 1. The pattern of a stored view is a literal, not a plan parameter. So the plan must work out" >> output.txt
+  echo "#    the prefix from the literal itself ([likeprefix(\"SMI%\")]), not from a missing parameter." >> output.txt
+  echo "# 2. A scalar subquery in a view's select list is type checked again when the view is selected" >> output.txt
+  echo "#    from, with its LIKE already a prefix operation. It must keep its rows (the YDBOcto#1158" >> output.txt
+  echo "#    reopen shape)." >> output.txt
+  echo "# Each view query is followed by the same query without a view, and the two must give the same" >> output.txt
+  echo "# rows. Only the queries without a view read the index, as a query through a view reads none." >> output.txt
+  echo 'autoindex = false' > octo.conf
+  create_like_table
+  octo <<'OCTO' >> output.txt 2>&1
+CREATE INDEX lk_upper ON lk (upper(c));
+CREATE VIEW lkv AS SELECT id FROM lk WHERE upper(c) LIKE 'SMI%';
+CREATE VIEW lkvsub AS SELECT id, (SELECT t.id FROM lk t WHERE upper(t.c) LIKE 'SMI%' ORDER BY t.id DESC LIMIT 1) AS x
+  FROM lk WHERE id < 3;
+OCTO
+  cat > queries.sql <<'SQL'
+SELECT id FROM lkv ORDER BY id;
+SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id;
+SELECT id, x FROM lkvsub ORDER BY id;
+SELECT id, (SELECT t.id FROM lk t WHERE upper(t.c) LIKE 'SMI%' ORDER BY t.id DESC LIMIT 1) AS x FROM lk WHERE id < 3 ORDER BY id;
+SQL
+  octo -f queries.sql >> output.txt 2>&1
+  echo >> output.txt
+  echo "# The plan of each query" >> output.txt
+  print_like_query_plans queries.sql >> output.txt
+  verify_output TCI119 output.txt noinfo nodebug
+}

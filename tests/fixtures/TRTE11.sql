@@ -31,9 +31,9 @@ SELECT * FROM TRTE11b;
 SELECT id, v, v NOT LIKE 'PAT%' AS not_like FROM TRTE11 ORDER BY id;
 
 -- ############################################################################################################
--- COALESCE(v, NULL) NOT LIKE 'PAT%': the left operand is not a column, so the plan matches the regex on each row.
+-- v NOT LIKE concat('PAT%', ''): the pattern is not a literal, so the plan matches the regex on each row.
 -- Expected: the same as above
-SELECT id, v, COALESCE(v, NULL) NOT LIKE 'PAT%' AS not_like FROM TRTE11 ORDER BY id;
+SELECT id, v, v NOT LIKE concat('PAT%', '') AS not_like FROM TRTE11 ORDER BY id;
 
 -- ############################################################################################################
 -- NOT LIKE in a WHERE clause (the query of YDBOcto#1189). The NULL row is not returned.

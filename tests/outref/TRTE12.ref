@@ -5,8 +5,9 @@
 # 3. Verify the plan Octo generated in step 1 for each statement with an ILIKE or a LIKE. An ILIKE 'pat%' on a column
 # works out the literal once, before the loop, in lower case ([SET %ydboctozlikeprefix(...)=$ZCONVERT($$likeprefix(...),"L")]),
 # and compares the start of each value, in lower case, with it ([$ZEXTRACT($ZCONVERT(...,"L"),...)=%ydboctozlikeprefix(...)]).
-# Only the ILIKE on COALESCE(v, NULL), which is not a column, and the ILIKE of the CHECK constraint of TRTE12c
-# (in the INSERT plan), and the ILIKE '12A%B', which has more after its literal, match a regex ([$$regexmatch]).
+# Only the ILIKE of concat('pat%', ''), which is not a literal, and the ILIKE of the CHECK constraint of
+# TRTE12c (in the INSERT plan), and the ILIKE '12A%B', which has more after its literal, match a regex
+# ([$$regexmatch]).
 # An ILIKE '12A%' in a WHERE clause also walks the cross reference of v over its prefix 12
 # ([SET %ydboctozkeyfix(...)=$$likeprefix(...,1)], and [$$likeprefixend] in descending order), and checks each row found as above.
 
@@ -15,7 +16,7 @@ SELECT id, v, v ILIKE 'pat%' AS ilike FROM TRTE12 ORDER BY id;
     SET %ydboctozlikeprefix(1)=$ZCONVERT($$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1)),"L")
     SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZYSQLNULL,1:$ZEXTRACT($ZCONVERT(%ydboctoexpr,"L"),1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1))
 
-SELECT id, v, COALESCE(v, NULL) ILIKE 'pat%' AS ilike FROM TRTE12 ORDER BY id;
+SELECT id, v, v ILIKE concat('pat%', '') AS ilike FROM TRTE12 ORDER BY id;
     SET %ydboctoexpr=$$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(1),%ydboctoexpr,1,2)
 
 SELECT id, v FROM TRTE12 WHERE v ILIKE 'pat%' ORDER BY id;

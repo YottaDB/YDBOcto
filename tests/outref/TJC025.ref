@@ -3,7 +3,7 @@
 -- Rocto plans the query when it gets the Parse message, before the value is known. The best plan depends on the value:
 -- 'PAT%' can walk the cross reference of column v over the prefix 'PAT', '%PAT' cannot. So rocto picks the plan again
 -- when each Bind message supplies the value. This test verifies that:
---   1. "v LIKE ?" returns the same rows as "COALESCE(v, NULL) LIKE ?" (not on a column, so it checks every row).
+--   1. "v LIKE ?" returns the same rows as "v LIKE concat(?, '')" (no literal pattern, so it checks every row).
 --   2. Each kind of bound value gets the expected plan.
 --   3. A table only queried with values that have no prefix gets no cross reference.
 
@@ -46,23 +46,23 @@ OCTO> INSERT INTO TJC025B SELECT * FROM TJC025;
 INSERT 0 17
 OCTO> 
 
-# 1. Run TJC025.java. The rows of [v LIKE ?] and of [COALESCE(v, NULL) LIKE ?] must be the same.
-setString('PAT%') : v LIKE ? -> [1,2,3,10,11] : COALESCE(v, NULL) LIKE ? -> [1,2,3,10,11]
-setString('PAT%%') : v LIKE ? -> [1,2,3,10,11] : COALESCE(v, NULL) LIKE ? -> [1,2,3,10,11]
-setString('PATIENT%') : v LIKE ? -> [2] : COALESCE(v, NULL) LIKE ? -> [2]
-setString('ZZZ%') : v LIKE ? -> [] : COALESCE(v, NULL) LIKE ? -> []
-setString('PAT%ENT') : v LIKE ? -> [2,3] : COALESCE(v, NULL) LIKE ? -> [2,3]
-setString('PAT_ENT') : v LIKE ? -> [2] : COALESCE(v, NULL) LIKE ? -> [2]
-setString('PAT') : v LIKE ? -> [1] : COALESCE(v, NULL) LIKE ? -> [1]
-setString('PAT\%%') : v LIKE ? -> [10] : COALESCE(v, NULL) LIKE ? -> [10]
-setString('PAT\_%') : v LIKE ? -> [11] : COALESCE(v, NULL) LIKE ? -> [11]
-setString('12%') : v LIKE ? -> [6,7,8] : COALESCE(v, NULL) LIKE ? -> [6,7,8]
-setString('añ%') : v LIKE ? -> [14,15] : COALESCE(v, NULL) LIKE ? -> [14,15]
-setString('a%') : v LIKE ? -> [14,15,16] : COALESCE(v, NULL) LIKE ? -> [14,15,16]
-setString('%AT') : v LIKE ? -> [1] : COALESCE(v, NULL) LIKE ? -> [1]
-setString('_AT%') : v LIKE ? -> [1,2,3,10,11] : COALESCE(v, NULL) LIKE ? -> [1,2,3,10,11]
-setString('%') : v LIKE ? -> [1,2,3,4,5,6,7,8,9,10,11,14,15,16,17] : COALESCE(v, NULL) LIKE ? -> [1,2,3,4,5,6,7,8,9,10,11,14,15,16,17]
-setString('') : v LIKE ? -> [] : COALESCE(v, NULL) LIKE ? -> []
+# 1. Run TJC025.java. The rows of [v LIKE ?] and of [v LIKE concat(?, '')] must be the same.
+setString('PAT%') : v LIKE ? -> [1,2,3,10,11] : v LIKE concat(?, '') -> [1,2,3,10,11]
+setString('PAT%%') : v LIKE ? -> [1,2,3,10,11] : v LIKE concat(?, '') -> [1,2,3,10,11]
+setString('PATIENT%') : v LIKE ? -> [2] : v LIKE concat(?, '') -> [2]
+setString('ZZZ%') : v LIKE ? -> [] : v LIKE concat(?, '') -> []
+setString('PAT%ENT') : v LIKE ? -> [2,3] : v LIKE concat(?, '') -> [2,3]
+setString('PAT_ENT') : v LIKE ? -> [2] : v LIKE concat(?, '') -> [2]
+setString('PAT') : v LIKE ? -> [1] : v LIKE concat(?, '') -> [1]
+setString('PAT\%%') : v LIKE ? -> [10] : v LIKE concat(?, '') -> [10]
+setString('PAT\_%') : v LIKE ? -> [11] : v LIKE concat(?, '') -> [11]
+setString('12%') : v LIKE ? -> [6,7,8] : v LIKE concat(?, '') -> [6,7,8]
+setString('añ%') : v LIKE ? -> [14,15] : v LIKE concat(?, '') -> [14,15]
+setString('a%') : v LIKE ? -> [14,15,16] : v LIKE concat(?, '') -> [14,15,16]
+setString('%AT') : v LIKE ? -> [1] : v LIKE concat(?, '') -> [1]
+setString('_AT%') : v LIKE ? -> [1,2,3,10,11] : v LIKE concat(?, '') -> [1,2,3,10,11]
+setString('%') : v LIKE ? -> [1,2,3,4,5,6,7,8,9,10,11,14,15,16,17] : v LIKE concat(?, '') -> [1,2,3,4,5,6,7,8,9,10,11,14,15,16,17]
+setString('') : v LIKE ? -> [] : v LIKE concat(?, '') -> []
 setString('PAT\') : v LIKE ? -> SQL State: 22025 : ERROR: Cannot end pattern with escape character: PAT\
 setString('ZZZ\') : v LIKE ? -> SQL State: 22025 : ERROR: Cannot end pattern with escape character: ZZZ\
 setString('PAT%\') : v LIKE ? -> SQL State: 22025 : ERROR: Cannot end pattern with escape character: PAT%\
@@ -70,17 +70,17 @@ TJC025B : setString('%AT') : v LIKE ? -> [1]
 TJC025B : setString('_AT%') : v LIKE ? -> [1,2,3,10,11]
 TJC025B : setString('%') : v LIKE ? -> [1,2,3,4,5,6,7,8,9,10,11,14,15,16,17]
 TJC025B : setString('') : v LIKE ? -> []
-setString('12%') : v ILIKE ? -> [6,7,8] : COALESCE(v, NULL) ILIKE ? -> [6,7,8]
-setString('12A%') : v ILIKE ? -> [8] : COALESCE(v, NULL) ILIKE ? -> [8]
-setString('12') : v ILIKE ? -> [6] : COALESCE(v, NULL) ILIKE ? -> [6]
-setString('pat%') : v ILIKE ? -> [1,2,3,10,11,17] : COALESCE(v, NULL) ILIKE ? -> [1,2,3,10,11,17]
-setString('PAT%') : v LIKE ? ORDER BY v DESC -> [11,2,3,10,1] : COALESCE(v, NULL) LIKE ? -> [11,2,3,10,1]
-setString('12%') : v LIKE ? ORDER BY v DESC -> [8,7,6] : COALESCE(v, NULL) LIKE ? -> [8,7,6]
-setString('añ%') : v LIKE ? ORDER BY v DESC -> [14,15] : COALESCE(v, NULL) LIKE ? -> [14,15]
-setString('ZZZ%') : v LIKE ? ORDER BY v DESC -> [] : COALESCE(v, NULL) LIKE ? -> []
-setString('12A%') : v ILIKE ? ORDER BY v DESC -> [8] : COALESCE(v, NULL) ILIKE ? -> [8]
-setString('pat%') : v ILIKE ? ORDER BY v DESC -> [17,11,2,3,10,1] : COALESCE(v, NULL) ILIKE ? -> [17,11,2,3,10,1]
-setObject('PAT%', Types.OTHER) : v LIKE ? -> [1,2,3,10,11] : COALESCE(v, NULL) LIKE ? -> [1,2,3,10,11]
+setString('12%') : v ILIKE ? -> [6,7,8] : v ILIKE concat(?, '') -> [6,7,8]
+setString('12A%') : v ILIKE ? -> [8] : v ILIKE concat(?, '') -> [8]
+setString('12') : v ILIKE ? -> [6] : v ILIKE concat(?, '') -> [6]
+setString('pat%') : v ILIKE ? -> [1,2,3,10,11,17] : v ILIKE concat(?, '') -> [1,2,3,10,11,17]
+setString('PAT%') : v LIKE ? ORDER BY v DESC -> [11,2,3,10,1] : v LIKE concat(?, '') -> [11,2,3,10,1]
+setString('12%') : v LIKE ? ORDER BY v DESC -> [8,7,6] : v LIKE concat(?, '') -> [8,7,6]
+setString('añ%') : v LIKE ? ORDER BY v DESC -> [14,15] : v LIKE concat(?, '') -> [14,15]
+setString('ZZZ%') : v LIKE ? ORDER BY v DESC -> [] : v LIKE concat(?, '') -> []
+setString('12A%') : v ILIKE ? ORDER BY v DESC -> [8] : v ILIKE concat(?, '') -> [8]
+setString('pat%') : v ILIKE ? ORDER BY v DESC -> [17,11,2,3,10,1] : v ILIKE concat(?, '') -> [17,11,2,3,10,1]
+setObject('PAT%', Types.OTHER) : v LIKE ? -> [1,2,3,10,11] : v LIKE concat(?, '') -> [1,2,3,10,11]
 setString('PAT%') : v LIKE ? AND v <> '<1100 x Z>' (a query of more than 1024 bytes) -> [1,2,3,10,11]
 
 # 2. Verify the plan each kind of bound value gets. Each value below is bound once, on a new connection,
@@ -100,6 +100,13 @@ setString('PAT%') : v LIKE ? AND v <> '<1100 x Z>' (a query of more than 1024 by
 # compares the start of each value with it ([$ZEXTRACT(...)=%ydboctozlikeprefix(1)]), no [regexmatch]. Expected rows:
 # 4 to 9 and 14 to 17 (12 and 13 are NULL). The same prepared statement is then bound again, to 'PA%', which
 # reuses the plan, and must use the new prefix PA. Expected rows: 6 to 9 and 14 to 17.
+# [upper(v) LIKE ?]: at Parse the pattern is not known, so the plan reads every row.
+# Bind plans again, as for column v. With no index on upper(v) yet, 'PAT%' reads every row,
+# but compares the start of each value with the prefix, as NOT LIKE above does (YDBOcto#1189),
+# no [regexmatch].
+# After CREATE INDEX on upper(v), Bind walks the cross reference of that index over
+# 'PAT', as for column v: no [regexmatch] for 'PAT%', and [regexmatch] on each row found for 'PAT%ENT'.
+# Expected rows: 1 2 3 10 11 17 for 'PAT%', and 2 3 for 'PAT%ENT'.
 
 [v LIKE ?] bound to 'PAT' -> [1]
   Plan A:
@@ -146,6 +153,25 @@ setString('PAT%') : v LIKE ? AND v <> '<1100 x Z>' (a query of more than 1024 by
     NEW %ydboctoz,%ydboctoexpr,%ydboctozlikeprefix
     SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1))
     $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
+
+[upper(v) LIKE ?] bound to 'PAT%' -> [1,2,3,10,11,17]
+  Plan H:
+    NEW %ydboctoz,%ydboctoexpr,%ydboctozlikeprefix
+    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers($GET(%ydboctocursor(cursorId,"parameters",1)))
+    $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
+
+CREATE INDEX
+
+[upper(v) LIKE ?] bound to 'PAT%' -> [1,2,3,10,11,17]
+  Plan I:
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+
+[upper(v) LIKE ?] bound to 'PAT%ENT' -> [2,3]
+  Plan J:
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+    $$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(1),%ydboctoexpr,1,0)
 
 # 3. Verify the cross references built. TJC025B was only queried with values that have no prefix, so each
 # Bind picked the table scan plan and no cross reference was built for TJC025B.v.

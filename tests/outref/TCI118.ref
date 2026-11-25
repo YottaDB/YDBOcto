@@ -1,0 +1,75 @@
+# TCI118 : an expression index on a key column serves LIKE with a literal prefix and =, with the rows of a full scan
+# ks has the only key column s. kv has the key columns (a, b), and the index is on upper(b).
+# Whether a = 1 comes before or after the LIKE, it fixes the first key, and the LIKE is checked
+# on each row of that key. The index is not walked, as fixing a is the cheaper plan.
+# Both orders give the same rows. The same goes for upper(b) = 'P' in either order. A range
+# a > 0 also keeps the index from being walked, as it may constrain the first key.
+CREATE TABLE
+INSERT 0 4
+CREATE TABLE
+INSERT 0 5
+CREATE INDEX
+CREATE INDEX
+# Same rows by the indexes as by the full scan: yes
+s|v
+abc|1
+ABC|2
+Abd|3
+(3 rows)
+s|v
+Abd|3
+(1 row)
+a|b|c
+1|Q|2
+3|q|4
+(2 rows)
+a|b|c
+1|p|1
+(1 row)
+a|b|c
+1|p|1
+(1 row)
+a|b|c
+3|q|4
+(1 row)
+a|b|c
+1|p|1
+(1 row)
+a|b|c
+1|p|1
+(1 row)
+a|b|c
+1|p|1
+2|P|3
+(2 rows)
+
+# The plan of each query
+SELECT * FROM ks WHERE upper(s) LIKE 'AB%' ORDER BY v;
+  Plan A: walks index ks_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+SELECT * FROM ks WHERE upper(s) LIKE 'AB%D' ORDER BY v;
+  Plan B: walks index ks_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+    $$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(1),%ydboctoexpr,1,0)
+SELECT * FROM kv WHERE upper(b) LIKE 'Q%' ORDER BY c;
+  Plan C: walks index kv_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+SELECT * FROM kv WHERE a = 1 AND upper(b) LIKE 'P%' ORDER BY c;
+  Plan D: no AIM cross reference
+    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers($GET(%ydboctocursor(cursorId,"parameters",2)))
+    $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
+SELECT * FROM kv WHERE upper(b) LIKE 'P%' AND a = 1 ORDER BY c;
+  Plan E: no AIM cross reference
+    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers($GET(%ydboctocursor(cursorId,"parameters",1)))
+    $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
+SELECT * FROM kv WHERE a = 3 AND upper(b) LIKE 'Q%' ORDER BY c;
+  Plan D (same plan as above)
+SELECT * FROM kv WHERE a = 1 AND upper(b) = 'P' ORDER BY c;
+  Plan F: no AIM cross reference
+SELECT * FROM kv WHERE upper(b) = 'P' AND a = 1 ORDER BY c;
+  Plan G: no AIM cross reference
+SELECT * FROM kv WHERE a > 0 AND upper(b) = 'P' ORDER BY c;
+  Plan H: no AIM cross reference

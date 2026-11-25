@@ -14,7 +14,7 @@
 -- Rocto plans the query when it gets the Parse message, before the value is known. The best plan depends on the value:
 -- 'PAT%' can walk the cross reference of column v over the prefix 'PAT', '%PAT' cannot. So rocto picks the plan again
 -- when each Bind message supplies the value. This test verifies that:
---   1. "v LIKE ?" returns the same rows as "COALESCE(v, NULL) LIKE ?" (not on a column, so it checks every row).
+--   1. "v LIKE ?" returns the same rows as "v LIKE concat(?, '')" (no literal pattern, so it checks every row).
 --   2. Each kind of bound value gets the expected plan.
 --   3. A table only queried with values that have no prefix gets no cross reference.
 

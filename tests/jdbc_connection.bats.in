@@ -258,7 +258,7 @@ teardown() {
 @test "TJC025 : OCTO1158 : LIKE with a bind parameter pattern walks the cross reference over the prefix of the bound value" {
 	load_fixture TJC025.sql subtest novv
 	echo "" >> output.txt
-	echo "# 1. Run TJC025.java. The rows of [v LIKE ?] and of [COALESCE(v, NULL) LIKE ?] must be the same." >> output.txt
+	echo "# 1. Run TJC025.java. The rows of [v LIKE ?] and of [v LIKE concat(?, '')] must be the same." >> output.txt
 	run_java TJC025 $test_port >> output.txt 2>&1
 	echo "" >> output.txt
 	echo "# 2. Verify the plan each kind of bound value gets. Each value below is bound once, on a new connection," >> output.txt
@@ -278,10 +278,23 @@ teardown() {
 	echo "# compares the start of each value with it ([\$ZEXTRACT(...)=%ydboctozlikeprefix(1)]), no [regexmatch]. Expected rows:" >> output.txt
 	echo "# 4 to 9 and 14 to 17 (12 and 13 are NULL). The same prepared statement is then bound again, to 'PA%', which" >> output.txt
 	echo "# reuses the plan, and must use the new prefix PA. Expected rows: 6 to 9 and 14 to 17." >> output.txt
+	echo "# [upper(v) LIKE ?]: at Parse the pattern is not known, so the plan reads every row." >> output.txt
+	echo "# Bind plans again, as for column v. With no index on upper(v) yet, 'PAT%' reads every row," >> output.txt
+	echo "# but compares the start of each value with the prefix, as NOT LIKE above does (YDBOcto#1189)," >> output.txt
+	echo "# no [regexmatch]." >> output.txt
+	echo "# After CREATE INDEX on upper(v), Bind walks the cross reference of that index over" >> output.txt
+	echo "# 'PAT', as for column v: no [regexmatch] for 'PAT%', and [regexmatch] on each row found for 'PAT%ENT'." >> output.txt
+	echo "# Expected rows: 1 2 3 10 11 17 for 'PAT%', and 2 3 for 'PAT%ENT'." >> output.txt
 	declare -A plan_label
 	next_label=0
 	labels=(A B C D E F G H I J K L M N O P Q R S T U V W X Y Z)
-	for spec in "LIKE PAT" "LIKE PAT%" "LIKE PAT%ENT" "LIKE %AT" "ILIKE 12" "ILIKE 12%" "ILIKE 12A%" "ILIKE pat%" "NOT_LIKE PAT% PA%"; do
+	for spec in "LIKE PAT" "LIKE PAT%" "LIKE PAT%ENT" "LIKE %AT" "ILIKE 12" "ILIKE 12%" "ILIKE 12A%" "ILIKE pat%" \
+		"NOT_LIKE PAT% PA%" "upper(v):LIKE PAT%" "CREATE_INDEX" "upper(v):LIKE PAT%" "upper(v):LIKE PAT%ENT"; do
+		if [[ $spec == CREATE_INDEX ]]; then
+			echo "" >> output.txt
+			echo 'CREATE INDEX TJC025_upper ON TJC025 (upper(v));' | octo >> output.txt 2>&1
+			continue
+		fi
 		read -r operator pattern pattern2 <<< "$spec"
 		rocto_log_lines=$(wc -l < rocto.log)
 		echo "" >> output.txt

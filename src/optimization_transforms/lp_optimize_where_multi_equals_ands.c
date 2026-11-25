@@ -115,6 +115,8 @@ static boolean_t can_fix_key_of_table(LogicalPlan *other_operand, int unique_id,
  *     makes the loops before that column run once, so a cross reference on the latter would gain nothing. The conditions
  *     are processed in order, so this looks at those not processed yet too. E.g. "WHERE id = 5 AND acc = 'X'" with keys
  *     (acc, id): the "id" condition is seen first, and "acc" is constrained.
+ *   - "lp_optimize_where_multi_equals_ands_helper()": the same, for an expression index on a key column after the first.
+ *     E.g. "WHERE upper(b) LIKE 'P%' AND a = 1" with keys (a, b) fixes "a", as when "a = 1" comes first.
  *   - "lp_optimize_order_by_with_limit()": see there.
  *
  * "key_unique_id_array" is the order of the tables' FOR loops ("lp_optimize_where_multi_equals_ands()"), or NULL. With
@@ -195,6 +197,27 @@ static boolean_t has_order_by_xref_walk(LogicalPlan *plan, int unique_id) {
 	return FALSE;
 }
 
+/* Returns TRUE if a WHERE or ON condition may fix a key column of "table_alias" before KEY NUM "key_num"
+ * (see "lp_is_key_column_compared()")
+ */
+static boolean_t is_earlier_key_column_compared(LogicalPlan *plan, SqlTableAlias *table_alias, int key_num,
+						int *key_unique_id_array) {
+	LogicalPlan *where, *table_join;
+
+	where = lp_get_select_where(plan);
+	if (lp_is_key_column_compared(where->v.lp_default.operand[0], table_alias->unique_id, key_num - 1, key_unique_id_array))
+		return TRUE;
+	table_join = lp_get_table_join(plan);
+	do {
+		/* The ON condition of a JOIN that follows an OUTER JOIN is kept apart from the WHERE */
+		if (lp_is_key_column_compared(table_join->extra_detail.lp_table_join.join_on_condition, table_alias->unique_id,
+					      key_num - 1, key_unique_id_array))
+			return TRUE;
+		GET_LP_ALLOW_NULL(table_join, table_join, 1, LP_TABLE_JOIN);
+	} while (table_join != NULL);
+	return FALSE;
+}
+
 /* Decide if a condition on a key column uses the column's cross reference instead of fixing the key in place
  *
  * Decides whether a condition on the primary key column "key" (a key that is not fixed yet) is better served by an AIM
@@ -230,7 +253,7 @@ static boolean_t use_key_column_xref(LogicalPlan *plan, SqlKey *key, SqlTableAli
 				     int *key_unique_id_array) {
 	SqlTable	   *table;
 	SqlOptionalKeyword *source_keyword;
-	LogicalPlan	   *cur_key, *lp_key, *where, *table_join;
+	LogicalPlan	   *cur_key, *lp_key;
 	int		    key_num;
 	boolean_t	    is_like_prefix, is_one_value;
 
@@ -279,20 +302,8 @@ static boolean_t use_key_column_xref(LogicalPlan *plan, SqlKey *key, SqlTableAli
 		}
 		GET_LP_ALLOW_NULL(cur_key, cur_key, 1, LP_KEYS);
 	} while (NULL != cur_key);
-	where = lp_get_select_where(plan);
-	if (lp_is_key_column_compared(where->v.lp_default.operand[0], table_alias->unique_id, key_num - 1, key_unique_id_array)) {
-		return FALSE; /* An earlier key column is fixed by another condition: the loops before this key run once */
-	}
-	table_join = lp_get_table_join(plan);
-	do {
-		/* The ON condition of a JOIN that follows an OUTER JOIN is kept apart from the WHERE */
-		if (lp_is_key_column_compared(table_join->extra_detail.lp_table_join.join_on_condition, table_alias->unique_id,
-					      key_num - 1, key_unique_id_array)) {
-			return FALSE; /* An earlier key column is fixed by an ON condition: as above */
-		}
-		GET_LP_ALLOW_NULL(table_join, table_join, 1, LP_TABLE_JOIN);
-	} while (NULL != table_join);
-	return TRUE;
+	/* An earlier key column may be fixed by a WHERE or ON condition: the loops before this key then run once */
+	return !is_earlier_key_column_compared(plan, table_alias, key_num, key_unique_id_array);
 }
 
 /* Return the comparison of a condition as it applies to the key it fixes
@@ -421,10 +432,13 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 	}
 	/* An expression with an expression index, e.g. "upper(c)" in "upper(c) = 'X'", is treated like its column "c" below.
 	 * Only its key differs: "lp_get_key()" and "lp_insert_xref_key()" use the cross reference of the index instead.
-	 * "match_index_expressions()" matches only these three operations, with the expression on the left.
+	 * "match_index_expressions()" matches only these operations, with the expression on the left: "=", IN, IS NULL, and
+	 * a LIKE or ILIKE that walks a cross reference over its prefix.
 	 */
 	index_expression_match = NULL;
-	if ((type == LP_BOOLEAN_EQUALS || type == LP_BOOLEAN_IN || (type == LP_BOOLEAN_IS && is_null))
+	if ((type == LP_BOOLEAN_EQUALS || type == LP_BOOLEAN_IN || (type == LP_BOOLEAN_IS && is_null)
+	     || type == LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX_ONLY || type == LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX
+	     || type == LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX || type == LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK)
 	    && left->type == LP_INDEX_EXPRESSION) {
 		index_expression_match = left->extra_detail.lp_index_expression.match;
 		left = left->extra_detail.lp_index_expression.lp_column_alias;
@@ -841,6 +855,10 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 		SqlTable *table;
 		SqlKey	 *xref_key;
 
+		/* With an expression index, "lp_get_key()" gives that expression's cross reference key, or a key column that is
+		 * already fixed, so this cross reference on the column itself is never wanted.
+		 */
+		assert(index_expression_match == NULL);
 		UNPACK_SQL_STATEMENT(table, table_alias->table, create_table);
 		xref_key = lp_insert_xref_key(plan, table, column_alias, table_alias, NULL);
 		if (NULL != xref_key) {
@@ -879,6 +897,14 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 		if (TRUE == table->has_iterator) {
 			return where;
 		}
+		/* An expression index on a key column after the first, e.g. "upper(b)" with keys (a, b). A condition that may
+		 * fix an earlier key column makes the loops before this key run once, so fixing it is the cheaper plan, as in
+		 * "use_key_column_xref()". The expression is then checked on each row. This keeps the plan the same whichever
+		 * order the conditions come in, as "a = 1" may come after the expression's condition and not be processed yet.
+		 */
+		if (index_expression_match != NULL && IS_KEY_COLUMN(column) && lp_get_key_num(column) > 0
+		    && is_earlier_key_column_compared(plan, table_alias, lp_get_key_num(column), key_unique_id_array))
+			return where;
 		if (is_like_prefix || !config->autoindex) {
 			SqlOptionalKeyword *source_keyword;
 

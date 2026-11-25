@@ -1756,7 +1756,9 @@ CREATE INDEX
   - An expression index stores a NULL result and an empty string result the same way, following `SQL NULL Values`_.
     But a function like :code:`substring(firstname,9,1)` may return an empty string that Octo does not correctly treat as NULL (issue #1174).
     So an :code:`IS NULL` search via an expression index will find rows whose firstname is shorter than 9 characters, whereas a full table scan would not.
-  - Queries make use of an expression index only for :code:`=`, :code:`IN (...)` and :code:`IS NULL`. Ranges such as :code:`>` and :code:`LIKE` do not use an index yet.
+  - Queries make use of an expression index only for :code:`=`, :code:`IN (...)`, :code:`IS NULL`, and a :code:`LIKE` or :code:`ILIKE` whose pattern starts with a literal prefix.
+    For example, :code:`upper(lastname) LIKE 'SMI%'` reads only the index entries that start with :code:`SMI`, which gives a case-insensitive prefix search.
+    A pattern with no prefix, such as :code:`'%SMI'`, reads every row, as it does for a plain column. Ranges such as :code:`>` do not use an index yet.
     An index on a plain column serves every query that `Indexes`_ lists.
   - A query never makes use of an expression index whose expression holds a date/time literal, e.g. :code:`DATE '01/02/2023'`.
     Its meaning depends on ``datestyle``, which the canonical form cannot show.

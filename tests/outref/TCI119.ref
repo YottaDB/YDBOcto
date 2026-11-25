@@ -1,0 +1,59 @@
+# TCI119 : a view that stores a LIKE prefix on an expression gives the rows of the same query without a view
+# Now that upper(c) LIKE 'SMI%' becomes a prefix operation at type check, CREATE VIEW stores it
+# in that form, as it does c LIKE 'SMI%' (YDBOcto#1158). This checks two things a view could break.
+# 1. The pattern of a stored view is a literal, not a plan parameter. So the plan must work out
+#    the prefix from the literal itself ([likeprefix("SMI%")]), not from a missing parameter.
+# 2. A scalar subquery in a view's select list is type checked again when the view is selected
+#    from, with its LIKE already a prefix operation. It must keep its rows (the YDBOcto#1158
+#    reopen shape).
+# Each view query is followed by the same query without a view, and the two must give the same
+# rows. Only the queries without a view read the index, as a query through a view reads none.
+CREATE TABLE
+INSERT 0 7
+INSERT 0 8
+INSERT 0 4
+CREATE INDEX
+CREATE VIEW
+CREATE VIEW
+id
+1
+2
+3
+5
+6
+7
+(6 rows)
+id
+1
+2
+3
+5
+6
+7
+(6 rows)
+id|x
+1|7
+2|7
+(2 rows)
+id|x
+1|7
+2|7
+(2 rows)
+
+# The plan of each query
+SELECT id FROM lkv ORDER BY id;
+  Plan A: no AIM cross reference
+    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers("SMI%")
+    $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
+SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id;
+  Plan B: walks index lk_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+SELECT id, x FROM lkvsub ORDER BY id;
+  Plan C: no AIM cross reference
+    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers("SMI%")
+    $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
+SELECT id, (SELECT t.id FROM lk t WHERE upper(t.c) LIKE 'SMI%' ORDER BY t.id DESC LIMIT 1) AS x FROM lk WHERE id < 3 ORDER BY id;
+  Plan D: walks index lk_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))

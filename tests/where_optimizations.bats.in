@@ -282,7 +282,7 @@ CAT
 	declare -A plan_label
 	next_label=0
 	labels=(A B C D E F G H I J K L M N O P Q R S T U V W X Y Z)
-	grep -E "^SELECT .*(LIKE|~~|TWO20view)" @PROJECT_SOURCE_DIR@/tests/fixtures/TWO20.sql | grep -v "COALESCE" > TWO20_like_queries.sql
+	grep -E "^SELECT .*(LIKE|~~|TWO20view)" @PROJECT_SOURCE_DIR@/tests/fixtures/TWO20.sql | grep -v "concat(" > TWO20_like_queries.sql
 	while IFS= read -r query; do
 		echo "" >> output.txt
 		echo "$query" >> output.txt

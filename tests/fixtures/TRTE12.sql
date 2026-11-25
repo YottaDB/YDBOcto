@@ -33,9 +33,9 @@ SELECT * FROM TRTE12b;
 SELECT id, v, v ILIKE 'pat%' AS ilike FROM TRTE12 ORDER BY id;
 
 -- ############################################################################################################
--- COALESCE(v, NULL) ILIKE 'pat%': the left operand is not a column, so the plan matches the regex on each row.
+-- v ILIKE concat('pat%', ''): the pattern is not a literal, so the plan matches the regex on each row.
 -- Expected: the same as above
-SELECT id, v, COALESCE(v, NULL) ILIKE 'pat%' AS ilike FROM TRTE12 ORDER BY id;
+SELECT id, v, v ILIKE concat('pat%', '') AS ilike FROM TRTE12 ORDER BY id;
 
 -- ############################################################################################################
 -- ILIKE and NOT ILIKE in a WHERE clause. No cross reference is walked, as 'pat%' has no prefix that is the same in either

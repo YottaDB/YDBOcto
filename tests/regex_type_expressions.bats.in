@@ -143,9 +143,9 @@ teardown() {
 	psql names -c 'DROP TABLE IF EXISTS TRTE11, TRTE11b, TRTE11c;' >& postgres.drop_table_TRTE11.out
 	echo "# 2. Verify the plan Octo generated above for each statement with a LIKE. A LIKE 'prefix%' on a column checked" >> output.txt
 	echo "# on each row works out the prefix once, before the loop ([SET %ydboctozlikeprefix(...)=\$\$likeprefix(...)]), and" >> output.txt
-	echo "# compares the start of each value with it ([\$ZEXTRACT(...)=%ydboctozlikeprefix(...)]). Only the LIKE on" >> output.txt
-	echo "# COALESCE(v, NULL), which is not a column, and the LIKE of the CHECK constraint of TRTE11c (in the INSERT plan)" >> output.txt
-	echo "# match a regex ([\$\$regexmatch])." >> output.txt
+	echo "# compares the start of each value with it ([\$ZEXTRACT(...)=%ydboctozlikeprefix(...)])." >> output.txt
+	echo "# Only the LIKE of concat('PAT%', ''), which is not a literal, and the LIKE of the CHECK constraint" >> output.txt
+	echo "# of TRTE11c (in the INSERT plan) match a regex ([\$\$regexmatch])." >> output.txt
 	grep -E '^(SELECT|UPDATE|DELETE|INSERT) .* LIKE ' @PROJECT_SOURCE_DIR@/tests/fixtures/TRTE11.sql > TRTE11_like_statements.sql
 	while IFS= read -r stmt; do
 		echo "" >> output.txt
@@ -172,8 +172,9 @@ teardown() {
 	echo "# 3. Verify the plan Octo generated in step 1 for each statement with an ILIKE or a LIKE. An ILIKE 'pat%' on a column" >> output.txt
 	echo "# works out the literal once, before the loop, in lower case ([SET %ydboctozlikeprefix(...)=\$ZCONVERT(\$\$likeprefix(...),\"L\")])," >> output.txt
 	echo "# and compares the start of each value, in lower case, with it ([\$ZEXTRACT(\$ZCONVERT(...,\"L\"),...)=%ydboctozlikeprefix(...)])." >> output.txt
-	echo "# Only the ILIKE on COALESCE(v, NULL), which is not a column, and the ILIKE of the CHECK constraint of TRTE12c" >> output.txt
-	echo "# (in the INSERT plan), and the ILIKE '12A%B', which has more after its literal, match a regex ([\$\$regexmatch])." >> output.txt
+	echo "# Only the ILIKE of concat('pat%', ''), which is not a literal, and the ILIKE of the CHECK constraint of" >> output.txt
+	echo "# TRTE12c (in the INSERT plan), and the ILIKE '12A%B', which has more after its literal, match a regex" >> output.txt
+	echo "# ([\$\$regexmatch])." >> output.txt
 	echo "# An ILIKE '12A%' in a WHERE clause also walks the cross reference of v over its prefix 12" >> output.txt
 	echo "# ([SET %ydboctozkeyfix(...)=\$\$likeprefix(...,1)], and [\$\$likeprefixend] in descending order), and checks each row found as above." >> output.txt
 	grep -E '^(SELECT|UPDATE|DELETE|INSERT) .* I?LIKE ' @PROJECT_SOURCE_DIR@/tests/fixtures/TRTE12.sql > TRTE12_like_statements.sql

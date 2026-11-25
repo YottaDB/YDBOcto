@@ -1946,7 +1946,8 @@ OCTO
 # is a line with the expression, the AIM type of its cross reference and what AIM passes to the routine as "rawValue".
 # For a piece-of-piece or SUBSTR column, the routine's first line extracts the column's value from "rawValue".
 # The type and what AIM passes are read from the XREFDATA call of the xref plan that names the routine: its 3rd and 4th
-# arguments are the separator and the piece number that AIM extracts by itself, and its 9th is the type.
+# arguments are the separator and the piece number that AIM extracts by itself, and its 9th is the type. An index on a
+# key column has an XREFSUB call instead, whose 7th argument is the type. AIM passes the key's subscript to its routine.
 print_index_routines() {
   local routine expression name call pattern separator piece type passes
   for routine in _ydboctoX*.m; do
@@ -1956,6 +1957,13 @@ print_index_routines() {
   while IFS='|' read -r expression routine; do
     name=${routine%.m}
     name=${name#_}
+    call=$(grep -h "XREFSUB^%YDBAIM(base,.subs,.*XFORM^%${name}()" _ydboctoX*.m | head -1)
+    if [[ -n $call ]]; then
+      type=$(sed 's/.*XREFSUB^%YDBAIM(base,\.subs,snum,[01],[01],[01],\([0-9]\),"\$\$XFORM.*/\1/' <<< "$call")
+      echo "# $expression : AIM type $type passes the key's subscript to this routine"
+      sed -n '/^XFORM(/,$p' "$routine"
+      continue
+    fi
     call=$(grep -h "XREFDATA^%YDBAIM(base,.subs,.*XFORM^%${name}()" _ydboctoX*.m | head -1)
     pattern='.*XREFDATA^%YDBAIM(base,\.subs,\(.*\),\([0-9]*\),[01],[01],[01],[0-9],\([0-9]\),"\$\$XFORM.*'
     separator=$(sed "s/$pattern/\\1/" <<< "$call")
@@ -2514,4 +2522,56 @@ SQL
   echo "# The plan of each query" >> output.txt
   print_like_query_plans queries.sql >> output.txt
   verify_output TCI119 output.txt noinfo nodebug
+}
+
+@test "TCI120 : an expression index on a READONLY date/time key column serves =, IN and IS NULL, with the rows of a full scan" {
+  echo "# $BATS_TEST_DESCRIPTION" > output.txt
+  echo "# A READONLY table's global holds a date/time key as text, e.g. 2024-01-05. A plain index of" >> output.txt
+  echo "# that key holds it converted, so a condition on the key itself can only use that index. An" >> output.txt
+  echo "# expression index converts the text in its own routine, so its index serves the expression" >> output.txt
+  echo "# instead. And unlike its key, the expression can be NULL." >> output.txt
+  echo "# dk has the only key column k, a DATE. dk2 has the key columns (id, k), with the DATE k second." >> output.txt
+  echo "# ts has a TIMESTAMP key." >> output.txt
+  echo 'autoindex = false' > octo.conf
+  cat > tci120.m <<'M'
+tci120	;
+	kill ^dk,^dk2,^ts
+	set ^dk("2024-01-05")="a",^dk("2024-02-05")="b",^dk("2024-02-17")="c",^dk("2023-12-31")="d"
+	set ^dk2(1,"2024-01-05")="a",^dk2(1,"2024-03-17")="b",^dk2(2,"2024-01-05")="c",^dk2(2,"2025-07-31")="d"
+	set ^ts("2024-01-05 10:20:30")="a",^ts("2024-02-05 23:59:59")="b",^ts("2024-02-17 00:00:00")="c"
+	quit
+change	;
+	set ^dk("2024-03-31")="e" kill ^dk("2024-01-05")	; a new row on day 31, and a row removed
+	set ^dk2(3,"2026-11-05")="e" kill ^dk2(1,"2024-01-05")
+	set ^ts("2026-11-05 01:02:03")="d" kill ^ts("2024-01-05 10:20:30")
+	quit
+M
+  yottadb -run tci120
+  echo >> output.txt
+  echo "# === The data, and the tables ===" >> output.txt
+  zwrite_in_utf8_mode '^dk,^dk2,^ts' >> output.txt
+  cat > table.sql <<'SQL'
+CREATE TABLE dk (k DATE PRIMARY KEY, v VARCHAR) GLOBAL "^dk(keys(""k""))" READONLY;
+CREATE TABLE dk2 (id INTEGER, k DATE, v VARCHAR, PRIMARY KEY (id, k)) GLOBAL "^dk2(keys(""id""),keys(""k""))" READONLY;
+CREATE TABLE ts (k TIMESTAMP PRIMARY KEY, v VARCHAR) GLOBAL "^ts(keys(""k""))" READONLY;
+SQL
+  octo -f table.sql >> output.txt 2>&1
+  cat > queries.sql <<'SQL'
+SELECT k, v FROM dk WHERE dayofmonth(k) = 5 ORDER BY k;
+SELECT k, v FROM dk WHERE dayofmonth(k) IN (17, 31) ORDER BY k;
+SELECT k, v FROM dk WHERE nullif(dayofmonth(k), 31) IS NULL ORDER BY k;
+SELECT id, k, v FROM dk2 WHERE dayofmonth(k) = 5 ORDER BY id, k;
+SELECT id, k, v FROM dk2 WHERE dayofmonth(k) IN (17, 31) ORDER BY id, k;
+SELECT id, k, v FROM dk2 WHERE nullif(dayofmonth(k), 31) IS NULL ORDER BY id, k;
+SELECT k, v FROM ts WHERE dayofmonth(cast(k AS DATE)) = 5 ORDER BY k;
+SQL
+  cat > indexes.sql <<'SQL'
+CREATE INDEX dk_day ON dk (dayofmonth(k));
+CREATE INDEX dk_nn ON dk (nullif(dayofmonth(k), 31));
+CREATE INDEX dk2_day ON dk2 (dayofmonth(k));
+CREATE INDEX dk2_nn ON dk2 (nullif(dayofmonth(k), 31));
+CREATE INDEX ts_day ON ts (dayofmonth(cast(k AS DATE)));
+SQL
+  check_expression_indexes_against_scan '^dk,^dk2,^ts' 'change^tci120' dk_day dk_nn dk2_day dk2_nn ts_day
+  verify_output TCI120 output.txt nodatetimefilter noinfo nodebug
 }

@@ -1,0 +1,210 @@
+# TCI120 : an expression index on a READONLY date/time key column serves =, IN and IS NULL, with the rows of a full scan
+# A READONLY table's global holds a date/time key as text, e.g. 2024-01-05. A plain index of
+# that key holds it converted, so a condition on the key itself can only use that index. An
+# expression index converts the text in its own routine, so its index serves the expression
+# instead. And unlike its key, the expression can be NULL.
+# dk has the only key column k, a DATE. dk2 has the key columns (id, k), with the DATE k second.
+# ts has a TIMESTAMP key.
+
+# === The data, and the tables ===
+^dk("2023-12-31")="d"
+^dk("2024-01-05")="a"
+^dk("2024-02-05")="b"
+^dk("2024-02-17")="c"
+^dk2(1,"2024-01-05")="a"
+^dk2(1,"2024-03-17")="b"
+^dk2(2,"2024-01-05")="c"
+^dk2(2,"2025-07-31")="d"
+^ts("2024-01-05 10:20:30")="a"
+^ts("2024-02-05 23:59:59")="b"
+^ts("2024-02-17 00:00:00")="c"
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+
+# === Step 1 : the rows of each query by a full scan, as there is no index yet ===
+OCTO> SELECT k, v FROM dk WHERE dayofmonth(k) = 5 ORDER BY k;
+k|v
+2024-01-05|a
+2024-02-05|b
+(2 rows)
+OCTO> SELECT k, v FROM dk WHERE dayofmonth(k) IN (17, 31) ORDER BY k;
+k|v
+2023-12-31|d
+2024-02-17|c
+(2 rows)
+OCTO> SELECT k, v FROM dk WHERE nullif(dayofmonth(k), 31) IS NULL ORDER BY k;
+k|v
+2023-12-31|d
+(1 row)
+OCTO> SELECT id, k, v FROM dk2 WHERE dayofmonth(k) = 5 ORDER BY id, k;
+id|k|v
+1|2024-01-05|a
+2|2024-01-05|c
+(2 rows)
+OCTO> SELECT id, k, v FROM dk2 WHERE dayofmonth(k) IN (17, 31) ORDER BY id, k;
+id|k|v
+1|2024-03-17|b
+2|2025-07-31|d
+(2 rows)
+OCTO> SELECT id, k, v FROM dk2 WHERE nullif(dayofmonth(k), 31) IS NULL ORDER BY id, k;
+id|k|v
+2|2025-07-31|d
+(1 row)
+OCTO> SELECT k, v FROM ts WHERE dayofmonth(cast(k AS DATE)) = 5 ORDER BY k;
+k|v
+2024-01-05 10:20:30|a
+2024-02-05 23:59:59|b
+(2 rows)
+OCTO> 
+# No plan so far reads an AIM cross reference
+scan: SELECT id, k, v FROM dk2 WHERE dayofmonth(k) = 5 ORDER BY id, k;
+scan: SELECT id, k, v FROM dk2 WHERE dayofmonth(k) IN (17, 31) ORDER BY id, k;
+scan: SELECT id, k, v FROM dk2 WHERE nullif(dayofmonth(k), 31) IS NULL ORDER BY id, k;
+scan: SELECT k, v FROM dk WHERE dayofmonth(k) = 5 ORDER BY k;
+scan: SELECT k, v FROM dk WHERE dayofmonth(k) IN (17, 31) ORDER BY k;
+scan: SELECT k, v FROM dk WHERE nullif(dayofmonth(k), 31) IS NULL ORDER BY k;
+scan: SELECT k, v FROM ts WHERE dayofmonth(cast(k AS DATE)) = 5 ORDER BY k;
+
+# === Step 2 : CREATE INDEX ===
+OCTO> CREATE INDEX dk_day ON dk (dayofmonth(k));
+CREATE INDEX
+OCTO> CREATE INDEX dk_nn ON dk (nullif(dayofmonth(k), 31));
+CREATE INDEX
+OCTO> CREATE INDEX dk2_day ON dk2 (dayofmonth(k));
+CREATE INDEX
+OCTO> CREATE INDEX dk2_nn ON dk2 (nullif(dayofmonth(k), 31));
+CREATE INDEX
+OCTO> CREATE INDEX ts_day ON ts (dayofmonth(cast(k AS DATE)));
+CREATE INDEX
+OCTO> 
+# The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM
+# extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
+# or 6 (the same with a record specification). The routine's first line extracts the column's value from rawValue.
+# dayofmonth(cast(k AS DATE)) : AIM type 2 passes the key's subscript to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,20,36,"%Y-%m-%d %H:%M:%S")
+ SET rawValue=$$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers($$DateTimeCast^%ydboctoplanhelpers((rawValue),20,6),17,36,"%Y-%m-%d"))
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# dayofmonth(k) : AIM type 2 passes the key's subscript to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
+ SET rawValue=$$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d"))
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# dayofmonth(k) : AIM type 2 passes the key's subscript to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
+ SET rawValue=$$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d"))
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# nullif(dayofmonth(k), 31) : AIM type 2 passes the key's subscript to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
+ SET rawValue=$SELECT(+($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")))=+(31):$ZYSQLNULL,1:$$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")))
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# nullif(dayofmonth(k), 31) : AIM type 2 passes the key's subscript to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
+ SET rawValue=$SELECT(+($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")))=+(31):$ZYSQLNULL,1:$$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")))
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# The index entries
+^%ydbAIMS76nlGI2BDVBs7Fr5YyEpKK(2,"",2,"2025-07-31")=""
+^%ydbAIMS76nlGI2BDVBs7Fr5YyEpKK(2,5,1,"2024-01-05")=""
+^%ydbAIMS76nlGI2BDVBs7Fr5YyEpKK(2,5,2,"2024-01-05")=""
+^%ydbAIMS76nlGI2BDVBs7Fr5YyEpKK(2,17,1,"2024-03-17")=""
+^%ydbAIMSO2kABwS1QWMk74gnxA7m95(2,5,1,"2024-01-05")=""
+^%ydbAIMSO2kABwS1QWMk74gnxA7m95(2,5,2,"2024-01-05")=""
+^%ydbAIMSO2kABwS1QWMk74gnxA7m95(2,17,1,"2024-03-17")=""
+^%ydbAIMSO2kABwS1QWMk74gnxA7m95(2,31,2,"2025-07-31")=""
+^%ydbAIMSSW9xsAwDar0tiaWqaSkBIA(1,5,"2024-01-05 10:20:30")=""
+^%ydbAIMSSW9xsAwDar0tiaWqaSkBIA(1,5,"2024-02-05 23:59:59")=""
+^%ydbAIMSSW9xsAwDar0tiaWqaSkBIA(1,17,"2024-02-17 00:00:00")=""
+^%ydbAIMSdUsQfY4QD82t8kjXKJvX1K(1,5,"2024-01-05")=""
+^%ydbAIMSdUsQfY4QD82t8kjXKJvX1K(1,5,"2024-02-05")=""
+^%ydbAIMSdUsQfY4QD82t8kjXKJvX1K(1,17,"2024-02-17")=""
+^%ydbAIMSdUsQfY4QD82t8kjXKJvX1K(1,31,"2023-12-31")=""
+^%ydbAIMSfc6uTk5lEolB5Xw7Euq15G(1,"","2023-12-31")=""
+^%ydbAIMSfc6uTk5lEolB5Xw7Euq15G(1,5,"2024-01-05")=""
+^%ydbAIMSfc6uTk5lEolB5Xw7Euq15G(1,5,"2024-02-05")=""
+^%ydbAIMSfc6uTk5lEolB5Xw7Euq15G(1,17,"2024-02-17")=""
+# Same rows by the indexes as by the full scan of step 1: yes
+AIM:  SELECT id, k, v FROM dk2 WHERE dayofmonth(k) = 5 ORDER BY id, k;
+AIM:  SELECT id, k, v FROM dk2 WHERE dayofmonth(k) IN (17, 31) ORDER BY id, k;
+AIM:  SELECT id, k, v FROM dk2 WHERE nullif(dayofmonth(k), 31) IS NULL ORDER BY id, k;
+AIM:  SELECT k, v FROM dk WHERE dayofmonth(k) = 5 ORDER BY k;
+AIM:  SELECT k, v FROM dk WHERE dayofmonth(k) IN (17, 31) ORDER BY k;
+AIM:  SELECT k, v FROM dk WHERE nullif(dayofmonth(k), 31) IS NULL ORDER BY k;
+AIM:  SELECT k, v FROM ts WHERE dayofmonth(cast(k AS DATE)) = 5 ORDER BY k;
+
+# === Step 3 : change the data in M, outside Octo ===
+change	;
+	set ^dk("2024-03-31")="e" kill ^dk("2024-01-05")	; a new row on day 31, and a row removed
+	set ^dk2(3,"2026-11-05")="e" kill ^dk2(1,"2024-01-05")
+	set ^ts("2026-11-05 01:02:03")="d" kill ^ts("2024-01-05 10:20:30")
+	quit
+# The data now
+^dk("2023-12-31")="d"
+^dk("2024-02-05")="b"
+^dk("2024-02-17")="c"
+^dk("2024-03-31")="e"
+^dk2(1,"2024-03-17")="b"
+^dk2(2,"2024-01-05")="c"
+^dk2(2,"2025-07-31")="d"
+^dk2(3,"2026-11-05")="e"
+^ts("2024-02-05 23:59:59")="b"
+^ts("2024-02-17 00:00:00")="c"
+^ts("2026-11-05 01:02:03")="d"
+
+# === Step 4 : the rows of each query by the indexes, which the triggers of AIM kept current ===
+OCTO> SELECT k, v FROM dk WHERE dayofmonth(k) = 5 ORDER BY k;
+k|v
+2024-02-05|b
+(1 row)
+OCTO> SELECT k, v FROM dk WHERE dayofmonth(k) IN (17, 31) ORDER BY k;
+k|v
+2023-12-31|d
+2024-02-17|c
+2024-03-31|e
+(3 rows)
+OCTO> SELECT k, v FROM dk WHERE nullif(dayofmonth(k), 31) IS NULL ORDER BY k;
+k|v
+2023-12-31|d
+2024-03-31|e
+(2 rows)
+OCTO> SELECT id, k, v FROM dk2 WHERE dayofmonth(k) = 5 ORDER BY id, k;
+id|k|v
+2|2024-01-05|c
+3|2026-11-05|e
+(2 rows)
+OCTO> SELECT id, k, v FROM dk2 WHERE dayofmonth(k) IN (17, 31) ORDER BY id, k;
+id|k|v
+1|2024-03-17|b
+2|2025-07-31|d
+(2 rows)
+OCTO> SELECT id, k, v FROM dk2 WHERE nullif(dayofmonth(k), 31) IS NULL ORDER BY id, k;
+id|k|v
+2|2025-07-31|d
+(1 row)
+OCTO> SELECT k, v FROM ts WHERE dayofmonth(cast(k AS DATE)) = 5 ORDER BY k;
+k|v
+2024-02-05 23:59:59|b
+2026-11-05 01:02:03|d
+(2 rows)
+OCTO> 
+DROP INDEX
+DROP INDEX
+DROP INDEX
+DROP INDEX
+DROP INDEX
+# Same rows by a full scan, now that the indexes are dropped: yes
+scan: SELECT id, k, v FROM dk2 WHERE dayofmonth(k) = 5 ORDER BY id, k;
+scan: SELECT id, k, v FROM dk2 WHERE dayofmonth(k) IN (17, 31) ORDER BY id, k;
+scan: SELECT id, k, v FROM dk2 WHERE nullif(dayofmonth(k), 31) IS NULL ORDER BY id, k;
+scan: SELECT k, v FROM dk WHERE dayofmonth(k) = 5 ORDER BY k;
+scan: SELECT k, v FROM dk WHERE dayofmonth(k) IN (17, 31) ORDER BY k;
+scan: SELECT k, v FROM dk WHERE nullif(dayofmonth(k), 31) IS NULL ORDER BY k;
+scan: SELECT k, v FROM ts WHERE dayofmonth(cast(k AS DATE)) = 5 ORDER BY k;

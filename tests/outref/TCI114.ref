@@ -109,7 +109,8 @@ CREATE INDEX
 OCTO> 
 # The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM
 # extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
-# or 6 (the same with a record specification). The routine's first line extracts the column's value from rawValue.
+# or 6 (the same with a record specification). For a piece-of-piece or SUBSTR column, the routine's first line
+# extracts the column's value from rawValue.
 # lower(v4) : AIM type 2 passes piece 2 by "|" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"䀀",2)
@@ -166,6 +167,7 @@ change	;
 	kill ^ppu1(1)													; a row removed
 	set ^ppu2(3)="p"_$zchar(228,184,138,228,184,139)_"q|r"_$zchar(228,184,138,228,184,139)_"s"			; a new row
 	set ^ppu3(1)="mY"_$zchar(228,184,138)										; n had a value, and is now NULL
+	set ^ppu3(5)="q|r"												; a new row with n NULL
 	quit
 # The data now
 ^ppu1(2)="A䀀B|C䀀D"
@@ -176,6 +178,7 @@ change	;
 ^ppu3(1)="mY上"
 ^ppu3(2)="MY上N|OY上P"
 ^ppu3(4)="k|l"
+^ppu3(5)="q|r"
 
 # === Step 4 : the rows of each query by the indexes, which the triggers of AIM kept current ===
 OCTO> SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
@@ -207,7 +210,8 @@ OCTO> SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;
 id|n
 1|
 4|
-(2 rows)
+5|
+(3 rows)
 OCTO> 
 DROP INDEX
 DROP INDEX

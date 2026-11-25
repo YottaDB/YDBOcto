@@ -1699,7 +1699,7 @@ CREATE INDEX
      CREATE INDEX kb_b ON kb (b);
      SELECT * FROM kb WHERE b = 2;
 
-  A column list element may also be an expression rather than a plain column name, as long as the expression reads exactly one column of the table (YottaDB's AIM plugin, which the index is built on, watches a single column's raw value per cross reference). The expression is recomputed automatically on every :code:`INSERT`, :code:`UPDATE`, or :code:`DELETE`, via AIM's own trigger maintenance, so the index stays correct with no separate maintenance step. Aggregate functions and subqueries may not appear in the expression. Nor may the expression read a column defined via `Extracting a character range (SUBSTR)`_, or a column read through more than one level of PIECE (a piece of a piece, see `Extracting a nested piece (DELIMS / PIECES)`_). Errors for these conditions are: :code:`ERR_EXPRESSION_ONE_COLUMN_ONLY`, :code:`ERR_EXPRESSION_NO_AGGREGATE`, and :code:`ERR_EXPRESSION_NO_SUBQUERY`.
+  A column list element may also be an expression rather than a plain column name, as long as the expression reads exactly one column of the table (YottaDB's AIM plugin, which the index is built on, watches a single column's raw value per cross reference). The expression is recomputed automatically on every :code:`INSERT`, :code:`UPDATE`, or :code:`DELETE`, via AIM's own trigger maintenance, so the index stays correct with no separate maintenance step. Aggregate functions and subqueries may not appear in the expression. Errors for these conditions are: :code:`ERR_EXPRESSION_ONE_COLUMN_ONLY`, :code:`ERR_EXPRESSION_NO_AGGREGATE`, and :code:`ERR_EXPRESSION_NO_SUBQUERY`.
 
   Example:
 

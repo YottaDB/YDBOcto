@@ -3,6 +3,8 @@
 # the expression index extracts the other levels from that piece, before it computes the expression.
 # Columns: 2 levels (VARCHAR, INTEGER, DATE, BOOLEAN), 3 levels, and a $CHAR delimiter at level 2.
 # Rows 4, 5 and 6 have NULL columns: an inner piece with data but an empty value in it, missing pieces, an empty node.
+# Step 3 creates row 8 with every column NULL, and row 9 with the values that coalesce() and CASE give for a NULL:
+# 'none' and false. Each new row must be in the index under the value of its expression (YDBAIM#107).
 
 # === The data, and the table ===
 ^pp(1)="66^A1!b~Alpha~g!101^73!28!!!!!mg/dL^k"_$C(9)_"Tab1^2024-01-15!true"
@@ -132,7 +134,8 @@ CREATE INDEX
 OCTO> 
 # The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM
 # extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
-# or 6 (the same with a record specification). The routine's first line extracts the column's value from rawValue.
+# or 6 (the same with a record specification). For a piece-of-piece or SUBSTR column, the routine's first line
+# extracts the column's value from rawValue.
 # (CASE WHEN flag THEN 'yes' ELSE 'no' END) : AIM type 2 passes piece 5 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"!",2)
@@ -253,6 +256,8 @@ change	;
 	kill ^pp(2)										; a row removed
 	set $piece(^pp(3),"^",3)="73!28!!!!!IU/L"						; units changed
 	set $piece(^pp(4),"^",3)="73!28!!!!!mg/dL"						; units NULL, now a value
+	set ^pp(8)="81^A8!!^73!28^k^"								; a new row with every column NULL
+	set ^pp(9)="82^A9!b~x~g!103^73!28!!!!!none^k"_$char(9)_"tab9^2024-10-20!false"		; a new row: units 'none', flag false
 	quit
 # The data now
 ^pp(1)="66^A1!b~Alpha~g!101^73!28!!!!!mg/dL^k"_$C(9)_"Tab1^2024-01-15!true"
@@ -261,6 +266,8 @@ change	;
 ^pp(5)=73
 ^pp(6)=""
 ^pp(7)="80^A7!b~alpha~g!101^73!28!!!!!Mg/dL^k"_$C(9)_"tAb1^2024-09-15!true"
+^pp(8)="81^A8!!^73!28^k^"
+^pp(9)="82^A9!b~x~g!103^73!28!!!!!none^k"_$C(9)_"tab9^2024-10-20!false"
 
 # === Step 4 : the rows of each query by the indexes, which the triggers of AIM kept current ===
 OCTO> SELECT id, units FROM pp WHERE upper(units) = 'MG/DL' ORDER BY id;
@@ -280,12 +287,15 @@ OCTO> SELECT id, units FROM pp WHERE upper(units) IS NULL ORDER BY id;
 id|units
 5|
 6|
-(2 rows)
+8|
+(3 rows)
 OCTO> SELECT id, units FROM pp WHERE coalesce(units, 'none') = 'none' ORDER BY id;
 id|units
 5|
 6|
-(2 rows)
+8|
+9|none
+(4 rows)
 OCTO> SELECT id, code FROM pp WHERE code + 0 = 101 ORDER BY id;
 id|code
 1|101
@@ -297,7 +307,8 @@ id|code
 4|
 5|
 6|
-(3 rows)
+8|
+(4 rows)
 OCTO> SELECT id, deep FROM pp WHERE lower(deep) = 'alpha' ORDER BY id;
 id|deep
 1|Alpha
@@ -326,13 +337,16 @@ id|flag
 4|
 5|
 6|
-(3 rows)
+8|
+(4 rows)
 OCTO> SELECT id, flag FROM pp WHERE (CASE WHEN flag THEN 'yes' ELSE 'no' END) = 'no' ORDER BY id;
 id|flag
 4|
 5|
 6|
-(3 rows)
+8|
+9|f
+(5 rows)
 OCTO> 
 DROP INDEX
 DROP INDEX

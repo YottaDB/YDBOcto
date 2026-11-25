@@ -1,28 +1,31 @@
 # TCI113 : an expression index on a SUBSTR column serves =, IN and IS NULL, with the rows of a full scan
 # A SUBSTR column is a character range of a piece, of a piece-of-piece, or of the whole node. AIM extracts the
 # piece or the node, and the routine of the expression index extracts the range, before it computes the expression.
-# Table sb: PIECE + SUBSTR (a range, a single position, a BOOLEAN), and DELIMS/PIECES + SUBSTR. Table sbw: the whole node.
+# Table sb: PIECE + SUBSTR (a range, a single position, a BOOLEAN, a DATE), and DELIMS/PIECES + SUBSTR. Table sbw: the
+# whole node. Column d is the first 10 characters of a date and time: the routine extracts them, then converts the date.
 # A range beyond the end of its piece, a missing piece and an empty node all give a NULL column.
+# Step 3 creates rows 8 and 9 with NULL columns. Each must be in the index under the value of its expression (YDBAIM#107).
 
 # === The data, and the tables ===
-^sb(1)="Smith^20240115ABC^x!mg/dL^Xtrue"
-^sb(2)="smith^20230220abc^x!MG/DL^Xfalse"
-^sb(3)="Jones^20240301Abc^x!mgx^XTRUE"
+^sb(1)="Smith^20240115ABC^x!mg/dL^Xtrue^2024-01-15T10:30"
+^sb(2)="smith^20230220abc^x!MG/DL^Xfalse^2023-02-20T08:00"
+^sb(3)="Jones^20240301Abc^x!mgx^XTRUE^2024-03-15T23:59"
 ^sb(4)="^2022^x!"
 ^sb(5)="Adams"
 ^sb(6)=""
 OCTO> CREATE TABLE sb (id INTEGER PRIMARY KEY, yr INTEGER PIECE 2 SUBSTR 1-4, tag VARCHAR PIECE 2 SUBSTR 9-11,
-  initial VARCHAR PIECE 1 SUBSTR 1, unit2 VARCHAR DELIMS ("^","!") PIECES (3,2) SUBSTR 1-2, ok BOOLEAN PIECE 4 SUBSTR 2-6)
+  initial VARCHAR PIECE 1 SUBSTR 1, unit2 VARCHAR DELIMS ("^","!") PIECES (3,2) SUBSTR 1-2, ok BOOLEAN PIECE 4 SUBSTR 2-6,
+  d DATE PIECE 5 SUBSTR 1-10)
   GLOBAL "^sb(keys(""id""))" DELIM "^" READONLY;
 CREATE TABLE
 OCTO> SELECT * FROM sb;
-id|yr|tag|initial|unit2|ok
-1|2024|ABC|S|mg|t
-2|2023|abc|s|MG|f
-3|2024|Abc|J|mg|t
-4|2022||||
-5|||A||
-6|||||
+id|yr|tag|initial|unit2|ok|d
+1|2024|ABC|S|mg|t|2024-01-15
+2|2023|abc|s|MG|f|2023-02-20
+3|2024|Abc|J|mg|t|2024-03-15
+4|2022|||||
+5|||A|||
+6||||||
 (6 rows)
 OCTO> CREATE TABLE sbw (id INTEGER PRIMARY KEY, head VARCHAR SUBSTR 1-2) GLOBAL "^sb(keys(""id""))" READONLY;
 CREATE TABLE
@@ -83,6 +86,17 @@ id|ok
 5|
 6|
 (3 rows)
+OCTO> SELECT id, d FROM sb WHERE dayofmonth(d) = 15 ORDER BY id;
+id|d
+1|2024-01-15
+3|2024-03-15
+(2 rows)
+OCTO> SELECT id, d FROM sb WHERE dayofmonth(d) IS NULL ORDER BY id;
+id|d
+4|
+5|
+6|
+(3 rows)
 OCTO> SELECT id, head FROM sbw WHERE upper(head) = 'SM' ORDER BY id;
 id|head
 1|Sm
@@ -96,6 +110,8 @@ OCTO>
 # No plan so far reads an AIM cross reference
 scan: SELECT * FROM sb;
 scan: SELECT * FROM sbw;
+scan: SELECT id, d FROM sb WHERE dayofmonth(d) = 15 ORDER BY id;
+scan: SELECT id, d FROM sb WHERE dayofmonth(d) IS NULL ORDER BY id;
 scan: SELECT id, head FROM sbw WHERE upper(head) = 'SM' ORDER BY id;
 scan: SELECT id, head FROM sbw WHERE upper(head) IS NULL ORDER BY id;
 scan: SELECT id, initial FROM sb WHERE lower(initial) IN ('s', 'a') ORDER BY id;
@@ -118,18 +134,28 @@ OCTO> CREATE INDEX sb_unit2 ON sb (upper(unit2));
 CREATE INDEX
 OCTO> CREATE INDEX sb_ok ON sb (cast(ok AS INTEGER));
 CREATE INDEX
+OCTO> CREATE INDEX sb_day ON sb (dayofmonth(d));
+CREATE INDEX
 OCTO> CREATE INDEX sbw_head ON sbw (upper(head));
 CREATE INDEX
 OCTO> 
 # The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM
 # extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
-# or 6 (the same with a record specification). The routine's first line extracts the column's value from rawValue.
+# or 6 (the same with a record specification). For a piece-of-piece or SUBSTR column, the routine's first line
+# extracts the column's value from rawValue.
 # cast(ok AS INTEGER) : AIM type 2 passes piece 4 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$EXTRACT(rawValue,2,6)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$ForceBoolean^%ydboctoplanhelpers(rawValue)
  SET rawValue=((rawValue)\1)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# dayofmonth(d) : AIM type 2 passes piece 5 by "^" to this routine
+XFORM(rawValue)
+ SET rawValue=$EXTRACT(rawValue,1,10)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
+ SET rawValue=$$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d"))
  QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # lower(initial) : AIM type 2 passes piece 1 by "^" to this routine
 XFORM(rawValue)
@@ -180,6 +206,12 @@ XFORM(rawValue)
 ^%ydbAIMDC81AVxMqGgmhkKJdvET7L6(3,"#MG",1)=""
 ^%ydbAIMDC81AVxMqGgmhkKJdvET7L6(3,"#MG",2)=""
 ^%ydbAIMDC81AVxMqGgmhkKJdvET7L6(3,"#MG",3)=""
+^%ydbAIMDMSAbWgKpoPhqMpBjmx8qC8(5,"",4)=""
+^%ydbAIMDMSAbWgKpoPhqMpBjmx8qC8(5,"",5)=""
+^%ydbAIMDMSAbWgKpoPhqMpBjmx8qC8(5,"",6)=""
+^%ydbAIMDMSAbWgKpoPhqMpBjmx8qC8(5,15,1)=""
+^%ydbAIMDMSAbWgKpoPhqMpBjmx8qC8(5,15,3)=""
+^%ydbAIMDMSAbWgKpoPhqMpBjmx8qC8(5,20,2)=""
 ^%ydbAIMDcMzJhUGmTvB3JhN8e3Ua11(1,"#",4)=""
 ^%ydbAIMDcMzJhUGmTvB3JhN8e3Ua11(1,"#",6)=""
 ^%ydbAIMDcMzJhUGmTvB3JhN8e3Ua11(1,"#a",5)=""
@@ -199,6 +231,8 @@ XFORM(rawValue)
 ^%ydbAIMDh8thpE0GIfyaEZSVuimkID(0,"#SM",2)=""
 ^%ydbAIMDh8thpE0GIfyaEZSVuimkID(0,"#^2",4)=""
 # Same rows by the indexes as by the full scan of step 1: yes
+AIM:  SELECT id, d FROM sb WHERE dayofmonth(d) = 15 ORDER BY id;
+AIM:  SELECT id, d FROM sb WHERE dayofmonth(d) IS NULL ORDER BY id;
 AIM:  SELECT id, head FROM sbw WHERE upper(head) = 'SM' ORDER BY id;
 AIM:  SELECT id, head FROM sbw WHERE upper(head) IS NULL ORDER BY id;
 AIM:  SELECT id, initial FROM sb WHERE lower(initial) IN ('s', 'a') ORDER BY id;
@@ -212,18 +246,23 @@ AIM:  SELECT id, yr FROM sb WHERE yr + 0 IS NULL ORDER BY id;
 
 # === Step 3 : change the data in M, outside Octo ===
 change	;
-	set ^sb(7)="SMYTHE^20240909ABC^x!Mg/dL^Xfalse"	; a new row
+	set ^sb(7)="SMYTHE^20240909ABC^x!Mg/dL^Xfalse^2024-09-15T01:00"	; a new row
 	kill ^sb(2)				; a row removed
 	set $piece(^sb(1),"^",2)="2021"		; year changed, and tag is now NULL
+	set $piece(^sb(3),"^",5)="2024-03-16T00:00"	; the date is now a day later
 	set $piece(^sb(4),"^",1)="adams"	; initial NULL, now a value
+	set ^sb(8)="^2023"			; a new row: yr has a value, the other columns of sb are NULL
+	set ^sb(9)=""				; a new row with an empty node: every column is NULL
 	quit
 # The data now
-^sb(1)="Smith^2021^x!mg/dL^Xtrue"
-^sb(3)="Jones^20240301Abc^x!mgx^XTRUE"
+^sb(1)="Smith^2021^x!mg/dL^Xtrue^2024-01-15T10:30"
+^sb(3)="Jones^20240301Abc^x!mgx^XTRUE^2024-03-16T00:00"
 ^sb(4)="adams^2022^x!"
 ^sb(5)="Adams"
 ^sb(6)=""
-^sb(7)="SMYTHE^20240909ABC^x!Mg/dL^Xfalse"
+^sb(7)="SMYTHE^20240909ABC^x!Mg/dL^Xfalse^2024-09-15T01:00"
+^sb(8)="^2023"
+^sb(9)=""
 
 # === Step 4 : the rows of each query by the indexes, which the triggers of AIM kept current ===
 OCTO> SELECT id, yr FROM sb WHERE yr + 0 = 2024 ORDER BY id;
@@ -235,7 +274,8 @@ OCTO> SELECT id, yr FROM sb WHERE yr + 0 IS NULL ORDER BY id;
 id|yr
 5|
 6|
-(2 rows)
+9|
+(3 rows)
 OCTO> SELECT id, tag FROM sb WHERE upper(tag) = 'ABC' ORDER BY id;
 id|tag
 3|Abc
@@ -247,7 +287,9 @@ id|tag
 4|
 5|
 6|
-(4 rows)
+8|
+9|
+(6 rows)
 OCTO> SELECT id, initial FROM sb WHERE lower(initial) IN ('s', 'a') ORDER BY id;
 id|initial
 1|S
@@ -271,7 +313,22 @@ id|ok
 4|
 5|
 6|
-(3 rows)
+8|
+9|
+(5 rows)
+OCTO> SELECT id, d FROM sb WHERE dayofmonth(d) = 15 ORDER BY id;
+id|d
+1|2024-01-15
+7|2024-09-15
+(2 rows)
+OCTO> SELECT id, d FROM sb WHERE dayofmonth(d) IS NULL ORDER BY id;
+id|d
+4|
+5|
+6|
+8|
+9|
+(5 rows)
 OCTO> SELECT id, head FROM sbw WHERE upper(head) = 'SM' ORDER BY id;
 id|head
 1|Sm
@@ -280,7 +337,8 @@ id|head
 OCTO> SELECT id, head FROM sbw WHERE upper(head) IS NULL ORDER BY id;
 id|head
 6|
-(1 row)
+9|
+(2 rows)
 OCTO> 
 DROP INDEX
 DROP INDEX
@@ -288,7 +346,10 @@ DROP INDEX
 DROP INDEX
 DROP INDEX
 DROP INDEX
+DROP INDEX
 # Same rows by a full scan, now that the indexes are dropped: yes
+scan: SELECT id, d FROM sb WHERE dayofmonth(d) = 15 ORDER BY id;
+scan: SELECT id, d FROM sb WHERE dayofmonth(d) IS NULL ORDER BY id;
 scan: SELECT id, head FROM sbw WHERE upper(head) = 'SM' ORDER BY id;
 scan: SELECT id, head FROM sbw WHERE upper(head) IS NULL ORDER BY id;
 scan: SELECT id, initial FROM sb WHERE lower(initial) IN ('s', 'a') ORDER BY id;

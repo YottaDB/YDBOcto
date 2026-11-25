@@ -34,7 +34,7 @@ label|head3
 ascii|abc
 cjk|日本語
 (2 rows)
-OCTO> SELECT label, head3 FROM ux WHERE upper(head3) IS NULL;
+OCTO> SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;
 label|head3
 empty|
 (1 row)
@@ -43,7 +43,7 @@ OCTO>
 scan: SELECT * FROM ux;
 scan: SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
 scan: SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;
-scan: SELECT label, head3 FROM ux WHERE upper(head3) IS NULL;
+scan: SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;
 
 # === Step 2 : CREATE INDEX ===
 OCTO> CREATE INDEX ux_head3 ON ux (upper(head3));
@@ -51,7 +51,8 @@ CREATE INDEX
 OCTO> 
 # The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM
 # extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
-# or 6 (the same with a record specification). The routine's first line extracts the column's value from rawValue.
+# or 6 (the same with a record specification). For a piece-of-piece or SUBSTR column, the routine's first line
+# extracts the column's value from rawValue.
 # upper(head3) : AIM type 2 passes piece 1 by "|" to this routine
 XFORM(rawValue)
  SET rawValue=$EXTRACT(rawValue,1,3)
@@ -67,18 +68,20 @@ XFORM(rawValue)
 # Same rows by the indexes as by the full scan of step 1: yes
 AIM:  SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
 AIM:  SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;
-AIM:  SELECT label, head3 FROM ux WHERE upper(head3) IS NULL;
+AIM:  SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;
 
 # === Step 3 : change the data in M, outside Octo ===
 change	;
 	set ^ux(1)=$zchar(230,157,177,228,186,172,233,131,189)_"|mixed"	; a value of other characters
 	zkill ^ux(2)								; a row removed
+	set ^ux(6)="|empty2"							; a new row with head3 NULL
 	quit
 # The data now
 ^ux(1)="東京都|mixed"
 ^ux(3)="abcdef|ascii"
 ^ux(4)="|empty"
 ^ux(5)="Xé日Z|mixed2"
+^ux(6)="|empty2"
 
 # === Step 4 : the rows of each query by the indexes, which the triggers of AIM kept current ===
 OCTO> SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
@@ -90,13 +93,14 @@ label|head3
 ascii|abc
 mixed|東京都
 (2 rows)
-OCTO> SELECT label, head3 FROM ux WHERE upper(head3) IS NULL;
+OCTO> SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;
 label|head3
 empty|
-(1 row)
+empty2|
+(2 rows)
 OCTO> 
 DROP INDEX
 # Same rows by a full scan, now that the indexes are dropped: yes
 scan: SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
 scan: SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;
-scan: SELECT label, head3 FROM ux WHERE upper(head3) IS NULL;
+scan: SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;

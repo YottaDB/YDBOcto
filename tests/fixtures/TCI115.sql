@@ -20,4 +20,4 @@ SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
 SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;
 
 -- An empty piece 1 is a NULL column
-SELECT label, head3 FROM ux WHERE upper(head3) IS NULL;
+SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;

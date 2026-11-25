@@ -2004,11 +2004,11 @@ zwrite_in_utf8_mode() {
 }
 
 # Checks the expression indexes that "indexes.sql" creates against the queries of "queries.sql", and appends the result
-# to "output.txt". $1 is the list of globals that hold the data, e.g. '^a,^b'. $2 is the M entryref that changes the data. The rest are the
-# names of the indexes. The steps:
+# to "output.txt". $1 is the list of globals that hold the data, e.g. '^a,^b'. $2 is what changes the data: an M entryref, or
+# a file of SQL statements, whose name ends in ".sql". The rest are the names of the indexes. The steps:
 #   1. Run the queries with no index, so by a full scan.
 #   2. Create the indexes and run the queries again. The rows must be the same, and every plan must read an index.
-#   3. Change the data in M, outside Octo. The triggers of AIM must keep the indexes current.
+#   3. Change the data: in M, outside Octo, or with the SQL statements. The triggers of AIM must keep the indexes current.
 #   4. Run the queries by the indexes, drop the indexes, and run the queries by a full scan. The rows must be the same.
 check_expression_indexes_against_scan() {
   local globals=$1 change_entryref=$2 index
@@ -2024,7 +2024,8 @@ check_expression_indexes_against_scan() {
   octo -p -f indexes.sql >> output.txt 2>&1
   echo "# The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM" >> output.txt
   echo "# extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)" >> output.txt
-  echo "# or 6 (the same with a record specification). The routine's first line extracts the column's value from rawValue." >> output.txt
+  echo "# or 6 (the same with a record specification). For a piece-of-piece or SUBSTR column, the routine's first line" >> output.txt
+  echo "# extracts the column's value from rawValue." >> output.txt
   print_index_routines >> output.txt
   echo "# The index entries" >> output.txt
   print_index_entries "$@" >> output.txt
@@ -2033,9 +2034,14 @@ check_expression_indexes_against_scan() {
   echo "# Same rows by the indexes as by the full scan of step 1: $(cmp -s scan.txt indexed.txt && echo yes || echo no)" >> output.txt
   print_plan_aim_use >> output.txt
   echo >> output.txt
-  echo "# === Step 3 : change the data in M, outside Octo ===" >> output.txt
-  sed -n "/^${change_entryref%%^*}/,\$p" "${change_entryref##*^}.m" >> output.txt
-  yottadb -run "$change_entryref"
+  if [[ $change_entryref == *.sql ]]; then
+    echo "# === Step 3 : change the data with SQL ===" >> output.txt
+    octo -p -f "$change_entryref" >> output.txt 2>&1
+  else
+    echo "# === Step 3 : change the data in M, outside Octo ===" >> output.txt
+    sed -n "/^${change_entryref%%^*}/,\$p" "${change_entryref##*^}.m" >> output.txt
+    yottadb -run "$change_entryref"
+  fi
   echo "# The data now" >> output.txt
   zwrite_in_utf8_mode "$globals" >> output.txt
   echo >> output.txt
@@ -2057,6 +2063,8 @@ check_expression_indexes_against_scan() {
   echo "# the expression index extracts the other levels from that piece, before it computes the expression." >> output.txt
   echo "# Columns: 2 levels (VARCHAR, INTEGER, DATE, BOOLEAN), 3 levels, and a \$CHAR delimiter at level 2." >> output.txt
   echo "# Rows 4, 5 and 6 have NULL columns: an inner piece with data but an empty value in it, missing pieces, an empty node." >> output.txt
+  echo "# Step 3 creates row 8 with every column NULL, and row 9 with the values that coalesce() and CASE give for a NULL:" >> output.txt
+  echo "# 'none' and false. Each new row must be in the index under the value of its expression (YDBAIM#107)." >> output.txt
   echo 'autoindex = false' > octo.conf
   cat > tci112.m <<'M'
 tci112	;
@@ -2073,6 +2081,8 @@ change	;
 	kill ^pp(2)										; a row removed
 	set $piece(^pp(3),"^",3)="73!28!!!!!IU/L"						; units changed
 	set $piece(^pp(4),"^",3)="73!28!!!!!mg/dL"						; units NULL, now a value
+	set ^pp(8)="81^A8!!^73!28^k^"								; a new row with every column NULL
+	set ^pp(9)="82^A9!b~x~g!103^73!28!!!!!none^k"_$char(9)_"tab9^2024-10-20!false"		; a new row: units 'none', flag false
 	quit
 M
   yottadb -run tci112
@@ -2119,24 +2129,29 @@ SQL
   echo "# $BATS_TEST_DESCRIPTION" > output.txt
   echo "# A SUBSTR column is a character range of a piece, of a piece-of-piece, or of the whole node. AIM extracts the" >> output.txt
   echo "# piece or the node, and the routine of the expression index extracts the range, before it computes the expression." >> output.txt
-  echo "# Table sb: PIECE + SUBSTR (a range, a single position, a BOOLEAN), and DELIMS/PIECES + SUBSTR. Table sbw: the whole node." >> output.txt
+  echo "# Table sb: PIECE + SUBSTR (a range, a single position, a BOOLEAN, a DATE), and DELIMS/PIECES + SUBSTR. Table sbw: the" >> output.txt
+  echo "# whole node. Column d is the first 10 characters of a date and time: the routine extracts them, then converts the date." >> output.txt
   echo "# A range beyond the end of its piece, a missing piece and an empty node all give a NULL column." >> output.txt
+  echo "# Step 3 creates rows 8 and 9 with NULL columns. Each must be in the index under the value of its expression (YDBAIM#107)." >> output.txt
   echo 'autoindex = false' > octo.conf
   cat > tci113.m <<'M'
 tci113	;
 	kill ^sb
-	set ^sb(1)="Smith^20240115ABC^x!mg/dL^Xtrue"
-	set ^sb(2)="smith^20230220abc^x!MG/DL^Xfalse"
-	set ^sb(3)="Jones^20240301Abc^x!mgx^XTRUE"
+	set ^sb(1)="Smith^20240115ABC^x!mg/dL^Xtrue^2024-01-15T10:30"
+	set ^sb(2)="smith^20230220abc^x!MG/DL^Xfalse^2023-02-20T08:00"
+	set ^sb(3)="Jones^20240301Abc^x!mgx^XTRUE^2024-03-15T23:59"
 	set ^sb(4)="^2022^x!"
 	set ^sb(5)="Adams"
 	set ^sb(6)=""
 	quit
 change	;
-	set ^sb(7)="SMYTHE^20240909ABC^x!Mg/dL^Xfalse"	; a new row
+	set ^sb(7)="SMYTHE^20240909ABC^x!Mg/dL^Xfalse^2024-09-15T01:00"	; a new row
 	kill ^sb(2)				; a row removed
 	set $piece(^sb(1),"^",2)="2021"		; year changed, and tag is now NULL
+	set $piece(^sb(3),"^",5)="2024-03-16T00:00"	; the date is now a day later
 	set $piece(^sb(4),"^",1)="adams"	; initial NULL, now a value
+	set ^sb(8)="^2023"			; a new row: yr has a value, the other columns of sb are NULL
+	set ^sb(9)=""				; a new row with an empty node: every column is NULL
 	quit
 M
   yottadb -run tci113
@@ -2145,7 +2160,8 @@ M
   zwrite_in_utf8_mode '^sb' >> output.txt
   cat > table.sql <<SQL
 CREATE TABLE sb (id INTEGER PRIMARY KEY, yr INTEGER PIECE 2 SUBSTR 1-4, tag VARCHAR PIECE 2 SUBSTR 9-11,
-  initial VARCHAR PIECE 1 SUBSTR 1, unit2 VARCHAR DELIMS ("^","!") PIECES (3,2) SUBSTR 1-2, ok BOOLEAN PIECE 4 SUBSTR 2-6)
+  initial VARCHAR PIECE 1 SUBSTR 1, unit2 VARCHAR DELIMS ("^","!") PIECES (3,2) SUBSTR 1-2, ok BOOLEAN PIECE 4 SUBSTR 2-6,
+  d DATE PIECE 5 SUBSTR 1-10)
   GLOBAL "^sb(keys(""id""))" DELIM "^" READONLY;
 SELECT * FROM sb;
 CREATE TABLE sbw (id INTEGER PRIMARY KEY, head VARCHAR SUBSTR 1-2) GLOBAL "^sb(keys(""id""))" READONLY;
@@ -2161,6 +2177,8 @@ SELECT id, initial FROM sb WHERE lower(initial) IN ('s', 'a') ORDER BY id;
 SELECT id, unit2 FROM sb WHERE upper(unit2) = 'MG' ORDER BY id;
 SELECT id, ok FROM sb WHERE cast(ok AS INTEGER) = 1 ORDER BY id;
 SELECT id, ok FROM sb WHERE cast(ok AS INTEGER) IS NULL ORDER BY id;
+SELECT id, d FROM sb WHERE dayofmonth(d) = 15 ORDER BY id;
+SELECT id, d FROM sb WHERE dayofmonth(d) IS NULL ORDER BY id;
 SELECT id, head FROM sbw WHERE upper(head) = 'SM' ORDER BY id;
 SELECT id, head FROM sbw WHERE upper(head) IS NULL ORDER BY id;
 SQL
@@ -2170,10 +2188,11 @@ CREATE INDEX sb_tag ON sb (upper(tag));
 CREATE INDEX sb_initial ON sb (lower(initial));
 CREATE INDEX sb_unit2 ON sb (upper(unit2));
 CREATE INDEX sb_ok ON sb (cast(ok AS INTEGER));
+CREATE INDEX sb_day ON sb (dayofmonth(d));
 CREATE INDEX sbw_head ON sbw (upper(head));
 SQL
-  check_expression_indexes_against_scan '^sb' 'change^tci113' sb_yr sb_tag sb_initial sb_unit2 sb_ok sbw_head
-  verify_output TCI113 output.txt noinfo nodebug
+  check_expression_indexes_against_scan '^sb' 'change^tci113' sb_yr sb_tag sb_initial sb_unit2 sb_ok sb_day sbw_head
+  verify_output TCI113 output.txt nodatetimefilter noinfo nodebug
 }
 
 @test "TCI114 : an expression index on a piece-of-piece column with a multi-byte UTF-8 delimiter has the rows of a full scan" {
@@ -2195,6 +2214,7 @@ change	;
 	kill ^ppu1(1)													; a row removed
 	set ^ppu2(3)="p"_$zchar(228,184,138,228,184,139)_"q|r"_$zchar(228,184,138,228,184,139)_"s"			; a new row
 	set ^ppu3(1)="mY"_$zchar(228,184,138)										; n had a value, and is now NULL
+	set ^ppu3(5)="q|r"												; a new row with n NULL
 	quit
 M
   yottadb -run tci114
@@ -2252,6 +2272,7 @@ tci115	;
 change	;
 	set ^ux(1)=$zchar(230,157,177,228,186,172,233,131,189)_"|mixed"	; a value of other characters
 	zkill ^ux(2)								; a row removed
+	set ^ux(6)="|empty2"							; a new row with head3 NULL
 	quit
 M
   yottadb -run tci115
@@ -2574,4 +2595,50 @@ CREATE INDEX ts_day ON ts (dayofmonth(cast(k AS DATE)));
 SQL
   check_expression_indexes_against_scan '^dk,^dk2,^ts' 'change^tci120' dk_day dk_nn dk2_day dk2_nn ts_day
   verify_output TCI120 output.txt nodatetimefilter noinfo nodebug
+}
+
+@test "TCI121 : a row inserted or updated to the value that its expression has for NULL is in the expression index" {
+  echo "# $BATS_TEST_DESCRIPTION" > output.txt
+  echo "# Table rw has two columns that are not keys, so AIM cross references a piece of the node, and not the whole node." >> output.txt
+  echo "# Before YDBAIM#107, the trigger of such a cross reference made no entry for a row created with a value that the" >> output.txt
+  echo "# expression maps to its value for NULL, unless that value is stored as an empty string:" >> output.txt
+  echo "#   upper(name)             a NULL name                  stored as \"#\"" >> output.txt
+  echo "#   coalesce(name, 'none')  a NULL name, or 'none'       stored as \"#none\"" >> output.txt
+  echo "#   coalesce(n, 0)          a NULL n, or 0               stored as 0" >> output.txt
+  echo "#   n + 0                   a NULL n                     stored as \"\", so this one always had its entry" >> output.txt
+  echo "# Queries on the first three expressions then missed the row. Step 3 inserts such rows (5 and 6), and updates row 1" >> output.txt
+  echo "# to NULL and row 2 from NULL." >> output.txt
+  echo 'autoindex = false' > octo.conf
+  cat > table.sql <<'SQL'
+CREATE TABLE rw (id INTEGER PRIMARY KEY, name VARCHAR, n INTEGER) GLOBAL "^rw(keys(""id""))" READWRITE;
+INSERT INTO rw VALUES (1, 'b', 5), (2, NULL, NULL), (3, 'none', 0), (4, 'c', 6);
+SELECT * FROM rw;
+SQL
+  echo >> output.txt
+  echo "# === The table, and the data ===" >> output.txt
+  octo -p -f table.sql >> output.txt 2>&1
+  zwrite_in_utf8_mode '^rw' >> output.txt
+  cat > queries.sql <<'SQL'
+SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
+SELECT id, name FROM rw WHERE upper(name) IS NULL ORDER BY id;
+SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;
+SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
+SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;
+SQL
+  cat > indexes.sql <<'SQL'
+CREATE INDEX rw_upper ON rw (upper(name));
+CREATE INDEX rw_none ON rw (coalesce(name, 'none'));
+CREATE INDEX rw_zero ON rw (coalesce(n, 0));
+CREATE INDEX rw_plus ON rw (n + 0);
+SQL
+  cat > change.sql <<'SQL'
+INSERT INTO rw VALUES (5, NULL, NULL);
+INSERT INTO rw VALUES (6, 'none', 0);
+INSERT INTO rw VALUES (7, 'B', 7);
+UPDATE rw SET name = NULL, n = NULL WHERE id = 1;
+UPDATE rw SET name = 'b', n = 0 WHERE id = 2;
+DELETE FROM rw WHERE id = 4;
+SQL
+  check_expression_indexes_against_scan '^rw' change.sql rw_upper rw_none rw_zero rw_plus
+  verify_output TCI121 output.txt noinfo nodebug
 }

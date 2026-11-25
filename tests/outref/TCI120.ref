@@ -80,7 +80,8 @@ CREATE INDEX
 OCTO> 
 # The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM
 # extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
-# or 6 (the same with a record specification). The routine's first line extracts the column's value from rawValue.
+# or 6 (the same with a record specification). For a piece-of-piece or SUBSTR column, the routine's first line
+# extracts the column's value from rawValue.
 # dayofmonth(cast(k AS DATE)) : AIM type 2 passes the key's subscript to this routine
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL

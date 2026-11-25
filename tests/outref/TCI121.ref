@@ -1,0 +1,184 @@
+# TCI121 : a row inserted or updated to the value that its expression has for NULL is in the expression index
+# Table rw has two columns that are not keys, so AIM cross references a piece of the node, and not the whole node.
+# Before YDBAIM#107, the trigger of such a cross reference made no entry for a row created with a value that the
+# expression maps to its value for NULL, unless that value is stored as an empty string:
+#   upper(name)             a NULL name                  stored as "#"
+#   coalesce(name, 'none')  a NULL name, or 'none'       stored as "#none"
+#   coalesce(n, 0)          a NULL n, or 0               stored as 0
+#   n + 0                   a NULL n                     stored as "", so this one always had its entry
+# Queries on the first three expressions then missed the row. Step 3 inserts such rows (5 and 6), and updates row 1
+# to NULL and row 2 from NULL.
+
+# === The table, and the data ===
+OCTO> CREATE TABLE rw (id INTEGER PRIMARY KEY, name VARCHAR, n INTEGER) GLOBAL "^rw(keys(""id""))" READWRITE;
+CREATE TABLE
+OCTO> INSERT INTO rw VALUES (1, 'b', 5), (2, NULL, NULL), (3, 'none', 0), (4, 'c', 6);
+INSERT 0 4
+OCTO> SELECT * FROM rw;
+id|name|n
+1|b|5
+2||
+3|none|0
+4|c|6
+(4 rows)
+OCTO> 
+^rw(1)="b|5"
+^rw(2)="|"
+^rw(3)="none|0"
+^rw(4)="c|6"
+
+# === Step 1 : the rows of each query by a full scan, as there is no index yet ===
+OCTO> SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
+id|name
+1|b
+(1 row)
+OCTO> SELECT id, name FROM rw WHERE upper(name) IS NULL ORDER BY id;
+id|name
+2|
+(1 row)
+OCTO> SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;
+id|name
+2|
+3|none
+(2 rows)
+OCTO> SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
+id|n
+2|
+3|0
+(2 rows)
+OCTO> SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;
+id|n
+2|
+(1 row)
+OCTO> 
+# No plan so far reads an AIM cross reference
+scan: INSERT INTO rw VALUES (1, 'b', 5), (2, NULL, NULL), (3, 'none', 0), (4, 'c', 6);
+scan: SELECT * FROM rw;
+scan: SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
+scan: SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;
+scan: SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;
+scan: SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
+scan: SELECT id, name FROM rw WHERE upper(name) IS NULL ORDER BY id;
+
+# === Step 2 : CREATE INDEX ===
+OCTO> CREATE INDEX rw_upper ON rw (upper(name));
+CREATE INDEX
+OCTO> CREATE INDEX rw_none ON rw (coalesce(name, 'none'));
+CREATE INDEX
+OCTO> CREATE INDEX rw_zero ON rw (coalesce(n, 0));
+CREATE INDEX
+OCTO> CREATE INDEX rw_plus ON rw (n + 0);
+CREATE INDEX
+OCTO> 
+# The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM
+# extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
+# or 6 (the same with a record specification). For a piece-of-piece or SUBSTR column, the routine's first line
+# extracts the column's value from rawValue.
+# coalesce(n, 0) : AIM type 2 passes piece 2 by "|" to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$SELECT('$ZYISSQLNULL(rawValue):rawValue,'$ZYISSQLNULL(0):0,1:$ZYSQLNULL)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# coalesce(name, 'none') : AIM type 2 passes piece 1 by "|" to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$SELECT('$ZYISSQLNULL(rawValue):rawValue,'$ZYISSQLNULL("none"):"none",1:$ZYSQLNULL)
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# n + 0 : AIM type 2 passes piece 2 by "|" to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=(rawValue+0)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# upper(name) : AIM type 2 passes piece 1 by "|" to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# The index entries
+^%ydbAIMD98ThAZBO4Hc7geUFmkblK5(1,"#b",1)=""
+^%ydbAIMD98ThAZBO4Hc7geUFmkblK5(1,"#c",4)=""
+^%ydbAIMD98ThAZBO4Hc7geUFmkblK5(1,"#none",2)=""
+^%ydbAIMD98ThAZBO4Hc7geUFmkblK5(1,"#none",3)=""
+^%ydbAIMDR76bEnSbGadm6W2ppsyG21(2,"",2)=""
+^%ydbAIMDR76bEnSbGadm6W2ppsyG21(2,0,3)=""
+^%ydbAIMDR76bEnSbGadm6W2ppsyG21(2,5,1)=""
+^%ydbAIMDR76bEnSbGadm6W2ppsyG21(2,6,4)=""
+^%ydbAIMDWYoyAY942h4xU4wPrcBKGF(1,"#",2)=""
+^%ydbAIMDWYoyAY942h4xU4wPrcBKGF(1,"#B",1)=""
+^%ydbAIMDWYoyAY942h4xU4wPrcBKGF(1,"#C",4)=""
+^%ydbAIMDWYoyAY942h4xU4wPrcBKGF(1,"#NONE",3)=""
+^%ydbAIMDvk8vWpU1ptlXu4t5DJ359G(2,0,2)=""
+^%ydbAIMDvk8vWpU1ptlXu4t5DJ359G(2,0,3)=""
+^%ydbAIMDvk8vWpU1ptlXu4t5DJ359G(2,5,1)=""
+^%ydbAIMDvk8vWpU1ptlXu4t5DJ359G(2,6,4)=""
+# Same rows by the indexes as by the full scan of step 1: yes
+AIM:  SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
+AIM:  SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;
+AIM:  SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;
+AIM:  SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
+AIM:  SELECT id, name FROM rw WHERE upper(name) IS NULL ORDER BY id;
+
+# === Step 3 : change the data with SQL ===
+OCTO> INSERT INTO rw VALUES (5, NULL, NULL);
+INSERT 0 1
+OCTO> INSERT INTO rw VALUES (6, 'none', 0);
+INSERT 0 1
+OCTO> INSERT INTO rw VALUES (7, 'B', 7);
+INSERT 0 1
+OCTO> UPDATE rw SET name = NULL, n = NULL WHERE id = 1;
+UPDATE 1
+OCTO> UPDATE rw SET name = 'b', n = 0 WHERE id = 2;
+UPDATE 1
+OCTO> DELETE FROM rw WHERE id = 4;
+DELETE 1
+OCTO> 
+# The data now
+^rw(1)="|"
+^rw(2)="b|0"
+^rw(3)="none|0"
+^rw(5)="|"
+^rw(6)="none|0"
+^rw(7)="B|7"
+
+# === Step 4 : the rows of each query by the indexes, which the triggers of AIM kept current ===
+OCTO> SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
+id|name
+2|b
+7|B
+(2 rows)
+OCTO> SELECT id, name FROM rw WHERE upper(name) IS NULL ORDER BY id;
+id|name
+1|
+5|
+(2 rows)
+OCTO> SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;
+id|name
+1|
+3|none
+5|
+6|none
+(4 rows)
+OCTO> SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
+id|n
+1|
+2|0
+3|0
+5|
+6|0
+(5 rows)
+OCTO> SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;
+id|n
+1|
+5|
+(2 rows)
+OCTO> 
+DROP INDEX
+DROP INDEX
+DROP INDEX
+DROP INDEX
+# Same rows by a full scan, now that the indexes are dropped: yes
+scan: SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
+scan: SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;
+scan: SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;
+scan: SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
+scan: SELECT id, name FROM rw WHERE upper(name) IS NULL ORDER BY id;

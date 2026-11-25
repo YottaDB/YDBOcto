@@ -1469,6 +1469,19 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}
+				/* The planner declines the cross reference of a non-key column whose GLOBAL does not list a
+				 * leading prefix of the key columns in key order ("get_xref_advance_keys()"). With no key
+				 * subscript, AIM cannot build it (%YDBAIM-F-NOSUBS, YDBOcto#1191). With the keys in another order,
+				 * no query would read it. So reject both here, rather than build an index that is never used.
+				 */
+				if (!IS_KEY_COLUMN(columns[num_columns])
+				    && get_column_global_key_prefix(columns[num_columns], idx_table) <= 0) {
+					ERROR(ERR_FEATURE_NOT_IMPLEMENTED,
+					      "CREATE INDEX on a column whose GLOBAL does not start with the table's first key columns,"
+					      " in key order");
+					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
+								      &cursor_ydb_buff);
+				}
 				if (cur_is_expression) {
 					char *routine_name, *routine_text;
 					char  body_hash[INDEX_XFORM_BODY_HASH_LEN + 1];

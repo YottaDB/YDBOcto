@@ -127,7 +127,7 @@ OCTO
   verify_output TCI10 output.txt noinfo nodebug
 }
 
-@test "TCI42 : CREATE INDEX on a table with an ITERATOR, or on an EXTRACT column, is not supported" {
+@test "TCI42 : CREATE INDEX on a table with an ITERATOR, an EXTRACT column, or a column the planner can't use is prohibited" {
   echo "# Any column of a table with an ITERATOR: a key column, a non-key column and an expression" > output.txt
   octo <<OCTO 2>&1 | tee -a output.txt
 CREATE TABLE iternames (id INTEGER PRIMARY KEY ITERATOR "\$O(^names(keys(""id"")))", firstName VARCHAR(30))
@@ -148,6 +148,35 @@ OCTO
 CREATE INDEX idx7 ON extractnames (firstName, fullname);
 OCTO
   yottadb -run %XCMD 'write "# Index records: ",$data(^%ydboctoschema("idx7")),!' >> output.txt
+  echo "# A column whose GLOBAL has no key subscript (YDBOcto#1191), plain and inside an expression" >> output.txt
+  yottadb -run %XCMD 'set ^NK(1)="",^NK(2)="",^NKV="shared"'
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE TABLE nk (id INTEGER PRIMARY KEY, v VARCHAR GLOBAL "^NKV" PIECE 1) GLOBAL "^NK(keys(""id""))" READONLY;
+CREATE INDEX nk_v ON nk (v);
+CREATE INDEX nk_upper_v ON nk (upper(v));
+OCTO
+  echo "# A column whose GLOBAL lists the key columns in another order" >> output.txt
+  yottadb -run %XCMD 'set ^RK(1,2)="",^RK(3,4)="",^RKV(2,1)="x",^RKV(4,3)="y"'
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE TABLE rk (a INTEGER, b INTEGER, v VARCHAR GLOBAL "^RKV(keys(""b""),keys(""a""))" PIECE 1, PRIMARY KEY (a, b))
+  GLOBAL "^RK(keys(""a""),keys(""b""))" READONLY;
+CREATE INDEX rk_v ON rk (v);
+OCTO
+  echo "# Neither leaves an index record or a cross reference plan behind" >> output.txt
+  yottadb -run %XCMD 'set x=$data(^%ydboctoschema("nk_v"))+$data(^%ydboctoschema("rk_v")) write "# Index records: ",x,!' \
+    >> output.txt
+  for table in nk rk; do
+    yottadb -run %XCMD "write \"# Cross reference plans of $table: \",\$data(^%ydboctoocto(\"tablexrefplans\",\"$table\")),!" \
+      >> output.txt
+  done
+  echo "# A column whose GLOBAL lists only the first of two key columns is still accepted" >> output.txt
+  yottadb -run %XCMD 'set ^PK(1,2)="",^PK(3,4)="",^PKV(1)="x",^PKV(3)="y"'
+  octo <<OCTO 2>&1 | tee -a output.txt
+CREATE TABLE pk (a INTEGER, b INTEGER, v VARCHAR GLOBAL "^PKV(keys(""a""))" PIECE 1, PRIMARY KEY (a, b))
+  GLOBAL "^PK(keys(""a""),keys(""b""))" READONLY;
+CREATE INDEX pk_v ON pk (v);
+OCTO
+  yottadb -run %XCMD 'write "# Index records: ",$data(^%ydboctoschema("pk_v")),!' >> output.txt
   verify_output TCI42 output.txt noinfo nodebug
 }
 

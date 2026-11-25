@@ -114,6 +114,25 @@ static int drop_index_and_xrefs(const char *index_name, boolean_t *discarded) {
 	return status;
 }
 
+/* Report a cancel that arrived while the plan of a cross reference was generated.
+ *
+ * "emit_and_reserve_xref_plan()" stops when "ctrlc_pressed" is set after its "_ydboctoxrefMetadata" call-in, that is when a
+ * CancelRequest (rocto) or a Ctrl-C (octo) arrived for the query or the CREATE INDEX that needs the cross reference. This sets
+ * "%ydboctoCancel" (as "run^%ydboctoCleanup" does for a canceled query) so that "is_query_canceled()" reports the cancel and
+ * removes that variable. Returns TRUE if the cancel was reported, in which case the caller returns QUERY_CANCELED.
+ */
+static boolean_t report_cancel_during_xref_plan(callback_fnptr_t callback) {
+	ydb_buffer_t ydbocto_cancel, cancel_value;
+	int	     status;
+
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOCANCEL, &ydbocto_cancel);
+	YDB_LITERAL_TO_BUFFER("1", &cancel_value);
+	status = ydb_set_s(&ydbocto_cancel, 0, NULL, &cancel_value);
+	YDB_ERROR_CHECK(status);
+
+	return ((YDB_OK == status) && is_query_canceled(callback));
+}
+
 /* Undoes what a failed or canceled CREATE INDEX set up for each of its "num_columns" columns whose cross reference it
  * was supposed to build ("freshly_built[]"), and clears the state that the failed build left in this process.
  * Leaves a cross reference that existed before the statement, as an index or a query may be using it.
@@ -353,22 +372,13 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		}
 		status = emit_physical_or_xref_plan(filename, result, NULL, NULL, NULL);
 		if (status) {
-			if (ctrlc_pressed) {
-				/* A CancelRequest (rocto) or a Ctrl-C (octo) arrived while the plan was generated, and
-				 * "emit_physical_plan()" stopped generating the plan because of that (see the "ctrlc_pressed"
-				 * check there). Set "%ydboctoCancel" (as "run^%ydboctoCleanup" does for a canceled query) so
-				 * that "is_query_canceled()" reports the query as canceled and removes that variable.
-				 */
-				ydb_buffer_t ydbocto_cancel, cancel_value;
-
-				YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOCANCEL, &ydbocto_cancel);
-				YDB_LITERAL_TO_BUFFER("1", &cancel_value);
-				status = ydb_set_s(&ydbocto_cancel, 0, NULL, &cancel_value);
-				YDB_ERROR_CHECK(status);
-				if ((YDB_OK == status) && is_query_canceled(callback)) {
-					CLEANUP_QUERY_LOCK_AND_MEMORY_CHUNKS(query_lock, memory_chunks, &cursor_ydb_buff);
-					return QUERY_CANCELED;
-				}
+			/* A CancelRequest (rocto) or a Ctrl-C (octo) arrived while the plan was generated, and
+			 * "emit_physical_plan()" stopped generating the plan because of that (see the "ctrlc_pressed"
+			 * check in "emit_and_reserve_xref_plan()").
+			 */
+			if (ctrlc_pressed && report_cancel_during_xref_plan(callback)) {
+				CLEANUP_QUERY_LOCK_AND_MEMORY_CHUNKS(query_lock, memory_chunks, &cursor_ydb_buff);
+				return QUERY_CANCELED;
 			}
 			/* Error would have already been issued in "emit_physical_or_xref_plan()" */
 			CLEANUP_QUERY_LOCK_AND_MEMORY_CHUNKS(query_lock, memory_chunks, &cursor_ydb_buff);
@@ -1537,6 +1547,15 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 							     is_expression[col_i] ? cache_keys[col_i] : NULL);
 				if (status) {
 					discard_failed_index_columns(idx_tablename, cache_keys, freshly_built, num_columns);
+					/* A CancelRequest (rocto) or a Ctrl-C (octo) arrived before the build started, and
+					 * "build_index_via_aim()" stopped because of that (see the "ctrlc_pressed" check in
+					 * "emit_and_reserve_xref_plan()"). Report the CREATE INDEX as canceled, not as failed.
+					 */
+					if (ctrlc_pressed && report_cancel_during_xref_plan(callback)) {
+						CLEANUP_AND_RETURN_COMMON(memory_chunks, buffer, spcfc_buffer, query_lock,
+									  &cursor_ydb_buff);
+						return QUERY_CANCELED;
+					}
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}

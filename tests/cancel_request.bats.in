@@ -196,3 +196,48 @@ SELECT * FROM names WHERE lastname = 'Cool';
 OCTO
 	verify_output TCR07 output.txt noinfo nodebug
 }
+
+@test "TCR08 : OCTO141 : Test a CancelRequest that arrives while the cross reference metadata of a CREATE INDEX is set cancels the CREATE INDEX" {
+	# Run only if build is of type "Debug", as the test hook that sends the CancelRequest signal is only available in a "Debug" build
+	if [[ "Debug" != @CMAKE_BUILD_TYPE@ ]]; then
+		skip
+	fi
+	# Restart rocto with the "octo_dbg_cancel_before_xref_metadata" env var (see TCR07 for what it does), and with schema
+	# changes allowed. CREATE INDEX does the same "_ydboctoxrefMetadata" call-in as a query that needs a cross reference
+	# (both through "emit_and_reserve_xref_plan()"), and then builds the cross reference with a second call-in.
+	stop_rocto
+	export octo_dbg_cancel_before_xref_metadata=1
+	test_port=$(start_rocto 1441 quiet --allowschemachanges)
+	unset octo_dbg_cancel_before_xref_metadata
+	echo "# TCR08 : OCTO141 : Test a CancelRequest that arrives while the cross reference metadata of a CREATE INDEX is set cancels the CREATE INDEX" > output.txt
+	echo "# CREATE INDEX runs the same M code (the _ydboctoxrefMetadata call-in) as a query whose plan uses a cross reference," >> output.txt
+	echo "# before it builds the cross reference. The rocto server below sends itself the CancelRequest signal right before that" >> output.txt
+	echo "# M code runs, as in TCR07. The CREATE INDEX must be reported as canceled, the rocto server must keep running, and" >> output.txt
+	echo "# no part of the index may remain: a later CREATE INDEX of the same name must succeed." >> output.txt
+	echo '# Run 2 CREATE INDEX commands and a query through psql on the same connection.' >> output.txt
+	run_psql $test_port >> output.txt 2>&1 <<OCTO
+\\echo '# CREATE INDEX on a column. Expect it to be canceled.'
+CREATE INDEX names_first ON names (firstname);
+\\echo '# CREATE INDEX on an expression. Expect it to be canceled.'
+CREATE INDEX names_upper ON names (upper(lastname));
+\\echo '# A query that needs no cross reference. Expect 1 row, which shows the rocto server is still running.'
+SELECT * FROM names WHERE id = 3;
+OCTO
+	echo '# Nothing of either index exists. Expect pg_class to have only the 3 tables whose name starts with "names", and' >> output.txt
+	echo '# no index (not even an automatic one). Expect no AIM cross reference entry below that.' >> output.txt
+	echo "SELECT relname FROM pg_catalog.pg_class WHERE lower(relname) LIKE 'names%' ORDER BY lower(relname);" > relnames.sql
+	octo -f relnames.sql >> output.txt 2>&1
+	yottadb -run zwriteAIMIndex^aimutils >> output.txt 2>&1
+	echo '# Run the 2 canceled commands through octo, which has no test hook. Expect each to succeed, pg_class to have' >> output.txt
+	echo '# the 2 indexes too, and 2 rows from each query on an indexed column or expression.' >> output.txt
+	octo >> output.txt 2>&1 <<OCTO
+CREATE INDEX names_first ON names (firstname);
+CREATE INDEX names_upper ON names (upper(lastname));
+SELECT relname FROM pg_catalog.pg_class WHERE lower(relname) LIKE 'names%' ORDER BY lower(relname);
+SELECT * FROM names WHERE firstname = 'Zero';
+SELECT * FROM names WHERE upper(lastname) = 'COOL';
+OCTO
+	echo '# The AIM cross reference entries of the 2 indexes' >> output.txt
+	yottadb -run zwriteAIMIndex^aimutils >> output.txt 2>&1
+	verify_output TCR08 output.txt noinfo nodebug
+}

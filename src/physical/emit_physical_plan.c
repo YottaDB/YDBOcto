@@ -106,6 +106,18 @@ int emit_and_reserve_xref_plan(PhysicalPlan *cur_plan, char **routine_name_out) 
 			YDB_ERROR_CHECK(status);
 			return 1;
 		}
+		/* A CancelRequest (rocto) that arrives while the M code of the above call-in runs unwinds that M code
+		 * ("zintr^%ydboctoZinterrupt" does a ZGOTO to "run^%ydboctoCleanup"), and the call-in still returns
+		 * YDB_OK. The "location" node that "tmpl_key_source_aim" reads when the rest of a query plan is generated
+		 * might then not be set. "ctrlc_pressed" is set whenever a CancelRequest (see "cancel_signal_handler()"
+		 * in "rocto.c") or a Ctrl-C (see "ctrlc_handler()" in "octo.c") arrived for this query or CREATE INDEX.
+		 * It is not going to run in either case, so stop here: "emit_physical_plan()" then stops generating the
+		 * plan of a query (no plan file has been written at this point), and "build_index_via_aim()" does not
+		 * go on to build the cross reference of a CREATE INDEX. "run_query()" reports the cancel in both cases
+		 * (see its "ctrlc_pressed" checks).
+		 */
+		if (ctrlc_pressed)
+			return 1;
 	}
 	*routine_name_out = routine_name;
 	return 0;
@@ -202,21 +214,6 @@ int emit_physical_plan(PhysicalPlan *pplan, char *plan_filename) {
 
 		status = emit_and_reserve_xref_plan(cur_plan, &routine_name);
 		if (status) {
-			fclose(memstream);
-			free(outbuf);
-			free(buffer);
-			return 1;
-		}
-		/* A CancelRequest (rocto) that arrives while the M code of the "_ydboctoxrefMetadata" call-in (done in
-		 * "emit_and_reserve_xref_plan()" above) runs unwinds that M code ("zintr^%ydboctoZinterrupt" does a ZGOTO to
-		 * "run^%ydboctoCleanup"), and the call-in still returns YDB_OK. The "location" node that "tmpl_key_source_aim"
-		 * reads when the rest of the plan is generated might then not be set. "ctrlc_pressed" is set whenever a
-		 * CancelRequest (see "cancel_signal_handler()" in "rocto.c") or a Ctrl-C (see "ctrlc_handler()" in "octo.c")
-		 * arrived for this query. The query is not going to run in either case (see the "ctrlc_pressed" check in
-		 * "run_query()"), so stop generating its plan. "run_query()" reports the query as canceled. No plan file has
-		 * been written at this point.
-		 */
-		if (ctrlc_pressed) {
 			fclose(memstream);
 			free(outbuf);
 			free(buffer);

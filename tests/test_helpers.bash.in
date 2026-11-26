@@ -898,7 +898,127 @@ verify_aim_rebuild() {
 	fi
 }
 
+# Helpers that make a reference file readable on its own: log_source_data, log, log_exists, and "#:" comments in the
+# test body. The first of these log calls in a test puts "# <test title>" at the top of output.txt.
+# A "#:" line in a test body is a plain bash comment, so its text needs no quoting. The next log call or
+# verify_output copies the "#:" lines since the previous one into output.txt, as "# " lines. For example:
+#	log_source_data "SELECT * FROM names;"
+#	#: Expect rows 0 and 5, the two 'Zero' rows
+#	log octo -p <<OCTO
+#	SELECT * FROM names WHERE firstName = 'Zero';
+#	OCTO
+# Call these directly from the test body, not from inside a $(...) or a pipeline, which would lose their place.
+# A "#:" line is copied even if it is in an if branch that does not run.
+
+# ZWRITEs the globals "$1", e.g. '^a,^b'. It runs in UTF-8 mode whatever the mode of the test is, so that multi-byte
+# data prints the same in both. An M mode ZWRITE would print each byte of such a character as a $C() code.
+zwrite_in_utf8_mode() {
+	env ydb_chset=UTF-8 ydb_routines="$ydb_dist/utf8/libyottadbutil.so" yottadb -run %XCMD "zwrite $1"
+}
+
+# Copies stdin to stdout, but replaces all but the first 5 and last 4 lines of anything over 10 lines with one "..." line
+log_truncate() {
+	# Store every line, since which lines to cut is not known until the end of the input
+	awk '{ line[NR] = $0 }
+		END {
+			# Go through the stored lines in order
+			for (i = 1; i <= NR; i++)
+				# Print all of a short input, but only the first 5 and last 4 lines of a long one
+				if (NR <= 10 || i <= 5 || i > NR - 4)
+					print line[i]
+				# Print one "..." in place of all the cut lines
+				else if (i == 6)
+					print "..."
+		}'
+}
+
+# Once per test: puts "# <test title>" at the top of output.txt.
+# If output.txt already has lines, from a helper that writes to it directly, the title goes above them.
+log_title() {
+	[[ -n $log_title_done ]] && return
+	log_title_done=1
+	# Not "sed 1i", which would drop the backslash of a title like "... \d ..."
+	printf '# %s\n' "$BATS_TEST_DESCRIPTION" > log_title.tmp
+	# Keep any lines that output.txt already has, below the title
+	[[ -f output.txt ]] && cat output.txt >> log_title.tmp
+	mv log_title.tmp output.txt
+}
+
+# Copies the "#:" lines of the test body, from after the previous call up to the line that called log, log_source_data,
+# log_exists or verify_output, into output.txt as "# " lines. Each block of consecutive "#:" lines gets a blank line above it.
+log_flush_comments() {
+	local i src line
+	# The first call of a test scans from its @test line. Each test runs in its own process, so this starts empty.
+	if [[ -z $log_last_line ]]; then
+		shopt -s extdebug
+		# With extdebug, "declare -F" prints "<function> <line> <file>", so awk picks out the line of the @test
+		log_last_line=$(declare -F "$BATS_TEST_NAME" | awk '{print $2}')
+		shopt -u extdebug
+	fi
+	# Walk up the call stack to the test body, since the call may come through other helpers, e.g. log
+	for ((i = 1; i < ${#FUNCNAME[@]}; i++)); do
+		# Stop at the function that bats made from the @test
+		[[ ${FUNCNAME[i]} == "$BATS_TEST_NAME" ]] && break
+	done
+	src=${BASH_SOURCE[i]}
+	[[ -z $src ]] && return 0	# Not called from a test body, e.g. from setup()
+	# The line of the test body that made the call
+	line=${BASH_LINENO[i - 1]}
+	# Print the "#:" lines of the test source that lie between the previous call and this one
+	awk -v from="$log_last_line" -v to="$line" \
+		'NR > from && NR < to && /^[[:space:]]*#:/ {
+			# Put a blank line above a "#:" line, unless the source line above it was a "#:" line too
+			if (NR != prev + 1)
+				print ""
+			prev = NR
+			# Swap the indent, the "#:" and one space after it for "# "
+			sub(/^[[:space:]]*#: ?/, "# ")
+			print
+		}' "$src" >> output.txt
+	log_last_line=$line
+}
+
+# Logs the source data of a test, cut to 10 lines by log_truncate. "$1" is either a SQL query, e.g.
+# "SELECT * FROM names;", or, if it starts with "^", M globals to ZWRITE, e.g. ^disp,^dispxr. Quote it only if it has
+# subscripts, e.g. '^names(1:2)'. Each global is cut separately, so that a long first global does not hide the next one.
+log_source_data() {
+	local global
+	log_title
+	log_flush_comments
+	echo "# Source data: $1" >> output.txt
+	# A leading "^" means M globals, otherwise it is a SQL query
+	if [[ $1 == ^* ]]; then
+		# Split "^a,^b" at each ",^" into one global per line, and ZWRITE each one
+		while read -r global; do
+			zwrite_in_utf8_mode "$global" 2>&1 | log_truncate >> output.txt
+		done <<< "${1//,^/$'\n'^}"
+	else
+		octo <<< "$1" 2>&1 | log_truncate >> output.txt
+	fi
+}
+
+# Runs a command and logs its stdout and stderr, after the "#:" comments before it. For example "log octo -p <<OCTO".
+# Like "cmd 2>&1 | tee -a output.txt", its exit status is that of tee, so a failing command does not fail the test.
+# For a pipeline, wrap it in a function or use "log eval '...'". With no command, it only logs the comments.
+log() {
+	log_title
+	log_flush_comments
+	# No command, so only the comments get logged
+	[[ $# -eq 0 ]] && return 0
+	"$@" 2>&1 | tee -a output.txt
+}
+
+# Logs "<ref> exists: true" if the global reference "$1" has a value or descendants, else "<ref> exists: false", after
+# the "#:" comments before it. For example: log_exists '^%ydbAIMOctoCache("names","firstname")'
+# Unlike a ZWRITE, it issues no GVUNDEF when nothing is there. As it logs, do not call it from a helper that is itself
+# called with log, which would log its line twice.
+log_exists() {
+	log yottadb -run %XCMD "write \"${1//\"/\"\"} exists: \",\$select(\$data($1):\"true\",1:\"false\"),!"
+}
+
 verify_output() {
+	# Log any "#:" comments after the last log() call of the test, or in the whole test if it has none
+	log_flush_comments
 	# We had cases where loading octo-seed.sql in "createdb()" issued a "ERR_CANNOT_CREATE_FUNCTION" error but
 	# the test passed inspite of that because that output went to stderr.txt whereas the test only looked at output.txt.
 	# Therefore, since this is a central function that is usually invoked at the end of a subtest, take this opportunity

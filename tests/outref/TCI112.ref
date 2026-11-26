@@ -14,8 +14,8 @@
 ^pp(5)=73
 ^pp(6)=""
 OCTO> CREATE TABLE pp (id INTEGER PRIMARY KEY, units VARCHAR DELIMS ("^","!") PIECES (3,7), code INTEGER DELIMS ("^","!") PIECES (2,3),
-  deep VARCHAR DELIMS ("^","!","~") PIECES (2,2,2), cdel VARCHAR DELIMS ("^",$CHAR(9)) PIECES (4,2), d DATE DELIMS ("^","!") PIECES (5,1),
-  flag BOOLEAN DELIMS ("^","!") PIECES (5,2))
+  deep VARCHAR DELIMS ("^","!","~") PIECES (2,2,2), cdel VARCHAR DELIMS ("^",$CHAR(9)) PIECES (4,2),
+  d DATE DELIMS ("^","!") PIECES (5,1), flag BOOLEAN DELIMS ("^","!") PIECES (5,2))
   GLOBAL "^pp(keys(""id""))" DELIM "^" READONLY;
 CREATE TABLE
 OCTO> SELECT * FROM pp;
@@ -252,13 +252,13 @@ AIM:  SELECT id, units FROM pp WHERE upper(units) IS NULL ORDER BY id;
 
 # === Step 3 : change the data in M, outside Octo ===
 change	;
-	set ^pp(7)="80^A7!b~alpha~g!101^73!28!!!!!Mg/dL^k"_$char(9)_"tAb1^2024-09-15!true"	; a new row
-	kill ^pp(2)										; a row removed
-	set $piece(^pp(3),"^",3)="73!28!!!!!IU/L"						; units changed
-	set $piece(^pp(4),"^",3)="73!28!!!!!mg/dL"						; units NULL, now a value
-	set ^pp(8)="81^A8!!^73!28^k^"								; a new row with every column NULL
-	set ^pp(9)="82^A9!b~x~g!103^73!28!!!!!none^k"_$char(9)_"tab9^2024-10-20!false"		; a new row: units 'none', flag false
-	quit
+ set ^pp(7)="80^A7!b~alpha~g!101^73!28!!!!!Mg/dL^k"_$char(9)_"tAb1^2024-09-15!true"	; a new row
+ kill ^pp(2)										; a row removed
+ set $piece(^pp(3),"^",3)="73!28!!!!!IU/L"						; units changed
+ set $piece(^pp(4),"^",3)="73!28!!!!!mg/dL"						; units NULL, now a value
+ set ^pp(8)="81^A8!!^73!28^k^"								; a new row with every column NULL
+ set ^pp(9)="82^A9!b~x~g!103^73!28!!!!!none^k"_$char(9)_"tab9^2024-10-20!false"		; a new row: units 'none', flag false
+ quit
 # The data now
 ^pp(1)="66^A1!b~Alpha~g!101^73!28!!!!!mg/dL^k"_$C(9)_"Tab1^2024-01-15!true"
 ^pp(3)="71^A3!b~ALPHA~g!101^73!28!!!!!IU/L^k"_$C(9)_"TAB2^2024-03-15!TRUE"

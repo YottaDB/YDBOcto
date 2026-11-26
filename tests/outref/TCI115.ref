@@ -11,7 +11,8 @@
 ^ux(3)="abcdef|ascii"
 ^ux(4)="|empty"
 ^ux(5)="Xé日Z|mixed2"
-OCTO> CREATE TABLE ux (id INTEGER PRIMARY KEY, label VARCHAR PIECE 2, head3 VARCHAR PIECE 1 SUBSTR 1-3) GLOBAL "^ux(keys(""id""))" READONLY;
+OCTO> CREATE TABLE ux (id INTEGER PRIMARY KEY, label VARCHAR PIECE 2, head3 VARCHAR PIECE 1 SUBSTR 1-3)
+  GLOBAL "^ux(keys(""id""))" READONLY;
 CREATE TABLE
 OCTO> SELECT * FROM ux;
 id|label|head3
@@ -72,10 +73,10 @@ AIM:  SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;
 
 # === Step 3 : change the data in M, outside Octo ===
 change	;
-	set ^ux(1)=$zchar(230,157,177,228,186,172,233,131,189)_"|mixed"	; a value of other characters
-	zkill ^ux(2)								; a row removed
-	set ^ux(6)="|empty2"							; a new row with head3 NULL
-	quit
+ set ^ux(1)=$zchar(230,157,177,228,186,172,233,131,189)_"|mixed"	; a value of other characters
+ zkill ^ux(2)								; a row removed
+ set ^ux(6)="|empty2"							; a new row with head3 NULL
+ quit
 # The data now
 ^ux(1)="東京都|mixed"
 ^ux(3)="abcdef|ascii"

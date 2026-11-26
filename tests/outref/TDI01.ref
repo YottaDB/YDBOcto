@@ -1,7 +1,23 @@
+# TDI01 : DROP INDEX removes the catalog entry and the AIM global
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Expect CREATE INDEX and DROP INDEX to succeed
+OCTO> CREATE INDEX names_firstName ON names (firstName);
 CREATE INDEX
+OCTO> DROP INDEX names_firstName;
 DROP INDEX
-# Catalog entry must be fully gone (unquoted identifiers fold to lowercase)
-Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydboctoschema("names_firstname")
-# The AIM cache node must be cleared
-Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache
-# AIM global must be gone
+OCTO> 
+
+# Expect no catalog entry left (unquoted identifiers fold to lowercase)
+^%ydboctoschema("names_firstname") exists: false
+
+# Expect the AIM cache node to be cleared
+^%ydbAIMOctoCache("names","firstname") exists: false
+
+# Expect no AIM global left (no output)

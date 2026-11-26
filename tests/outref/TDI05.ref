@@ -1,3 +1,17 @@
+# TDI05 : DROP TABLE cascades to more than one dependent index
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Expect DROP TABLE to drop both indexes with the table
+OCTO> CREATE INDEX names_firstName ON names (firstName);
 CREATE INDEX
+OCTO> CREATE INDEX names_lastName ON names (lastName);
 CREATE INDEX
+OCTO> DROP TABLE names;
 DROP TABLE
+OCTO> 

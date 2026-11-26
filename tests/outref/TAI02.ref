@@ -1,6 +1,21 @@
+# TAI02 : autoindex = false in octo.conf prevents automatic AIM cross reference creation
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# octo.conf has "autoindex = false"
+
+# Expect rows 0 and 5, the two 'Zero' rows, by a full scan
+OCTO> SELECT * FROM names WHERE firstName = 'Zero';
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
-# AIM cache must have no entry for this column (query still returns correct results via a full scan)
-Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache
+OCTO> 
+
+# Expect no AIM cache entry for names.firstname
+^%ydbAIMOctoCache("names","firstname") exists: false

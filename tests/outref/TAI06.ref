@@ -1,4 +1,18 @@
+# TAI06 : autoindex = false still lets ORDER BY walk a cross reference built by CREATE INDEX
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# octo.conf has "autoindex = false"
+
+# Expect all rows, in firstname order
+OCTO> CREATE INDEX names_firstName ON names (firstName);
 CREATE INDEX
+OCTO> SELECT * FROM names ORDER BY firstName, id;
 id|firstname|lastname
 1|Acid|Burn
 2|Cereal|Killer
@@ -7,5 +21,7 @@ id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (6 rows)
-# The plan walks the cross reference of the index instead of sorting
+OCTO> 
+
+# Expect "[no sort]": the plan walks the cross reference of the index instead of sorting
 [no sort] : SELECT * FROM names ORDER BY firstName, id

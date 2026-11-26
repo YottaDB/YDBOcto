@@ -1,14 +1,36 @@
+# TDI06 : two independent CREATE INDEX objects can share one column; the shared AIM data survives until both are dropped
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Two indexes on the same column, then drop the first
+OCTO> CREATE INDEX names_firstName ON names (firstName);
 CREATE INDEX
+OCTO> CREATE INDEX names_firstName2 ON names (firstName);
 CREATE INDEX
+OCTO> DROP INDEX names_firstName;
 DROP INDEX
-# names_firstName2's own catalog entry must be untouched
+OCTO> 
+
+# Expect names_firstName2's own catalog entry to be untouched
 ^%ydboctoschema("names_firstname2")="INDEX"
-# The shared AIM cache entry must still exist, as the record of names_firstName2 still names it
+
+# Expect the shared AIM cache entry to still exist, as the record of names_firstName2 still names it
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
-# names_firstName's own catalog entry must be gone, but the query it indexed still works via names_firstName2
+
+# Expect the query that names_firstName indexed to still give rows 0 and 5, via names_firstName2
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
-# Dropping the last remaining index actually tears down the shared AIM data
+OCTO> 
+
+# Dropping the last remaining index tears down the shared AIM data: expect no AIM global left (no output)
+OCTO> DROP INDEX names_firstName2;
 DROP INDEX
+OCTO> 

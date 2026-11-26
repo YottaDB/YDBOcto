@@ -13,188 +13,232 @@
 load test_helpers
 
 setup() {
-  init_test
-  createdb
-  load_fixture names.sql
-  load_fixture names.zwr
+	init_test
+	createdb
+	load_fixture names.sql
+	load_fixture names.zwr
 }
 
 teardown() {
-  corecheck
+	corecheck
 }
 
+# The tests show their source data with log_source_data ^names, not with a SQL query. A query would leave a plan behind,
+# which show_order_by_sort, show_min_max_xref and TAI11's "ls" would then list.
+
 @test "TAI01 : default octo.conf (autoindex unset) auto-builds an AIM cross reference for a qualifying WHERE clause" {
-  octo <<OCTO 2>&1 | tee output.txt
-SELECT * FROM names WHERE firstName = 'Zero';
-OCTO
-  echo "# Location of the AIM global, per the AIM cache (unquoted identifiers fold to lowercase)" >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt || true
-  verify_output TAI01 output.txt noinfo nodebug
+	log_source_data ^names
+	#: Before the query, expect no AIM cache entry for names.firstname
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	#: Expect rows 0 and 5, the two 'Zero' rows
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE firstName = 'Zero';
+	OCTO
+	#: After the query, the AIM cache records where the new cross reference lives.
+	#: Expect one location entry under lowercase "firstname", since unquoted identifiers fold to lowercase.
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")'
+	verify_output TAI01 output.txt noinfo nodebug
 }
 
 @test "TAI02 : autoindex = false in octo.conf prevents automatic AIM cross reference creation" {
-  echo 'autoindex = false' > octo.conf
-  octo <<OCTO 2>&1 | tee output.txt
-SELECT * FROM names WHERE firstName = 'Zero';
-OCTO
-  echo "# AIM cache must have no entry for this column (query still returns correct results via a full scan)" >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname")' >> output.txt || true
-  verify_output TAI02 output.txt noinfo nodebug
+	log_source_data ^names
+	#: octo.conf has "autoindex = false"
+	echo 'autoindex = false' > octo.conf
+	#: Expect rows 0 and 5, the two 'Zero' rows, by a full scan
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE firstName = 'Zero';
+	OCTO
+	#: Expect no AIM cache entry for names.firstname
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	verify_output TAI02 output.txt noinfo nodebug
 }
 
 @test "TAI03 : autoindex = false does not prevent explicit CREATE INDEX / DROP INDEX" {
-  echo 'autoindex = false' > octo.conf
-  octo <<OCTO 2>&1 | tee output.txt
-CREATE INDEX names_firstName ON names (firstName);
-SELECT * FROM names WHERE firstName = 'Zero';
-DROP INDEX names_firstName;
-OCTO
-  echo "# AIM cache must have no entry left, since the explicitly created index was dropped" >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname")' >> output.txt || true
-  verify_output TAI03 output.txt noinfo nodebug
+	log_source_data ^names
+	#: octo.conf has "autoindex = false"
+	echo 'autoindex = false' > octo.conf
+	#: Expect CREATE INDEX to build its cross reference anyway, the query to give rows 0 and 5, and DROP INDEX to succeed
+	log octo -p <<-OCTO
+		CREATE INDEX names_firstName ON names (firstName);
+		SELECT * FROM names WHERE firstName = 'Zero';
+		DROP INDEX names_firstName;
+	OCTO
+	#: Expect no AIM cache entry left for names.firstname, since DROP INDEX removed it
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	verify_output TAI03 output.txt noinfo nodebug
 }
 
 @test "TAI04 : autoindex = true in octo.conf matches the (unset) default behavior" {
-  echo 'autoindex = true' > octo.conf
-  octo <<OCTO 2>&1 | tee output.txt
-SELECT * FROM names WHERE firstName = 'Zero';
-OCTO
-  echo "# Location of the AIM global, per the AIM cache (unquoted identifiers fold to lowercase)" >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt || true
-  verify_output TAI04 output.txt noinfo nodebug
+	log_source_data ^names
+	#: octo.conf has "autoindex = true"
+	echo 'autoindex = true' > octo.conf
+	#: Expect rows 0 and 5, the two 'Zero' rows
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE firstName = 'Zero';
+	OCTO
+	#: Expect the AIM cache location entry of the new cross reference, as in TAI01
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")'
+	verify_output TAI04 output.txt noinfo nodebug
 }
 
-# Appends "[sort]" or "[no sort]" for each SELECT plan, to show whether ORDER BY walked a cross reference
+# Writes "[sort]" or "[no sort]" for each SELECT plan, to show whether ORDER BY walked a cross reference
 show_order_by_sort() {
-  for plan in _ydboctoP*.m; do
-    query=$(grep -m 1 '^;  SELECT' $plan | sed 's/^;  //;s/;$//g')
-    if grep -q 'KILL.*"OrderBy"' $plan; then
-      echo "[sort]    : $query"
-    else
-      echo "[no sort] : $query"
-    fi
-  done | LC_ALL=C sort >> output.txt
+	for plan in _ydboctoP*.m; do
+		query=$(grep -m 1 '^;  SELECT' $plan | sed 's/^;  //;s/;$//g')
+		if grep -q 'KILL.*"OrderBy"' $plan; then
+			echo "[sort]    : $query"
+		else
+			echo "[no sort] : $query"
+		fi
+	done | LC_ALL=C sort
 }
 
 @test "TAI05 : autoindex = false prevents ORDER BY on a non-key column from building an AIM cross reference" {
-  echo 'autoindex = false' > octo.conf
-  octo <<OCTO 2>&1 | tee output.txt
-SELECT * FROM names ORDER BY firstName, id;
-OCTO
-  echo "# The plan sorts the rows, as it has no cross reference to walk" >> output.txt
-  show_order_by_sort
-  echo "# AIM cache must have no entry for this column" >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname")' >> output.txt || true
-  verify_output TAI05 output.txt noinfo nodebug
+	log_source_data ^names
+	#: octo.conf has "autoindex = false"
+	echo 'autoindex = false' > octo.conf
+	#: Expect all rows, in firstname order
+	log octo -p <<-OCTO
+		SELECT * FROM names ORDER BY firstName, id;
+	OCTO
+	#: Expect "[sort]": the plan sorts the rows, as it has no cross reference to walk
+	log show_order_by_sort
+	#: Expect no AIM cache entry for names.firstname
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	verify_output TAI05 output.txt noinfo nodebug
 }
 
 @test "TAI06 : autoindex = false still lets ORDER BY walk a cross reference built by CREATE INDEX" {
-  echo 'autoindex = false' > octo.conf
-  octo <<OCTO 2>&1 | tee output.txt
-CREATE INDEX names_firstName ON names (firstName);
-SELECT * FROM names ORDER BY firstName, id;
-OCTO
-  echo "# The plan walks the cross reference of the index instead of sorting" >> output.txt
-  show_order_by_sort
-  verify_output TAI06 output.txt noinfo nodebug
+	log_source_data ^names
+	#: octo.conf has "autoindex = false"
+	echo 'autoindex = false' > octo.conf
+	#: Expect all rows, in firstname order
+	log octo -p <<-OCTO
+		CREATE INDEX names_firstName ON names (firstName);
+		SELECT * FROM names ORDER BY firstName, id;
+	OCTO
+	#: Expect "[no sort]": the plan walks the cross reference of the index instead of sorting
+	log show_order_by_sort
+	verify_output TAI06 output.txt noinfo nodebug
+}
+
+# Writes the auto-index record of the index "$1", and the name in the pg_class row that ROcto's pg_catalog shows for it
+show_autoindex_record() {
+	local oid='^%ydboctoschema("'$1'","pg_class")'
+	yottadb -run %XCMD 'zwrite ^%ydboctoschema("'$1'",*)' | grep -v '"pg_class")='
+	yottadb -run %XCMD 'write $piece(^%ydboctoocto("tables","pg_catalog","pg_class",'$oid'),"|",1),!'
 }
 
 @test "TAI07 : a cross reference built only by ORDER BY gets an auto-index name, \d and pg_catalog entry" {
-  octo <<OCTO 2>&1 | tee output.txt
-SELECT * FROM names ORDER BY firstName, id;
-\d names
-OCTO
-  echo "# The plan walks the cross reference instead of sorting" >> output.txt
-  show_order_by_sort
-  echo "# The auto-index record, and the name in the pg_class row that ROcto's pg_catalog shows for it" >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname_autoindex",*)' | grep -v '"pg_class")=' >> output.txt
-  yottadb -run %XCMD 'set oid=^%ydboctoschema("names_firstname_autoindex","pg_class")'`
-	`' write $piece(^%ydboctoocto("tables","pg_catalog","pg_class",oid),"|",1),!' >> output.txt
-  verify_output TAI07 output.txt noinfo nodebug
+	log_source_data ^names
+	#: autoindex is unset, so the ORDER BY on firstname builds a cross reference.
+	#: Expect all rows in firstname order, and \d names to list the cross reference as "names_firstname_autoindex".
+	log octo -p <<-OCTO
+		SELECT * FROM names ORDER BY firstName, id;
+		\d names
+	OCTO
+	#: Expect "[no sort]": the plan walks the cross reference instead of sorting
+	log show_order_by_sort
+	#: Expect the auto-index record, then "names_firstname_autoindex" as the name in its pg_class row
+	log show_autoindex_record names_firstname_autoindex
+	verify_output TAI07 output.txt noinfo nodebug
 }
 
-# Appends "[xref]" or "[scan]" for each SELECT plan, to show whether MIN/MAX read an AIM cross reference
+# Writes "[xref]" or "[scan]" for each SELECT plan, to show whether MIN/MAX read an AIM cross reference
 show_min_max_xref() {
-  for plan in _ydboctoP*.m; do
-    query=$(grep -m 1 '^;  SELECT' $plan | sed 's/^;  //;s/;$//g')
-    if grep -q '\^%ydbAIM' $plan; then
-      echo "[xref] : $query"
-    else
-      echo "[scan] : $query"
-    fi
-  done | LC_ALL=C sort >> output.txt
+	for plan in _ydboctoP*.m; do
+		query=$(grep -m 1 '^;  SELECT' $plan | sed 's/^;  //;s/;$//g')
+		if grep -q '\^%ydbAIM' $plan; then
+			echo "[xref] : $query"
+		else
+			echo "[scan] : $query"
+		fi
+	done | LC_ALL=C sort
 }
 
 @test "TAI08 : autoindex = false prevents MIN/MAX on a non-key column from building an AIM cross reference" {
-  echo 'autoindex = false' > octo.conf
-  octo <<OCTO 2>&1 | tee output.txt
-SELECT MAX(lastName) FROM names;
-\d names
-OCTO
-  echo "# The plan scans the table, as it has no cross reference to read" >> output.txt
-  show_min_max_xref
-  echo "# AIM cache must have no entry for this column" >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","lastname")' >> output.txt || true
-  verify_output TAI08 output.txt noinfo nodebug
+	log_source_data ^names
+	#: octo.conf has "autoindex = false"
+	echo 'autoindex = false' > octo.conf
+	#: Expect the largest lastname, Nikon, and no index but the primary key in the \d names listing
+	log octo -p <<-OCTO
+		SELECT MAX(lastName) FROM names;
+		\d names
+	OCTO
+	#: Expect "[scan]": the plan scans the table, as it has no cross reference to read
+	log show_min_max_xref
+	#: Expect no AIM cache entry for names.lastname
+	log_exists '^%ydbAIMOctoCache("names","lastname")'
+	verify_output TAI08 output.txt noinfo nodebug
 }
 
 @test "TAI09 : a cross reference built only by MIN/MAX gets an auto-index name, \d and pg_catalog entry" {
-  octo <<OCTO 2>&1 | tee output.txt
-SELECT MIN(lastName) FROM names;
-\d names
-OCTO
-  echo "# The plan reads the cross reference instead of scanning the table" >> output.txt
-  show_min_max_xref
-  echo "# The auto-index record, and the name in the pg_class row that ROcto's pg_catalog shows for it" >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_lastname_autoindex",*)' | grep -v '"pg_class")=' >> output.txt
-  yottadb -run %XCMD 'set oid=^%ydboctoschema("names_lastname_autoindex","pg_class")'`
-	`' write $piece(^%ydboctoocto("tables","pg_catalog","pg_class",oid),"|",1),!' >> output.txt
-  verify_output TAI09 output.txt noinfo nodebug
+	log_source_data ^names
+	#: autoindex is unset, so the MIN on lastname builds a cross reference.
+	#: Expect the smallest non-empty lastname, and \d names to list the cross reference as "names_lastname_autoindex".
+	log octo -p <<-OCTO
+		SELECT MIN(lastName) FROM names;
+		\d names
+	OCTO
+	#: Expect "[xref]": the plan reads the cross reference instead of scanning the table
+	log show_min_max_xref
+	#: Expect the auto-index record, then "names_lastname_autoindex" as the name in its pg_class row
+	log show_autoindex_record names_lastname_autoindex
+	verify_output TAI09 output.txt noinfo nodebug
 }
 
 @test "TAI10 : autoindex = false still lets MIN/MAX read a cross reference built by CREATE INDEX" {
-  echo 'autoindex = false' > octo.conf
-  octo <<OCTO 2>&1 | tee output.txt
-CREATE INDEX names_lastName ON names (lastName);
-SELECT MAX(lastName) FROM names;
-OCTO
-  echo "# The plan reads the cross reference of the index instead of scanning the table" >> output.txt
-  show_min_max_xref
-  verify_output TAI10 output.txt noinfo nodebug
+	log_source_data ^names
+	#: octo.conf has "autoindex = false"
+	echo 'autoindex = false' > octo.conf
+	#: Expect the largest lastname, Nikon
+	log octo -p <<-OCTO
+		CREATE INDEX names_lastName ON names (lastName);
+		SELECT MAX(lastName) FROM names;
+	OCTO
+	#: Expect "[xref]": the plan reads the cross reference of the index instead of scanning the table
+	log show_min_max_xref
+	verify_output TAI10 output.txt noinfo nodebug
 }
 
 @test "TAI11 : DISCARD XREFS then autoindex = false keeps cached plans from rebuilding the cross references" {
-  # These are the steps doc/config.rst gives to turn automatic cross references off
-  octo <<OCTO 2>&1 | tee output.txt
-SELECT * FROM names WHERE firstName = 'Zero';
-SELECT * FROM names ORDER BY lastName, id;
-SELECT MAX(lastName) FROM names;
-DISCARD XREFS;
-OCTO
-  echo "# DISCARD XREFS discards the plans along with the cross references they built" >> output.txt
-  ls _ydboctoP*.m >> output.txt 2>&1 || true
-  echo 'autoindex = false' > octo.conf
-  octo <<OCTO 2>&1 | tee -a output.txt
-SELECT * FROM names WHERE firstName = 'Zero';
-SELECT * FROM names ORDER BY lastName, id;
-SELECT MAX(lastName) FROM names;
-\d names
-OCTO
-  echo "# No new plan reads a cross reference" >> output.txt
-  show_min_max_xref
-  echo "# AIM cache must have no entry" >> output.txt
-  yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache' >> output.txt || true
-  verify_output TAI11 output.txt noinfo nodebug
+	log_source_data ^names
+	#: These are the steps doc/config.rst gives to turn automatic cross references off.
+	#: First, with autoindex unset, run three queries that each build a cross reference, then DISCARD XREFS.
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE firstName = 'Zero';
+		SELECT * FROM names ORDER BY lastName, id;
+		SELECT MAX(lastName) FROM names;
+		DISCARD XREFS;
+	OCTO
+	#: Expect no plan files: DISCARD XREFS discards the plans along with the cross references they built
+	log ls _ydboctoP*.m
+	#: Then set "autoindex = false" in octo.conf, and run the same queries again
+	echo 'autoindex = false' > octo.conf
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE firstName = 'Zero';
+		SELECT * FROM names ORDER BY lastName, id;
+		SELECT MAX(lastName) FROM names;
+		\d names
+	OCTO
+	#: Expect "[scan]" for each plan: no new plan reads a cross reference
+	log show_min_max_xref
+	#: Expect no AIM cache entries at all
+	log_exists '^%ydbAIMOctoCache'
+	verify_output TAI11 output.txt noinfo nodebug
 }
 
 @test "TAI12 : DISCARD XREFS keeps cached plans when it keeps every cross reference" {
-  octo <<OCTO 2>&1 | tee output.txt
-CREATE INDEX names_lastName ON names (lastName);
-SELECT MAX(lastName) FROM names;
-DISCARD XREFS names;
-OCTO
-  echo "# The cross reference belongs to CREATE INDEX, so DISCARD XREFS keeps it and the plan that reads it" >> output.txt
-  show_min_max_xref
-  yottadb -run %XCMD 'write $get(^%ydbAIMOctoCache("names","lastname","completed?")),!' >> output.txt
-  verify_output TAI12 output.txt noinfo nodebug
+	log_source_data ^names
+	#: The only cross reference belongs to CREATE INDEX, so DISCARD XREFS must keep it. Expect the largest lastname, Nikon.
+	log octo -p <<-OCTO
+		CREATE INDEX names_lastName ON names (lastName);
+		SELECT MAX(lastName) FROM names;
+		DISCARD XREFS names;
+	OCTO
+	#: Expect "[xref]": DISCARD XREFS kept the plan that reads the cross reference
+	log show_min_max_xref
+	#: Expect 1: the cross reference is still complete
+	log yottadb -run %XCMD 'write $get(^%ydbAIMOctoCache("names","lastname","completed?")),!'
+	verify_output TAI12 output.txt noinfo nodebug
 }

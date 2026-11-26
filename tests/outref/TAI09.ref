@@ -1,6 +1,19 @@
+# TAI09 : a cross reference built only by MIN/MAX gets an auto-index name, \d and pg_catalog entry
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# autoindex is unset, so the MIN on lastname builds a cross reference.
+# Expect the smallest non-empty lastname, and \d names to list the cross reference as "names_lastname_autoindex".
+OCTO> SELECT MIN(lastName) FROM names;
 min
 Burn
 (1 row)
+OCTO> \d names
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
 id|INTEGER||NOT NULL|
@@ -9,9 +22,11 @@ lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
     "names_lastname_autoindex" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
-# The plan reads the cross reference instead of scanning the table
+
+# Expect "[xref]": the plan reads the cross reference instead of scanning the table
 [xref] : SELECT MIN(lastName) FROM names
-# The auto-index record, and the name in the pg_class row that ROcto's pg_catalog shows for it
+
+# Expect the auto-index record, then "names_lastname_autoindex" as the name in its pg_class row
 ^%ydboctoschema("names_lastname_autoindex")="AUTOINDEX"
 ^%ydboctoschema("names_lastname_autoindex","cachekeys",1)="lastname"
 ^%ydboctoschema("names_lastname_autoindex","columns")=1

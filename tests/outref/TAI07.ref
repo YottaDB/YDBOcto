@@ -1,3 +1,15 @@
+# TAI07 : a cross reference built only by ORDER BY gets an auto-index name, \d and pg_catalog entry
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# autoindex is unset, so the ORDER BY on firstname builds a cross reference.
+# Expect all rows in firstname order, and \d names to list the cross reference as "names_firstname_autoindex".
+OCTO> SELECT * FROM names ORDER BY firstName, id;
 id|firstname|lastname
 1|Acid|Burn
 2|Cereal|Killer
@@ -6,6 +18,7 @@ id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (6 rows)
+OCTO> \d names
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
 id|INTEGER||NOT NULL|
@@ -14,9 +27,11 @@ lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
     "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
-# The plan walks the cross reference instead of sorting
+
+# Expect "[no sort]": the plan walks the cross reference instead of sorting
 [no sort] : SELECT * FROM names ORDER BY firstName, id
-# The auto-index record, and the name in the pg_class row that ROcto's pg_catalog shows for it
+
+# Expect the auto-index record, then "names_firstname_autoindex" as the name in its pg_class row
 ^%ydboctoschema("names_firstname_autoindex")="AUTOINDEX"
 ^%ydboctoschema("names_firstname_autoindex","cachekeys",1)="firstname"
 ^%ydboctoschema("names_firstname_autoindex","columns")=1

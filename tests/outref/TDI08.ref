@@ -1,14 +1,35 @@
+# TDI08 : automatic (lazy) cross-reference creation resumes for a column once every index built on it has been dropped
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Two indexes on the same column, then drop both
+OCTO> CREATE INDEX names_firstName ON names (firstName);
 CREATE INDEX
+OCTO> CREATE INDEX names_firstName2 ON names (firstName);
 CREATE INDEX
+OCTO> DROP INDEX names_firstName;
 DROP INDEX
+OCTO> DROP INDEX names_firstName2;
 DROP INDEX
-# The shared AIM data must be fully gone now that both indexes are dropped
-# A fresh qualifying WHERE clause on that same column now lazily (re)builds a cross reference, same as if it had never been indexed
+OCTO> 
+
+# Expect no AIM global left, now that both indexes are dropped (no output)
+
+# A fresh qualifying WHERE clause on that column now lazily (re)builds a cross reference,
+# as if it had never been indexed. Expect rows 0 and 5.
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
-# The new AIM cache entry has a location (auto-built), and its record is an automatic index
+OCTO> 
+
+# Expect the new AIM cache entry to have a location (auto-built), and its record to be an automatic index
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
 ^%ydboctoschema("names_firstname_autoindex")="AUTOINDEX"
 ^%ydboctoschema("names_firstname_autoindex","cachekeys",1)="firstname"

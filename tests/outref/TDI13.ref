@@ -1,8 +1,25 @@
+# TDI13 : DROP TABLE removes the function dependencies of its indexes, so DROP FUNCTION then succeeds
+# Source data: ^GSIMPLE
+^GSIMPLE(1)="BE000001B"
+^GSIMPLE(2)="BE000002X"
+^GSIMPLE(3)="BE000003D"
+
+# gsimple.sql creates the table gsimple and the function ACNPAD(VARCHAR). Index an expression that calls it.
+OCTO> CREATE INDEX gsimple_pad ON gsimple (ACNPAD(accession));
 CREATE INDEX
-# The index depends on the function
+OCTO> 
+
+# Expect the index to depend on the function
 ^%ydboctoocto("functionindexdependency","acnpad","%ydboctoF...","gsimple_pad")="gsimple"
 ^%ydboctoocto("indexdependency","gsimple_pad","functions","acnpad","%ydboctoF...")=""
+
+# Expect DROP TABLE, and then DROP FUNCTION, to succeed
+OCTO> DROP TABLE gsimple;
 DROP TABLE
+OCTO> DROP FUNCTION ACNPAD(VARCHAR);
 DROP FUNCTION
-# No index dependency nodes are left (expect 0 0)
-0 0
+OCTO> 
+
+# Expect no index dependency nodes left
+^%ydboctoocto("functionindexdependency") exists: false
+^%ydboctoocto("indexdependency") exists: false

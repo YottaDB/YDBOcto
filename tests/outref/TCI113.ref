@@ -246,14 +246,14 @@ AIM:  SELECT id, yr FROM sb WHERE yr + 0 IS NULL ORDER BY id;
 
 # === Step 3 : change the data in M, outside Octo ===
 change	;
-	set ^sb(7)="SMYTHE^20240909ABC^x!Mg/dL^Xfalse^2024-09-15T01:00"	; a new row
-	kill ^sb(2)				; a row removed
-	set $piece(^sb(1),"^",2)="2021"		; year changed, and tag is now NULL
-	set $piece(^sb(3),"^",5)="2024-03-16T00:00"	; the date is now a day later
-	set $piece(^sb(4),"^",1)="adams"	; initial NULL, now a value
-	set ^sb(8)="^2023"			; a new row: yr has a value, the other columns of sb are NULL
-	set ^sb(9)=""				; a new row with an empty node: every column is NULL
-	quit
+ set ^sb(7)="SMYTHE^20240909ABC^x!Mg/dL^Xfalse^2024-09-15T01:00"	; a new row
+ kill ^sb(2)								; a row removed
+ set $piece(^sb(1),"^",2)="2021"					; year changed, and tag is now NULL
+ set $piece(^sb(3),"^",5)="2024-03-16T00:00"				; the date is now a day later
+ set $piece(^sb(4),"^",1)="adams"					; initial NULL, now a value
+ set ^sb(8)="^2023"							; a new row: yr has a value, the other columns of sb are NULL
+ set ^sb(9)=""								; a new row with an empty node: every column is NULL
+ quit
 # The data now
 ^sb(1)="Smith^2021^x!mg/dL^Xtrue^2024-01-15T10:30"
 ^sb(3)="Jones^20240301Abc^x!mgx^XTRUE^2024-03-16T00:00"

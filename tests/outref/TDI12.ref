@@ -1,9 +1,24 @@
+# TDI12 : DROP TABLE deletes the transform routine of its expression index
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
 CREATE INDEX
-# .m file exists: yes
-# .o file exists: yes
-# $DATA(^%ydboctoocto("indexxformplans")): 10
+OCTO> 
+
+# Expect the routine of the expression index to exist
+.m file exists: yes
+.o file exists: yes
+^%ydboctoocto("indexxformplans") exists: true
+OCTO> DROP TABLE names;
 DROP TABLE
-# After DROP TABLE, the routine is gone
-# .m file exists: no
-# .o file exists: no
-# $DATA(^%ydboctoocto("indexxformplans")): 0
+OCTO> 
+
+# After DROP TABLE, expect the routine to be gone
+.m file exists: no
+.o file exists: no
+^%ydboctoocto("indexxformplans") exists: false

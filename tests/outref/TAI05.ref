@@ -1,3 +1,16 @@
+# TAI05 : autoindex = false prevents ORDER BY on a non-key column from building an AIM cross reference
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# octo.conf has "autoindex = false"
+
+# Expect all rows, in firstname order
+OCTO> SELECT * FROM names ORDER BY firstName, id;
 id|firstname|lastname
 1|Acid|Burn
 2|Cereal|Killer
@@ -6,7 +19,10 @@ id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (6 rows)
-# The plan sorts the rows, as it has no cross reference to walk
+OCTO> 
+
+# Expect "[sort]": the plan sorts the rows, as it has no cross reference to walk
 [sort]    : SELECT * FROM names ORDER BY firstName, id
-# AIM cache must have no entry for this column
-Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache
+
+# Expect no AIM cache entry for names.firstname
+^%ydbAIMOctoCache("names","firstname") exists: false

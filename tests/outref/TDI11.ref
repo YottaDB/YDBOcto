@@ -1,16 +1,37 @@
+# TDI11 : two indexes on the same expression share one transform routine, which only the last DROP INDEX deletes
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Two indexes on the same expression
+OCTO> CREATE INDEX idx_upper1 ON names (upper(firstName));
 CREATE INDEX
+OCTO> CREATE INDEX idx_upper2 ON names (upper(firstName));
 CREATE INDEX
-# Both indexes use the same routine: yes
-# .m file exists: yes
-# .o file exists: yes
-# $DATA(^%ydboctoocto("indexxformplans")): 10
+OCTO> 
+
+# Expect both indexes to use the same routine, which exists
+Both indexes use the same routine: yes
+.m file exists: yes
+.o file exists: yes
+^%ydboctoocto("indexxformplans") exists: true
+OCTO> DROP INDEX idx_upper1;
 DROP INDEX
-# After the first DROP INDEX, the routine remains for the second index
-# .m file exists: yes
-# .o file exists: yes
-# $DATA(^%ydboctoocto("indexxformplans")): 10
+OCTO> 
+
+# After the first DROP INDEX, expect the routine to remain for the second index
+.m file exists: yes
+.o file exists: yes
+^%ydboctoocto("indexxformplans") exists: true
+OCTO> DROP INDEX idx_upper2;
 DROP INDEX
-# After the second DROP INDEX, the routine is gone
-# .m file exists: no
-# .o file exists: no
-# $DATA(^%ydboctoocto("indexxformplans")): 0
+OCTO> 
+
+# After the second DROP INDEX, expect the routine to be gone
+.m file exists: no
+.o file exists: no
+^%ydboctoocto("indexxformplans") exists: false

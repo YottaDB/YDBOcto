@@ -1,4 +1,20 @@
+# TDI04 : DROP TABLE cascades to a dependent index
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Expect DROP TABLE to drop the index with the table
+OCTO> CREATE INDEX names_firstName ON names (firstName);
 CREATE INDEX
+OCTO> DROP TABLE names;
 DROP TABLE
-# The index must actually be gone now, not merely orphaned
+OCTO> 
+
+# The index must actually be gone now, not merely orphaned: expect DROP INDEX to fail
+OCTO> DROP INDEX names_firstName;
 [ERROR]: ERR_CANNOT_DROP_INDEX: Cannot DROP index "names_firstname" as it does not exist
+OCTO> 

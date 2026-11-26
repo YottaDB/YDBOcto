@@ -1,8 +1,24 @@
+# TDI09 : DROP INDEX on a multi-column index tears down every underlying AIM cross reference
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Expect CREATE INDEX on two columns and DROP INDEX to succeed
+OCTO> CREATE INDEX names_fullName ON names (firstName, lastName);
 CREATE INDEX
+OCTO> DROP INDEX names_fullName;
 DROP INDEX
-# Catalog entry must be fully gone (unquoted identifiers fold to lowercase)
-Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydboctoschema("names_fullname")
-# Both columns' AIM cache nodes must be cleared
-Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache
-Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache
-# The underlying AIM data (shared by both columns, since they are pieces of the same node) must be gone
+OCTO> 
+
+# Expect no catalog entry left (unquoted identifiers fold to lowercase)
+^%ydboctoschema("names_fullname") exists: false
+
+# Expect the AIM cache nodes of both columns to be cleared
+^%ydbAIMOctoCache("names","firstname") exists: false
+^%ydbAIMOctoCache("names","lastname") exists: false
+
+# Expect no AIM global left (no output). Both columns shared it, as pieces of the same node.

@@ -1,7 +1,20 @@
+# TAI11 : DISCARD XREFS then autoindex = false keeps cached plans from rebuilding the cross references
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# These are the steps doc/config.rst gives to turn automatic cross references off.
+# First, with autoindex unset, run three queries that each build a cross reference, then DISCARD XREFS.
+OCTO> SELECT * FROM names WHERE firstName = 'Zero';
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
+OCTO> SELECT * FROM names ORDER BY lastName, id;
 id|firstname|lastname
 1|Acid|Burn
 0|Zero|Cool
@@ -10,15 +23,23 @@ id|firstname|lastname
 3|Lord|Nikon
 4|Joey|
 (6 rows)
+OCTO> SELECT MAX(lastName) FROM names;
 max
 Nikon
 (1 row)
-# DISCARD XREFS discards the plans along with the cross references they built
+OCTO> DISCARD XREFS;
+OCTO> 
+
+# Expect no plan files: DISCARD XREFS discards the plans along with the cross references they built
 ls: cannot access '_ydboctoP*.m': No such file or directory
+
+# Then set "autoindex = false" in octo.conf, and run the same queries again
+OCTO> SELECT * FROM names WHERE firstName = 'Zero';
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
+OCTO> SELECT * FROM names ORDER BY lastName, id;
 id|firstname|lastname
 1|Acid|Burn
 0|Zero|Cool
@@ -27,9 +48,11 @@ id|firstname|lastname
 3|Lord|Nikon
 4|Joey|
 (6 rows)
+OCTO> SELECT MAX(lastName) FROM names;
 max
 Nikon
 (1 row)
+OCTO> \d names
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
 id|INTEGER||NOT NULL|
@@ -37,9 +60,11 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-# No new plan reads a cross reference
+
+# Expect "[scan]" for each plan: no new plan reads a cross reference
 [scan] : SELECT * FROM names ORDER BY lastName, id
 [scan] : SELECT * FROM names WHERE firstName = 'Zero'
 [scan] : SELECT MAX(lastName) FROM names
-# AIM cache must have no entry
-Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache
+
+# Expect no AIM cache entries at all
+^%ydbAIMOctoCache exists: false

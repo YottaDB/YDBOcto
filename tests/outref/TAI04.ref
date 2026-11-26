@@ -1,6 +1,21 @@
+# TAI04 : autoindex = true in octo.conf matches the (unset) default behavior
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# octo.conf has "autoindex = true"
+
+# Expect rows 0 and 5, the two 'Zero' rows
+OCTO> SELECT * FROM names WHERE firstName = 'Zero';
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
-# Location of the AIM global, per the AIM cache (unquoted identifiers fold to lowercase)
+OCTO> 
+
+# Expect the AIM cache location entry of the new cross reference, as in TAI01
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"

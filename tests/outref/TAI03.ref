@@ -1,8 +1,25 @@
+# TAI03 : autoindex = false does not prevent explicit CREATE INDEX / DROP INDEX
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# octo.conf has "autoindex = false"
+
+# Expect CREATE INDEX to build its cross reference anyway, the query to give rows 0 and 5, and DROP INDEX to succeed
+OCTO> CREATE INDEX names_firstName ON names (firstName);
 CREATE INDEX
+OCTO> SELECT * FROM names WHERE firstName = 'Zero';
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
+OCTO> DROP INDEX names_firstName;
 DROP INDEX
-# AIM cache must have no entry left, since the explicitly created index was dropped
-Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache
+OCTO> 
+
+# Expect no AIM cache entry left for names.firstname, since DROP INDEX removed it
+^%ydbAIMOctoCache("names","firstname") exists: false

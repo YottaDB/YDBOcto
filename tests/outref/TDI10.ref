@@ -1,16 +1,36 @@
+# TDI10 : DROP INDEX discards cached M plan so it doesn't resurrect the dropped xref
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# octo.conf has "autoindex = false"
+
+# Create an index, run a query that reads it (expect rows 0 and 5), then drop the index
+OCTO> CREATE INDEX names_firstName ON names (firstName);
 CREATE INDEX
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
+OCTO> DROP INDEX names_firstName;
 DROP INDEX
-# AIM cross reference must be gone immediately after DROP INDEX (unquoted identifiers fold to lowercase)
-Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache
-# The re-run query must still return correct results
+OCTO> 
+
+# Expect the AIM cross reference to be gone immediately after DROP INDEX
+^%ydbAIMOctoCache("names","firstname") exists: false
+
+# Rerun the query with -vv: expect rows 0 and 5 still
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
-# -vv output must NOT show the pre-DROP-INDEX plan being reused -- DROP INDEX must have discarded it,
-# forcing a fresh (unindexed) plan (blank means not found, as expected)
-# AIM cross reference must still be gone -- rerunning the query must not silently resurrect it
-Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache
+
+# Expect the -vv output NOT to show the plan from before DROP INDEX being reused: DROP INDEX must have
+# discarded it, forcing a fresh plan without the index (no output, as expected)
+
+# Expect the AIM cross reference to still be gone: rerunning the query must not resurrect it
+^%ydbAIMOctoCache("names","firstname") exists: false

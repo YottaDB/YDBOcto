@@ -1,6 +1,23 @@
+# TAI01 : default octo.conf (autoindex unset) auto-builds an AIM cross reference for a qualifying WHERE clause
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Before the query, expect no AIM cache entry for names.firstname
+^%ydbAIMOctoCache("names","firstname") exists: false
+
+# Expect rows 0 and 5, the two 'Zero' rows
+OCTO> SELECT * FROM names WHERE firstName = 'Zero';
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
-# Location of the AIM global, per the AIM cache (unquoted identifiers fold to lowercase)
+OCTO> 
+
+# After the query, the AIM cache records where the new cross reference lives.
+# Expect one location entry under lowercase "firstname", since unquoted identifiers fold to lowercase.
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"

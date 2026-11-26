@@ -1,17 +1,44 @@
+# TDI14 : DROP TABLE removes the automatic index records of its table and their pg_catalog rows
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Two queries that build automatic indexes on firstname and lastname, then a CREATE INDEX that adopts the first
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
+OCTO> SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
+OCTO> CREATE INDEX names_firstName ON names (firstName);
 CREATE INDEX
-# The table has one CREATE INDEX record and one automatic index record
+OCTO> 
+
+# Expect the table to have one CREATE INDEX record and one automatic index record
 names_firstname INDEX
 names_lastname_autoindex AUTOINDEX
+
+# DROP TABLE, with -v so that it issues INFO messages
+OCTO> DROP TABLE names;
 DROP TABLE
-# DROP TABLE issues INFO_INDEX_DROPPED_WITH_TABLE for the CREATE INDEX object only
-1
-# No index records, dependencies or pg_catalog rows of either index are left (expect 0 0 0 0 0)
-0 0 0 0 0
+OCTO> 
+
+# Expect DROP TABLE to issue INFO_INDEX_DROPPED_WITH_TABLE for the CREATE INDEX object only, so once.
+# INFO messages are filtered out of this file, so count it instead.
+INFO_INDEX_DROPPED_WITH_TABLE messages: 1
+
+# Expect no index records, dependencies or pg_catalog rows of either index left.
+# The pg_catalog rows are those of the automatic index's oid, noted before DROP TABLE.
+^%ydboctoschema("names_firstname") exists: false
+^%ydboctoschema("names_lastname_autoindex") exists: false
+^%ydboctoocto("tableindexdependency","names") exists: false
+$data(pg_class row)=0
+$data(pg_index row)=0

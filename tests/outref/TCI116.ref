@@ -1,4 +1,4 @@
-# TCI116 : an expression index on a SUBSTR or piece-of-piece column of a node other than the row's has the rows of a full scan
+# TCI116 : an expression index on a SUBSTR or piece-of-piece column of a node below the row's has the rows of a full scan
 # The columns have their own GLOBAL, a node under the row's node, as the fields of a VistA file have. A row can then
 # exist without that node. Its column is NULL, and the cross reference must still have the row: AIM type 6, where
 # TCI112 to TCI115 have type 2. Column ward is a whole node, as a VistA field stored as E1,10. Column code is a
@@ -140,13 +140,13 @@ AIM:  SELECT id, yr FROM pt WHERE yr + 0 IS NULL ORDER BY id;
 
 # === Step 3 : change the data in M, outside Octo ===
 change	;
-	set ^pt(6,0)="Davis",^pt(6,.1)="7A gen med",^pt(6,2)="x^a!AB1^20240909"	; a new row with both nodes
-	set ^pt(7,0)="Evans"								; a new row with neither node: NULL columns
-	kill ^pt(1,.1)									; ward had a value, and is now NULL
-	kill ^pt(2)									; a row removed
-	set ^pt(3,2)="x^a!ab1^2024"							; code and yr NULL, now values
-	set ^pt(5,.1)="7a Gen Med"							; ward changed
-	quit
+ set ^pt(6,0)="Davis",^pt(6,.1)="7A gen med",^pt(6,2)="x^a!AB1^20240909"	; a new row with both nodes
+ set ^pt(7,0)="Evans"								; a new row with neither node: NULL columns
+ kill ^pt(1,.1)									; ward had a value, and is now NULL
+ kill ^pt(2)									; a row removed
+ set ^pt(3,2)="x^a!ab1^2024"							; code and yr NULL, now values
+ set ^pt(5,.1)="7a Gen Med"							; ward changed
+ quit
 # The data now
 ^pt(1,0)="Smith"
 ^pt(1,2)="x^a!Ab1^20240115"

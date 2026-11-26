@@ -1,6 +1,20 @@
+# TAI08 : autoindex = false prevents MIN/MAX on a non-key column from building an AIM cross reference
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# octo.conf has "autoindex = false"
+
+# Expect the largest lastname, Nikon, and no index but the primary key in the \d names listing
+OCTO> SELECT MAX(lastName) FROM names;
 max
 Nikon
 (1 row)
+OCTO> \d names
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
 id|INTEGER||NOT NULL|
@@ -8,7 +22,9 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-# The plan scans the table, as it has no cross reference to read
+
+# Expect "[scan]": the plan scans the table, as it has no cross reference to read
 [scan] : SELECT MAX(lastName) FROM names
-# AIM cache must have no entry for this column
-Error occurred: 150372994,%XCMD+5^%XCMD,%YDB-E-GVUNDEF, Global variable undefined: ^%ydbAIMOctoCache
+
+# Expect no AIM cache entry for names.lastname
+^%ydbAIMOctoCache("names","lastname") exists: false

@@ -1,7 +1,24 @@
+# TAI12 : DISCARD XREFS keeps cached plans when it keeps every cross reference
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# The only cross reference belongs to CREATE INDEX, so DISCARD XREFS must keep it. Expect the largest lastname, Nikon.
+OCTO> CREATE INDEX names_lastName ON names (lastName);
 CREATE INDEX
+OCTO> SELECT MAX(lastName) FROM names;
 max
 Nikon
 (1 row)
-# The cross reference belongs to CREATE INDEX, so DISCARD XREFS keeps it and the plan that reads it
+OCTO> DISCARD XREFS names;
+OCTO> 
+
+# Expect "[xref]": DISCARD XREFS kept the plan that reads the cross reference
 [xref] : SELECT MAX(lastName) FROM names
+
+# Expect 1: the cross reference is still complete
 1

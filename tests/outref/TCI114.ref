@@ -163,12 +163,12 @@ AIM:  SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;
 
 # === Step 3 : change the data in M, outside Octo ===
 change	;
-	set ^ppu1(3)="a"_$zchar(228,128,128)_"b|c"_$zchar(228,128,128)_"D"						; a new row
-	kill ^ppu1(1)													; a row removed
-	set ^ppu2(3)="p"_$zchar(228,184,138,228,184,139)_"q|r"_$zchar(228,184,138,228,184,139)_"s"			; a new row
-	set ^ppu3(1)="mY"_$zchar(228,184,138)										; n had a value, and is now NULL
-	set ^ppu3(5)="q|r"												; a new row with n NULL
-	quit
+ set ^ppu1(3)="a"_$zchar(228,128,128)_"b|c"_$zchar(228,128,128)_"D"						; a new row
+ kill ^ppu1(1)													; a row removed
+ set ^ppu2(3)="p"_$zchar(228,184,138,228,184,139)_"q|r"_$zchar(228,184,138,228,184,139)_"s"			; a new row
+ set ^ppu3(1)="mY"_$zchar(228,184,138)										; n had a value, and is now NULL
+ set ^ppu3(5)="q|r"												; a new row with n NULL
+ quit
 # The data now
 ^ppu1(2)="A䀀B|C䀀D"
 ^ppu1(3)="a䀀b|c䀀D"

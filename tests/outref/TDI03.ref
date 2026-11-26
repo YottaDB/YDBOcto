@@ -1,1 +1,13 @@
+# TDI03 : DROP INDEX IF EXISTS of a nonexistent index issues an INFO message, not an error
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Expect an INFO message, and no error
+OCTO> DROP INDEX IF EXISTS nosuchindex;
 DROP INDEX
+OCTO> 

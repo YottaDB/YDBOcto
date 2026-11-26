@@ -1,1 +1,13 @@
+# TDI02 : DROP INDEX of a nonexistent index without IF EXISTS fails
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Expect ERR_CANNOT_DROP_INDEX, as no index has that name
+OCTO> DROP INDEX nosuchindex;
 [ERROR]: ERR_CANNOT_DROP_INDEX: Cannot DROP index "nosuchindex" as it does not exist
+OCTO> 

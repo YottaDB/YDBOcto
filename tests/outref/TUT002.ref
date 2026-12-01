@@ -392,7 +392,7 @@ _ydboctoP*.m:octoPlan1(cursorId)
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"RowCount")=0 ; Initialize count of updated records
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",1,"tut002b","id")=""
 _ydboctoP*.m:    FOR  SET %ydboctocursor(cursorId,"keys",1,"tut002b","id")=$ORDER(^%ydboctoDgEuy1FdyCHI3ajNmolusBE(%ydboctocursor(cursorId,"keys",1,"tut002b","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"tut002b","id")="")  DO
-_ydboctoP*.m:    . . SET col(2)=$$SizeCheckVARCHAR^%ydboctoplanhelpers($$piecevalue2colvalue^%ydboctoplanhelpers($$^%ydboctofCONCAT($$piecevalue2colvalue^%ydboctoplanhelpers(^%ydboctoDgEuy1FdyCHI3ajNmolusBE(%ydboctocursor(cursorId,"keys",1,"tut002b","id"))),$GET(%ydboctocursor(cursorId,"parameters",1)))),30)
+_ydboctoP*.m:    . . SET col(2)=$$SizeCheckVARCHAR^%ydboctoplanhelpers($$piecevalue2colvalue^%ydboctoplanhelpers($$^%ydboctofCONCAT($$piecevalue2colvalue^%ydboctoplanhelpers(^%ydboctoDgEuy1FdyCHI3ajNmolusBE(%ydboctocursor(cursorId,"keys",1,"tut002b","id"))),%ydboctocursor(cursorId,"parameters",1))),30)
 _ydboctoP*.m:    . . SET %ydboctoUPD=$$colvalue2piecevalue^%ydboctoplanhelpers(col(2))
 _ydboctoP*.m:    . . IF $INCREMENT(%ydboctocursor(cursorId,"RowCount")) ; Increment count of updated records
 _ydboctoP*.m:;; ---------------------------------------------------------

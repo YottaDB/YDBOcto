@@ -28,7 +28,7 @@ octoPlan0(cursorId,wrapInTp)
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctozlikeprefix KILL %ydboctocursor(cursorId,"keys",5,"","")
-    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers($GET(%ydboctocursor(cursorId,"parameters",1)))
+    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1))
     SET %ydboctocursor(cursorId,"keys",1,"composite","id0")=""
     FOR  SET %ydboctocursor(cursorId,"keys",1,"composite","id0")=$ORDER(^composite(%ydboctocursor(cursorId,"keys",1,"composite","id0"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"composite","id0")="")  DO
     . SET %ydboctocursor(cursorId,"keys",1,"composite","id1")=""
@@ -52,7 +52,7 @@ octoPlan1(cursorId)
     . . . . . . . . SET %ydboctoexpr(1)=%ydboctoexpr
     . . . . . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"keys",1,"composite","id1")
     . . . . . . . . SET %ydboctoexpr(2)=%ydboctoexpr
-    . . . . . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",2))
+    . . . . . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
     . . . . . . . . SET %ydboctoexpr=%ydboctoexpr(2)<%ydboctoexpr
     . . . . . . . . SET %ydboctoexpr=%ydboctoexpr(1)!%ydboctoexpr
     . . . . . . . . DO:%ydboctoexpr

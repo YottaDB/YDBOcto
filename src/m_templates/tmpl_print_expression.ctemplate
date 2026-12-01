@@ -147,8 +147,8 @@ TEMPLATE(tmpl_print_expression, LogicalPlan *plan, PhysicalPlan *pplan, int dot_
 			 */
 			if (value->parameter_index) {
 				/* Literals inside SELECT queries */
-				%{}$GET({{ config->global_names.cursor }}(cursorId,{{ PP_PARAMETERS }}{}%
-				%{},{{ value->parameter_index|%d }})){}%
+				%{}{{ config->global_names.cursor }}(cursorId,{{ PP_PARAMETERS }}{}%
+				%{},{{ value->parameter_index|%d }}){}%
 			} else {
 				/* Literals inside CHECK constraints or EXTRACT SQL function calls */
 				int status;
@@ -378,8 +378,8 @@ TEMPLATE(tmpl_print_expression, LogicalPlan *plan, PhysicalPlan *pplan, int dot_
 					int	index;
 					index = plan->extra_detail.lp_coerce_type.coerce_type.size_or_precision_parameter_index;
 					/* Fetch the size_or_precision value stored at the parameter index */
-					%{},$GET({{ config->global_names.cursor }}(cursorId,{{ PP_PARAMETERS }},{}%
-					%{}{{ index|%d }})){}%
+					%{},{{ config->global_names.cursor }}(cursorId,{{ PP_PARAMETERS }},{}%
+					%{}{{ index|%d }}){}%
 				} else {
 					/* This is a view's processing where size_or_precision is stored in the logical plan
 					 * itself to generate different M plans when the stored value is different.
@@ -390,8 +390,8 @@ TEMPLATE(tmpl_print_expression, LogicalPlan *plan, PhysicalPlan *pplan, int dot_
 				if (SCALE_UNSPECIFIED != plan->extra_detail.lp_coerce_type.coerce_type.scale) {
 					if (0 < plan->extra_detail.lp_coerce_type.coerce_type.scale_parameter_index) {
 						/* Fetch the scale value stored at the parameter index */
-						%{},$GET({{ config->global_names.cursor }}(cursorId,{{ PP_PARAMETERS }},{}%
-						%{}{{ plan->extra_detail.lp_coerce_type.coerce_type.scale_parameter_index|%d }})){}%
+						%{},{{ config->global_names.cursor }}(cursorId,{{ PP_PARAMETERS }},{}%
+						%{}{{ plan->extra_detail.lp_coerce_type.coerce_type.scale_parameter_index|%d }}){}%
 					} else {
 						/* This is a view's processing where scale is stored in the logical plan
 						 * itself to generate different M plans when the stored value is different.
@@ -419,8 +419,8 @@ TEMPLATE(tmpl_print_expression, LogicalPlan *plan, PhysicalPlan *pplan, int dot_
 					int	index;
 					index = plan->extra_detail.lp_coerce_type.coerce_type.size_or_precision_parameter_index;
 					/* Fetch the size_or_precision value stored at the parameter index */
-					%{}$GET({{ config->global_names.cursor }}(cursorId,{{ PP_PARAMETERS }},{}%
-					%{}{{ index|%d }}))){}%
+					%{}{{ config->global_names.cursor }}(cursorId,{{ PP_PARAMETERS }},{}%
+					%{}{{ index|%d }})){}%
 				} else {
 					/* This is a view's processing where size_or_precision is stored in the logical plan
 					 * itself to generate different M plans when the stored value is different.

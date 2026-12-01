@@ -28,7 +28,7 @@ TEMPLATE(tmpl_limit_check, SqlOptionalKeyword *limit_keyword, char *prefix, char
 	%{}{{ prefix }}{}%
 	if (limit->parameter_index) {
 		/* Fetch the limit value stored at the parameter index */
-		%{}($GET({{ config->global_names.cursor }}(cursorId,{{ PP_PARAMETERS }},{{ limit->parameter_index|%d }})){}%
+		%{}({{ config->global_names.cursor }}(cursorId,{{ PP_PARAMETERS }},{{ limit->parameter_index|%d }}){}%
 	} else {
 		/* This is a view's processing where limit value is stored in the `limit_keyword`
 		 * itself to generate different M plans when the stored value is different.

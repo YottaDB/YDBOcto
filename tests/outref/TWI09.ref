@@ -32,11 +32,11 @@ octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",4,"","")
     NEW %ydboctoin0
     DO
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",1))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
     SET %ydboctoexpr=+%ydboctoexpr
     SET %ydboctoin0(%ydboctoexpr)=""
     DO
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",2))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
     SET %ydboctoexpr=+%ydboctoexpr
     SET %ydboctoin0(%ydboctoexpr)=""
     SET %ydboctoin0="" FOR  DO:$DATA(%ydboctoin0(%ydboctoin0))  SET %ydboctoin0=$ORDER(%ydboctoin0(%ydboctoin0)) QUIT:""=%ydboctoin0
@@ -51,10 +51,10 @@ octoPlan1(cursorId)
     . . . . SET %ydboctoexpr(1)=0
     . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"keys",1,"names","id")
     . . . . SET %ydboctoexpr(1,0)=%ydboctoexpr
-    . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",1))
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
     . . . . SET %ydboctoexpr(1,1)=%ydboctoexpr
     . . . . SET %ydboctoexpr(1)=%ydboctoexpr(1)!(+(%ydboctoexpr(1,0))=+(%ydboctoexpr(1,1)))
-    . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",2))
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
     . . . . SET %ydboctoexpr(1,1)=%ydboctoexpr
     . . . . SET %ydboctoexpr(1)=%ydboctoexpr(1)!(+(%ydboctoexpr(1,0))=+(%ydboctoexpr(1,1)))
     . . . . SET %ydboctoexpr=%ydboctoexpr(1)
@@ -78,10 +78,10 @@ octoPlan1(cursorId)
     . . SET %ydboctoexpr(1)=0
     . . SET %ydboctoexpr=$ZYSQLNULL
     . . SET %ydboctoexpr(1,0)=%ydboctoexpr
-    . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",1))
+    . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
     . . SET %ydboctoexpr(1,1)=%ydboctoexpr
     . . SET %ydboctoexpr(1)=%ydboctoexpr(1)!(+(%ydboctoexpr(1,0))=+(%ydboctoexpr(1,1)))
-    . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",2))
+    . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
     . . SET %ydboctoexpr(1,1)=%ydboctoexpr
     . . SET %ydboctoexpr(1)=%ydboctoexpr(1)!(+(%ydboctoexpr(1,0))=+(%ydboctoexpr(1,1)))
     . . SET %ydboctoexpr=%ydboctoexpr(1)
@@ -113,13 +113,13 @@ octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",4,"","")
     NEW %ydboctoin0
     DO
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",1))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
     SET %ydboctoin0(%ydboctoexpr)=""
     DO
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",2))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
     SET %ydboctoin0(%ydboctoexpr)=""
     DO
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",3))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",3)
     SET %ydboctoin0(%ydboctoexpr)=""
     SET %ydboctoin0="" FOR  DO:$DATA(%ydboctoin0(%ydboctoin0))  SET %ydboctoin0=$ORDER(%ydboctoin0(%ydboctoin0)) QUIT:""=%ydboctoin0
     . SET %ydboctoexpr=%ydboctoin0
@@ -146,13 +146,13 @@ octoLeftJoin2;
     . SET %ydboctoexpr(1)=0
     . SET %ydboctoexpr=%ydboctocursor(cursorId,"keys",1,"orders","order_amount")
     . SET %ydboctoexpr(1,0)=%ydboctoexpr
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",1))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
     . SET %ydboctoexpr(1,1)=%ydboctoexpr
     . SET %ydboctoexpr(1)=%ydboctoexpr(1)!(%ydboctoexpr(1,0)=%ydboctoexpr(1,1))
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",2))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
     . SET %ydboctoexpr(1,1)=%ydboctoexpr
     . SET %ydboctoexpr(1)=%ydboctoexpr(1)!(%ydboctoexpr(1,0)=%ydboctoexpr(1,1))
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",3))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",3)
     . SET %ydboctoexpr(1,1)=%ydboctoexpr
     . SET %ydboctoexpr(1)=%ydboctoexpr(1)!(%ydboctoexpr(1,0)=%ydboctoexpr(1,1))
     . SET %ydboctoexpr=%ydboctoexpr(1)

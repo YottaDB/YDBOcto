@@ -132,13 +132,13 @@ _ydboctoP*.m:    . SET %ydboctoexpr=$$regexmatch^%ydboctoplanhelpers(%ydboctoexp
 
 _ydboctoP*.m:;  select count(*) from v1 where firstname like 'test%';
 _ydboctoP*.m:    NEW %ydboctoz,%ydboctoexpr,%ydboctog,%ydboctozlikeprefix KILL %ydboctocursor(cursorId,"keys",5,"","")
-_ydboctoP*.m:    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers($GET(%ydboctocursor(cursorId,"parameters",1)))
+_ydboctoP*.m:    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1))
 _ydboctoP*.m:    . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZYSQLNULL,1:$ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1))
 
 _ydboctoP*.m:;  (select count(*) from names where firstname ilike 'test%') union (select count(*) from names where lastname similar to 'test%');
 _ydboctoP*.m:    DO regfreeIfAny^%ydboctoplanhelpers
 _ydboctoP*.m:    NEW %ydboctoz,%ydboctoexpr,%ydboctog,%ydboctozlikeprefix KILL %ydboctocursor(cursorId,"keys",5,"","")
-_ydboctoP*.m:    SET %ydboctozlikeprefix(1)=$ZCONVERT($$likeprefix^%ydboctoplanhelpers($GET(%ydboctocursor(cursorId,"parameters",1))),"L")
+_ydboctoP*.m:    SET %ydboctozlikeprefix(1)=$ZCONVERT($$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1)),"L")
 _ydboctoP*.m:    . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZYSQLNULL,1:$ZEXTRACT($ZCONVERT(%ydboctoexpr,"L"),1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1))
 _ydboctoP*.m:    . SET %ydboctoexpr=$$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(1),%ydboctoexpr,2,0)
 
@@ -179,7 +179,7 @@ _ydboctoP*.m:;  delete from names where firstname != 'test%';
 _ydboctoP*.m:;  select count(*) from v1 where firstname like 'test%' or firstname similar to 'test_';
 _ydboctoP*.m:    DO regfreeIfAny^%ydboctoplanhelpers
 _ydboctoP*.m:    NEW %ydboctoz,%ydboctoexpr,%ydboctog,%ydboctozlikeprefix KILL %ydboctocursor(cursorId,"keys",5,"","")
-_ydboctoP*.m:    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers($GET(%ydboctocursor(cursorId,"parameters",1)))
+_ydboctoP*.m:    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1))
 _ydboctoP*.m:    . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZYSQLNULL,1:$ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1))
 _ydboctoP*.m:    . . SET %ydboctoexpr=$$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(1),%ydboctoexpr,2,0)
 

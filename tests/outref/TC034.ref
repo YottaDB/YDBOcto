@@ -29,9 +29,9 @@ octoPlan0(cursorId,wrapInTp)
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
     SET %ydboctocursor(cursorId,"keys",1,"index_description","index_id")=0
-    FOR  SET %ydboctocursor(cursorId,"keys",1,"index_description","index_id")=$ORDER(^DD("IX",%ydboctocursor(cursorId,"keys",1,"index_description","index_id"))) QUIT:('(%ydboctocursor(cursorId,"keys",1,"index_description","index_id"))!(%ydboctocursor(cursorId,"keys",1,"index_description","index_id")=""))!($GET(%ydboctocursor(cursorId,"parameters",1))'>%ydboctozlimit(3))  DO
+    FOR  SET %ydboctocursor(cursorId,"keys",1,"index_description","index_id")=$ORDER(^DD("IX",%ydboctocursor(cursorId,"keys",1,"index_description","index_id"))) QUIT:('(%ydboctocursor(cursorId,"keys",1,"index_description","index_id"))!(%ydboctocursor(cursorId,"keys",1,"index_description","index_id")=""))!(%ydboctocursor(cursorId,"parameters",1)'>%ydboctozlimit(3))  DO
     . SET %ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=0
-    . FOR  SET %ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=$ORDER(^DD("IX",%ydboctocursor(cursorId,"keys",1,"index_description","index_id"),.1,%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id"))) QUIT:('(%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id"))!(%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=""))!($GET(%ydboctocursor(cursorId,"parameters",1))'>%ydboctozlimit(3))  DO
+    . FOR  SET %ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=$ORDER(^DD("IX",%ydboctocursor(cursorId,"keys",1,"index_description","index_id"),.1,%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id"))) QUIT:('(%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id"))!(%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=""))!(%ydboctocursor(cursorId,"parameters",1)'>%ydboctozlimit(3))  DO
     . . SET %ydboctoexpr=1
     . . DO:%ydboctoexpr
     . . . SET:1&$INCREMENT(%ydboctocursor(cursorId,"keys",3,"",""))&$INCREMENT(%ydboctozlimit(3)) %ydboctoz=42
@@ -57,9 +57,9 @@ octoPlan0(cursorId,wrapInTp)
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
     SET %ydboctocursor(cursorId,"keys",1,"index_description","index_id")=0
-    FOR  SET %ydboctocursor(cursorId,"keys",1,"index_description","index_id")=$ORDER(^DD("IX",%ydboctocursor(cursorId,"keys",1,"index_description","index_id"))) QUIT:('(%ydboctocursor(cursorId,"keys",1,"index_description","index_id"))!(%ydboctocursor(cursorId,"keys",1,"index_description","index_id")=""))!($GET(%ydboctocursor(cursorId,"parameters",1))'>%ydboctozlimit(3))  DO
+    FOR  SET %ydboctocursor(cursorId,"keys",1,"index_description","index_id")=$ORDER(^DD("IX",%ydboctocursor(cursorId,"keys",1,"index_description","index_id"))) QUIT:('(%ydboctocursor(cursorId,"keys",1,"index_description","index_id"))!(%ydboctocursor(cursorId,"keys",1,"index_description","index_id")=""))!(%ydboctocursor(cursorId,"parameters",1)'>%ydboctozlimit(3))  DO
     . SET %ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=0
-    . FOR  SET %ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=$ORDER(^DD("IX",%ydboctocursor(cursorId,"keys",1,"index_description","index_id"),.1,%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id"))) QUIT:('(%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id"))!(%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=""))!($GET(%ydboctocursor(cursorId,"parameters",1))'>%ydboctozlimit(3))  DO
+    . FOR  SET %ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=$ORDER(^DD("IX",%ydboctocursor(cursorId,"keys",1,"index_description","index_id"),.1,%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id"))) QUIT:('(%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id"))!(%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=""))!(%ydboctocursor(cursorId,"parameters",1)'>%ydboctozlimit(3))  DO
     . . SET %ydboctoexpr=1
     . . DO:%ydboctoexpr
     . . . SET:1&$INCREMENT(%ydboctocursor(cursorId,"keys",3,"",""))&$INCREMENT(%ydboctozlimit(3)) %ydboctoz=42
@@ -85,9 +85,9 @@ octoPlan0(cursorId,wrapInTp)
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
     SET %ydboctocursor(cursorId,"keys",1,"index_description","index_id")=0
-    FOR  SET %ydboctocursor(cursorId,"keys",1,"index_description","index_id")=$ORDER(^DD("IX",%ydboctocursor(cursorId,"keys",1,"index_description","index_id"))) QUIT:('(%ydboctocursor(cursorId,"keys",1,"index_description","index_id"))!(%ydboctocursor(cursorId,"keys",1,"index_description","index_id")=""))!($GET(%ydboctocursor(cursorId,"parameters",1))'>%ydboctozlimit(3))  DO
+    FOR  SET %ydboctocursor(cursorId,"keys",1,"index_description","index_id")=$ORDER(^DD("IX",%ydboctocursor(cursorId,"keys",1,"index_description","index_id"))) QUIT:('(%ydboctocursor(cursorId,"keys",1,"index_description","index_id"))!(%ydboctocursor(cursorId,"keys",1,"index_description","index_id")=""))!(%ydboctocursor(cursorId,"parameters",1)'>%ydboctozlimit(3))  DO
     . SET %ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=0
-    . FOR  SET %ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=$ORDER(^DD("IX",%ydboctocursor(cursorId,"keys",1,"index_description","index_id"),.1,%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id"))) QUIT:('(%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id"))!(%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=""))!($GET(%ydboctocursor(cursorId,"parameters",1))'>%ydboctozlimit(3))  DO
+    . FOR  SET %ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=$ORDER(^DD("IX",%ydboctocursor(cursorId,"keys",1,"index_description","index_id"),.1,%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id"))) QUIT:('(%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id"))!(%ydboctocursor(cursorId,"keys",1,"index_description","index_description_id")=""))!(%ydboctocursor(cursorId,"parameters",1)'>%ydboctozlimit(3))  DO
     . . SET %ydboctoexpr=1
     . . DO:%ydboctoexpr
     . . . SET:1&$INCREMENT(%ydboctocursor(cursorId,"keys",3,"",""))&$INCREMENT(%ydboctozlimit(3)) %ydboctoz=42

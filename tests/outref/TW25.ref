@@ -54,7 +54,7 @@ octoPlan0(cursorId,wrapInTp)
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",8,"","")
     DO
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",9))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",9)
     SET %ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","nspname")=%ydboctoexpr IF '$ZYISSQLNULL(%ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","nspname")) IF $DATA(^%ydbAIMD7jgOw7D13bwN0qEm1uvW9J(1,("#"_(%ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","nspname"))))) DO
     . SET %ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","oid")=""
     . FOR  SET %ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","oid")=$ORDER(^%ydbAIMD7jgOw7D13bwN0qEm1uvW9J(1,("#"_(%ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","nspname"))),%ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","oid"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","oid")="")  DO
@@ -66,25 +66,25 @@ octoPlan1(cursorId)
     . . . . SET %ydboctoexpr=1
     . . . . SET %ydboctoexpr=$PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_class",%ydboctocursor(cursorId,"keys",2,"pg_catalog.pg_class","oid"))),"|",1) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . . . . SET %ydboctoexpr(2)=%ydboctoexpr
-    . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",2))
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
     . . . . SET %ydboctoexpr=$$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(2),%ydboctoexpr,1,0)
     . . . . SET %ydboctoexpr(1)=%ydboctoexpr
     . . . . SET %ydboctoexpr(2)=0
     . . . . SET %ydboctoexpr=$PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_class",%ydboctocursor(cursorId,"keys",2,"pg_catalog.pg_class","oid"))),"|",16) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . . . . SET %ydboctoexpr(2,0)=%ydboctoexpr
-    . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",3))
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",3)
     . . . . SET %ydboctoexpr(2,1)=%ydboctoexpr
     . . . . SET %ydboctoexpr(2)=%ydboctoexpr(2)!(%ydboctoexpr(2,0)=%ydboctoexpr(2,1))
-    . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",4))
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",4)
     . . . . SET %ydboctoexpr(2,1)=%ydboctoexpr
     . . . . SET %ydboctoexpr(2)=%ydboctoexpr(2)!(%ydboctoexpr(2,0)=%ydboctoexpr(2,1))
-    . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",5))
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",5)
     . . . . SET %ydboctoexpr(2,1)=%ydboctoexpr
     . . . . SET %ydboctoexpr(2)=%ydboctoexpr(2)!(%ydboctoexpr(2,0)=%ydboctoexpr(2,1))
-    . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",6))
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",6)
     . . . . SET %ydboctoexpr(2,1)=%ydboctoexpr
     . . . . SET %ydboctoexpr(2)=%ydboctoexpr(2)!(%ydboctoexpr(2,0)=%ydboctoexpr(2,1))
-    . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",7))
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",7)
     . . . . SET %ydboctoexpr(2,1)=%ydboctoexpr
     . . . . SET %ydboctoexpr(2)=%ydboctoexpr(2)!(%ydboctoexpr(2,0)=%ydboctoexpr(2,1))
     . . . . SET %ydboctoexpr=%ydboctoexpr(2)
@@ -98,7 +98,7 @@ octoPlan1(cursorId)
     . . . . . . . SET %ydboctoexpr=1
     . . . . . . . SET %ydboctoexpr=$PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_attribute",%ydboctocursor(cursorId,"keys",3,"pg_catalog.pg_attribute","oid"))),"|",6) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . . . . . . . SET %ydboctoexpr(2)=%ydboctoexpr
-    . . . . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",8))
+    . . . . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",8)
     . . . . . . . SET %ydboctoexpr=%ydboctoexpr(2)>%ydboctoexpr
     . . . . . . . SET %ydboctoexpr(1)=%ydboctoexpr
     . . . . . . . SET %ydboctoexpr=$$ForceBoolean^%ydboctoplanhelpers($PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_attribute",%ydboctocursor(cursorId,"keys",3,"pg_catalog.pg_attribute","oid"))),"|",18)) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
@@ -132,7 +132,7 @@ octoPlan1(cursorId)
     . . . . . . . . . . . SET %ydboctoexpr(1)=%ydboctoexpr
     . . . . . . . . . . . SET %ydboctoexpr=$PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_type",%ydboctocursor(cursorId,"keys",4,"pg_catalog.pg_type","typname"))),"|",5) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . . . . . . . . . . . SET %ydboctoexpr(3)=%ydboctoexpr
-    . . . . . . . . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",1))
+    . . . . . . . . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
     . . . . . . . . . . . SET %ydboctoexpr=%ydboctoexpr(3)=%ydboctoexpr
     . . . . . . . . . . . SET %ydboctoexpr(2)=%ydboctoexpr
     . . . . . . . . . . . SET %ydboctoexpr=$$ForceBoolean^%ydboctoplanhelpers($PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_type",%ydboctocursor(cursorId,"keys",4,"pg_catalog.pg_type","typname"))),"|",22)) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
@@ -176,11 +176,11 @@ octoPlan2(cursorId)
     SET %ydboctocursor(cursorId,"keys",8,"","")=""
     FOR  SET %ydboctocursor(cursorId,"keys",8,"","")=$ORDER(%ydboctocursor(cursorId,"keys",8,"","",%ydboctocursor(cursorId,"keys",8,"",""))) QUIT:(%ydboctocursor(cursorId,"keys",8,"","")="")  DO
     . SET %ydboctoexpr=1
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",10))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",10)
     . SET %ydboctoexpr(1)=%ydboctoexpr
     . SET %ydboctoexpr=$$mval2str^%ydboctoplanhelpers($$mvalPiece^%ydboctoplanhelpers(%ydboctocursor(cursorId,"keys",8,"","",%ydboctocursor(cursorId,"keys",8,"","")),3))
     . SET %ydboctoexpr(2)=%ydboctoexpr
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",11))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",11)
     . SET %ydboctoexpr=$$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(2),%ydboctoexpr,1,0)
     . SET %ydboctoexpr=%ydboctoexpr(1)&%ydboctoexpr
     . DO:%ydboctoexpr
@@ -257,7 +257,7 @@ octoPlan0(cursorId,wrapInTp)
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",8,"","")
     DO
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",8))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",8)
     SET %ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","nspname")=%ydboctoexpr IF '$ZYISSQLNULL(%ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","nspname")) IF $DATA(^%ydbAIMD7jgOw7D13bwN0qEm1uvW9J(1,("#"_(%ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","nspname"))))) DO
     . SET %ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","oid")=""
     . FOR  SET %ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","oid")=$ORDER(^%ydbAIMD7jgOw7D13bwN0qEm1uvW9J(1,("#"_(%ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","nspname"))),%ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","oid"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"pg_catalog.pg_namespace","oid")="")  DO
@@ -270,26 +270,26 @@ octoPlan1(cursorId)
     . . . . SET %ydboctoexpr(2)=0
     . . . . SET %ydboctoexpr=$PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_class",%ydboctocursor(cursorId,"keys",2,"pg_catalog.pg_class","oid"))),"|",16) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . . . . SET %ydboctoexpr(2,0)=%ydboctoexpr
-    . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",2))
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
     . . . . SET %ydboctoexpr(2,1)=%ydboctoexpr
     . . . . SET %ydboctoexpr(2)=%ydboctoexpr(2)!(%ydboctoexpr(2,0)=%ydboctoexpr(2,1))
-    . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",3))
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",3)
     . . . . SET %ydboctoexpr(2,1)=%ydboctoexpr
     . . . . SET %ydboctoexpr(2)=%ydboctoexpr(2)!(%ydboctoexpr(2,0)=%ydboctoexpr(2,1))
-    . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",4))
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",4)
     . . . . SET %ydboctoexpr(2,1)=%ydboctoexpr
     . . . . SET %ydboctoexpr(2)=%ydboctoexpr(2)!(%ydboctoexpr(2,0)=%ydboctoexpr(2,1))
-    . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",5))
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",5)
     . . . . SET %ydboctoexpr(2,1)=%ydboctoexpr
     . . . . SET %ydboctoexpr(2)=%ydboctoexpr(2)!(%ydboctoexpr(2,0)=%ydboctoexpr(2,1))
-    . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",6))
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",6)
     . . . . SET %ydboctoexpr(2,1)=%ydboctoexpr
     . . . . SET %ydboctoexpr(2)=%ydboctoexpr(2)!(%ydboctoexpr(2,0)=%ydboctoexpr(2,1))
     . . . . SET %ydboctoexpr=%ydboctoexpr(2)
     . . . . SET %ydboctoexpr(1)=%ydboctoexpr
     . . . . SET %ydboctoexpr=$PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_class",%ydboctocursor(cursorId,"keys",2,"pg_catalog.pg_class","oid"))),"|",1) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . . . . SET %ydboctoexpr(2)=%ydboctoexpr
-    . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",9))
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",9)
     . . . . SET %ydboctoexpr=$$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(2),%ydboctoexpr,1,0)
     . . . . SET %ydboctoexpr=%ydboctoexpr(1)&%ydboctoexpr
     . . . . DO:%ydboctoexpr
@@ -301,7 +301,7 @@ octoPlan1(cursorId)
     . . . . . . . SET %ydboctoexpr=1
     . . . . . . . SET %ydboctoexpr=$PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_attribute",%ydboctocursor(cursorId,"keys",3,"pg_catalog.pg_attribute","oid"))),"|",6) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . . . . . . . SET %ydboctoexpr(2)=%ydboctoexpr
-    . . . . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",7))
+    . . . . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",7)
     . . . . . . . SET %ydboctoexpr=%ydboctoexpr(2)>%ydboctoexpr
     . . . . . . . SET %ydboctoexpr(1)=%ydboctoexpr
     . . . . . . . SET %ydboctoexpr=$$ForceBoolean^%ydboctoplanhelpers($PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_attribute",%ydboctocursor(cursorId,"keys",3,"pg_catalog.pg_attribute","oid"))),"|",18)) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
@@ -335,7 +335,7 @@ octoPlan1(cursorId)
     . . . . . . . . . . . SET %ydboctoexpr(1)=%ydboctoexpr
     . . . . . . . . . . . SET %ydboctoexpr=$PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_type",%ydboctocursor(cursorId,"keys",4,"pg_catalog.pg_type","typname"))),"|",5) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . . . . . . . . . . . SET %ydboctoexpr(3)=%ydboctoexpr
-    . . . . . . . . . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",1))
+    . . . . . . . . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
     . . . . . . . . . . . SET %ydboctoexpr=%ydboctoexpr(3)=%ydboctoexpr
     . . . . . . . . . . . SET %ydboctoexpr(2)=%ydboctoexpr
     . . . . . . . . . . . SET %ydboctoexpr=$$ForceBoolean^%ydboctoplanhelpers($PIECE($GET(^%ydboctoocto("tables","pg_catalog","pg_type",%ydboctocursor(cursorId,"keys",4,"pg_catalog.pg_type","typname"))),"|",22)) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
@@ -379,11 +379,11 @@ octoPlan2(cursorId)
     SET %ydboctocursor(cursorId,"keys",8,"","")=""
     FOR  SET %ydboctocursor(cursorId,"keys",8,"","")=$ORDER(%ydboctocursor(cursorId,"keys",8,"","",%ydboctocursor(cursorId,"keys",8,"",""))) QUIT:(%ydboctocursor(cursorId,"keys",8,"","")="")  DO
     . SET %ydboctoexpr=1
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",10))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",10)
     . SET %ydboctoexpr(1)=%ydboctoexpr
     . SET %ydboctoexpr=$$mval2str^%ydboctoplanhelpers($$mvalPiece^%ydboctoplanhelpers(%ydboctocursor(cursorId,"keys",8,"","",%ydboctocursor(cursorId,"keys",8,"","")),3))
     . SET %ydboctoexpr(2)=%ydboctoexpr
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",11))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",11)
     . SET %ydboctoexpr=$$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(2),%ydboctoexpr,1,0)
     . SET %ydboctoexpr=%ydboctoexpr(1)&%ydboctoexpr
     . DO:%ydboctoexpr
@@ -469,7 +469,7 @@ octoPlan1(cursorId)
     . . . SET %ydboctoexpr=1
     . . . SET %ydboctoexpr=$PIECE($SELECT($ZYISSQLNULL(%ydboctocursor(cursorId,"keys",2,"pg_catalog.pg_class","oid")):$ZYSQLNULL,1:$GET(^%ydboctoocto("tables","pg_catalog","pg_class",%ydboctocursor(cursorId,"keys",2,"pg_catalog.pg_class","oid")))),"|",1) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . . . SET %ydboctoexpr(1)=%ydboctoexpr
-    . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",1))
+    . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
     . . . SET %ydboctoexpr=%ydboctoexpr(1)=%ydboctoexpr
     . . . DO:%ydboctoexpr
     . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"keys",2,"pg_catalog.pg_class","oid")
@@ -546,7 +546,7 @@ octoLeftJoin6;
     . SET %ydboctoexpr=1
     . SET %ydboctoexpr=$PIECE($SELECT($ZYISSQLNULL(%ydboctocursor(cursorId,"keys",7,"pg_catalog.pg_class","oid")):$ZYSQLNULL,1:$GET(^%ydboctoocto("tables","pg_catalog","pg_class",%ydboctocursor(cursorId,"keys",7,"pg_catalog.pg_class","oid")))),"|",1) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . SET %ydboctoexpr(1)=%ydboctoexpr
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",2))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
     . SET %ydboctoexpr=%ydboctoexpr(1)=%ydboctoexpr
     . DO:%ydboctoexpr
     . . SET %ydboctoz(7)=1
@@ -566,7 +566,7 @@ octoLeftJoin7;
     . SET %ydboctoexpr=1
     . SET %ydboctoexpr=$PIECE($SELECT($ZYISSQLNULL(%ydboctocursor(cursorId,"keys",8,"pg_catalog.pg_namespace","oid")):$ZYSQLNULL,1:$GET(^%ydboctoocto("tables","pg_catalog","pg_namespace",%ydboctocursor(cursorId,"keys",8,"pg_catalog.pg_namespace","oid")))),"|",1) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . SET %ydboctoexpr(1)=%ydboctoexpr
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",3))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",3)
     . SET %ydboctoexpr=%ydboctoexpr(1)=%ydboctoexpr
     . DO:%ydboctoexpr
     . . SET %ydboctoz(8)=1
@@ -623,7 +623,7 @@ octoPlan1(cursorId)
     . . . SET %ydboctoexpr=1
     . . . SET %ydboctoexpr=$PIECE($SELECT($ZYISSQLNULL(%ydboctocursor(cursorId,"keys",2,"pg_catalog.pg_class","oid")):$ZYSQLNULL,1:$GET(^%ydboctoocto("tables","pg_catalog","pg_class",%ydboctocursor(cursorId,"keys",2,"pg_catalog.pg_class","oid")))),"|",1) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . . . SET %ydboctoexpr(1)=%ydboctoexpr
-    . . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",3))
+    . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",3)
     . . . SET %ydboctoexpr=%ydboctoexpr(1)=%ydboctoexpr
     . . . DO:%ydboctoexpr
     . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"keys",2,"pg_catalog.pg_class","oid")
@@ -700,7 +700,7 @@ octoLeftJoin6;
     . SET %ydboctoexpr=1
     . SET %ydboctoexpr=$PIECE($SELECT($ZYISSQLNULL(%ydboctocursor(cursorId,"keys",7,"pg_catalog.pg_class","oid")):$ZYSQLNULL,1:$GET(^%ydboctoocto("tables","pg_catalog","pg_class",%ydboctocursor(cursorId,"keys",7,"pg_catalog.pg_class","oid")))),"|",1) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . SET %ydboctoexpr(1)=%ydboctoexpr
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",1))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
     . SET %ydboctoexpr=%ydboctoexpr(1)=%ydboctoexpr
     . DO:%ydboctoexpr
     . . SET %ydboctoz(7)=1
@@ -720,7 +720,7 @@ octoLeftJoin7;
     . SET %ydboctoexpr=1
     . SET %ydboctoexpr=$PIECE($SELECT($ZYISSQLNULL(%ydboctocursor(cursorId,"keys",8,"pg_catalog.pg_namespace","oid")):$ZYSQLNULL,1:$GET(^%ydboctoocto("tables","pg_catalog","pg_namespace",%ydboctocursor(cursorId,"keys",8,"pg_catalog.pg_namespace","oid")))),"|",1) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . SET %ydboctoexpr(1)=%ydboctoexpr
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",2))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
     . SET %ydboctoexpr=%ydboctoexpr(1)=%ydboctoexpr
     . DO:%ydboctoexpr
     . . SET %ydboctoz(8)=1
@@ -736,7 +736,7 @@ octoLeftJoin8;
     DO
     . SET %ydboctoexpr=$PIECE($SELECT($ZYISSQLNULL(%ydboctocursor(cursorId,"keys",2,"pg_catalog.pg_class","oid")):$ZYSQLNULL,1:$GET(^%ydboctoocto("tables","pg_catalog","pg_class",%ydboctocursor(cursorId,"keys",2,"pg_catalog.pg_class","oid")))),"|",1) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
     . SET %ydboctoexpr(1)=%ydboctoexpr
-    . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",3))
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",3)
     . SET %ydboctoexpr=%ydboctoexpr(1)=%ydboctoexpr
     DO:%ydboctoexpr
     . SET:1&$INCREMENT(%ydboctocursor(cursorId,"keys",10,"","")) %ydboctoz=42

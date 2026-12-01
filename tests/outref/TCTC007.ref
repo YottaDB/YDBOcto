@@ -1,5 +1,5 @@
-    . . . SET col(1)=$GET(%ydboctocursor(cursorId,"parameters",1))
-    . . . SET col(4)=$GET(%ydboctocursor(cursorId,"parameters",2))
+    . . . SET col(1)=%ydboctocursor(cursorId,"parameters",1)
+    . . . SET col(4)=%ydboctocursor(cursorId,"parameters",2)
     . . . ; CHECK constraints enforcement section
     . . . IF '%ydboctoexpr DO  DO CheckConstraintViolation^%ydboctoplanhelpers("tmp","tmp_id4_check",5)
     . . . . SET col(2)=%ydboctoexpr

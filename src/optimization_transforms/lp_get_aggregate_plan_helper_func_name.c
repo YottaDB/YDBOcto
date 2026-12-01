@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2021 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -19,14 +19,10 @@
 char *lp_get_aggregate_plan_helper_func_name(LPActionType type) {
 	char *m_func;
 
+	/* COUNT(*), COUNT(column) and COUNT(TABLE.*) have no helper: the plan increments the count in line
+	 * (see "src/m_templates/tmpl_tablejoin_body_group_by.ctemplate"), so they reach the "default:" case.
+	 */
 	switch (type) {
-	case LP_AGGREGATE_FUNCTION_COUNT_ASTERISK:
-		m_func = "CountAsterisk";
-		break;
-	case LP_AGGREGATE_FUNCTION_COUNT:
-	case LP_AGGREGATE_FUNCTION_COUNT_TABLE_ASTERISK:
-		m_func = "Count";
-		break;
 	case LP_AGGREGATE_FUNCTION_AVG:
 		m_func = "Avg";
 		break;

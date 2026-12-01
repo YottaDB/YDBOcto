@@ -2355,8 +2355,7 @@ octoPlan1(cursorId)
     . . SET %ydboctocursor(cursorId,"keys",3,"","","GroupBy",%ydboctog)=""
     . . SET %ydboctocursor(cursorId,"keys",3,"","","GroupBy")=%ydboctog
     . . SET %ydboctoexpr=$PIECE($GET(^%ydboctoDfPS5FyDNkZxESXhtvhheL6(%ydboctocursor(cursorId,"keys",1,"testd","%yo_keycol"))),"|",2) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
-    . . SET %ydboctop=%ydboctoexpr
-    . . DO Count^%ydboctoplanhelpers(3,%ydboctog,1,%ydboctop)
+    . . IF '$ZYISSQLNULL(%ydboctoexpr),$INCREMENT(%ydboctocursor(cursorId,"keys",3,"","","GroupBy",%ydboctog,1))
     ZKILL %ydboctocursor(cursorId,"keys",1,"testd","%yo_keycol")
     SET %ydboctog=""
     SET:'$DATA(%ydboctocursor(cursorId,"keys",3,"","","GroupBy",%ydboctog,1)) %ydboctocursor(cursorId,"keys",3,"","","GroupBy",%ydboctog,1)=0
@@ -2630,8 +2629,7 @@ octoPlan1(cursorId)
     . . SET %ydboctocursor(cursorId,"keys",3,"","","GroupBy",%ydboctog)=""
     . . SET %ydboctocursor(cursorId,"keys",3,"","","GroupBy")=%ydboctog
     . . SET %ydboctoexpr=$PIECE($GET(^%ydboctoDnq7pEzfcDI2GBIRqMITA98(%ydboctocursor(cursorId,"keys",1,"testts","%yo_keycol"))),"|",2) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
-    . . SET %ydboctop=%ydboctoexpr
-    . . DO Count^%ydboctoplanhelpers(3,%ydboctog,1,%ydboctop)
+    . . IF '$ZYISSQLNULL(%ydboctoexpr),$INCREMENT(%ydboctocursor(cursorId,"keys",3,"","","GroupBy",%ydboctog,1))
     ZKILL %ydboctocursor(cursorId,"keys",1,"testts","%yo_keycol")
     SET %ydboctog=""
     SET:'$DATA(%ydboctocursor(cursorId,"keys",3,"","","GroupBy",%ydboctog,1)) %ydboctocursor(cursorId,"keys",3,"","","GroupBy",%ydboctog,1)=0

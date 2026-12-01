@@ -1,7 +1,7 @@
 {}%
 /****************************************************************
  *								*
- * Copyright (c) 2019-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -58,11 +58,22 @@ TEMPLATE(tmpl_tablejoin_body_group_by, PhysicalPlan *pplan, int dot_count) {
 	assert(LP_SELECT_QUERY == pplan->lp_select_query->type);
 	first_aggregate = pplan->lp_select_query->extra_detail.lp_select_query.first_aggregate;
 	for (af = first_aggregate; NULL != af; af = af->extra_detail.lp_aggregate_function.next_aggregate) {
+		int aggregate_cnt;
+
+		assert(IS_TYPE_LP_AGGREGATE(af->type));
+		aggregate_cnt = af->extra_detail.lp_aggregate_function.aggregate_cnt;
+		assert(aggregate_cnt);
 		%{}`n{{ PLAN_LINE_START }}{}%
 		if (LP_AGGREGATE_FUNCTION_COUNT_ASTERISK == af->type) {
+			/* COUNT(*) counts every row and does not look at a value, so increment the count in line.
+			 * The `IF` changes `$TEST`, but no later line of this `DO` block reads it, and the `DO` restores it.
+			 */
 			TMPL(tmpl_print_dots, dot_count);
-			%{}SET {{ PP_YDB_OCTO_EXPR }}=""{}%
-			%{}`n{{ PLAN_LINE_START }}{}%
+			%{}IF $INCREMENT({}%
+			TMPL(tmpl_key, pplan->outputKey);
+			(*buffer_index)--;
+			%{},{{ PP_GROUP_BY }},{{ PP_YDB_OCTO_G }},{{ aggregate_cnt|%d }})){}%
+			continue;
 		} else {
 			LogicalPlan	*lp_column_list;
 			LogicalPlan	*l_plan;
@@ -139,16 +150,24 @@ TEMPLATE(tmpl_tablejoin_body_group_by, PhysicalPlan *pplan, int dot_count) {
 				TMPL(tmpl_print_expression, l_plan, pplan, dot_count, 0);
 			}
 		}
+		if ((LP_AGGREGATE_FUNCTION_COUNT == af->type) || (LP_AGGREGATE_FUNCTION_COUNT_TABLE_ASTERISK == af->type)) {
+			/* COUNT(column) and COUNT(TABLE.*) count every value that is not NULL, so increment the count in line.
+			 * The `IF` changes `$TEST`, but no later line of this `DO` block reads it, and the `DO` restores it.
+			 */
+			TMPL(tmpl_print_dots, dot_count);
+			%{}IF '$ZYISSQLNULL({{ PP_YDB_OCTO_EXPR }}),$INCREMENT({}%
+			TMPL(tmpl_key, pplan->outputKey);
+			(*buffer_index)--;
+			%{},{{ PP_GROUP_BY }},{{ PP_YDB_OCTO_G }},{{ aggregate_cnt|%d }})){}%
+			continue;
+		}
 		TMPL(tmpl_print_dots, dot_count);
 		%{}SET {{ PP_YDB_OCTO_P }}={{ PP_YDB_OCTO_EXPR }}{}%
 		%{}`n{{ PLAN_LINE_START }}{}%
 		TMPL(tmpl_print_dots, dot_count);
 
-		char	*m_func;
-		int	aggregate_cnt;
-		assert(IS_TYPE_LP_AGGREGATE(af->type));
-		aggregate_cnt = af->extra_detail.lp_aggregate_function.aggregate_cnt;
-		assert(aggregate_cnt);
+		char *m_func;
+
 		m_func = lp_get_aggregate_plan_helper_func_name(af->type);
 		%{}DO {{ m_func }}^%%ydboctoplanhelpers({}%
 		%{}{{pplan->outputKey->unique_id|%d }},{{ PP_YDB_OCTO_G }},{{ aggregate_cnt|%d }},{{ PP_YDB_OCTO_P }}{}%

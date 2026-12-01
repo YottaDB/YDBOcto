@@ -1278,34 +1278,6 @@ ValidateInputAndGetTrimdVal(value,type)
 	DO:(('startIndex)!((firstMinusPlusReached!firstDotReached)&'firstIntegerReached)) IssueInvalidInputSyntaxError(value,type)
 	QUIT $SELECT((1=startIndex):value,1:$ZEXTRACT(value,startIndex,length))
 
-CountAsterisk(keyId,groupBySubs,aggrIndex,curValue)
-	; Helper M function to implement the COUNT(*) aggregate function in SQL.
-	; Input:
-	;	keyId       : output key #
-	;	groupBySubs : the subscript corresponding to the GROUP BY column list specification
-	;	aggrIndex   : N if we are processing the Nth aggregate function specified in the query
-	;	curValue    : the value that should be aggregated into `aggrIndex` (unused)
-	; Assumes "%ydboctocursor" and "cursorId" are appropriately set by caller.
-	; Ideally we should be using PP_GROUP_BY instead of "GroupBy" below but we need some preprocessor in M for that
-	; So we use the hardcoded string instead here.
-	; Since COUNT(*) does not examine values for NULL, no need to use `curValue` in this case.
-	IF $INCREMENT(%ydboctocursor(cursorId,"keys",keyId,"","","GroupBy",groupBySubs,aggrIndex))
-	QUIT
-
-Count(keyId,groupBySubs,aggrIndex,curValue)
-	; Helper M function to implement the COUNT() aggregate function in SQL.
-	; Input:
-	;	keyId       : output key #
-	;	groupBySubs : the subscript corresponding to the GROUP BY column list specification
-	;	aggrIndex   : N if we are processing the Nth aggregate function specified in the query
-	;	curValue    : the value that should be aggregated into `aggrIndex`
-	; Assumes "%ydboctocursor" and "cursorId" are appropriately set by caller.
-	; Ideally we should be using PP_GROUP_BY instead of "GroupBy" below but we need some preprocessor in M for that
-	; So we use the hardcoded string instead here.
-	QUIT:$ZYISSQLNULL(curValue)
-	IF $INCREMENT(%ydboctocursor(cursorId,"keys",keyId,"","","GroupBy",groupBySubs,aggrIndex))
-	QUIT
-
 Min(keyId,groupBySubs,aggrIndex,curValue,isString)
 	; Helper M function to implement the MIN() and MIN(DISTINCT) aggregate function in SQL.
 	; Input:
@@ -1401,7 +1373,7 @@ CountDistinct(keyId,groupBySubs,aggrIndex,curValue)
 	QUIT:$ZYISSQLNULL(curValue)
 	QUIT:$DATA(%ydboctocursor(cursorId,"keys",keyId,"","","GroupBy",groupBySubs,aggrIndex,curValue))
 	SET %ydboctocursor(cursorId,"keys",keyId,"","","GroupBy",groupBySubs,aggrIndex,curValue)=""
-	DO Count(keyId,groupBySubs,aggrIndex,curValue)
+	IF $INCREMENT(%ydboctocursor(cursorId,"keys",keyId,"","","GroupBy",groupBySubs,aggrIndex))
 	QUIT
 
 SumDistinct(keyId,groupBySubs,aggrIndex,curValue)

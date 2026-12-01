@@ -420,11 +420,9 @@ octoPlan1(cursorId)
     . . SET %ydboctocursor(cursorId,"keys",3,"","","GroupBy",%ydboctog)=""
     . . SET %ydboctocursor(cursorId,"keys",3,"","","GroupBy")=%ydboctog
     . . SET %ydboctoexpr=%ydboctocursor(cursorId,"keys",1,"names","id")
-    . . SET %ydboctop=%ydboctoexpr
-    . . DO Count^%ydboctoplanhelpers(3,%ydboctog,2,%ydboctop)
+    . . IF '$ZYISSQLNULL(%ydboctoexpr),$INCREMENT(%ydboctocursor(cursorId,"keys",3,"","","GroupBy",%ydboctog,2))
     . . SET %ydboctoexpr=%ydboctocursor(cursorId,"keys",1,"names","id")
-    . . SET %ydboctop=%ydboctoexpr
-    . . DO Count^%ydboctoplanhelpers(3,%ydboctog,1,%ydboctop)
+    . . IF '$ZYISSQLNULL(%ydboctoexpr),$INCREMENT(%ydboctocursor(cursorId,"keys",3,"","","GroupBy",%ydboctog,1))
     ZKILL %ydboctocursor(cursorId,"keys",1,"names","id")
     SET %ydboctog=""
     FOR  DO:$DATA(%ydboctocursor(cursorId,"keys",3,"","","GroupBy",%ydboctog))  SET %ydboctog=$ORDER(%ydboctocursor(cursorId,"keys",3,"","","GroupBy",%ydboctog)) QUIT:(""=%ydboctog)
@@ -513,8 +511,7 @@ octoPlan2(cursorId)
     . . SET %ydboctoexpr(1)=%ydboctoexpr
     . . SET %ydboctoexpr=$GET(%ydboctocursor(cursorId,"parameters",2))
     . . SET %ydboctoexpr=%ydboctoexpr(1)*%ydboctoexpr
-    . . SET %ydboctop=%ydboctoexpr
-    . . DO Count^%ydboctoplanhelpers(6,%ydboctog,1,%ydboctop)
+    . . IF '$ZYISSQLNULL(%ydboctoexpr),$INCREMENT(%ydboctocursor(cursorId,"keys",6,"","","GroupBy",%ydboctog,1))
     ZKILL %ydboctocursor(cursorId,"keys",1,"names","id")
     SET %ydboctog=""
     FOR  DO:$DATA(%ydboctocursor(cursorId,"keys",6,"","","GroupBy",%ydboctog))  SET %ydboctog=$ORDER(%ydboctocursor(cursorId,"keys",6,"","","GroupBy",%ydboctog)) QUIT:(""=%ydboctog)

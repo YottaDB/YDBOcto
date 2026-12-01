@@ -520,9 +520,7 @@ octoPlan1(cursorId)
     . . SET %ydboctog=%ydboctoexpr
     . . SET %ydboctocursor(cursorId,"keys",5,"","","GroupBy",%ydboctog)=""
     . . SET %ydboctocursor(cursorId,"keys",5,"","","GroupBy")=%ydboctog
-    . . SET %ydboctoexpr=""
-    . . SET %ydboctop=%ydboctoexpr
-    . . DO CountAsterisk^%ydboctoplanhelpers(5,%ydboctog,1,%ydboctop)
+    . . IF $INCREMENT(%ydboctocursor(cursorId,"keys",5,"","","GroupBy",%ydboctog,1))
     ZKILL %ydboctocursor(cursorId,"keys",2,"names","id")
     SET %ydboctog=""
     FOR  DO:$DATA(%ydboctocursor(cursorId,"keys",5,"","","GroupBy",%ydboctog))  SET %ydboctog=$ORDER(%ydboctocursor(cursorId,"keys",5,"","","GroupBy",%ydboctog)) QUIT:(""=%ydboctog)

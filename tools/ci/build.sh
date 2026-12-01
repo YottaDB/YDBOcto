@@ -1232,6 +1232,18 @@ else
 			# TEST1 and TEST2 below together test that Octo automatically recreates any
 			# binary-definitions/plans/xrefs/triggers as needed thereby testing YDBOcto#90.
 			errors_found=0
+			# YDBOcto#1174 changed `||`: a NULL operand is now treated as the empty string, where the result used
+			# to be NULL. So if the older commit is or before 7963f469 (1 commit before the #1174 commit), a query
+			# that uses `||`, directly or through a view, can return a different answer with the newer build.
+			# Note down whether that is the case, and the views (in "concat_views") whose definition uses `||`.
+			pre_octo1174_commit="7963f469d1f4fcecaad0a37e0e33b8ad5c9be3ce" # 1 commit before #1174 commit
+			# Disable the "set -e" setting temporarily as the "git merge-base" can return exit status 0 or 1
+			set +e
+			git merge-base --is-ancestor $commitsha $pre_octo1174_commit
+			is_pre_octo1174_commit=$?
+			# Re-enable "set -e" now that "git merge-base" invocation is done.
+			set -e
+			concat_views=""
 			for sqlfile in *.sql
 			do
 				# .sql files with _comment- are only seen when JDBC client is used and they are not part of test queries
@@ -1267,6 +1279,29 @@ else
 					echo " ERROR :   --> It is likely that bumping up FMT_BINARY_DEFINITION would fix such failures" | tee -a ../errors.log
 					exit_status=1
 					errors_found=1
+				fi
+				# Check if the query uses `||`, either in its own text or through a view noted down earlier.
+				# The *.sql files run in name order, so a view is always noted down before a query that uses it.
+				# If the query itself creates a view, note it down too, so that a later query using it is caught.
+				uses_concat=0
+				if [[ 0 == $is_pre_octo1174_commit ]]; then
+					if grep -qF '||' $sqlfile; then
+						uses_concat=1
+					else
+						for viewname in $concat_views
+						do
+							if grep -qiwF -e "$viewname" $sqlfile; then
+								uses_concat=1
+								break
+							fi
+						done
+					fi
+					if [[ 1 -eq $uses_concat ]]; then
+						viewname=$(awk 'NR==1 && ("create" == tolower($1)) && ("view" == tolower($2)) {print $3;}' $sqlfile)
+						if [[ -n $viewname ]]; then
+							concat_views="$concat_views $viewname"
+						fi
+					fi
 				fi
 				# If this is a test output directory for the "query_generator" test, then do additional
 				# testing of actual output. We expect the output to be identical between the older commit and
@@ -1350,6 +1385,12 @@ else
 						# consecutive values like tt to 11.
 						mv $outfile $outfile.tmp2
 						sed 's/|t$/|1/g;s/^t|/1|/g;s/|t|/|1|/g;s/^t$/1/g;s/|f$/|0/g;s/^f|/0|/g;s/|f|/|0|/g;s/^f$/0/g;' $outfile.tmp2 | sed 's/|t$/|1/g;s/^t|/1|/g;s/|t|/|1|/g;s/^t$/1/g;s/|f$/|0/g;s/^f|/0|/g;s/|f|/|0|/g;s/^f$/0/g;' &> $outfile
+					fi
+					if [[ 1 -eq $uses_concat ]]; then
+						# The older commit predates YDBOcto#1174 and the query uses `||` (see "uses_concat" above).
+						# Its answer can legitimately differ from the older build's, so skip the output comparison.
+						# The exit status check (TEST1) above still applies.
+						continue
 					fi
 					# TEST2
 					# $sqlfile.log is Octo's output for the same query using the older commit build

@@ -34,7 +34,7 @@ LINE 11:1: select date'2023-01-01' || 3.3;
 OCTO> select date'2023-01-01' || 3.3;
 OCTO> select date'2023-01-01' || NULL;
 ???
-
+2023-01-01
 (1 row)
 [ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: Date/time concat operation
 OCTO> select time'01:01:00' || date'2023-01-01';
@@ -72,7 +72,7 @@ LINE 23:1: select time'01:01:00' || 3.3;
 OCTO> select time'01:01:00' || 3.3;
 OCTO> select time'01:01:00' || NULL;
 ???
-
+01:01:00
 (1 row)
 [ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: Date/time concat operation
 OCTO> select timestamp'2023-01-01 01:01:00' || date'2023-01-01';
@@ -110,7 +110,7 @@ LINE 35:1: select timestamp'2023-01-01 01:01:00' || 3.3;
 OCTO> select timestamp'2023-01-01 01:01:00' || 3.3;
 OCTO> select timestamp'2023-01-01 01:01:00' || NULL;
 ???
-
+2023-01-01 01:01:00
 (1 row)
 [ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: Date/time concat operation
 OCTO> select timestamp with time zone'2023-01-01 01:01:00-05:00' || date'2023-01-01';
@@ -148,7 +148,7 @@ LINE 47:1: ...ect timestamp with time zone'2023-01-01 01:01:00-05:00' || 3.3;
 OCTO> select timestamp with time zone'2023-01-01 01:01:00-05:00' || 3.3;
 OCTO> select timestamp with time zone'2023-01-01 01:01:00-05:00' || NULL;
 ???
-
+2023-01-01 01:01:00-05
 (1 row)
 [ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: Date/time concat operation
 OCTO> select n1.dob || date'2023-01-01' from TDTT005date n1;
@@ -186,7 +186,7 @@ LINE 59:1: select n1.dob || 3.3 from TDTT005date n1;
 OCTO> select n1.dob || 3.3 from TDTT005date n1;
 OCTO> select n1.dob || NULL from TDTT005date n1;
 ???
-
+2023-01-01
 (1 row)
 [ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: Date/time concat operation
 OCTO> select n1.dob || date'2023-01-01' from TDTT005time n1;
@@ -224,7 +224,7 @@ LINE 71:1: select n1.dob || 3.3 from TDTT005time n1;
 OCTO> select n1.dob || 3.3 from TDTT005time n1;
 OCTO> select n1.dob || NULL from TDTT005time n1;
 ???
-
+01:01:01
 (1 row)
 [ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: Date/time concat operation
 OCTO> select n1.dob || date'2023-01-01' from TDTT005timestamp n1;
@@ -262,7 +262,7 @@ LINE 83:1: select n1.dob || 3.3 from TDTT005timestamp n1;
 OCTO> select n1.dob || 3.3 from TDTT005timestamp n1;
 OCTO> select n1.dob || NULL from TDTT005timestamp n1;
 ???
-
+2023-01-01 01:01:01
 (1 row)
 [ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: Date/time concat operation
 OCTO> select n1.dob || date'2023-01-01' from TDTT005timestamptz n1;
@@ -300,6 +300,6 @@ LINE 95:1: select n1.dob || 3.3 from TDTT005timestamptz n1;
 OCTO> select n1.dob || 3.3 from TDTT005timestamptz n1;
 OCTO> select n1.dob || NULL from TDTT005timestamptz n1;
 ???
-
+2022-12-31 15:01:01-05
 (1 row)
 OCTO> 

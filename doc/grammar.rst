@@ -489,6 +489,7 @@ Operations and allowed operand types
   ``||``
 
      * Only valid when one of the operand is of type VARCHAR or has the value NULL
+     * A NULL operand is treated as an empty string, so :code:`'a' || NULL` is :code:`'a'`. The result is NULL only when both operands are NULL. This differs from Postgres, where :code:`'a' || NULL` is NULL. See `SQL NULL Values`_.
 
   ``>``, ``>=``, ``<``, ``<=``, ``=``, ``!=``, ``ANY()``, ``ALL()``, ``BETWEEN``, ``NOT BETWEEN``, ``IN``, ``NOT IN``, ``IS NULL``, ``IS NOT NULL``
 
@@ -2421,6 +2422,8 @@ CONCAT
      SELECT CONCAT('string1', 'string2')
      SELECT CONCAT('string1', 'string2', 'string3')
 
+  A NULL argument is treated as an empty string. If all arguments are NULL, the result is NULL (see `SQL NULL Values`_).
+
   Date and Time type arguments are also accepted by this function as long as one of the arguments is a VARCHAR. The result will always have date/time value in text format.
 
   .. code-block:: SQL
@@ -2509,7 +2512,7 @@ CURRENT_USER
      CURRENT_USER
      CURRENT_USER()
 
-  The built-in CURRENT_USER function returns the username of the current Rocto user. Returns an empty string in Octo, since Octo does not implement SQL user authentication and does not distinguish between users.
+  The built-in CURRENT_USER function returns the username of the current Rocto user. Returns NULL in Octo, since Octo does not implement SQL user authentication and does not distinguish between users.
 
   Note that :code:`CURRENT_USER()` is a synonym for :code:`USER()`.
 
@@ -2749,7 +2752,7 @@ USER
      USER
      USER()
 
-  The built-in USER function returns the username of the current Rocto user. Returns an empty string in Octo, since Octo does not implement SQL user authentication and does not distinguish between users.
+  The built-in USER function returns the username of the current Rocto user. Returns NULL in Octo, since Octo does not implement SQL user authentication and does not distinguish between users.
 
   Note that :code:`USER()` is a synonym for :code:`CURRENT_USER()`.
 
@@ -4238,6 +4241,14 @@ SQL NULL Values
   Octo treats every empty string (:code:`''`) specified in a query as if :code:`NULL` was instead specified. This differs from Postgres where empty strings and :code:`NULL` are treated differently. Therefore queries that use empty strings will most likely need to be examined and reworded to instead use :code:`NULL`.
 
   For example, :code:`select * from names where lastname = ''` is equivalent to :code:`select * from names where lastname = NULL`. And since the check :code:`lastname = NULL` will never evaluate to :code:`TRUE`, the query should instead be reworded as :code:`select * from names where lastname is NULL` to return the intended results.
+
+  The same holds for an empty string computed while the query runs. The following are all NULL:
+
+    * A function call that returns an empty string, e.g. :code:`SUBSTRING('ab', 5, 1)` or a :code:`CREATE FUNCTION` M function that returns :code:`""`.
+    * A string cast to a shorter VARCHAR that leaves nothing, e.g. :code:`CAST('abc' AS VARCHAR(0))`.
+    * An empty string sent to Rocto as the value of a bind parameter, e.g. by JDBC :code:`setString(1, "")`.
+
+  So :code:`select * from names where substring(firstname, 9, 1) is NULL` returns every row whose :code:`firstname` is shorter than 9 characters. In Postgres it returns no rows.
 
   SQL allows columns other than key columns to be NULL by default. Consider a YottaDB global node :code:`^USAddress("White House")="1600 Pennsylvania Ave NW||Washingtion|DC|20500-0005"` mapped to a table defined as follows:
 

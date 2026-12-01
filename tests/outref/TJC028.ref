@@ -1,0 +1,29 @@
+# TJC028 : OCTO1174 : A bind parameter whose value is the empty string (JDBC setString with an empty string) is NULL
+# Run TJC028.java. Octo treats the literal '' as NULL. Before YDBOcto#1174, a bound '' was an empty string
+# instead, which is not NULL. The rows of names (row 4 has no last name):
+id|firstname|lastname
+0|Zero|Cool
+1|Acid|Burn
+2|Cereal|Killer
+3|Lord|Nikon
+4|Joey|
+5|Zero|Cool
+(6 rows)
+# The literal '' is NULL. Each statement below binds '' and must give the same result.
+SELECT '' IS NULL (literal)
+  t
+SELECT setString('') IS NULL (before YDBOcto#1174: f)
+  t
+SELECT COALESCE(setString(''), 'was NULL') (before YDBOcto#1174: an empty string)
+  was NULL
+SELECT '[' || setString('') || ']'
+  []
+SELECT id FROM names WHERE lastname = setString('') ORDER BY id (= NULL is never true)
+  (0 rows)
+SELECT id FROM names WHERE lastname LIKE setString('') ORDER BY id (LIKE NULL is never true)
+  (0 rows)
+# A value that is not empty is not NULL: a space, and the same prepared statement bound again to 'x'.
+SELECT setString(' ') IS NULL
+  f
+SELECT setString('x') IS NULL
+  f

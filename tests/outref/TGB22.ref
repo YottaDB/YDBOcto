@@ -580,12 +580,12 @@ testCool
 testBurn
 testKiller
 testNikon
-
+test
 testCool
 (6 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by lastname;
 ???
-
+test
 testBurn
 testCool
 testNikon
@@ -593,7 +593,7 @@ testKiller
 (5 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by 'test'||samevalue(lastname);
 ???
-
+test
 testBurn
 testCool
 testNikon
@@ -601,16 +601,18 @@ testKiller
 (5 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by lastname having 'testCool'!='test'||samevalue(lastname);
 ???
+test
 testBurn
 testNikon
 testKiller
-(3 rows)
+(4 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by lastname having 'testCool'!='test'||samevalue(lastname) order by 'test'||samevalue(lastname);
 ???
+test
 testBurn
 testKiller
 testNikon
-(3 rows)
+(4 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by lastname having 'Cool'!=lastname;
 ???
 testBurn
@@ -622,31 +624,36 @@ OCTO> select 'test'||samevalue(lastname) from names group by lastname having 'te
 testBurn
 testKiller
 testNikon
-(3 rows)
+test
+(4 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by 'test'||samevalue(lastname) having 'testCool'!='test'||samevalue(lastname);
 ???
+test
 testBurn
 testNikon
 testKiller
-(3 rows)
+(4 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by 'test'||samevalue(lastname) having 'testCool'!='test'||samevalue(lastname) order by 'test'||samevalue(lastname);
 ???
+test
 testBurn
 testKiller
 testNikon
-(3 rows)
+(4 rows)
 OCTO> select 1 from names group by lastname having 'testCool'!='test'||samevalue(lastname);
 ???
 1
 1
 1
-(3 rows)
+1
+(4 rows)
 OCTO> select 1 from names group by lastname having 'testCool'!='test'||samevalue(lastname) order by 'test'||samevalue(lastname);
 ???
 1
 1
 1
-(3 rows)
+1
+(4 rows)
 OCTO> select 1 from names group by lastname having 'Cool'!=lastname;
 ???
 1
@@ -658,28 +665,32 @@ OCTO> select 1 from names group by lastname having 'testCool'!='test'||samevalue
 1
 1
 1
-(3 rows)
+1
+(4 rows)
 OCTO> select 1 from names group by 'test'||samevalue(lastname) having 'testCool'!='test'||samevalue(lastname);
 ???
 1
 1
 1
-(3 rows)
+1
+(4 rows)
 OCTO> select 1 from names group by 'test'||samevalue(lastname) having 'testCool'!='test'||samevalue(lastname) order by 'test'||samevalue(lastname);
 ???
 1
 1
 1
-(3 rows)
+1
+(4 rows)
 OCTO> select samevalue(firstname) from names group by 'test'||samevalue(lastname),firstname having 'testCool'!='test'||samevalue(lastname) order by 'test'||samevalue(lastname);
 samevalue
+Joey
 Acid
 Cereal
 Lord
-(3 rows)
+(4 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by 1;
 ???
-
+test
 testBurn
 testCool
 testNikon
@@ -687,59 +698,61 @@ testKiller
 (5 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by 1 order by 'test'||samevalue(lastname);
 ???
+test
 testBurn
 testCool
 testKiller
 testNikon
-
 (5 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by 1 having 'Zero'!='test'||samevalue(lastname) order by 'test'||samevalue(lastname);
 ???
+test
 testBurn
 testCool
 testKiller
 testNikon
-(4 rows)
+(5 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by 1 order by 1;
 ???
+test
 testBurn
 testCool
 testKiller
 testNikon
-
 (5 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by 1 having 'Zero'!='test'||samevalue(lastname) order by 1;
 ???
+test
 testBurn
 testCool
 testKiller
 testNikon
-(4 rows)
+(5 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by 1,firstname order by samevalue(firstname);
 ???
 testBurn
 testKiller
-
+test
 testNikon
 testCool
 (5 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by 1,firstname having 'Zero'!=samevalue(firstname) order by 1;
 ???
+test
 testBurn
 testKiller
 testNikon
-
 (4 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by 1,firstname having 'Zero'!=firstname order by 1;
 ???
+test
 testBurn
 testKiller
 testNikon
-
 (4 rows)
 OCTO> select 'test'||samevalue(lastname) from names group by 'test'||samevalue(lastname),id;
 ???
-
+test
 testBurn
 testCool
 testCool
@@ -762,7 +775,7 @@ f
 (6 rows)
 OCTO> select samevalue('test'||samevalue(lastname)) from names group by lastname;
 samevalue
-
+test
 testBurn
 testCool
 testNikon
@@ -770,15 +783,15 @@ testKiller
 (5 rows)
 OCTO> select samevalue('test'||samevalue(lastname)) from names group by samevalue(lastname) order by 'zero'||samevalue(lastname);
 samevalue
+test
 testBurn
 testCool
 testKiller
 testNikon
-
 (5 rows)
 OCTO> select samevalue('test'||samevalue(lastname)) from names group by 'test'||samevalue(lastname);
 samevalue
-
+test
 testBurn
 testCool
 testNikon
@@ -786,7 +799,7 @@ testKiller
 (5 rows)
 OCTO> select samevalue('test'||samevalue(lastname)) from names group by samevalue('test'||samevalue(lastname));
 samevalue
-
+test
 testBurn
 testCool
 testNikon

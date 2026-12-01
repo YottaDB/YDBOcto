@@ -60,3 +60,39 @@ teardown() {
 	load_fixture TNK05.sql subtest novv
 	verify_output TNK05 output.txt noinfo nodebug
 }
+
+@test "TNK06 : OCTO1174 : An empty string computed while the query runs is NULL, and || takes a NULL operand as the empty string" {
+	echo "# $BATS_TEST_DESCRIPTION" > output.txt
+	echo "# Octo treats the empty string as NULL. Before YDBOcto#1174, this was true only of the literal '' and of a column" >> output.txt
+	echo "# value read from the database. An empty string computed while the query runs (by a function call, or a cast to" >> output.txt
+	echo "# VARCHAR(n)) was a value of its own, that IS NULL, COALESCE, COUNT, GROUP BY and DISTINCT did not treat as NULL." >> output.txt
+	echo "# To keep 'a' || substring('ab',5,1) as 'a', || now takes a NULL operand as the empty string." >> output.txt
+	echo "# Each section of the queries says what each query returned before YDBOcto#1174." >> output.txt
+	echo "" >> output.txt
+	echo "# The data of the EXTRACT column of section 8: f1 is piece 1, f2 piece 2, f12 is CONCAT(f1, f2)." >> output.txt
+	echo "# Row 1 has neither, so f12 is CONCAT(NULL, NULL), an empty string, which must read as NULL." >> output.txt
+	$ydb_dist/yottadb -run %XCMD 'set ^TNK06(1)="|",^TNK06(2)="a|b",^TNK06(3)="|b" zwrite ^TNK06' >> output.txt
+	echo "" >> output.txt
+	grep -v '^#' @PROJECT_SOURCE_DIR@/tests/fixtures/TNK06.sql > TNK06_input.sql
+	octo -p -f TNK06_input.sql >> output.txt 2>&1
+	echo "" >> output.txt
+	echo "# The generated M code of the empty string checks, for a function call and for ||, in each of its two forms." >> output.txt
+	echo "# Where the plan sets a variable to the result, it checks the variable on the same line (no extra function call):" >> output.txt
+	echo "#   SET %ydboctoexpr=<function call> SET:(\"\"=%ydboctoexpr) %ydboctoexpr=\$ZYSQLNULL" >> output.txt
+	echo "#   for a || b: an operand that is NULL is set to \"\", then the same check on the result." >> output.txt
+	echo "# Where the result is part of a larger M expression (the value of a column in an UPDATE), the check is" >> output.txt
+	echo "# \$\$piecevalue2colvalue^%ydboctoplanhelpers(), around the function call, and around CONCAT for ||." >> output.txt
+	echo "# The EXTRACT column of section 8 is checked once, like any column read: inline, after the call of the label" >> output.txt
+	echo "# that computes it (\$\$octoExtract1()). The CONCAT call in that label (its QUIT line) has no check of its own." >> output.txt
+	for query in "select '[' || substring('ab',5,1) || ']' as brackets" \
+			"update tnk06u set a = substring(a,9,1), b = b || NULL, c = '[' || substring(c,9,1) || ']'" \
+			"select id, f12, f12 is null as f12_is_null from tnk06x order by id"; do
+		echo "" >> output.txt
+		echo "# Plan of: $query" >> output.txt
+		plan=$(grep -lF ";  $query" _ydboctoP*.m)
+		# The last grep leaves out the line that turns a boolean result into "t" or "f" (it has a $ZYSQLNULL too)
+		grep -E 'ZYSQLNULL|piecevalue2colvalue|ydboctofCONCAT' $plan | grep -vE '^ *;' | grep -vF '$select((1=' \
+			| sed 's/^ *//' >> output.txt
+	done
+	verify_output TNK06 output.txt noinfo nodebug
+}

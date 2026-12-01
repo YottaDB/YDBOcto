@@ -98,24 +98,34 @@ select max('') from names;
 
 OCTO> select firstname from ((select * from names) union (select 8 as id,'ey' as firstname, '' as lastname))n1 where firstname SIMILAR TO (firstname || lastname);
 firstname
-(0 rows)
+Joey
+ey
+(2 rows)
 OCTO> select firstname from ((select * from names) union (select 8 as id,'ey' as firstname, '' as lastname))n1 where firstname LIKE (firstname || lastname);
 firstname
-(0 rows)
+Joey
+ey
+(2 rows)
 OCTO> select * from ((select * from names) union (select 8 as id,'ey' as firstname, '' as lastname))n1 where (firstname || lastname) SIMILAR TO firstname;
 id|firstname|lastname
-(0 rows)
+4|Joey|
+8|ey|
+(2 rows)
 OCTO> select * from ((select * from names) union (select 8 as id,'ey' as firstname, '' as lastname))n1 where (firstname || lastname) LIKE firstname;
 id|firstname|lastname
-(0 rows)
+4|Joey|
+8|ey|
+(2 rows)
 OCTO> select * from ((select * from names) union (select 8 as id,'ey' as firstname, '' as lastname))n1 where (firstname || lastname) ~ firstname;
 id|firstname|lastname
 0|Zero|Cool
 1|Acid|Burn
 2|Cereal|Killer
 3|Lord|Nikon
+4|Joey|
 5|Zero|Cool
-(5 rows)
+8|ey|
+(7 rows)
 OCTO> select id,col1 from ((select NULL as col1, 1 as id) union (select 'First', 2) union (select '', 3) union (select 'Cool',4) union (select 'Cool',5)) u1;
 id|col1
 1|

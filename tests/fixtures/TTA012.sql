@@ -1,6 +1,6 @@
 #################################################################
 #								#
-# Copyright (c) 2022 YottaDB LLC and/or its subsidiaries.	#
+# Copyright (c) 2022-2026 YottaDB LLC and/or its subsidiaries.	#
 # All rights reserved.						#
 #								#
 #	This source code contains the intellectual property	#
@@ -13,7 +13,6 @@
 select n1.* = n2.* from names n1 JOIN names n2 on (n1.id=2);
 select n1.* in (n1.*,n2.*) from (VALUES(1) ,(2) ,(1)) n1 JOIN (VALUES(1) ,(2) ,(1)) n2 on (n1.column1=2);
 select n1.* = n2.* from (VALUES(1) ,(2) ,(1)) n1 JOIN (select (1) union select (2) union select (1)) n2 on (n1.column1=2);
-select n1.* || NULL from (VALUES(1) ,(2) ,(1)) n1 JOIN (select 1,1 union select 2,2 union select 3,3) n2 on (n1.column1=2);
 select n1.* in (n2.*) from (select 'test' union select NULL union select 'numtest') n1, (select 'nottest' union select NULL) n2 group by n1.*,n2.* order by n1.*; --sort-needed-check
 select n1.* in (n2.*) from (select NULL union select NULL union select NULL) n1, (select 'nottest' union select NULL) n2 group by n1.*,n2.* order by n1.*; --sort-needed-check
 select n1.* = NULL from (VALUES(1) ,(2) ,(1)) n1 JOIN (select 1,1 union select 2,2 union select 3,3) n2 on (n1.column1=2);

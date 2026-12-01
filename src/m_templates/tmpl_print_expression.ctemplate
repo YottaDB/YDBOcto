@@ -1640,6 +1640,18 @@ TEMPLATE(tmpl_print_expression, LogicalPlan *plan, PhysicalPlan *pplan, int dot_
 			TMPL(tmpl_print_dots, dot_count);
 			%{}SET {{ PP_YDB_OCTO_EXPR }}={}%
 		}
+		/* Octo treats an empty string as NULL, so a function that returns the empty string (e.g. "substring('ab',5,1)")
+		 * returns NULL (YDBOcto#1174). With a non-zero "dot_count", this is done by inline M code further below, as that
+		 * is faster than a function call. With a zero "dot_count", the result is part of a larger M expression, where it
+		 * cannot be done inline without calling the function twice, so "piecevalue2colvalue^%ydboctoplanhelpers" does it.
+		 * The call of an EXTRACT column is left alone: "tmpl_column_reference" does this for it.
+		 */
+		boolean_t empty_string_is_null;
+
+		empty_string_is_null = !plan->extra_detail.lp_function_call.is_extract_column_value;
+		if (empty_string_is_null && !dot_count) {
+			%{}$$piecevalue2colvalue^%%ydboctoplanhelpers({}%
+		}
 		if (BOOLEAN_VALUE == return_type) {
 			%{}$$String2Boolean^%%ydboctoplanhelpers({}%
 		} else if (IS_DATE_TIME_TYPE(return_type)) {
@@ -1710,6 +1722,13 @@ TEMPLATE(tmpl_print_expression, LogicalPlan *plan, PhysicalPlan *pplan, int dot_
 				%{},"{{ format_specifier }}"{}%
 			}
 			%{}){}%
+		}
+		if (empty_string_is_null) {
+			if (dot_count) {
+				%{} SET:(""={{ PP_YDB_OCTO_EXPR }}) {{ PP_YDB_OCTO_EXPR }}=$ZYSQLNULL{}%
+			} else {
+				%{}){}%	/* closing paren for "$$piecevalue2colvalue^%ydboctoplanhelpers" call above */
+			}
 		}
 		if (dot_count) {
 			%{}`n{{ PLAN_LINE_START }}{}%
@@ -2135,11 +2154,31 @@ TEMPLATE(tmpl_print_expression, LogicalPlan *plan, PhysicalPlan *pplan, int dot_
 				}
 				/* Evaluate result of binary/boolean operator */
 				TMPL(tmpl_print_dots, dot_count);
-				%{}SET {{ PP_YDB_OCTO_EXPR }}={{ PP_YDB_OCTO_EXPR }}({{ depth|%d }}){{ m_operator }}{}%
-				%{}{{ PP_YDB_OCTO_EXPR }}{}%
+				if (is_concat) {
+					/* "||" takes a NULL operand as the empty string. And a result that is the empty
+					 * string is NULL, as Octo treats the empty string as NULL. So 'a'||NULL is 'a', and NULL||NULL
+					 * is NULL (YDBOcto#1174).
+					 */
+					%{}SET:$ZYISSQLNULL({{ PP_YDB_OCTO_EXPR }}({{ depth|%d }})) {{ PP_YDB_OCTO_EXPR }}({{ depth|%d }})=""{}%
+					%{} SET:$ZYISSQLNULL({{ PP_YDB_OCTO_EXPR }}) {{ PP_YDB_OCTO_EXPR }}=""{}%
+					%{} SET {{ PP_YDB_OCTO_EXPR }}={{ PP_YDB_OCTO_EXPR }}({{ depth|%d }})_{{ PP_YDB_OCTO_EXPR }}{}%
+					%{} SET:(""={{ PP_YDB_OCTO_EXPR }}) {{ PP_YDB_OCTO_EXPR }}=$ZYSQLNULL{}%
+				} else {
+					%{}SET {{ PP_YDB_OCTO_EXPR }}={{ PP_YDB_OCTO_EXPR }}({{ depth|%d }}){{ m_operator }}{}%
+					%{}{{ PP_YDB_OCTO_EXPR }}{}%
+				}
 				%{}`n{{ PLAN_LINE_START }}{}%
 			} else {
-				%{}({}%
+				if (is_concat) {
+					/* "||" means the same as the CONCAT function here (see the non-zero "dot_count" case above).
+					 * The operands are part of a larger M expression, so this cannot be done inline without
+					 * evaluating them twice. Call the CONCAT function, and convert its result as for any function
+					 * call (see LP_FUNCTION_CALL above).
+					 */
+					%{}$$piecevalue2colvalue^%%ydboctoplanhelpers($$^%%ydboctofCONCAT({}%
+				} else {
+					%{}({}%
+				}
 				if (coerce_to_numeric) {
 					%{}+({}%
 				}
@@ -2163,7 +2202,11 @@ TEMPLATE(tmpl_print_expression, LogicalPlan *plan, PhysicalPlan *pplan, int dot_
 				if (coerce_to_numeric) {
 					%{}){}%
 				}
-				%{}{{ m_operator }}{}%
+				if (is_concat) {
+					%{},{}%	/* separates the two arguments of the CONCAT function call */
+				} else {
+					%{}{{ m_operator }}{}%
+				}
 				if (coerce_to_numeric) {
 					%{}+({}%
 				}
@@ -2186,6 +2229,9 @@ TEMPLATE(tmpl_print_expression, LogicalPlan *plan, PhysicalPlan *pplan, int dot_
 					%{}){}%
 				}
 				%{}){}%
+				if (is_concat) {
+					%{}){}%	/* closing paren for "$$piecevalue2colvalue^%ydboctoplanhelpers" call above */
+				}
 			}
 		}
 	}

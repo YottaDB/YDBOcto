@@ -1,6 +1,6 @@
 #################################################################
 #								#
-# Copyright (c) 2021 YottaDB LLC and/or its subsidiaries.	#
+# Copyright (c) 2021-2026 YottaDB LLC and/or its subsidiaries.	#
 # All rights reserved.						#
 #								#
 #	This source code contains the intellectual property	#
@@ -34,7 +34,7 @@ select * from TUT007;
 
 -- Test that VARCHAR(4) allows character strings less than or equal to 4 chars to be stored without space padding at end
 drop table if exists TUT007;
-create table TUT007 (column1 character(4));
+create table TUT007 (column1 varchar(4));
 -- Test that UPDATE works with NULL piece values too
 insert into TUT007 VALUES (NULL);
 insert into TUT007 VALUES ('a');

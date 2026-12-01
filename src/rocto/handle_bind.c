@@ -461,11 +461,15 @@ int handle_bind(Bind *bind, RoctoSession *session) {
 			// The logic here enumerates the possible combinations of bind parameter formats that may be specified
 			// by clients in a PostgreSQL Bind message. These combinations follow from the definition of a Bind message
 			// at https://www.postgresql.org/docs/11/protocol-message-formats.html.
-			if (PSQL_NULL == bind->parms[value_index].length) {
+			if ((PSQL_NULL == bind->parms[value_index].length) || (0 == bind->parms[value_index].length)) {
 				/* The value is NULL (e.g. from JDBC "setNull()"). It has no value bytes to copy (YDBOcto#1127).
 				 * Store an empty string as the value and note below that it is NULL.
+				 *
+				 * A zero-length value (e.g. from JDBC "setString(n, \"\")") is NULL too, as Octo treats the empty
+				 * string as NULL. Otherwise the same query would give a different result for a bound '' than for
+				 * the literal '' (YDBOcto#1174).
 				 */
-				assert(NULL == bind->parms[value_index].value);
+				assert((PSQL_NULL != bind->parms[value_index].length) || (NULL == bind->parms[value_index].value));
 				parm_value_buf.len_used = 0;
 				is_null_parm = TRUE;
 			} else if (1 < bind->num_parm_format_codes) {

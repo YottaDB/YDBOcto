@@ -304,6 +304,34 @@ PSQL
 	GRANT CONNECT ON DATABASE $1 TO $USER;
 	GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO $USER;
 PSQL
+	# In Octo, the "||" operator takes a NULL operand as the empty string, and a result that is the
+	# empty string is NULL (Octo treats the empty string as NULL). So 'a' || NULL is 'a', whereas it is NULL in PostgreSQL
+	# (YDBOcto#1174). Make PostgreSQL do the same, so that crosscheck queries that use "||" give the same result in both.
+	#
+	# A "||" operator in the "public" schema is chosen over one in "pg_catalog" with the same operand types if "public" comes
+	# first in the "search_path". So define one for each of the 3 operand type pairs of the text "||" in "pg_catalog"
+	# (textcat(), anytextcat() and textanycat()). Their functions call "pg_catalog.textcat()" and not "||", as "||" there
+	# would call the function itself.
+	#
+	# This is done even if the database already exists (e.g. from a prior test run), so that one created before this change
+	# also gets it. "hello_db" calls this function for every database that a crosscheck test uses before those tests run.
+	psql -v ON_ERROR_STOP=1 $1 <<'PSQL' 2>&1 | tee -a $1.setup.out
+	CREATE OR REPLACE FUNCTION public.octo_textcat(text, text) RETURNS text IMMUTABLE LANGUAGE SQL
+		AS $$ SELECT NULLIF(pg_catalog.textcat(COALESCE($1, ''), COALESCE($2, '')), '') $$;
+	CREATE OR REPLACE FUNCTION public.octo_anytextcat(anynonarray, text) RETURNS text STABLE LANGUAGE SQL
+		AS $$ SELECT NULLIF(pg_catalog.textcat(COALESCE($1::text, ''), COALESCE($2, '')), '') $$;
+	CREATE OR REPLACE FUNCTION public.octo_textanycat(text, anynonarray) RETURNS text STABLE LANGUAGE SQL
+		AS $$ SELECT NULLIF(pg_catalog.textcat(COALESCE($1, ''), COALESCE($2::text, '')), '') $$;
+	DROP OPERATOR IF EXISTS public.|| (text, text);
+	DROP OPERATOR IF EXISTS public.|| (anynonarray, text);
+	DROP OPERATOR IF EXISTS public.|| (text, anynonarray);
+	CREATE OPERATOR public.|| (LEFTARG = text, RIGHTARG = text, FUNCTION = public.octo_textcat);
+	CREATE OPERATOR public.|| (LEFTARG = anynonarray, RIGHTARG = text, FUNCTION = public.octo_anytextcat);
+	CREATE OPERATOR public.|| (LEFTARG = text, RIGHTARG = anynonarray, FUNCTION = public.octo_textanycat);
+PSQL
+	# The tests connect to PostgreSQL as $USER (psql and JDBC alike), and the database may be owned by another role (so
+	# ALTER DATABASE is not allowed). So set the "search_path" for $USER in this database: a role may always set its own.
+	psql -v ON_ERROR_STOP=1 $1 -c "ALTER ROLE $USER IN DATABASE $1 SET search_path = public, pg_catalog;" 2>&1 | tee -a $1.setup.out
 }
 
 drop_postgres_database() {

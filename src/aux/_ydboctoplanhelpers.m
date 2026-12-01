@@ -1551,6 +1551,9 @@ get3bytedatalen(byte1,mval,offset)
 	QUIT (byte1-192)*65536+($ZASCII($ZEXTRACT(mval,offset+2))*256)+$ZASCII($ZEXTRACT(mval,offset+3))-3
 
 piecevalue2colvalue(piecevalue)
+	; Note: Besides a piece of a column, this also converts the result of a SQL function call or of the "||" operator, when
+	; the generated M code cannot do it inline, as Octo treats the empty string as NULL (YDBOcto#1174).
+	;
 	; Check if "piecevalue" is not empty string. If so, return that right away.
 	QUIT:(""'=piecevalue) piecevalue
 	; Now that we know "piecevalue" is "" (i.e. empty string), return M equivalent of SQL NULL.
@@ -1750,8 +1753,13 @@ Cast2VARCHAR(string,size)
 	; "string" is the input string that needs to be type cast.
 	; "size" is the maximum character length (not byte length) of the target string.
 	; e.g. 'abcd'::VARCHAR(2) should return 'ab'
+	; A string truncated to the empty string (e.g. 'abc'::VARCHAR(0)) is NULL, as Octo treats the empty string as NULL
+	; (YDBOcto#1174).
 	QUIT:$ZYISSQLNULL(string) $ZYSQLNULL
-	QUIT $EXTRACT(string,1,size)
+	NEW result
+	SET result=$EXTRACT(string,1,size)
+	QUIT:(""'=result) result
+	QUIT $ZYSQLNULL
 
 String2NUMERIC(number,precision,scale)
 	NEW result

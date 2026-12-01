@@ -1,6 +1,6 @@
 #################################################################
 #								#
-# Copyright (c) 2021 YottaDB LLC and/or its subsidiaries.	#
+# Copyright (c) 2021-2026 YottaDB LLC and/or its subsidiaries.	#
 # All rights reserved.						#
 #								#
 #	This source code contains the intellectual property	#
@@ -23,7 +23,7 @@
 drop table if exists TUT008;
 
 -- Test that VARCHAR(4) allows 4 characters (even if it is more than 4 bytes) to be stored
-create table TUT008 (column1 character(4));
+create table TUT008 (column1 varchar(4));
 insert into TUT008 values ('abcd');
 update TUT008 set column1 = 'ＡＢＣＤ';
 select * from TUT008;

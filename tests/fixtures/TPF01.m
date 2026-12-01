@@ -1,6 +1,6 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;								;
-; Copyright (c) 2023 YottaDB LLC and/or its subsidiaries.	;
+; Copyright (c) 2023-2026 YottaDB LLC and/or its subsidiaries.	;
 ; All rights reserved.						;
 ;								;
 ;	This source code contains the intellectual property	;
@@ -17,12 +17,14 @@
 
 TPF01	;
 	for i=1:1:25 do
-	. write "select substring("
+	. ; An empty result (e.g. a start past the end) is NULL in Octo, but an empty string in PostgreSQL (YDBOcto#1174).
+	. ; nullif(...,'') turns it into NULL in PostgreSQL. In Octo the literal '' is NULL, so there it leaves the value alone.
+	. write "select nullif(substring("
 	. set str=$$randstr,start=$$randpos,end=$$randpos
 	. write str
 	. write ",",start
 	. write:(0=$random(4)) ",",end
-	. write ");",!
+	. write "),'');",!
 	quit
 
 randstr()	;

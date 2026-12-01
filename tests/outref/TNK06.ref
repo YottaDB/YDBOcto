@@ -1,0 +1,171 @@
+# TNK06 : OCTO1174 : An empty string computed while the query runs is NULL, and || takes a NULL operand as the empty string
+# Octo treats the empty string as NULL. Before YDBOcto#1174, this was true only of the literal '' and of a column
+# value read from the database. An empty string computed while the query runs (by a function call, or a cast to
+# VARCHAR(n)) was a value of its own, that IS NULL, COALESCE, COUNT, GROUP BY and DISTINCT did not treat as NULL.
+# To keep 'a' || substring('ab',5,1) as 'a', || now takes a NULL operand as the empty string.
+# Each section of the queries says what each query returned before YDBOcto#1174.
+
+# The data of the EXTRACT column of section 8: f1 is piece 1, f2 piece 2, f12 is CONCAT(f1, f2).
+# Row 1 has neither, so f12 is CONCAT(NULL, NULL), an empty string, which must read as NULL.
+^TNK06(1)="|"
+^TNK06(2)="a|b"
+^TNK06(3)="|b"
+
+OCTO> -- TNK06 : OCTO1174 : An empty string computed while the query runs is NULL, and || takes a NULL operand as the empty string
+
+-- ### 1. The data. Row 4 (Joey) has no last name (NULL). No first name is longer than 6 characters.
+select * from names;
+id|firstname|lastname
+0|Zero|Cool
+1|Acid|Burn
+2|Cereal|Killer
+3|Lord|Nikon
+4|Joey|
+5|Zero|Cool
+(6 rows)
+OCTO> -- ### 2. A function call that returns the empty string returns NULL. Before YDBOcto#1174, each of these was f.
+select concat('','') is null as concat_of_nulls;
+concat_of_nulls
+t
+(1 row)
+OCTO> select substring('ab',5,1) is null as substring_past_end;
+substring_past_end
+t
+(1 row)
+OCTO> select replace('a','a',NULL) is null as replace_all;
+replace_all
+t
+(1 row)
+OCTO> select lpad('abc',0,'x') is null as lpad_to_0;
+lpad_to_0
+t
+(1 row)
+OCTO> select current_user is null as current_user_in_octo;
+current_user_in_octo
+t
+(1 row)
+OCTO> -- ### 3. A string cast to a VARCHAR too short to keep any of it is NULL. Before YDBOcto#1174, this was f.
+select cast('abc' as varchar(0)) is null as cast_to_varchar_0;
+cast_to_varchar_0
+t
+(1 row)
+OCTO> -- ### 4. In a WHERE clause. Before YDBOcto#1174, the first query returned no rows, and the second only row 4.
+-- (Not "select * from names": TCV044 crosschecks each such query of the fixtures with PostgreSQL, which differs here.)
+select id, firstname, lastname from names where substring(firstname,9,1) is null;
+id|firstname|lastname
+0|Zero|Cool
+1|Acid|Burn
+2|Cereal|Killer
+3|Lord|Nikon
+4|Joey|
+5|Zero|Cool
+(6 rows)
+OCTO> select id, firstname, lastname from names where substring(lastname,5,1) is null;
+id|firstname|lastname
+0|Zero|Cool
+1|Acid|Burn
+4|Joey|
+5|Zero|Cool
+(4 rows)
+OCTO> -- ### 5. What NULL does that the empty string did not
+-- COALESCE skips it. Before YDBOcto#1174, this returned an empty string.
+select coalesce(substring('ab',5,1), 'was NULL') as coalesce_skips_it;
+coalesce_skips_it
+was NULL
+(1 row)
+OCTO> -- COUNT(x) does not count it. Before YDBOcto#1174, this returned 6.
+select count(substring(firstname,9,1)) as counted from names;
+counted
+0
+(1 row)
+OCTO> -- substring(lastname,5,1) is NULL for Cool, Burn and Cool (4 characters) and for Joey (no last name), so these are
+-- one group / one value. Before YDBOcto#1174, Joey's NULL was a group of its own, apart from the other 3.
+select substring(lastname,5,1) as fifth_letter, count(*) from names group by substring(lastname,5,1) order by 1;
+fifth_letter|count(*)
+e|1
+n|1
+|4
+(3 rows)
+OCTO> select distinct substring(lastname,5,1) as fifth_letter from names order by 1;
+fifth_letter
+e
+n
+
+(3 rows)
+OCTO> -- ### 6. || takes a NULL operand as the empty string, and its result is NULL only if both are NULL.
+-- Before YDBOcto#1174, each result was NULL.
+select 'a' || NULL as a_or_null, NULL || 'b' as null_or_b;
+a_or_null|null_or_b
+a|b
+(1 row)
+OCTO> select '[' || substring('ab',5,1) || ']' as brackets;
+brackets
+[]
+(1 row)
+OCTO> select id, firstname || lastname as full_name from names order by id;
+id|full_name
+0|ZeroCool
+1|AcidBurn
+2|CerealKiller
+3|LordNikon
+4|Joey
+5|ZeroCool
+(6 rows)
+OCTO> select 'a_' || firstname || '_' || lastname || '_b' as joined from names where id = 4;
+joined
+a_Joey__b
+(1 row)
+OCTO> -- Both operands NULL: the result is NULL. This was the case before YDBOcto#1174 too.
+select (NULL || NULL) is null as null_or_null;
+null_or_null
+t
+(1 row)
+OCTO> select (lastname || substring(firstname,9,1)) is null as both_null from names where id = 4;
+both_null
+t
+(1 row)
+OCTO> -- ### 7. UPDATE ... SET col = <expression>. The plan computes the value inside a larger M expression (see the plan below).
+create table tnk06u (id integer primary key, a varchar, b varchar, c varchar);
+CREATE TABLE
+OCTO> insert into tnk06u values (1, 'x', 'y', 'z');
+INSERT 0 1
+OCTO> update tnk06u set a = substring(a,9,1), b = b || NULL, c = '[' || substring(c,9,1) || ']';
+UPDATE 1
+OCTO> select id, a is null as a_is_null, b, c from tnk06u;
+id|a_is_null|b|c
+1|t|y|[]
+(1 row)
+OCTO> -- ### 8. An EXTRACT column whose function returns the empty string is NULL (the data in ^TNK06 is shown above).
+create table tnk06x (id integer primary key, f1 varchar, f2 varchar, f12 varchar extract concat(f1, f2)) global "^TNK06(keys(""id""))" readonly;
+CREATE TABLE
+OCTO> select id, f12, f12 is null as f12_is_null from tnk06x order by id;
+id|f12|f12_is_null
+1||t
+2|ab|f
+3|b|f
+(3 rows)
+OCTO> 
+
+# The generated M code of the empty string checks, for a function call and for ||, in each of its two forms.
+# Where the plan sets a variable to the result, it checks the variable on the same line (no extra function call):
+#   SET %ydboctoexpr=<function call> SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
+#   for a || b: an operand that is NULL is set to "", then the same check on the result.
+# Where the result is part of a larger M expression (the value of a column in an UPDATE), the check is
+# $$piecevalue2colvalue^%ydboctoplanhelpers(), around the function call, and around CONCAT for ||.
+# The EXTRACT column of section 8 is checked once, like any column read: inline, after the call of the label
+# that computes it ($$octoExtract1()). The CONCAT call in that label (its QUIT line) has no check of its own.
+
+# Plan of: select '[' || substring('ab',5,1) || ']' as brackets
+. . SET %ydboctoexpr=$$pgSubString^%ydboctopgfunctions(%ydboctoexpr(3,0),%ydboctoexpr(3,1),%ydboctoexpr(3,2)) SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
+. . SET:$ZYISSQLNULL(%ydboctoexpr(2)) %ydboctoexpr(2)="" SET:$ZYISSQLNULL(%ydboctoexpr) %ydboctoexpr="" SET %ydboctoexpr=%ydboctoexpr(2)_%ydboctoexpr SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
+. . SET:$ZYISSQLNULL(%ydboctoexpr(1)) %ydboctoexpr(1)="" SET:$ZYISSQLNULL(%ydboctoexpr) %ydboctoexpr="" SET %ydboctoexpr=%ydboctoexpr(1)_%ydboctoexpr SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
+
+# Plan of: update tnk06u set a = substring(a,9,1), b = b || NULL, c = '[' || substring(c,9,1) || ']'
+. . SET col(2)=$$piecevalue2colvalue^%ydboctoplanhelpers($$pgSubString^%ydboctopgfunctions($$piecevalue2colvalue^%ydboctoplanhelpers($PIECE(^%ydboctoDcxNIA68yCgubLgDJcIojD2(%ydboctocursor(cursorId,"keys",1,"tnk06u","id")),"|",1)),$GET(%ydboctocursor(cursorId,"parameters",1)),$GET(%ydboctocursor(cursorId,"parameters",2))))
+. . SET col(3)=$$piecevalue2colvalue^%ydboctoplanhelpers($$^%ydboctofCONCAT($$piecevalue2colvalue^%ydboctoplanhelpers($PIECE(^%ydboctoDcxNIA68yCgubLgDJcIojD2(%ydboctocursor(cursorId,"keys",1,"tnk06u","id")),"|",2)),$ZYSQLNULL))
+. . SET col(4)=$$piecevalue2colvalue^%ydboctoplanhelpers($$^%ydboctofCONCAT($$piecevalue2colvalue^%ydboctoplanhelpers($$^%ydboctofCONCAT($GET(%ydboctocursor(cursorId,"parameters",3)),$$piecevalue2colvalue^%ydboctoplanhelpers($$pgSubString^%ydboctopgfunctions($$piecevalue2colvalue^%ydboctoplanhelpers($PIECE(^%ydboctoDcxNIA68yCgubLgDJcIojD2(%ydboctocursor(cursorId,"keys",1,"tnk06u","id")),"|",3)),$GET(%ydboctocursor(cursorId,"parameters",4)),$GET(%ydboctocursor(cursorId,"parameters",5)))))),$GET(%ydboctocursor(cursorId,"parameters",6))))
+
+# Plan of: select id, f12, f12 is null as f12_is_null from tnk06x order by id
+. . SET %ydboctoexpr=$$octoExtract1() SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
+. . SET %ydboctoexpr=$$octoExtract1() SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
+QUIT $$^%ydboctofCONCAT($$piecevalue2colvalue^%ydboctoplanhelpers($PIECE($GET(^TNK06(%ydboctocursor(cursorId,"keys",1,"tnk06x","id"))),"|",1)),$$piecevalue2colvalue^%ydboctoplanhelpers($PIECE($GET(^TNK06(%ydboctocursor(cursorId,"keys",1,"tnk06x","id"))),"|",2)))

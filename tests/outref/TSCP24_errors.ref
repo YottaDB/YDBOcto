@@ -52,12 +52,12 @@ LINE 4:1: select 'test' || -(select null) from names;
 OCTO> select 'test' || -(select null) from names;
 OCTO> select 'test' || +(select null) from names;
 ???
-
-
-
-
-
-
+test
+test
+test
+test
+test
+test
 (6 rows)
 [ERROR]: ERR_INVALID_INPUT_SYNTAX: Invalid input syntax : Expecting type NUMERIC or INTEGER : Actual type VARCHAR
 LINE 6:2: select 'test' || -NULL::varchar from names;

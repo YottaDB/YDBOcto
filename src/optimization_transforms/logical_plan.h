@@ -315,9 +315,14 @@ typedef struct LpExtraCoerceType {
 typedef struct LpExtraFunctionCall {
 	struct LogicalPlan *next_function; /* maintains linked list of LP_FUNCTION_CALL plans in entire query */
 	SqlParameterTypeList
-	    *schema_parameter_type_list; /* Only used for date/time type processing. It helps tmpl_print_expression.ctemplate
-					  * to add format conversion routines by looking at the function's parameter definition.
-					  */
+	    *schema_parameter_type_list;   /* Only used for date/time type processing. It helps tmpl_print_expression.ctemplate
+					    * to add format conversion routines by looking at the function's parameter definition.
+					    */
+	boolean_t is_extract_column_value; /* TRUE if this is the call of an EXTRACT column (the call itself, not one of its
+					    * arguments). "tmpl_column_reference" converts the empty string it may return:
+					    * to NULL, or not at all in a cross reference plan, where NULL is stored as the
+					    * empty string. So "tmpl_print_expression" leaves its result alone (YDBOcto#1174).
+					    */
 } LpExtraFunctionCall;
 
 typedef struct LpExtraTable {

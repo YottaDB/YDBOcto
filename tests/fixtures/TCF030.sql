@@ -1,6 +1,6 @@
 #################################################################
 #								#
-# Copyright (c) 2022 YottaDB LLC and/or its subsidiaries.	#
+# Copyright (c) 2022-2026 YottaDB LLC and/or its subsidiaries.	#
 # All rights reserved.						#
 #								#
 #	This source code contains the intellectual property	#
@@ -12,10 +12,12 @@
 
 -- TCF030 : OCTO816 : SQL functions accept NULL values without additional CREATE FUNCTION definitions
 
-SELECT CONCAT(NULL, NULL);
+-- CONCAT of only NULLs is NULL in Octo, but an empty string in PostgreSQL (YDBOcto#1174). nullif(...,'') turns it into
+-- NULL in PostgreSQL. In Octo the literal '' is NULL, so there it leaves the value alone.
+SELECT nullif(CONCAT(NULL, NULL), '');
 SELECT CONCAT('myarg', NULL);
 SELECT CONCAT(NULL, 'myarg');
-SELECT CONCAT(NULL, NULL, NULL);
+SELECT nullif(CONCAT(NULL, NULL, NULL), '');
 SELECT CONCAT(NULL, 'abcd', NULL);
 SELECT CONCAT('abcd', NULL, NULL);
 SELECT CONCAT(NULL, NULL, 'abcd');

@@ -1,6 +1,6 @@
 #################################################################
 #								#
-# Copyright (c) 2022 YottaDB LLC and/or its subsidiaries.	#
+# Copyright (c) 2022-2026 YottaDB LLC and/or its subsidiaries.	#
 # All rights reserved.						#
 #								#
 #	This source code contains the intellectual property	#
@@ -140,3 +140,8 @@ select (select 1 union select 2) < n1.* from (VALUES('test1') ,('test2') ,('test
 select (VALUES(1.0), (2.0)) > n1.* from (VALUES('test1') ,('test2') ,('test3')) n1;
 select (select 1) >= n1.* from (VALUES('test1') ,('test2') ,('test3')) n1;
 select (select * from (select 1)n2) <= n1.* from names n1;
+
+-- "||" takes a NULL operand as the empty string, so this returns the value of n1.*. PostgreSQL
+-- returns the record text (2) here. Octo returns its internal form of n1.* (a length byte before each column value), so the
+-- query is here and not in the crosscheck of TTA012.sql (YDBOcto#1174). YDBOcto#1213 tracks the internal form.
+select n1.* || NULL from (VALUES(1) ,(2) ,(1)) n1 JOIN (select 1,1 union select 2,2 union select 3,3) n2 on (n1.column1=2);

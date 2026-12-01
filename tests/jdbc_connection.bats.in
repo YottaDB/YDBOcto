@@ -332,6 +332,17 @@ teardown() {
 	verify_output TJC027 output.txt nodebug noinfo
 }
 
+@test "TJC028 : OCTO1174 : A bind parameter whose value is the empty string (JDBC setString with an empty string) is NULL" {
+	load_fixture names.sql
+	load_fixture names.zwr
+	echo "# $BATS_TEST_DESCRIPTION" > output.txt
+	echo "# Run TJC028.java. Octo treats the literal '' as NULL. Before YDBOcto#1174, a bound '' was an empty string" >> output.txt
+	echo "# instead, which is not NULL. The rows of names (row 4 has no last name):" >> output.txt
+	echo "select * from names;" | octo >> output.txt 2>&1
+	run_java TJC028 $test_port >> output.txt 2>&1
+	verify_output TJC028 output.txt nodebug noinfo
+}
+
 @test "TJC024 : OCTO1081 : Rocto exits and closes the connection when it has a send error using the extended query protocol" {
 	stop_rocto
 	# Fixture uses Northwind database to help construct long running query with lots of return data

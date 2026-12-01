@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -357,6 +357,8 @@ LogicalPlan *lp_generate_where(SqlStatement *stmt, SqlStatement *root_stmt) {
 				    extract_stmt, column_alias->table_alias_stmt->v.table_alias->table->v.create_table, &type,
 				    FALSE, column_alias->table_alias_stmt->v.table_alias, NULL, &dependencies);
 				column_alias->extract_lp = lp_generate_where(extract_stmt, NULL);
+				assert(LP_FUNCTION_CALL == column_alias->extract_lp->type);
+				column_alias->extract_lp->extra_detail.lp_function_call.is_extract_column_value = TRUE;
 			}
 		} else {
 			column_alias->extract_lp = NULL;

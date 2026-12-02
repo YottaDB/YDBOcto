@@ -11,8 +11,12 @@
  ****************************************************************/
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <assert.h>
 #include <string.h>
+#include <errno.h>
+#include <limits.h>
+#include <signal.h>
 
 #include "octo.h"
 #include "octo_types.h"
@@ -34,6 +38,55 @@ boolean_t aim_xref_already_built(const char *table_name, const char *column_name
 		/* GVUNDEF/LVUNDEF means no cross reference -- the expected case for most columns */
 		return FALSE;
 	return ((value_buff.len_used == 1) && (value_buff_str[0] == '1'));
+}
+
+/* Returns TRUE if another process holds the build lock ^%ydboctoocto("indexbuild",table_name), as it builds an index of
+ * the table (see "_ydboctoLock.m"). This process's own locks never conflict, so its own build lock counts as free.
+ * Probes the lock only if the build's marker exists, and names a live process. Every build sets it under the exclusive
+ * DDL lock, and this process holds the shared one. So with no marker, no build runs. A builder that died leaves its
+ * marker behind, so a marker whose process is gone counts as none too. That spares the probe in the usual case. And two
+ * processes that plan at once rarely probe together, which would make each see the other's probe as a build.
+ */
+boolean_t index_build_in_progress(const char *table_name) {
+	ydb_buffer_t octo_global, subs[2], marker_buff;
+	char	     marker[OCTO_MAX_IDENT + INT64_TO_STRING_MAX + 16], *pid_start, *pid_end;
+	long	     pid;
+	int	     status;
+
+	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXBUILD, &subs[0]);
+	YDB_STRING_TO_BUFFER((char *)table_name, &subs[1]);
+	/* Read the marker "index <pid> <index name>" or "repair <pid>" (see "_ydboctoLock.m") */
+	OCTO_SET_NULL_TERMINATED_BUFFER(marker_buff, marker);
+	status = ydb_get_s(&octo_global, 2, &subs[0], &marker_buff);
+	if (status == YDB_ERR_GVUNDEF)
+		return FALSE;
+	if (status == YDB_OK) {
+		marker[marker_buff.len_used] = '\0';
+		/* As in markerLive^%ydboctoLock, a marker whose second piece is not a pid counts as none */
+		pid_start = strchr(marker, ' ');
+		if (pid_start == NULL || pid_start[1] < '0' || pid_start[1] > '9')
+			return FALSE;
+		errno = 0;
+		pid = strtol(pid_start + 1, &pid_end, 10);
+		if ((*pid_end != ' ' && *pid_end != '\0') || errno == ERANGE || pid <= 0 || pid > INT_MAX)
+			return FALSE;
+		if (kill((pid_t)pid, 0) != 0 && errno == ESRCH)
+			return FALSE;
+	} else if (status != YDB_ERR_INVSTRLEN) {
+		YDB_ERROR_CHECK(status);
+		return FALSE;
+	}
+	/* A marker too long to read gives no pid to check, so it is probed like a live one */
+	status = ydb_lock_incr_s(0, &octo_global, 2, &subs[0]);
+	if (status == YDB_LOCK_TIMEOUT)
+		return TRUE;
+	YDB_ERROR_CHECK(status);
+	if (status == YDB_OK) {
+		status = ydb_lock_decr_s(&octo_global, 2, &subs[0]);
+		YDB_ERROR_CHECK(status);
+	}
+	return FALSE;
 }
 
 /* Replaces the keys of the table "table_alias" in the LP_KEYS list of "plan" with a cross reference key on the non-key
@@ -59,18 +112,26 @@ SqlKey *lp_insert_xref_key(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *c
 	LogicalPlan *first_key, *before_first_key, *last_key, *before_last_key, *xref_keys, *generated_xref_keys, *t;
 	SqlColumn   *column;
 	SqlKey	    *key;
+	SqlValue    *table_name, *column_name;
 	char	    *routine;
+	boolean_t    built;
 
 	UNPACK_SQL_STATEMENT(column, column_alias->column, column);
+	UNPACK_SQL_STATEMENT(table_name, table->tableName, value);
+	UNPACK_SQL_STATEMENT(column_name, column->columnName, value);
 	routine = (index_expression_match != NULL) ? index_expression_match->routine : NULL;
-	if (!config->autoindex && routine == NULL) {
-		SqlValue *table_name, *column_name;
-
-		UNPACK_SQL_STATEMENT(table_name, table->tableName, value);
-		UNPACK_SQL_STATEMENT(column_name, column->columnName, value);
-		if (!aim_xref_already_built(table_name->v.reference, column_name->v.reference))
-			return NULL;
-	}
+	built = aim_xref_already_built(table_name->v.reference, routine != NULL ? routine : column_name->v.reference);
+	/* While another process is building an index of the table, use a table scan rather than an unfinished cross reference,
+	 * as PostgreSQL does. With "autoindex" on, this plan would otherwise build the same AIM global itself, waiting as
+	 * long as the build does and doubling its load. And a failed build would undo the cross reference mid-scan.
+	 * A CREATE INDEX build marks no column complete until all are built (see "tmpl_physical_plan.ctemplate").
+	 * Plans are cached, so this runs only at plan generation. CREATE INDEX discards the table's plans before it builds,
+	 * and again once its index is complete, so queries then replan and use it.
+	 */
+	if (!config->autoindex && routine == NULL && !built)
+		return NULL;
+	if (!built && index_build_in_progress(table_name->v.reference))
+		return NULL;
 	generated_xref_keys = lp_generate_xref_keys(plan, table, column_alias, table_alias, routine);
 	if (NULL == generated_xref_keys) {
 		/* The column cannot be cross referenced (e.g. an EXTRACT column, or a global mapping the cross reference

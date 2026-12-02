@@ -1,0 +1,31 @@
+# TCI156 : a start that needs an index-format upgrade during a CREATE INDEX build fails after 10 s, naming the build
+
+# The upgrade discards every cross reference, the one being built too. So it waits for every build, and does not
+# skip a table as the repair does. Expect the start to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS.
+[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as index names_hold on table names is being built by pid <builder>
+# Took 9 s or more: yes
+
+# Expect the CREATE INDEX to succeed once released
+OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+CREATE INDEX
+OCTO> 
+
+# Expect the next start to upgrade, and so to rebuild both indexes. Then expect queries to read each index: rows 0
+# and 5 by "AIM:" each
+octo -v < /dev/null
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_hold on table names
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;

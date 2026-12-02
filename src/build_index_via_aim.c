@@ -35,12 +35,32 @@
  * then names the index in INFO_INDEX_REBUILDING, and the messages about the cross reference and its routine are not
  * issued (see "PhysicalPlan.in_global_reindexing").
  *
+ * CREATE INDEX runs the two halves separately, "prepare_index_xref()" and "run_index_xref_build()". It prepares every
+ * column under the exclusive DDL lock, and then builds them all with no DDL lock (see comments in "run_query.c").
+ *
+ * No forced build, by either path, marks its cross reference complete, as "%ydboctoForcedIndexBuild" is set while it runs
+ * (see "tmpl_physical_plan.ctemplate"). So the planner does not use it until the caller marks it complete afterwards.
+ * CREATE INDEX does that for every column at once, as it stores the index ("storeIndex^%ydboctoIndex").
+ * A startup rebuild's index is already stored, so it calls "mark_index_xref_complete()" instead.
+ *
  * Returns 0 on success, 1 on failure (an ERROR will already have been issued).
  */
 int build_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine,
 			boolean_t in_global_reindexing) {
 	char *routine_name;
-	int   status;
+
+	if (prepare_index_xref(table, indexed_column, index_column_expression_routine, in_global_reindexing, &routine_name))
+		return 1;
+	return run_index_xref_build(routine_name);
+}
+
+/* First half of "build_index_via_aim()". Generates the cross reference's "_ydboctoX*.m" routine, and sets its AIM
+ * metadata, including its ^%ydbAIMOctoCache entry, without building it. Sets "*routine_name" for "run_index_xref_build()".
+ * Returns 0 on success, 1 on failure or cancel (an ERROR will already have been issued for a failure).
+ */
+int prepare_index_xref(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine,
+		       boolean_t in_global_reindexing, char **routine_name) {
+	int status;
 
 	int	     unique_id = get_new_plan_unique_id();
 	LogicalPlan *xref_lp = lp_generate_xref_plan(table, indexed_column, unique_id, index_column_expression_routine);
@@ -75,9 +95,17 @@ int build_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_
 	/* Emit the "_ydboctoX*.m" routine and reserve its AIM global's name (nmonly=1 per AIM docs).
 	 * This is identical to what the lazy WHERE-clause-triggered path does in "emit_physical_plan.c".
 	 */
-	status = emit_and_reserve_xref_plan(xref_pplan, &routine_name);
+	status = emit_and_reserve_xref_plan(xref_pplan, routine_name);
 	if (status)
 		return 1;
+	return 0;
+}
+
+/* Second half of "build_index_via_aim()". Builds the cross reference whose routine "prepare_index_xref()" generated.
+ * Returns 0 on success, 1 on failure (an ERROR will already have been issued).
+ */
+int run_index_xref_build(char *routine_name) {
+	int status;
 
 	/* M call-in to xrefPlan(cursorId) to do the real AIM build now (nmonly=0) */
 	ydb_string_t ci_routine_name;
@@ -122,5 +150,50 @@ int rebuild_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *inde
 
 	if (build_index_via_aim(table, indexed_column, index_column_expression_routine, FALSE))
 		return 1;
-	return 0;
+	return mark_index_xref_complete(value->v.reference, index_column_expression_routine);
+}
+
+/* Sets ^%ydbAIMOctoCache(table_name,cache_key,"completed?")=1, so the planner uses the cross reference.
+ * A startup rebuild calls this after "build_index_via_aim()", which leaves that to its caller.
+ * Returns 0 on success, 1 on failure (an ERROR will already have been issued).
+ */
+int mark_index_xref_complete(char *table_name, char *cache_key) {
+	ydb_buffer_t aim_cache_global, subs[3], one_buff;
+	int	     status;
+
+	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
+	YDB_STRING_TO_BUFFER(table_name, &subs[0]);
+	YDB_STRING_TO_BUFFER(cache_key, &subs[1]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_COMPLETED, &subs[2]);
+	YDB_LITERAL_TO_BUFFER("1", &one_buff);
+	status = ydb_set_s(&aim_cache_global, 3, &subs[0], &one_buff);
+	YDB_ERROR_CHECK(status);
+	return status != YDB_OK;
+}
+
+/* Sets ^%ydbAIMOctoCache(table_name,cache_key,"completed?")=0, so the planner no longer uses the cross reference.
+ * Then discards the cached plans of "table_name", as a plan made earlier would still read the cross reference.
+ * A startup rebuild calls this before it releases the DDL lock and tears the cross reference down. That lock keeps
+ * queries out meanwhile, so none still runs a discarded plan.
+ * Returns 0 on success, 1 on failure (an ERROR will already have been issued).
+ */
+int mark_index_xref_incomplete(char *table_name, char *cache_key) {
+	ydb_buffer_t aim_cache_global, subs[3], zero_buff;
+	ydb_string_t ci_table;
+	int	     status;
+
+	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
+	YDB_STRING_TO_BUFFER(table_name, &subs[0]);
+	YDB_STRING_TO_BUFFER(cache_key, &subs[1]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_COMPLETED, &subs[2]);
+	YDB_LITERAL_TO_BUFFER("0", &zero_buff);
+	status = ydb_set_s(&aim_cache_global, 3, &subs[0], &zero_buff);
+	YDB_ERROR_CHECK(status);
+	if (status != YDB_OK)
+		return 1;
+	ci_table.address = table_name;
+	ci_table.length = strlen(table_name);
+	status = ydb_ci("_ydboctoDiscardTablePlans", &ci_table);
+	YDB_ERROR_CHECK(status);
+	return status != YDB_OK;
 }

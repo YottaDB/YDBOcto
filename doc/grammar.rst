@@ -1559,7 +1559,7 @@ Error Case
 +++++++++++++
 
   .. note::
-     A CREATE TABLE waits for all other concurrently running queries(SELECT or CREATE TABLE or DROP TABLE) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the CREATE TABLE statement.
+     A CREATE TABLE waits for all other concurrently running queries (e.g. SELECT, INSERT, UPDATE, DELETE or any DDL) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the CREATE TABLE statement.
 
 ---------------
 CREATE FUNCTION
@@ -1662,7 +1662,7 @@ Error Case
 +++++++++++++
 
   .. note::
-     A CREATE FUNCTION waits for all other concurrently running queries(SELECT or CREATE TABLE or DROP TABLE) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the CREATE FUNCTION statement.
+     A CREATE FUNCTION waits for all other concurrently running queries (e.g. SELECT, INSERT, UPDATE, DELETE or any DDL) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the CREATE FUNCTION statement.
 
 ---------------
 CREATE INDEX
@@ -1680,7 +1680,7 @@ CREATE INDEX
 
   If a column already has an automatic cross reference, CREATE INDEX adopts it rather than rebuilding it, and ``\d`` then lists only the new index. DROP INDEX does not hand an adopted cross reference back: dropping the last index on the column discards the cross reference. So the next query that qualifies for one, if :code:`autoindex` is on, rebuilds it as an automatic cross reference.
 
-  An index's definition is stored with Octo's other definitions, but its cross references live in the AIM database region. That region is not journaled, so crash recovery may recreate it empty, as may a restore of only Octo's regions. Then the next Octo or ROcto process start rebuilds every index: each CREATE INDEX index, plain or expression, from its stored definition, and each automatic index that existed, whatever the :code:`autoindex` setting is. It first issues :code:`WARN_INDEX_REBUILD`, since a rebuild of a large table can take a while. Then it logs :code:`INFO_INDEX_REBUILDING` for each index. The rebuild holds the DDL lock, so it first waits up to 10 seconds for concurrently running queries to finish. Other processes that start meanwhile wait up to 10 seconds for the rebuild. Either one fails on a timeout, and can be restarted once the other is done. An index that cannot be rebuilt is dropped. For a CREATE INDEX index, :code:`WARN_INDEX_NOT_REBUILT` names it and has its CREATE INDEX statement. Once the cause is fixed, run that statement again. For an automatic index, :code:`WARN_AUTOINDEX_NOT_REBUILT` names it, and the next query that qualifies for it builds it, if :code:`autoindex` is on. If the AIM region's database file is missing while an index exists, Octo does not start, and reports the YottaDB error.
+  An index's definition is stored with Octo's other definitions, but its cross references live in the AIM database region. That region is not journaled, so crash recovery may recreate it empty, as may a restore of only Octo's regions. Then the next Octo or ROcto process start rebuilds every index: each CREATE INDEX index, plain or expression, from its stored definition, and each automatic index that existed, whatever the :code:`autoindex` setting is. It first issues :code:`WARN_INDEX_REBUILD`, since a rebuild of a large table can take a while. Then it logs :code:`INFO_INDEX_REBUILDING` for each index. The rebuild first waits up to 10 seconds for concurrently running queries to finish, and fails on a timeout. It can then be restarted. It holds no lock on other tables while it builds, so other processes that start meanwhile, and their queries, keep running. Queries on a table being rebuilt scan the table rather than use its unfinished indexes. DISCARD XREFS, DISCARD ALL, DROP FUNCTION, and DDL on such a table all wait up to 10 seconds for the rebuild, then fail with :code:`ERR_INDEX_BUILD_IN_PROGRESS`. A table whose index a CREATE INDEX is building is not rebuilt then, but at a later start. An index that cannot be rebuilt is dropped. For a CREATE INDEX index, :code:`WARN_INDEX_NOT_REBUILT` names it and has its CREATE INDEX statement. Once the cause is fixed, run that statement again. For an automatic index, :code:`WARN_AUTOINDEX_NOT_REBUILT` names it, and the next query that qualifies for it builds it, if :code:`autoindex` is on. If the AIM region's database file is missing while an index exists, Octo does not start, and reports the YottaDB error.
 
   An upgrade to a version of Octo that builds cross references differently has a similar effect. The first Octo or ROcto process of the new version discards every cross reference, as one that the older version built may give wrong results. It then rebuilds every index in the same way, after the same warning.
 
@@ -1784,7 +1784,7 @@ Error Case
 +++++++++++++
 
   .. note::
-     A CREATE INDEX waits for all other concurrently running queries (e.g. SELECT, INSERT or any DDL) to finish, so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the CREATE INDEX statement. CREATE INDEX keeps that lock while it builds the index, which can take a long time on a large table. Meanwhile, any other query, on any table, waits for it and fails after 10 seconds. Run CREATE INDEX when the database is otherwise idle.
+     A CREATE INDEX waits for all other concurrently running queries (e.g. SELECT, INSERT or any DDL) to finish, so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the CREATE INDEX statement. It releases that lock while it builds the index, which can take a long time on a large table. Meanwhile, queries on any table, and DDL on other tables, keep running. Queries on the table being indexed scan the table, rather than use the unfinished index. DISCARD XREFS, DISCARD ALL, DROP FUNCTION, and DDL on that table all wait up to 10 seconds for the build to end, then fail with :code:`ERR_INDEX_BUILD_IN_PROGRESS`, naming the index and the process building it. Once the index is built, CREATE INDEX takes the exclusive lock again, to store the index. That too waits up to 10 seconds for running queries. If it times out, the build is undone, and the user needs to reattempt the CREATE INDEX statement.
 
 ---------------
 CREATE VIEW
@@ -1857,7 +1857,7 @@ Error Case
 +++++++++++++
 
   .. note::
-     A CREATE VIEW waits for all other concurrently running queries(SELECT or CREATE TABLE or DROP TABLE) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails owing to a timeout, retry when currently running queries complete, or after stopping them.
+     A CREATE VIEW waits for all other concurrently running queries (e.g. SELECT, INSERT, UPDATE, DELETE or any DDL) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails owing to a timeout, retry when currently running queries complete, or after stopping them.
 
 ---------------
 DISCARD ALL
@@ -1923,7 +1923,7 @@ Error Case
 +++++++++++++
 
   .. note::
-     A DROP TABLE waits for all other concurrently running queries(SELECT or CREATE TABLE or DROP TABLE) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the DROP TABLE statement.
+     A DROP TABLE waits for all other concurrently running queries (e.g. SELECT, INSERT, UPDATE, DELETE or any DDL) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the DROP TABLE statement.
 
 -----------------
 DROP FUNCTION
@@ -1963,7 +1963,7 @@ Error Case
 +++++++++++++
 
   .. note::
-     A DROP FUNCTION waits for all other concurrently running queries(SELECT or CREATE TABLE or DROP TABLE) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the DROP FUNCTION statement.
+     A DROP FUNCTION waits for all other concurrently running queries (e.g. SELECT, INSERT, UPDATE, DELETE or any DDL) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the DROP FUNCTION statement.
 
 .. _drop-index-section:
 
@@ -1994,7 +1994,7 @@ Error Case
 +++++++++++++
 
   .. note::
-     DROP INDEX waits for all other concurrently running queries(SELECT or CREATE TABLE or DROP TABLE) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the DROP INDEX statement.
+     DROP INDEX waits for all other concurrently running queries (e.g. SELECT, INSERT, UPDATE, DELETE or any DDL) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the DROP INDEX statement. While a CREATE INDEX builds an index on the same table, DROP INDEX waits for it too, then fails with :code:`ERR_INDEX_BUILD_IN_PROGRESS` after 10 seconds.
 
 --------------
 DROP VIEW
@@ -2021,7 +2021,7 @@ Error Case
 +++++++++++++
 
   .. note::
-     A DROP VIEW waits for all other concurrently running queries(SELECT or CREATE TABLE or DROP TABLE) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails owing to a timeout, retry when currently running queries complete, or after stopping them.
+     A DROP VIEW waits for all other concurrently running queries (e.g. SELECT, INSERT, UPDATE, DELETE or any DDL) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails owing to a timeout, retry when currently running queries complete, or after stopping them.
 
 --------------
 TRUNCATE TABLE

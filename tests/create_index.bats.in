@@ -20,6 +20,10 @@ setup() {
 }
 
 teardown() {
+	# A subtest of concurrent builds that failed midway may leave processes held, so release and stop them
+	[[ -e tcihold.m ]] && stop_held_processes
+	# TCI162 and TCI163 start an M process that loops until killed. It is gone already if the subtest got to its end.
+	[[ -n $prober_pid ]] && { kill "$prober_pid" 2> /dev/null || true; }
 	corecheck
 }
 
@@ -3788,4 +3792,762 @@ print_names_trigger_count() {
 	log print_plan_aim_use
 	log print_names_trigger_count
 	verify_output TCI140 output.txt noinfo nodebug
+}
+
+# Helpers for the subtests of a CREATE INDEX build or a startup rebuild that runs alongside other processes.
+# They make each process wait at a point that the subtest chooses, so that no subtest depends on how long a step takes.
+#
+# setup_holds writes the routine tcihold.m, and creates two SQL functions that call it. Each returns its argument:
+#   tcibuild(x) holds the AIM worker that indexes a row whose value is x, in an index on tcibuild().
+#     It holds only in an AIM worker, so that a trigger or a query that calls it in an octo process never waits.
+#   tciwait(x) holds any process that calls it with x, e.g. a query.
+# hold_at "x" makes the value x hold, wait_until_held "x" waits until a process holds there, and release "x" lets it
+# continue. "do lock^tcihold(gbl)" takes the M lock of a global, as M code outside Octo can, and holds it at "lock".
+setup_holds() {
+	cat > tcihold.m <<-'M'
+		build(x)	; Holds only in an AIM worker. AIM names the pid of the process that started the worker "ppid".
+		 quit:'$data(ppid) x
+		 quit $$wait(x)
+		wait(x)	; While ^tcihold(x) exists, creates the file it names, and waits
+		 ; In an AIM worker this runs inside the transaction of the row. So it signals by a file, which a rollback
+		 ; does not undo, and it polls a global, as an M LOCK there would be TPNOTACID.
+		 ; A worker halts once the process that started it is gone. That rolls back its row, so the row is not indexed.
+		 new signaled
+		 quit:$zyissqlnull(x) x
+		 set signaled=0
+		 for  quit:'$data(^tcihold(x))  do
+		 . if 'signaled set signaled=1 open ^tcihold(x):newversion close ^tcihold(x)
+		 . hang 0.05
+		 . if $data(ppid),'$zgetjpi(ppid,"isprocalive") halt
+		 ; ^tcifail(x) makes it fail at x, as an expression fails on a value that it rejects
+		 if $data(^tcifail(x)) set x=1/0
+		 quit x
+		lock(gbl)	; Takes the M lock of the global "gbl", and holds it at "lock"
+		 lock +@gbl
+		 if $$wait("lock")
+		 quit
+		workersgone(ppid)	; Waits until each AIM worker of the process "ppid" is gone
+		 new alive,pid
+		 for  do  quit:'alive  hang 0.05
+		 . set alive=0,pid=""
+		 . for  set pid=$order(^%ydbAIMtmp("%YDBAIM",ppid,0,pid))  quit:pid=""  set:$zgetjpi(pid,"isprocalive") alive=1
+		 quit
+	M
+	octo <<-OCTO > setup_holds.txt 2>&1
+		CREATE FUNCTION tcibuild(VARCHAR) RETURNS VARCHAR AS \$\$build^tcihold;
+		CREATE FUNCTION tciwait(VARCHAR) RETURNS VARCHAR AS \$\$wait^tcihold;
+	OCTO
+}
+
+# Makes each process that reaches the value "$1" of tcibuild() or tciwait() hold there, until release "$1".
+# The held process creates the file "$1.held", which wait_until_held waits for.
+hold_at() {
+	rm -f "$1.held"
+	yottadb -run %XCMD "set ^tcihold(\"$1\")=\"$PWD/$1.held\""
+}
+
+# Waits up to 10 s until a process holds at the value "$1". On a timeout, prints a line that the reference lacks.
+wait_until_held() {
+	local i
+	for ((i = 0; i < 100; i++)); do
+		[[ -e $1.held ]] && return 0
+		sleep 0.1
+	done
+	echo "TIMED OUT waiting for a process to hold at $1"
+}
+
+# Lets the processes held at the value "$1" continue
+release() {
+	yottadb -run %XCMD "kill ^tcihold(\"$1\")"
+}
+
+# Lets the processes held at the value "$1" continue, and makes tcibuild() and tciwait() then fail on that value
+release_to_fail() {
+	yottadb -run %XCMD "set ^tcifail(\"$1\")=\"\" kill ^tcihold(\"$1\")"
+}
+
+# Waits up to 10 s until the process "$1" waits for an M lock, as LKE shows. On a timeout, prints a line that the
+# reference lacks.
+wait_until_lock_waiter() {
+	local i
+	for ((i = 0; i < 100; i++)); do
+		"$ydb_dist/lke" show -all -wait 2>&1 | grep -q "Request  PID= $1 " && return 0
+		sleep 0.1
+	done
+	echo "TIMED OUT waiting for process $1 to wait for an M lock"
+}
+
+# Releases every hold, and stops any process that the subtest left running. A subtest that passes has none left.
+stop_held_processes() {
+	local pids
+	yottadb -run %XCMD 'kill ^tcihold'
+	pids=$(jobs -p)
+	[[ -n $pids ]] && kill $pids 2> /dev/null
+	wait
+}
+
+# Runs the SQL "$1" with "octo -p", into the file "$2". Then appends whether it took 9 s or more, as a wait for the DDL
+# lock does when it times out after 10 s (TIMEOUT_DDL_EXCLUSIVELOCK).
+run_timed() {
+	local start=$SECONDS
+	# A failure is expected, and the reference shows it
+	octo -p <<< "$1" > "$2" 2>&1 || true
+	echo "# Took 9 s or more: $( ((SECONDS - start >= 9)) && echo yes || echo no)" >> "$2"
+}
+
+# Starts "CREATE INDEX $1" in the background, with its output in build.txt, and sets build_pid to its process
+start_build() {
+	octo -p <<< "CREATE INDEX $1;" > build.txt 2>&1 &
+	build_pid=$!
+}
+
+@test "TCI141 : while CREATE INDEX builds, queries and writes on its table and on others run, and the index then has every row" {
+	setup_holds
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE TABLE other (id INTEGER PRIMARY KEY, v VARCHAR);
+		INSERT INTO other VALUES (1, 'one');
+	OCTO
+	log_source_data ^names
+	#: Hold the build of an expression index at lastName 'Burn', which is row 1
+	hold_at Burn
+	start_build "names_hold ON names ((tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: During the build, a query on another table, and queries and an INSERT on the indexed table.
+	#: Expect each to run at once, with no lock timeout: row 1 of other, rows 0 and 5 of names, and then 7 rows.
+	log octo -p <<-OCTO
+		SELECT * FROM other;
+		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+		INSERT INTO names VALUES (6, 'Six', 'Cool');
+		SELECT count(*) FROM names;
+	OCTO
+	#: Expect the query on names to scan it, as the index is not stored yet
+	log print_plan_aim_use
+	release Burn
+	wait $build_pid
+	#: Expect the CREATE INDEX to succeed once released
+	log cat build.txt
+	#: Expect a query by the index to read it, and to find the row inserted during the build: rows 0, 5 and 6 by "AIM:"
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI141 output.txt noinfo nodebug
+}
+
+@test "TCI142 : during a CREATE INDEX build, a query on a column it indexes scans the table, and builds no cross reference" {
+	setup_holds
+	#: The index has an expression column, whose build holds at lastName 'Burn', and then firstName. With autoindex on,
+	#: as by default, a query on firstName would otherwise build the cross reference of firstName itself.
+	hold_at Burn
+	start_build "names_both ON names ((tcibuild(lastName)), firstName)"
+	log wait_until_held Burn
+	#: Expect INFO_M_PLAN, and no INFO_GENERATING_XREF or INFO_XREF_BUILD: the plan scans the table
+	log print_index_messages "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+	#: Expect rows 0 and 5, by "scan:"
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	#: Expect the cross reference of firstName not to be marked complete: 0
+	log yottadb -run %XCMD 'write $get(^%ydbAIMOctoCache("names","firstname","completed?"),"(not set)"),!'
+	release Burn
+	wait $build_pid
+	#: Expect the CREATE INDEX to succeed once released
+	log cat build.txt
+	#: Expect the same query to plan again, and to read the index names_both: INFO_M_PLAN and INFO_INDEX_USE
+	log print_index_messages "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+	#: Expect rows 0 and 5, by "AIM:"
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI142 output.txt noinfo nodebug
+}
+
+@test "TCI143 : during a CREATE INDEX build, DDL on other tables runs, but cannot take the name of the index" {
+	setup_holds
+	hold_at Burn
+	start_build "names_hold ON names ((tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: Expect each DDL statement on another table to run at once
+	log octo -p <<-OCTO
+		CREATE TABLE t143 (id INTEGER PRIMARY KEY, v VARCHAR);
+		CREATE INDEX t143_v ON t143 (v);
+		CREATE VIEW v143 AS SELECT id FROM t143;
+		DROP VIEW v143;
+		DROP INDEX t143_v;
+		DROP TABLE t143;
+		CREATE FUNCTION f143(VARCHAR) RETURNS VARCHAR AS \$\$wait^tcihold;
+	OCTO
+	#: Expect a new table, view or index with the name of the index being built to fail at once, as the name is taken.
+	#: Expect \d to list no index of names yet, as its record is stored only at the end of the build.
+	log octo -p <<-OCTO
+		CREATE TABLE names_hold (id INTEGER PRIMARY KEY);
+		CREATE VIEW names_hold AS SELECT 1;
+		CREATE INDEX names_hold ON namesWithAges (age);
+		\d names;
+	OCTO
+	release Burn
+	wait $build_pid
+	#: Expect the CREATE INDEX to succeed once released, and then \d to list the index
+	log cat build.txt
+	log octo -p <<-OCTO
+		\d names;
+	OCTO
+	verify_output TCI143 output.txt noinfo nodebug
+}
+
+@test "TCI144 : during a CREATE INDEX build, DDL on its table, DISCARD and DROP FUNCTION fail after 10 s, naming the build" {
+	setup_holds
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE INDEX names_first ON names (firstName);
+	OCTO
+	#: Name the table with its schema, public.names. Expect the build still to lock names, as DDL names it either way.
+	hold_at Burn
+	start_build "names_hold ON public.names ((tcibuild(lastName)))"
+	log wait_until_held Burn
+	# Run the statements at once, so that their waits overlap
+	pids=()
+	run_timed "DROP TABLE names;" drop_table.txt &
+	pids+=($!)
+	run_timed "DROP TABLE public.names;" drop_table_public.txt &
+	pids+=($!)
+	run_timed "CREATE INDEX names_last ON names (lastName);" create_index.txt &
+	pids+=($!)
+	run_timed "DROP INDEX names_first;" drop_index.txt &
+	pids+=($!)
+	run_timed "DISCARD XREFS names;" discard_xrefs_names.txt &
+	pids+=($!)
+	run_timed "DISCARD XREFS;" discard_xrefs.txt &
+	pids+=($!)
+	run_timed "DISCARD ALL;" discard_all.txt &
+	pids+=($!)
+	run_timed "DROP FUNCTION tciwait(VARCHAR);" drop_function.txt &
+	pids+=($!)
+	wait "${pids[@]}"
+	#: Expect each to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS, which names the index, its table and the
+	#: process that builds it: DROP TABLE of names and of public.names, CREATE INDEX and DROP INDEX on names,
+	#: DISCARD XREFS of names, DISCARD XREFS, DISCARD ALL, and DROP FUNCTION of a function that the index does not use
+	log cat drop_table.txt drop_table_public.txt create_index.txt drop_index.txt discard_xrefs_names.txt \
+		discard_xrefs.txt discard_all.txt drop_function.txt
+	release Burn
+	wait $build_pid
+	#: Expect the CREATE INDEX to succeed once released, and \d then to list both indexes
+	log cat build.txt
+	log octo -p <<-OCTO
+		\d names;
+	OCTO
+	sed -i "s/pid $build_pid\b/pid <builder>/" output.txt
+	verify_output TCI144 output.txt noinfo nodebug
+}
+
+@test "TCI145 : DDL that waits for a CREATE INDEX build that ends within 10 s then runs, and queries run meanwhile" {
+	setup_holds
+	hold_at Burn
+	start_build "names_hold ON names ((tcibuild(lastName)))"
+	log wait_until_held Burn
+	octo -p <<< "CREATE INDEX names_last ON names (lastName);" > ddl.txt 2>&1 &
+	ddl_pid=$!
+	log wait_until_lock_waiter $ddl_pid
+	#: While the CREATE INDEX on lastName waits for the build, expect a query to run at once: rows 0 and 5
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	release Burn
+	wait $build_pid $ddl_pid
+	#: Expect both CREATE INDEX statements to succeed, and \d to list both indexes
+	log cat build.txt ddl.txt
+	log octo -p <<-OCTO
+		\d names;
+	OCTO
+	verify_output TCI145 output.txt noinfo nodebug
+}
+
+@test "TCI146 : a TRUNCATE during a CREATE INDEX build runs, and the index then matches the empty table" {
+	setup_holds
+	hold_at Burn
+	start_build "names_hold ON names ((tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: TRUNCATE takes only the shared DDL lock, as DELETE does. So expect it to run at once, and then 0 rows.
+	log octo -p <<-OCTO
+		TRUNCATE names;
+		SELECT count(*) FROM names;
+	OCTO
+	release Burn
+	wait $build_pid
+	#: Expect the CREATE INDEX to succeed once released
+	log cat build.txt
+	#: Expect the index to have no entries, and a query by it to return no row, by "AIM:"
+	log show_aim_data index
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool';
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI146 output.txt noinfo nodebug
+}
+
+@test "TCI147 : a CREATE INDEX whose build ends during a long query times out, and its undo leaves nothing" {
+	setup_holds
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE TABLE other (id INTEGER PRIMARY KEY, v VARCHAR);
+		INSERT INTO other VALUES (1, 'Long');
+	OCTO
+	hold_at Burn
+	start_build "names_hold ON names ((tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: Start a query on another table that holds at its value 'Long', and so holds the shared DDL lock
+	hold_at Long
+	octo -p <<< "SELECT tciwait(v) FROM other;" > query.txt 2>&1 &
+	query_pid=$!
+	log wait_until_held Long
+	#: Then let the build end. To store the index, CREATE INDEX retakes the exclusive DDL lock, which the query blocks.
+	release Burn
+	wait $build_pid || true
+	release Long
+	wait $query_pid
+	#: Expect CREATE INDEX to fail with the generic lock timeout, and then the query to return its row
+	log cat build.txt query.txt
+	#: Expect nothing of the index to remain: no transform routine, AIM cache entry or AIM trigger, no build marker,
+	#: and no index in \d
+	log print_failed_index_leftovers names
+	log_exists '^%ydboctoocto("indexbuild")'
+	log octo -p <<-OCTO
+		\d names;
+	OCTO
+	#: Expect the same CREATE INDEX to succeed when run again, and a query to read it: rows 0 and 5 by "AIM:"
+	log octo -p <<-OCTO
+		CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI147 output.txt noinfo nodebug
+}
+
+@test "TCI148 : a multi-column CREATE INDEX whose last column fails leaves no cross reference, and queries scan meanwhile" {
+	setup_holds
+	#: The build of firstName comes first. Then the build of the expression holds at lastName 'Burn', and fails there.
+	hold_at Burn
+	start_build "names_both ON names (firstName, (tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: Expect the cross reference of firstName to be built, but not marked complete: 0
+	log yottadb -run %XCMD 'write $get(^%ydbAIMOctoCache("names","firstname","completed?"),"(not set)"),!'
+	#: Expect a query on firstName not to read that cross reference: INFO_M_PLAN, and no INFO_INDEX_USE
+	log print_index_messages "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+	release_to_fail Burn
+	wait $build_pid || true
+	#: Expect CREATE INDEX to fail with the M error of the expression in the AIM worker, then SCANINCOMPLETE
+	log cat build.txt
+	#: Expect nothing to remain: no transform routine, AIM cache entry or AIM trigger, and no automatic index in \d
+	log print_failed_index_leftovers names
+	log octo -p <<-OCTO
+		\d names;
+	OCTO
+	#: Expect a query on firstName to give rows 0 and 5
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	# Mask the numbers of the AIM worker processes, which depend on the number of CPUs, and the AIM global names
+	sed -i 's/Process [0-9]* of [0-9]*/Process N of N/; s/\^%ydbAIMD[A-Za-z0-9]*/^%ydbAIMD.../g' output.txt
+	verify_output TCI148 output.txt noinfo nodebug
+}
+
+# Prints the name of the AIM global of the cross reference on column "$2" of table "$1"
+aim_global_of() {
+	yottadb -run %XCMD "write \$qsubscript(^%ydbAIMOctoCache(\"$1\",\"$2\",\"location\"),0),!"
+}
+
+@test "TCI149 : a canceled CREATE INDEX keeps a cross reference that another table shares, and does not wait for its lock" {
+	setup_holds
+	#: The fixture's names and namesWithAges both map firstName to piece 1 of ^names(id), so their cross references
+	#: share one AIM global. This query on namesWithAges builds its automatic index on firstName: rows 0 and 5.
+	log octo -p <<-OCTO
+		SELECT id FROM namesWithAges WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	#: CREATE INDEX on names adopts that AIM global for firstName, and then holds in the build of the expression
+	hold_at Burn
+	start_build "names_both ON names (firstName, (tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: M code takes the M lock of the shared AIM global, as AIM does while it builds or removes it
+	hold_at lock
+	yottadb -run %XCMD "do lock^tcihold(\"$(aim_global_of nameswithages firstname)\")" &
+	lock_pid=$!
+	log wait_until_held lock
+	#: Cancel the CREATE INDEX, as a Ctrl-C or a CancelRequest does. The AIM global still has a user, namesWithAges.
+	#: So expect the undo not to wait for the lock, and the CREATE INDEX to report the cancel.
+	start=$SECONDS
+	kill -USR2 $build_pid
+	wait $build_pid || true
+	log echo "Took under 9 s: $( ((SECONDS - start < 9)) && echo yes || echo no)"
+	log cat build.txt
+	release lock
+	wait $lock_pid
+	#: Expect the AIM cache entries of names to be gone, and that of namesWithAges to stay
+	log_exists '^%ydbAIMOctoCache("names")'
+	log_exists '^%ydbAIMOctoCache("nameswithages","firstname")'
+	#: Expect the shared cross reference to stay current, and namesWithAges still to read it: rows 0, 5 and 6 by "AIM:"
+	log octo -p <<-OCTO
+		INSERT INTO names VALUES (6, 'Zero', 'New');
+		SELECT id FROM namesWithAges WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI149 output.txt noinfo nodebug
+}
+
+@test "TCI150 : the undo of a canceled CREATE INDEX waits for M code holding its AIM global's lock, and its table stays locked" {
+	setup_holds
+	#: As in TCI149, a query on namesWithAges builds an automatic index on firstName, whose AIM global names then shares
+	log octo -p <<-OCTO
+		SELECT id FROM namesWithAges WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	hold_at Burn
+	start_build "names_both ON names (firstName, (tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: DROP TABLE of namesWithAges does not wait for the build on names. Expect it to run at once, and to keep the
+	#: shared AIM global, as the build on names uses it: no AIM cache entry of namesWithAges, and one of names.
+	log octo -p <<-OCTO
+		DROP TABLE namesWithAges;
+	OCTO
+	gbl=$(aim_global_of names firstname)
+	log_exists '^%ydbAIMOctoCache("nameswithages")'
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	#: M code takes the M lock of the AIM global, whose only user is now the build on names
+	hold_at lock
+	yottadb -run %XCMD "do lock^tcihold(\"$gbl\")" &
+	lock_pid=$!
+	log wait_until_held lock
+	#: Cancel the CREATE INDEX. Its undo is about to remove the AIM global, so expect it to wait for the lock.
+	kill -USR2 $build_pid
+	log wait_until_lock_waiter $build_pid
+	#: Meanwhile, start a second CREATE INDEX on names. Expect it to wait for the undo, which still holds the build lock
+	#: of names, and the build marker still to name the canceled index.
+	octo -p <<< "CREATE INDEX names_upper ON names (upper(lastName));" > second.txt 2>&1 &
+	second_pid=$!
+	log wait_until_lock_waiter $second_pid
+	log yottadb -run %XCMD 'write ^%ydboctoocto("indexbuild","names"),!'
+	release lock
+	wait $lock_pid
+	wait $build_pid || true
+	wait $second_pid
+	#: Once the lock is free, expect the undo to end, the first CREATE INDEX to report the cancel, and then the second
+	#: CREATE INDEX to succeed
+	log cat build.txt second.txt
+	#: Expect the AIM global of firstName to be gone with its AIM cache entry, and the AIM triggers left to be those of
+	#: names_upper. Expect \d to list only names_upper.
+	log_exists "$gbl"
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	log print_failed_index_leftovers names
+	log octo -p <<-OCTO
+		\d names;
+	OCTO
+	sed -i "s/index $build_pid /index <builder> /" output.txt
+	verify_output TCI150 output.txt noinfo nodebug
+}
+
+@test "TCI151 : a canceled CREATE INDEX names the cross reference it leaves if M code holds its lock 10 s, for DISCARD XREFS" {
+	setup_holds
+	hold_at Burn
+	start_build "names_both ON names (firstName, (tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: M code outside Octo takes the M lock of the AIM global of firstName, and keeps it
+	hold_at lock
+	yottadb -run %XCMD "do lock^tcihold(\"$(aim_global_of names firstname)\")" &
+	lock_pid=$!
+	log wait_until_held lock
+	#: Cancel the CREATE INDEX. Expect its undo to wait 10 s for the lock, and then to issue ERR_INDEX_UNDO_INCOMPLETE,
+	#: which names the cross reference of firstName
+	start=$SECONDS
+	kill -USR2 $build_pid
+	wait $build_pid || true
+	log echo "Took 9 s or more: $( ((SECONDS - start >= 9)) && echo yes || echo no)"
+	log cat build.txt
+	release lock
+	wait $lock_pid
+	#: Expect the cross reference of firstName to remain, with its AIM cache entry and its trigger, and no build marker
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	log print_failed_index_leftovers names
+	log_exists '^%ydboctoocto("indexbuild")'
+	#: Expect DISCARD XREFS of names to remove it: no AIM cache entry, AIM trigger or AIM data
+	log octo -p <<-OCTO
+		DISCARD XREFS names;
+	OCTO
+	log print_failed_index_leftovers names
+	log show_aim_data
+	verify_output TCI151 output.txt noinfo nodebug
+}
+
+@test "TCI152 : after a CREATE INDEX is stopped mid-build, DDL on its table does not wait, and the same CREATE INDEX succeeds" {
+	setup_holds
+	hold_at Burn
+	start_build "names_hold ON names ((tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: Stop the CREATE INDEX, as a crash would. Its AIM worker then halts, as the process that started it is gone.
+	#: The index record is stored only at the end of the build, so no later process start rebuilds it.
+	"$ydb_dist/mupip" stop $build_pid > /dev/null 2>&1
+	wait $build_pid || true
+	yottadb -run %XCMD "do workersgone^tcihold($build_pid)"
+	release Burn
+	#: Expect the build marker to stay, though the build lock went with the process
+	log yottadb -run %XCMD 'write ^%ydboctoocto("indexbuild","names"),!'
+	#: Expect the next start to rebuild nothing
+	log start_and_print_index_rebuilds
+	#: Expect the same CREATE INDEX not to wait, and to succeed, and then a query to read it: rows 0 and 5 by "AIM:"
+	run_timed "CREATE INDEX names_hold ON names ((tcibuild(lastName)));" create.txt
+	log cat create.txt
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	#: Expect that CREATE INDEX to have removed the marker
+	log_exists '^%ydboctoocto("indexbuild")'
+	sed -i "s/index $build_pid /index <stopped> /" output.txt
+	verify_output TCI152 output.txt noinfo nodebug
+}
+
+# Starts "octo -v" in the background, with its output in start.txt, and sets start_pid to its process.
+# An "octo" that starts after the AIM region was recreated, or after ^%ydbAIMOctoGen was killed, repairs the indexes.
+start_repair() {
+	octo -v <<< "SELECT 'started';" > start.txt 2>&1 &
+	start_pid=$!
+}
+
+@test "TCI153 : during a startup repair, a second start skips it and runs queries, and DISCARD ALL fails naming the repair" {
+	setup_holds
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE INDEX names_first ON names (firstName);
+		CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+		CREATE TABLE other (id INTEGER PRIMARY KEY, v VARCHAR);
+	OCTO
+	#: Recreate the AIM region, so that the next start rebuilds both indexes. Hold its build of names_hold at 'Burn'.
+	recreate_aim_region
+	hold_at Burn
+	start_repair
+	log wait_until_held Burn
+	#: A second start sees the repair under way, so expect it not to repair: 0 INFO_INDEX_REBUILDING messages.
+	#: Expect its query on names to give rows 0 and 5. Expect it to read names_first, whose rebuild is complete, as
+	#: names_hold holds after it. Expect DDL on another table to run at once.
+	octo -v <<-OCTO > second.txt 2>&1
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+		INSERT INTO other VALUES (1, 'one');
+		CREATE TABLE t153 (id INTEGER PRIMARY KEY);
+	OCTO
+	log grep -c "INFO_INDEX_REBUILDING" second.txt || true
+	# -o drops the source path and the time before an INFO message
+	log grep -oE "^[0-9]+$|INFO_(INDEX_USE|XREF_BUILD): .*|ERROR.*|^CREATE TABLE|^INSERT.*" second.txt
+	#: Expect DISCARD ALL to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS, which names the repair and its process
+	run_timed "DISCARD ALL;" discard_all.txt
+	log cat discard_all.txt
+	release Burn
+	wait $start_pid
+	#: Expect the first start to rebuild both indexes, and to mark the repair done
+	log print_index_rebuilds start.txt
+	log_exists '^%ydbAIMOctoGen'
+	#: Expect queries to read both indexes: rows 0 and 5 by "AIM:" each
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	sed -i "s/pid $start_pid\b/pid <repair>/" output.txt
+	verify_output TCI153 output.txt noinfo nodebug
+}
+
+@test "TCI154 : a startup repair skips a table while a CREATE INDEX builds on it, and the next start repairs it" {
+	setup_holds
+	#: names has an index made by CREATE INDEX and an automatic index on lastName. t154 has an index too.
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE INDEX names_first ON names (firstName);
+		SELECT id FROM names WHERE lastName = 'Cool';
+		CREATE TABLE t154 (id INTEGER PRIMARY KEY, v VARCHAR);
+		INSERT INTO t154 VALUES (1, 'one');
+		CREATE INDEX t154_v ON t154 (v);
+	OCTO
+	hold_at Burn
+	start_build "names_hold ON names ((tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: During the build, make the indexes of both tables need a repair: unmark their cross references complete, and
+	#: kill ^%ydbAIMOctoGen, which says that the repair is done
+	yottadb -run %XCMD 'kill ^%ydbAIMOctoGen'
+	yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names","firstname","completed?")=0'
+	yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names","lastname","completed?")=0'
+	yottadb -run %XCMD 'set ^%ydbAIMOctoCache("t154","v","completed?")=0'
+	#: Expect a start to rebuild only t154_v, as the build lock of names is held, and to leave the repair not done
+	log start_and_print_index_rebuilds
+	log_exists '^%ydbAIMOctoGen'
+	release Burn
+	wait $build_pid
+	#: Expect the CREATE INDEX to succeed once released
+	log cat build.txt
+	#: Expect the next start to rebuild the two indexes of names, though not names_hold, which is complete. Then expect
+	#: the repair to be done.
+	log start_and_print_index_rebuilds
+	log_exists '^%ydbAIMOctoGen'
+	#: Expect queries to read each index: rows 0 and 5, rows 0 and 5, and row 1, each by "AIM:"
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+		SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;
+		SELECT id FROM t154 WHERE v = 'one';
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI154 output.txt noinfo nodebug
+}
+
+@test "TCI155 : a start that gets SIGINT during its startup rebuild keeps the indexes, and the next start finishes the rebuild" {
+	setup_holds
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE INDEX names_first ON names (firstName);
+		CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+	OCTO
+	#: Recreate the AIM region, so that the next start rebuilds both indexes. Hold its build of names_hold at row 2,
+	#: 'Killer'. With one AIM worker, which scans the rows in order, rows 0 and 1 are then indexed, and no later one.
+	recreate_aim_region
+	hold_at Killer
+	export ydb_aim_nproc=1
+	start_repair
+	unset ydb_aim_nproc
+	log wait_until_held Killer
+	#: Send SIGINT, as a Ctrl-C does. The rebuild runs before octo installs its Ctrl-C handler.
+	kill -INT $start_pid
+	for ((i = 0; i < 100; i++)); do
+		kill -0 $start_pid 2> /dev/null || break
+		sleep 0.1
+	done
+	#: Expect the start to stop
+	log echo "Stopped: $(kill -0 $start_pid 2> /dev/null && echo no || echo yes)"
+	release Killer
+	wait $start_pid || true
+	yottadb -run %XCMD "do workersgone^tcihold($start_pid)"
+	#: Expect it to have started the rebuild, and not to have dropped an index: no WARN_INDEX_NOT_REBUILT
+	log print_index_rebuilds start.txt
+	#: Expect both index records to remain, and the repair not to be done
+	log_exists '^%ydboctoschema("names_first")'
+	log_exists '^%ydboctoschema("names_hold")'
+	log_exists '^%ydbAIMOctoGen'
+	#: Expect the cross reference of names_hold to have only rows 0 and 1, which its worker indexed before the hold
+	log print_aim_values names_hold
+	#: Expect the next start to rebuild only names_hold, with WARN_INDEX_REBUILD, as the stopped start finished
+	#: names_first. Then expect it to mark the repair done.
+	log start_and_print_index_rebuilds
+	log_exists '^%ydbAIMOctoGen'
+	#: Expect queries to read each index: rows 0 and 5 by "AIM:" each
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI155 output.txt noinfo nodebug
+}
+
+@test "TCI156 : a start that needs an index-format upgrade during a CREATE INDEX build fails after 10 s, naming the build" {
+	setup_holds
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE INDEX names_first ON names (firstName);
+	OCTO
+	hold_at Burn
+	start_build "names_hold ON names ((tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: The upgrade discards every cross reference, the one being built too. So it waits for every build, and does not
+	#: skip a table as the repair does. Expect the start to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS.
+	simulate_index_format_upgrade
+	run_timed "SELECT 'started';" start.txt
+	log cat start.txt
+	release Burn
+	wait $build_pid
+	#: Expect the CREATE INDEX to succeed once released
+	log cat build.txt
+	#: Expect the next start to upgrade, and so to rebuild both indexes. Then expect queries to read each index: rows 0
+	#: and 5 by "AIM:" each
+	log start_and_print_index_rebuilds
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	sed -i "s/pid $build_pid\b/pid <builder>/" output.txt
+	verify_output TCI156 output.txt noinfo nodebug
+}
+
+@test "TCI161 : DROP TABLE of a table named with its schema drops its definition, as without the schema" {
+	#: Create a table with a row, and drop it, naming it with its schema
+	log octo -p <<-OCTO
+		CREATE TABLE tci161 (id INTEGER PRIMARY KEY, v VARCHAR);
+		INSERT INTO tci161 VALUES (1, 'one');
+		DROP TABLE public.tci161;
+	OCTO
+	#: Expect no definition of the table to be left
+	log_exists '^%ydboctoschema("tci161")'
+	#: Expect the SELECT to fail, as the table is gone, and the table then to be created again
+	log octo -p <<-OCTO
+		SELECT * FROM tci161;
+		CREATE TABLE tci161 (id INTEGER PRIMARY KEY);
+	OCTO
+	verify_output TCI161 output.txt noinfo nodebug
+}
+
+@test "TCI162 : a process that keeps checking for a build on names makes no CREATE INDEX fail, and no plan skip its index" {
+	local i fails=0 aims=0
+	#: M code checks in a loop whether a build of names runs, as DDL does after its wait for a lock times out.
+	#: Meanwhile CREATE INDEX runs 10 times, and a query that builds an automatic index is planned 10 times.
+	yottadb -run %XCMD 'for  if $$describeLiveBuild^%ydboctoLock("names")' > prober.txt 2>&1 &
+	prober_pid=$!
+	for ((i = 0; i < 10; i++)); do
+		octo -p <<< "CREATE INDEX tci162 ON names (firstName);" > create.txt 2>&1 || true
+		if grep -q ERR create.txt; then
+			fails=$((fails + 1))
+		fi
+		octo -p <<< "DROP INDEX tci162;" > drop.txt 2>&1
+		octo -p <<< "DISCARD ALL;" > discard.txt 2>&1
+		octo -p <<< "SELECT id FROM names WHERE lastName = 'Cool';" > query.txt 2>&1
+		if print_plan_aim_use | grep -q "^AIM:"; then
+			aims=$((aims + 1))
+		fi
+	done
+	kill $prober_pid
+	wait $prober_pid || true
+	#: Expect no CREATE INDEX to fail, and every plan to read the cross reference
+	log echo "Failed CREATE INDEX: $fails of 10"
+	log echo "Plans that read the cross reference: $aims of 10"
+	verify_output TCI162 output.txt noinfo nodebug
+}
+
+@test "TCI163 : the marker of a dead builder on names makes no CREATE INDEX fail, and no plan skip its index" {
+	local i fails=0 aims=0 dead_pid set_marker
+	#: A builder that died leaves its marker behind. Here the marker names a process that has exited.
+	sh -c : &
+	dead_pid=$!
+	wait $dead_pid
+	set_marker="set ^%ydboctoocto(\"indexbuild\",\"names\")=\"index $dead_pid tci163_dead\""
+	#: M code checks in a loop whether a build of names runs, as DDL does after its wait for a lock times out.
+	#: Meanwhile CREATE INDEX runs 30 times, each after the dead builder's marker is set again. The check must not
+	#: probe the build lock, as CREATE INDEX takes it with no wait.
+	yottadb -run %XCMD 'for  if $$describeLiveBuild^%ydboctoLock("names")' > prober.txt 2>&1 &
+	prober_pid=$!
+	for ((i = 0; i < 30; i++)); do
+		yottadb -run %XCMD "$set_marker"
+		octo -p <<< "CREATE INDEX tci163 ON names (firstName);" > create.txt 2>&1 || true
+		if grep -q ERR create.txt; then
+			fails=$((fails + 1))
+		fi
+		octo -p <<< "DROP INDEX tci163;" > drop.txt 2>&1 || true # Fails if CREATE INDEX did
+	done
+	kill $prober_pid
+	wait $prober_pid || true
+	#: Then M code probes the build lock of names in a loop, as a query planned at the same time may.
+	#: Meanwhile a query that builds an automatic index is planned 10 times, with the dead builder's marker set.
+	#: The planner must not probe the build lock, or it sees the other probe as a build, and scans.
+	yottadb -run %XCMD 'for  if $$buildLockFree^%ydboctoLock("names")' > prober.txt 2>&1 &
+	prober_pid=$!
+	for ((i = 0; i < 10; i++)); do
+		octo -p <<< "DISCARD ALL;" > discard.txt 2>&1
+		yottadb -run %XCMD "$set_marker"
+		octo -p <<< "SELECT id FROM names WHERE lastName = 'Cool';" > query.txt 2>&1
+		if print_plan_aim_use | grep -q "^AIM:"; then
+			aims=$((aims + 1))
+		fi
+	done
+	kill $prober_pid
+	wait $prober_pid || true
+	#: Expect no CREATE INDEX to fail, and every plan to read the cross reference
+	log echo "Failed CREATE INDEX: $fails of 30"
+	log echo "Plans that read the cross reference: $aims of 10"
+	verify_output TCI163 output.txt noinfo nodebug
 }

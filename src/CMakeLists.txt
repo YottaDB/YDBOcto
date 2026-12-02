@@ -290,6 +290,7 @@ add_library(libocto OBJECT
   is_stmt_table_asterisk.c
   issue_unknown_relation_error.c
   load_pg_defaults.c
+  lock_ddl_after_builds_of.c
   m_escape_string2.c
   m_templates/resize_tmpl_buffer.c
   match_column_in_table.c

@@ -1,0 +1,15 @@
+# TCI163 : the marker of a dead builder on names makes no CREATE INDEX fail, and no plan skip its index
+
+# A builder that died leaves its marker behind. Here the marker names a process that has exited.
+
+# M code checks in a loop whether a build of names runs, as DDL does after its wait for a lock times out.
+# Meanwhile CREATE INDEX runs 30 times, each after the dead builder's marker is set again. The check must not
+# probe the build lock, as CREATE INDEX takes it with no wait.
+
+# Then M code probes the build lock of names in a loop, as a query planned at the same time may.
+# Meanwhile a query that builds an automatic index is planned 10 times, with the dead builder's marker set.
+# The planner must not probe the build lock, or it sees the other probe as a build, and scans.
+
+# Expect no CREATE INDEX to fail, and every plan to read the cross reference
+Failed CREATE INDEX: 0 of 30
+Plans that read the cross reference: 10 of 10

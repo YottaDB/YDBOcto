@@ -1,0 +1,37 @@
+# TCI148 : a multi-column CREATE INDEX whose last column fails leaves no cross reference, and queries scan meanwhile
+
+# The build of firstName comes first. Then the build of the expression holds at lastName 'Burn', and fails there.
+
+# Expect the cross reference of firstName to be built, but not marked complete: 0
+0
+
+# Expect a query on firstName not to read that cross reference: INFO_M_PLAN, and no INFO_INDEX_USE
+octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+
+# Expect CREATE INDEX to fail with the M error of the expression in the AIM worker, then SCANINCOMPLETE
+OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
+Error occurred: 150373210,wait+12^tcihold,%YDB-E-DIVZERO, Attempt to divide by zero
+[ERROR]: ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^names; cross reference is incomplete
+OCTO> 
+
+# Expect nothing to remain: no transform routine, AIM cache entry or AIM trigger, and no automatic index in \d
+# indexxformplans 0, AIM cache 0, AIM scan 0
+# AIM triggers: 0
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> 
+
+# Expect a query on firstName to give rows 0 and 5
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 

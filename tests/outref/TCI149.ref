@@ -1,0 +1,38 @@
+# TCI149 : a canceled CREATE INDEX keeps a cross reference that another table shares, and does not wait for its lock
+
+# The fixture's names and namesWithAges both map firstName to piece 1 of ^names(id), so their cross references
+# share one AIM global. This query on namesWithAges builds its automatic index on firstName: rows 0 and 5.
+OCTO> SELECT id FROM namesWithAges WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# CREATE INDEX on names adopts that AIM global for firstName, and then holds in the build of the expression
+
+# M code takes the M lock of the shared AIM global, as AIM does while it builds or removes it
+
+# Cancel the CREATE INDEX, as a Ctrl-C or a CancelRequest does. The AIM global still has a user, namesWithAges.
+# So expect the undo not to wait for the lock, and the CREATE INDEX to report the cancel.
+Took under 9 s: yes
+OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
+[ERROR]: ERR_QUERY_CANCELED: canceling statement due to user request
+OCTO> 
+
+# Expect the AIM cache entries of names to be gone, and that of namesWithAges to stay
+^%ydbAIMOctoCache("names") exists: false
+^%ydbAIMOctoCache("nameswithages","firstname") exists: true
+
+# Expect the shared cross reference to stay current, and namesWithAges still to read it: rows 0, 5 and 6 by "AIM:"
+OCTO> INSERT INTO names VALUES (6, 'Zero', 'New');
+INSERT 0 1
+OCTO> SELECT id FROM namesWithAges WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+6
+(3 rows)
+OCTO> 
+AIM:  SELECT id FROM namesWithAges WHERE firstName = 'Zero' ORDER BY id;
+scan: INSERT INTO names VALUES (6, 'Zero', 'New');

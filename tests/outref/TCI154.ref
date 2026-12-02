@@ -1,0 +1,45 @@
+# TCI154 : a startup repair skips a table while a CREATE INDEX builds on it, and the next start repairs it
+
+# names has an index made by CREATE INDEX and an automatic index on lastName. t154 has an index too.
+
+# During the build, make the indexes of both tables need a repair: unmark their cross references complete, and
+# kill ^%ydbAIMOctoGen, which says that the repair is done
+
+# Expect a start to rebuild only t154_v, as the build lock of names is held, and to leave the repair not done
+octo -v < /dev/null
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index t154_v on table t154
+^%ydbAIMOctoGen exists: false
+
+# Expect the CREATE INDEX to succeed once released
+OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+CREATE INDEX
+OCTO> 
+
+# Expect the next start to rebuild the two indexes of names, though not names_hold, which is complete. Then expect
+# the repair to be done.
+octo -v < /dev/null
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_lastname_autoindex on table names
+^%ydbAIMOctoGen exists: true
+
+# Expect queries to read each index: rows 0 and 5, rows 0 and 5, and row 1, each by "AIM:"
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM t154 WHERE v = 'one';
+id
+1
+(1 row)
+OCTO> 
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;
+AIM:  SELECT id FROM t154 WHERE v = 'one';

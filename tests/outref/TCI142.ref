@@ -1,0 +1,39 @@
+# TCI142 : during a CREATE INDEX build, a query on a column it indexes scans the table, and builds no cross reference
+
+# The index has an expression column, whose build holds at lastName 'Burn', and then firstName. With autoindex on,
+# as by default, a query on firstName would otherwise build the cross reference of firstName itself.
+
+# Expect INFO_M_PLAN, and no INFO_GENERATING_XREF or INFO_XREF_BUILD: the plan scans the table
+octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+
+# Expect rows 0 and 5, by "scan:"
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+scan: SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+
+# Expect the cross reference of firstName not to be marked complete: 0
+0
+
+# Expect the CREATE INDEX to succeed once released
+OCTO> CREATE INDEX names_both ON names ((tcibuild(lastName)), firstName);
+CREATE INDEX
+OCTO> 
+
+# Expect the same query to plan again, and to read the index names_both: INFO_M_PLAN and INFO_INDEX_USE
+octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_INDEX_USE: Using existing index [names_both] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]
+
+# Expect rows 0 and 5, by "AIM:"
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;

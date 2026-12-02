@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2021-2025 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2021-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -228,9 +228,12 @@ int auto_load_octo_seed_if_needed(void) {
 			return YDB_OK;
 		}
 		if (!release_ddl_lock) {
-			/* Get exclusive lock (same as the one used in "run_query.c" to modify DDL) */
-			status = ydb_lock_incr_s(TIMEOUT_DDL_EXCLUSIVELOCK, &octo_global, 1, &locksub);
-			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, release_ddl_lock, octo_global, locksub);
+			/* Get exclusive lock (same as the one used in "run_query.c" to modify DDL).
+			 * Every query depends on this upgrade, so it cannot skip a table being built: wait for every build.
+			 */
+			status = lock_ddl_after_builds_of(ALL_TABLES);
+			if (status != YDB_OK)
+				CLEANUP_AND_RETURN(status, release_ddl_lock, octo_global, locksub); /* Error already issued */
 			/* Now that we have the exclusive lock, check again if the octo seed format is still different
 			 * (could have been concurrently fixed). Hence we go one more iteration in this for loop.
 			 */

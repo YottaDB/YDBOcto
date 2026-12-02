@@ -1,0 +1,8 @@
+# TCI162 : a process that keeps checking for a build on names makes no CREATE INDEX fail, and no plan skip its index
+
+# M code checks in a loop whether a build of names runs, as DDL does after its wait for a lock times out.
+# Meanwhile CREATE INDEX runs 10 times, and a query that builds an automatic index is planned 10 times.
+
+# Expect no CREATE INDEX to fail, and every plan to read the cross reference
+Failed CREATE INDEX: 0 of 10
+Plans that read the cross reference: 10 of 10

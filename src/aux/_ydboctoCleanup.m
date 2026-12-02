@@ -29,6 +29,11 @@ run
   SET %ydboctoCancel=1
   ; Rollback TP transaction if active (note: we don't know of a case why it won't be active).
   TROLLBACK:$TLEVEL
-  ; Release any existing locks as they are no longer needed for the canceled query
-  LOCK
+  ; Release any existing locks as they are no longer needed for the canceled query.
+  ; But a canceled forced build (CREATE INDEX or a startup rebuild) keeps its locks until its undo ends.
+  ; CREATE INDEX holds its table's build lock (see "_ydboctoLock.m"). A startup rebuild holds the build lock of each
+  ; table it repairs, and ^%ydboctoocto("rebuilding"). Else another build could start on such a table before that undo.
+  ; A forced build holds no other lock now: no DDL lock while AIM builds, and AIM's interrupt handler released AIM's.
+  ; So there is nothing else to release. Releasing all, then retaking the build locks, would leave that gap open.
+  LOCK:'$DATA(%ydboctoForcedIndexBuild)
   QUIT

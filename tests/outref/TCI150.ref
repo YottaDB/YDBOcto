@@ -1,0 +1,51 @@
+# TCI150 : the undo of a canceled CREATE INDEX waits for M code holding its AIM global's lock, and its table stays locked
+
+# As in TCI149, a query on namesWithAges builds an automatic index on firstName, whose AIM global names then shares
+OCTO> SELECT id FROM namesWithAges WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# DROP TABLE of namesWithAges does not wait for the build on names. Expect it to run at once, and to keep the
+# shared AIM global, as the build on names uses it: no AIM cache entry of namesWithAges, and one of names.
+OCTO> DROP TABLE namesWithAges;
+DROP TABLE
+OCTO> 
+^%ydbAIMOctoCache("nameswithages") exists: false
+^%ydbAIMOctoCache("names","firstname") exists: true
+
+# M code takes the M lock of the AIM global, whose only user is now the build on names
+
+# Cancel the CREATE INDEX. Its undo is about to remove the AIM global, so expect it to wait for the lock.
+
+# Meanwhile, start a second CREATE INDEX on names. Expect it to wait for the undo, which still holds the build lock
+# of names, and the build marker still to name the canceled index.
+index <builder> names_both
+
+# Once the lock is free, expect the undo to end, the first CREATE INDEX to report the cancel, and then the second
+# CREATE INDEX to succeed
+OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
+[ERROR]: ERR_QUERY_CANCELED: canceling statement due to user request
+OCTO> 
+OCTO> CREATE INDEX names_upper ON names (upper(lastName));
+CREATE INDEX
+OCTO> 
+
+# Expect the AIM global of firstName to be gone with its AIM cache entry, and the AIM triggers left to be those of
+# names_upper. Expect \d to list only names_upper.
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7 exists: false
+^%ydbAIMOctoCache("names","firstname") exists: false
+# indexxformplans 10, AIM cache 10, AIM scan 0
+# AIM triggers: 4
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_upper" btree (upper(lastname)), Global ^%ydbAIMDu7xrq4u7lW9OquXwTM42FH(2)
+OCTO> 

@@ -74,6 +74,7 @@ ERROR_DEF(PSQL_Code_Indeterminate_Datatype, "42P18")
 ERROR_DEF(PSQL_Code_Too_Many_Columns, "54011")
 // Class 55 - Object Not In Prerequisite State
 ERROR_DEF(PSQL_Code_Cant_Change_Runtime_Param, "55P02")
+ERROR_DEF(PSQL_Code_Lock_Not_Available, "55P03")
 // Class 57 - Operator Intervention
 ERROR_DEF(PSQL_Code_Query_Canceled, "57014")
 // Class 58 - System Error

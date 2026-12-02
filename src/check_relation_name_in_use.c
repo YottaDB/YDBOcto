@@ -15,7 +15,7 @@
 #include "octo.h"
 #include "octo_types.h"
 
-/* Sets "*in_use" to TRUE if "name" is already taken by a table, view, index or auto-index.
+/* Checks whether "name" is already taken by a table, view, index or auto-index (returned in '*in_use').
  * Tables, views and indexes share one namespace, as relations do in PostgreSQL.
  * CREATE TABLE, CREATE VIEW and CREATE INDEX call this to reject a duplicate name.
  * Otherwise the new object would overwrite the existing one's ^%ydboctoschema(name) nodes.
@@ -25,12 +25,17 @@
  * All four kinds keep their nodes under ^%ydboctoschema(name), so one $DATA call covers them.
  * That avoids loading and caching a whole table definition just to test a name.
  *
- * Returns the ydb_data_s() status, and reports no error: the caller does that.
+ * An index that CREATE INDEX still builds has no nodes there yet, so its build marker is checked too
+ * (see "buildingIndex^%ydboctoLock").
+ *
+ * Returns the YDB status of the ydb_data_s() or ydb_ci() call, and reports no error: the caller does that.
  * So a CREATE statement issues only the YottaDB error, and not also "already exists".
  * On an error "*in_use" is TRUE, rather than risk overwriting something.
  */
 int check_relation_name_in_use(const char *name, boolean_t *in_use) {
 	ydb_buffer_t schema_global, name_buff;
+	ydb_string_t ci_name;
+	ydb_int_t    building;
 	unsigned int data_ret;
 	char	    *dot;
 	int	     status;
@@ -40,6 +45,12 @@ int check_relation_name_in_use(const char *name, boolean_t *in_use) {
 	YDB_STRING_TO_BUFFER((char *)name, &name_buff);
 	status = ydb_data_s(&schema_global, 1, &name_buff, &data_ret);
 	if (status != YDB_OK || data_ret != 0)
+		return status;
+	/* A CREATE INDEX that is still building stores its record only at the end. Its build marker reserves the name. */
+	ci_name.address = (char *)name;
+	ci_name.length = strlen(name);
+	status = ydb_ci("_ydboctoBuildingIndex", &building, &ci_name);
+	if (status != YDB_OK || building)
 		return status;
 	/* Like "find_view_or_table()", treat "schema.name" as "name" until Octo supports schemas (YDBOcto#99) */
 	dot = strchr(name, '.');

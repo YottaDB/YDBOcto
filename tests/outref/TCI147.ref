@@ -1,0 +1,43 @@
+# TCI147 : a CREATE INDEX whose build ends during a long query times out, and its undo leaves nothing
+
+# Start a query on another table that holds at its value 'Long', and so holds the shared DDL lock
+
+# Then let the build end. To store the index, CREATE INDEX retakes the exclusive DDL lock, which the query blocks.
+
+# Expect CREATE INDEX to fail with the generic lock timeout, and then the query to return its row
+OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+[ERROR]: ERR_YOTTADB: YottaDB error: ydb_lock_s()/ydb_lock_incr_s() call timed out likely due to a concurrent long-running query.
+OCTO> 
+OCTO> SELECT tciwait(v) FROM other;
+tciwait
+Long
+(1 row)
+OCTO> 
+
+# Expect nothing of the index to remain: no transform routine, AIM cache entry or AIM trigger, no build marker,
+# and no index in \d
+# indexxformplans 0, AIM cache 0, AIM scan 0
+# AIM triggers: 0
+^%ydboctoocto("indexbuild") exists: false
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> 
+
+# Expect the same CREATE INDEX to succeed when run again, and a query to read it: rows 0 and 5 by "AIM:"
+OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+CREATE INDEX
+OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+scan: INSERT INTO other VALUES (1, 'Long');
+scan: SELECT tciwait(v) FROM other;

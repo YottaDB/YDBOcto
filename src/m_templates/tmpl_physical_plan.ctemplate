@@ -428,6 +428,10 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 			 * Octo's own catalog tables are ordinary GLOBAL-backed tables too, but should not show as having indexes.
 			 * Record it before marking the cross reference complete. If Octo stops between the two, the next query
 			 * then reruns this plan, which records it. Rerunning AIM's build is harmless, though a whole-node one rescans.
+			 * A CREATE INDEX build does neither ("xrefBuild^%ydboctoselect" sets %ydboctoForcedIndexBuild).
+			 * Its caller marks every column complete only once all its columns are built, in the transaction that
+			 * stores the index record. Else the planner would use a finished column while later ones still build,
+			 * and their failure would undo it mid-scan. With no automatic index record, a failure leaves none behind.
 			 */
 			if (pplan->outputKey->index_column_expression_routine == NULL
 			    && !table_is_octo_catalog_table(table, column)) {
@@ -436,13 +440,15 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 
 				build_autoindex_name(autoindex_name, tableName, columnName);
 				pg_attribute_number = get_pg_attribute_number(table, column);
-				%{}DO storeAutoIndex^%%ydboctoIndex("{{tableName}}","{{columnName}}",{}%
+				%{}DO:'$DATA(%%ydboctoForcedIndexBuild) {}%
+				%{}storeAutoIndex^%%ydboctoIndex("{{tableName}}","{{columnName}}",{}%
 				%{}"{{autoindex_name}}",{{ pg_attribute_number|%d }}){}%
 				%{}`n{{ PLAN_LINE_START }}{}%
 			}
 			%{}; And mark that we are done with building xref so we won't try to build again{}%
 			%{}`n{{ PLAN_LINE_START }}{}%
-			%{}SET {{OCTOLIT_AIM_OCTO_CACHE}}("{{tableName}}","{{columnName}}","{{OCTOLIT_AIM_SUB_COMPLETED}}")=1{}%
+			%{}SET:'$DATA(%%ydboctoForcedIndexBuild) {}%
+			%{}{{OCTOLIT_AIM_OCTO_CACHE}}("{{tableName}}","{{columnName}}","{{OCTOLIT_AIM_SUB_COMPLETED}}")=1{}%
 			%{}`n{{ PLAN_LINE_START }}{}%
 			%{}; This is redundant, but is here just in case the {{OCTOLIT_AIM_OCTO_CACHE}} global is deleted.{}%
 			%{}`n{{ PLAN_LINE_START }}{}%

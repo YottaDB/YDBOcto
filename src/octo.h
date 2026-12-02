@@ -260,6 +260,14 @@
  * See "upgrade_index_format_if_needed()".
  */
 #define OCTOLIT_INDEXFMT		    "indexfmt"
+/* ^%ydboctoocto("indexbuild",table) names both the M lock that an index build of "table" holds onto, and its marker node.
+ * See and keep in sync with "_ydboctoLock.m".
+ */
+#define OCTOLIT_INDEXBUILD "indexbuild"
+/* ^%ydboctoocto("rebuilding") names the M lock that a process startup holds while it repairs indexes.
+ * See "regenerate_index_expression_routines.c".
+ */
+#define OCTOLIT_REBUILDING		    "rebuilding"
 #define INDEX_XFORM_BODY_HASH_LEN	    32 /* hex digits written by "ydb_mmrhash_128_hex()", excluding the null terminator */
 #define OCTOLIT_KEY			    "key"
 #define OCTOLIT_PKEY			    "pkey"
@@ -570,7 +578,7 @@ typedef struct IndexDefinition {
  * The "test-auto-upgrade" pipeline job (that automatically runs) will alert us if it detects the need for the bump.
  * And that is considered good enough for now (i.e. no manual review of code necessary to detect the need for a bump).
  */
-#define FMT_PLAN_DEFINITION 84
+#define FMT_PLAN_DEFINITION 85
 
 /* The below macro needs to be manually bumped if a cross reference or a trigger that an older Octo built would now be wrong.
  *
@@ -1601,7 +1609,13 @@ boolean_t     find_index(const char *index_name, IndexDefinition *index_defn_out
 boolean_t     find_index_or_autoindex(const char *index_name, IndexDefinition *index_defn_out, boolean_t *is_auto);
 int	      build_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine,
 				  boolean_t in_global_reindexing);
+int	      prepare_index_xref(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine,
+				 boolean_t in_global_reindexing, char **routine_name);
+int	      run_index_xref_build(char *routine_name);
+int	      mark_index_xref_complete(char *table_name, char *cache_key);
+int	      mark_index_xref_incomplete(char *table_name, char *cache_key);
 boolean_t     aim_xref_already_built(const char *table_name, const char *column_name);
+boolean_t     index_build_in_progress(const char *table_name);
 SqlFunction  *find_function(const char *function_name, const char *function_hash);
 void	      get_function_name_and_parmtypes(char *ret_buff, int ret_buff_len, char *function_name, SqlStatement *parm_list_stmt);
 int	   drop_schema_from_local_cache(ydb_buffer_t *name_buffer, SqlSchemaType schema_type, ydb_buffer_t *function_hash_buffer);
@@ -1808,6 +1822,13 @@ char *get_parameter_from_pg_settings(char **variable, ydb_buffer_t *out);
 int64_t	  create_cursor(ydb_buffer_t *schema_global, ydb_buffer_t *cursor_buffer);
 boolean_t is_query_canceled(callback_fnptr_t callback);
 int	  check_relation_name_in_use(const char *name, boolean_t *in_use);
+/* "table" values of "lock_ddl_after_builds_of()" that name no table. See its comments.
+ * ALL_TABLES must be "", as "ddlLock^%ydboctoLock" takes it, so test it with table[0] == '\0', not by pointer.
+ * It must match ALLTABLES^%ydboctoLock.
+ */
+#define ALL_TABLES ""
+#define NO_TABLES  ((const char *)NULL)
+int	  lock_ddl_after_builds_of(const char *table);
 boolean_t is_index_name(const char *name);
 void	  issue_unknown_relation_error(const char *name, const char *alt_name, boolean_t only_table);
 

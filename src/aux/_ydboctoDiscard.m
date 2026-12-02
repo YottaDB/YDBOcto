@@ -80,18 +80,30 @@ discardXREFTable(tableName)
 	; The cross references of a table stored in a global variable are AIM cross references. A table stored in a local
 	; variable (e.g. pg_settings) keeps its cross references in the local variable %ydboctoxref, which lives and dies
 	; with the process, so there is nothing to discard for it here.
-	NEW column,discarded,cacheKey
+	NEW column,discarded,builtRefs,cacheKey
+	; Callers that discard many tables build this once. Otherwise, build it here for this one table, inside the
+	; transaction below.
+	SET builtRefs=$DATA(aimGblRefs)
+	NEW:'builtRefs aimGblRefs
+	; Remove AIM data (xref and triggers) stored in the AIM global.
+	; A failed CREATE INDEX on another table that maps the same source global may undo its cross references meanwhile,
+	; holding no DDL lock (see undoFailedIndex()). So count each AIM global's users and tear down in one transaction,
+	; which that undo restarts. Under the exclusive DDL lock, every Octo user of an AIM global has a cache entry, so
+	; AIM's teardown never waits for its M lock here.
+	; A restart restores the counts of what was discarded, so a DISCARD command reports no teardown twice.
+	TSTART (%ydboctoDiscarded)
+	; A restart restores no other local variables, so set them inside the transaction.
+	; After a restart, the caller's counts are stale too, so count afresh. Earlier tables' entries are gone by then.
 	SET discarded=0
-	; Callers that discard many tables build this once. Otherwise, build it here for this one table.
-	NEW:'$DATA(aimGblRefs) aimGblRefs
-	DO:'$DATA(aimGblRefs) buildAimGblRefs
-	; Remove AIM data (xref and triggers) stored in the AIM global
+	IF 'builtRefs!$TRESTART KILL aimGblRefs DO buildAimGblRefs
 	SET column="" FOR  SET column=$ORDER(^%ydbAIMOctoCache(tableName,column))  QUIT:""=column  DO
 	.  QUIT:$$indexOnXref^%ydboctoIndex(tableName,column,1)
 	.  DO discardXREFColumnData(tableName,column)
 	.  SET discarded=1
+	TCOMMIT
 	; Delete each expression index transform routine of the table that no CREATE INDEX index uses. A CREATE INDEX that
 	; failed after it wrote its routine (e.g. in the AIM build) leaves one. Nothing calls it, as no trigger was left.
+	; This comes after the commit, as a rollback cannot restore a deleted file.
 	SET cacheKey="" FOR  SET cacheKey=$ORDER(^%ydboctoocto("indexxformplans",tableName,cacheKey))  QUIT:""=cacheKey  DO
 	.  DO:'$$indexOnXref^%ydboctoIndex(tableName,cacheKey,1) discardIndexXformPlan(tableName,cacheKey)
 	DO deleteStaleAutoIndexes^%ydboctoIndex(tableName)
@@ -111,18 +123,81 @@ discardXREFColumn(tableName,column)	;
 	DO discardIndexXformPlan(tableName,column)
 	QUIT
 
-discardFailedIndexColumn(tableName,column)	;
-	; Undo what a failed or canceled CREATE INDEX set up for the cross reference on (tableName,column). Also used for
-	; a rebuild at process start that failed (dropFailedRebuild^%ydboctoIndex).
-	; Without this, the half-built cross reference's trigger fails every write of a value its expression rejects.
-	; Also clear the state that the failed build left in this process. Its "aimXref" cancel subscript would otherwise
+undoFailedIndex(tableName,timeout)	;
+	; Called by a failed or canceled CREATE INDEX (discard_failed_index_columns() C function).
+	; Undoes what it set up for the cross reference of each key in %ydboctoFailedKeys(key), which the caller sets.
+	; Without this, a half-built cross reference's trigger fails every write of a value its expression rejects.
+	; Also kills the build marker ^%ydboctoocto("indexbuild",tableName), in the same transaction as the undo.
+	; The caller holds the table's build lock, so no DDL touches the table meanwhile, but holds no DDL lock.
+	; So another process may add or remove a cache entry of a shared AIM global meanwhile: a query on another
+	; table mapping the same source global, or its DROP TABLE. The count of each AIM global's users and its teardown
+	; therefore run in one transaction, which such a change restarts.
+	; AIM's teardown waits for the AIM global's M lock with no timeout, inside its own transaction. So take each lock
+	; first, outside the transaction, with zero timeout. M locks count per process, so AIM's own LOCK then never waits.
+	; If the lock is busy, another Octo process is building or tearing down that global. Its cache entry then keeps the count
+	; above 0, so this undo removes only its own bookkeeping, and needs no lock.
+	; If the count still reaches 0, the holder is M code outside Octo. Then roll back, and wait up to "timeout" seconds.
+	; Returns "" on success. Else returns the key of a cross reference left in place, as its lock stayed busy.
+	; Its cache entry stays too, so DISCARD XREFS removes it.
+	NEW key,aimgbl,locked,need,skip,torn,aimGblRefs,count,leftover
+	; Clear the state that the failed build left in this process. Its "aimXref" cancel subscript would otherwise
 	; make the next query report that it was canceled. Because AIM keeps its scan metadata after a scan fails.
-	KILL %ydboctoCancel(tableName,column),%ydboctoForcedIndexBuild
-	KILL ^%ydbAIMtmp("%YDBAIM",$JOB)
-	; Keep a cross reference that a CREATE INDEX record names: that index still needs it
-	QUIT:$$indexOnXref^%ydboctoIndex(tableName,column,1)
-	DO discardXREFColumn(tableName,column)
+	SET key="" FOR  SET key=$ORDER(%ydboctoFailedKeys(key))  QUIT:key=""  KILL %ydboctoCancel(tableName,key)
+	KILL %ydboctoForcedIndexBuild,^%ydbAIMtmp("%YDBAIM",$JOB)
+	SET key="" FOR  SET key=$ORDER(%ydboctoFailedKeys(key))  QUIT:key=""  DO
+	. SET aimgbl=$$builtAimGbl(tableName,key)
+	. QUIT:(aimgbl="")!$DATA(locked(aimgbl))
+	. LOCK +@aimgbl:0
+	. SET locked(aimgbl)=$TEST
+	SET leftover=""
+	FOR  DO  QUIT:'$DATA(need)
+	. TSTART ()
+	. ; A restart restores no local variables, so build them all inside the transaction
+	. KILL aimGblRefs,need,torn,count
+	. DO buildAimGblRefs
+	. ; Count this undo's own users of each AIM global, to see which globals it tears down
+	. SET key="" FOR  SET key=$ORDER(%ydboctoFailedKeys(key))  QUIT:key=""  DO
+	. . QUIT:$DATA(skip(key))!$$indexOnXref^%ydboctoIndex(tableName,key,1)
+	. . SET aimgbl=$$builtAimGbl(tableName,key)
+	. . IF aimgbl'="" IF $INCREMENT(count(aimgbl))
+	. SET aimgbl="" FOR  SET aimgbl=$ORDER(count(aimgbl))  QUIT:aimgbl=""  DO
+	. . SET:(aimGblRefs(aimgbl)'>count(aimgbl))&'$GET(locked(aimgbl)) need(aimgbl)=""
+	. IF $DATA(need) TROLLBACK  DO waitAimLocks(tableName,timeout,.need,.locked,.skip,.leftover)  QUIT
+	. SET key="" FOR  SET key=$ORDER(%ydboctoFailedKeys(key))  QUIT:key=""  DO
+	. . ; Keep a cross reference that a CREATE INDEX record names: that index still needs it
+	. . QUIT:$DATA(skip(key))!$$indexOnXref^%ydboctoIndex(tableName,key,1)
+	. . DO discardXREFColumnData(tableName,key)
+	. . SET torn(key)=""
+	. KILL ^%ydboctoocto("indexbuild",tableName)
+	. TCOMMIT
+	; Delete transform routine files after the commit, as a rollback cannot restore a deleted file
+	SET key="" FOR  SET key=$ORDER(torn(key))  QUIT:key=""  DO discardIndexXformPlan(tableName,key)
+	SET aimgbl="" FOR  SET aimgbl=$ORDER(locked(aimgbl))  QUIT:aimgbl=""  LOCK:locked(aimgbl) -@aimgbl
+	KILL %ydboctoFailedKeys
+	QUIT leftover
+
+waitAimLocks(tableName,timeout,need,locked,skip,leftover)	;
+	; Called by undoFailedIndex(), outside a transaction, for each AIM global in "need" that has an M lock held by M
+	; code outside Octo. Waits up to "timeout" seconds for each. On a timeout, adds the keys of that global to "skip",
+	; so the undo leaves them alone, and notes the first in "leftover".
+	NEW aimgbl,key
+	SET aimgbl="" FOR  SET aimgbl=$ORDER(need(aimgbl))  QUIT:aimgbl=""  DO
+	. LOCK +@aimgbl:timeout
+	. SET locked(aimgbl)=$TEST
+	. QUIT:$TEST
+	. SET key="" FOR  SET key=$ORDER(%ydboctoFailedKeys(key))  QUIT:key=""  DO
+	. . QUIT:aimgbl'=$$builtAimGbl(tableName,key)
+	. . SET skip(key)=""
+	. . SET:leftover="" leftover=key
 	QUIT
+
+builtAimGbl(tableName,key)	;
+	; Returns the AIM global of the cross reference on (tableName,key) if AIM built it, else "".
+	; Only a built one has a trigger to remove, and only its teardown takes AIM's M lock (see discardXREFAIMData()).
+	NEW aimgbl
+	QUIT:'($DATA(^%ydbAIMOctoCache(tableName,key,"location"))#10) ""
+	SET aimgbl=$$aimGblFromLocation(^%ydbAIMOctoCache(tableName,key,"location"))
+	QUIT $SELECT($DATA(@aimgbl)#10:aimgbl,1:"")
 
 discardXREFColumnData(tableName,column)	;
 	; Discard the trigger, AIM data and bookkeeping of the cross reference on (tableName,column), and the record of

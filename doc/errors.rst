@@ -706,6 +706,14 @@ ERR_EXPRESSION_NO_SUBQUERY
 
   Description/Action: This error is generated when a :code:`CREATE INDEX` list element expression contains a subquery. Subqueries are not valid in an index expression. PSQL Error Code: 42704
 
+++++++++++++++++++++++++++++
+ERR_INDEX_BUILD_IN_PROGRESS
+++++++++++++++++++++++++++++
+
+  Text: Timed out waiting for the DDL lock, as xxx
+
+  Description/Action: This error is generated when a DDL statement waited 10 seconds for an index build to end. The text names the index, its table and the process building it, or the table whose indexes a process rebuilds at startup. DISCARD XREFS, DISCARD ALL, DROP FUNCTION, and DDL on the table being indexed all wait for such a build. Rerun the statement once the build ends. PSQL Error Code: 55P03
+
 +++++++++++++++++++++++++++++++
 ERR_INDEX_EXPRESSION_TOO_LONG
 +++++++++++++++++++++++++++++++
@@ -713,6 +721,14 @@ ERR_INDEX_EXPRESSION_TOO_LONG
   Text: Index expression length xxx exceeds max (xxx)
 
   Description/Action: This error is generated when a :code:`CREATE INDEX` column expression's own source text is longer than 511 characters. Shorten the expression. PSQL Error Code: 42601
+
+++++++++++++++++++++++++++
+ERR_INDEX_UNDO_INCOMPLETE
+++++++++++++++++++++++++++
+
+  Text: Undo left cross reference xxx of table xxx. Run DISCARD XREFS
+
+  Description/Action: This error is generated when a :code:`CREATE INDEX` failed or was canceled, and could not remove a cross reference it had built. M code outside Octo held that cross reference's lock for 10 seconds. Run :code:`DISCARD XREFS` to remove it. PSQL Error Code: 55P03
 
 ++++++++++++++++++++++++++
 INFO_INDEX_DOES_NOT_EXIST
@@ -1368,7 +1384,7 @@ WARN_INDEX_REBUILD
 
   Text: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
 
-  Description/Action: This warning is issued once at Octo startup, before Octo rebuilds the indexes of the database, automatic or created by :code:`CREATE INDEX`, even if :code:`autoindex` is off. There are two causes. One is an upgrade to a version of Octo that builds cross references differently: the first process of the new version discards every cross reference, as one that the older version built may give wrong results. The other is a recreated AIM region: index definitions are stored in Octo's regions, but their cross references live in the AIM region, which crash recovery or a restore may recreate empty. Octo logs :code:`INFO_INDEX_REBUILDING` for each index, if the verbosity includes INFO messages. After an upgrade, a cross reference that a version of Octo from before automatic indexes were listed built is only discarded, and the next query that qualifies for it rebuilds it. The rebuild holds the DDL lock, so other processes that start meanwhile wait for it, for up to 10 seconds. If the rebuild takes longer, they fail with a lock timeout, and can be restarted once it ends. If the rebuild is stopped, e.g. by a Ctrl-C, the next startup issues this warning again and rebuilds the indexes that are left. No action is needed, but if Octo was not upgraded, check why the AIM region was recreated. PSQL Error Code: 00000
+  Description/Action: This warning is issued once at Octo startup, before Octo rebuilds the indexes of the database, automatic or created by :code:`CREATE INDEX`, even if :code:`autoindex` is off. There are two causes. One is an upgrade to a version of Octo that builds cross references differently: the first process of the new version discards every cross reference, as one that the older version built may give wrong results. The other is a recreated AIM region: index definitions are stored in Octo's regions, but their cross references live in the AIM region, which crash recovery or a restore may recreate empty. Octo logs :code:`INFO_INDEX_REBUILDING` for each index, if the verbosity includes INFO messages. After an upgrade, a cross reference that a version of Octo from before automatic indexes were listed built is only discarded, and the next query that qualifies for it rebuilds it. Other processes that start meanwhile, and their queries, keep running. DISCARD XREFS, DISCARD ALL, DROP FUNCTION, and DDL on a table being rebuilt all wait up to 10 seconds for the rebuild, then fail with :code:`ERR_INDEX_BUILD_IN_PROGRESS`. They can be rerun once it ends. If the rebuild is stopped, e.g. by a Ctrl-C, the next startup issues this warning again and rebuilds the indexes that are left. No action is needed, but if Octo was not upgraded, check why the AIM region was recreated. PSQL Error Code: 00000
 
 ++++++++++++++++++
 ERR_QUERY_CANCELED

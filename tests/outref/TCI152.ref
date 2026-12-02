@@ -1,0 +1,27 @@
+# TCI152 : after a CREATE INDEX is stopped mid-build, DDL on its table does not wait, and the same CREATE INDEX succeeds
+
+# Stop the CREATE INDEX, as a crash would. Its AIM worker then halts, as the process that started it is gone.
+# The index record is stored only at the end of the build, so no later process start rebuilds it.
+
+# Expect the build marker to stay, though the build lock went with the process
+index <stopped> names_hold
+
+# Expect the next start to rebuild nothing
+octo -v < /dev/null
+no index rebuild
+
+# Expect the same CREATE INDEX not to wait, and to succeed, and then a query to read it: rows 0 and 5 by "AIM:"
+OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+CREATE INDEX
+OCTO> 
+# Took 9 s or more: no
+OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+
+# Expect that CREATE INDEX to have removed the marker
+^%ydboctoocto("indexbuild") exists: false

@@ -27,6 +27,7 @@ set(aux_files
   aux/_ydboctofTRUNCATE.m
   aux/_ydboctoIndex.m
   aux/_ydboctoInit.m
+  aux/_ydboctoLock.m
   aux/_ydboctoUtils.m
   aux/_ydboctopgfunctions.m
   aux/_ydboctoZinterrupt.m

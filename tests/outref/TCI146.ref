@@ -1,0 +1,23 @@
+# TCI146 : a TRUNCATE during a CREATE INDEX build runs, and the index then matches the empty table
+
+# TRUNCATE takes only the shared DDL lock, as DELETE does. So expect it to run at once, and then 0 rows.
+OCTO> TRUNCATE names;
+TRUNCATE TABLE
+OCTO> SELECT count(*) FROM names;
+count(*)
+0
+(1 row)
+OCTO> 
+
+# Expect the CREATE INDEX to succeed once released
+OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+CREATE INDEX
+OCTO> 
+
+# Expect the index to have no entries, and a query by it to return no row, by "AIM:"
+no index entries
+OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool';
+id
+(0 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool';

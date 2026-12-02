@@ -1,0 +1,42 @@
+# TCI153 : during a startup repair, a second start skips it and runs queries, and DISCARD ALL fails naming the repair
+
+# Recreate the AIM region, so that the next start rebuilds both indexes. Hold its build of names_hold at 'Burn'.
+
+# A second start sees the repair under way, so expect it not to repair: 0 INFO_INDEX_REBUILDING messages.
+# Expect its query on names to give rows 0 and 5. Expect it to read names_first, whose rebuild is complete, as
+# names_hold holds after it. Expect DDL on another table to run at once.
+0
+INFO_INDEX_USE: Using existing index [names_first] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]
+0
+5
+INSERT 0 1
+CREATE TABLE
+
+# Expect DISCARD ALL to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS, which names the repair and its process
+OCTO> DISCARD ALL;
+[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as indexes of table names are being rebuilt at startup by pid <repair>
+OCTO> 
+# Took 9 s or more: yes
+
+# Expect the first start to rebuild both indexes, and to mark the repair done
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_hold on table names
+^%ydbAIMOctoGen exists: true
+
+# Expect queries to read both indexes: rows 0 and 5 by "AIM:" each
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+scan: INSERT INTO other VALUES (1, 'one');
+scan: SELECT 'started';

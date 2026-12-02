@@ -53,6 +53,8 @@ _ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1
 _ydboctoX*.m:    NEW comment SET comment="xref for table dater column dob"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"",,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,17,36,""%Y-%m-%d"")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
+_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("dater","dob","dater_dob_autoindex",2)
+_ydboctoX*.m:    SET:'$DATA(%ydboctoForcedIndexBuild) ^%ydbAIMOctoCache("dater","dob","completed?")=1
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
 _ydboctoX*.m:    NEW comment SET comment="xref for table dater column dob"

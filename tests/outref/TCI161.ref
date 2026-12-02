@@ -1,0 +1,22 @@
+# TCI161 : DROP TABLE of a table named with its schema drops its definition, as without the schema
+
+# Create a table with a row, and drop it, naming it with its schema
+OCTO> CREATE TABLE tci161 (id INTEGER PRIMARY KEY, v VARCHAR);
+CREATE TABLE
+OCTO> INSERT INTO tci161 VALUES (1, 'one');
+INSERT 0 1
+OCTO> DROP TABLE public.tci161;
+DROP TABLE
+OCTO> 
+
+# Expect no definition of the table to be left
+^%ydboctoschema("tci161") exists: false
+
+# Expect the SELECT to fail, as the table is gone, and the table then to be created again
+[ERROR]: ERR_UNKNOWN_TABLE_OR_VIEW: Unknown table or view: tci161
+LINE 1:1: SELECT * FROM tci161;
+                        ^^^^^^
+OCTO> SELECT * FROM tci161;
+OCTO> CREATE TABLE tci161 (id INTEGER PRIMARY KEY);
+CREATE TABLE
+OCTO> 

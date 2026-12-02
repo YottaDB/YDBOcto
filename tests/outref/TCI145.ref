@@ -1,0 +1,28 @@
+# TCI145 : DDL that waits for a CREATE INDEX build that ends within 10 s then runs, and queries run meanwhile
+
+# While the CREATE INDEX on lastName waits for the build, expect a query to run at once: rows 0 and 5
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# Expect both CREATE INDEX statements to succeed, and \d to list both indexes
+OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+CREATE INDEX
+OCTO> 
+OCTO> CREATE INDEX names_last ON names (lastName);
+CREATE INDEX
+OCTO> 
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_hold" btree (tcibuild(lastname)), Global ^%ydbAIMDvKsE0TZYB1KzKCir2n0WKC(2)
+    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+OCTO> 

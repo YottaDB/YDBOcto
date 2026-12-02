@@ -92,7 +92,7 @@ XFORM(rawValue)
 # upper(name) : AIM type 2 passes piece 1 by "|" to this routine
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # The index entries
 ^%ydbAIMD98ThAZBO4Hc7geUFmkblK5(1,"#b",1)=""

@@ -19,7 +19,7 @@ CREATE INDEX
 ^%ydbAIMDbU208iZYnin6aUFfh5IlH8(2,"#Killer",2)=""
 ^%ydbAIMDbU208iZYnin6aUFfh5IlH8(2,"#Nikon",3)=""
 ^%ydbAIMDbU208iZYnin6aUFfh5IlH8(2,"#none",4)=""
-# substring(): a non-NULL empty string is stored as #, the same as NULL
+# substring(): its empty string is NULL (YDBOcto#1174), stored as #
 ^%ydbAIMDFmLNEkq23PH0Ia24caALB9(2)="|"
 ^%ydbAIMDFmLNEkq23PH0Ia24caALB9(2,"#",0)=""
 ^%ydbAIMDFmLNEkq23PH0Ia24caALB9(2,"#",1)=""
@@ -27,9 +27,9 @@ CREATE INDEX
 ^%ydbAIMDFmLNEkq23PH0Ia24caALB9(2,"#",3)=""
 ^%ydbAIMDFmLNEkq23PH0Ia24caALB9(2,"#",4)=""
 ^%ydbAIMDFmLNEkq23PH0Ia24caALB9(2,"#",5)=""
-# ||: the literal is part of the routine, and NULL || '!' is NULL
+# ||: the literal is part of the routine, and NULL || '!' is '!' because || takes a NULL operand as ''
 ^%ydbAIMDqARj9CJHFyfSJWZp2v8sKH(2)="|"
-^%ydbAIMDqARj9CJHFyfSJWZp2v8sKH(2,"#",4)=""
+^%ydbAIMDqARj9CJHFyfSJWZp2v8sKH(2,"#!",4)=""
 ^%ydbAIMDqARj9CJHFyfSJWZp2v8sKH(2,"#Burn!",1)=""
 ^%ydbAIMDqARj9CJHFyfSJWZp2v8sKH(2,"#Cool!",0)=""
 ^%ydbAIMDqARj9CJHFyfSJWZp2v8sKH(2,"#Cool!",5)=""

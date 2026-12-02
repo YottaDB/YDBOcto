@@ -159,7 +159,7 @@ SELECT id FROM lk WHERE upper(c) LIKE 'SMI%TH' ORDER BY id;
     $$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(1),%ydboctoexpr,1,0)
 SELECT id FROM lk WHERE upper(c) ILIKE '12A%' ORDER BY id;
   Plan C: walks index lk_upper
-    SET %ydboctozlikeprefix(1)=$ZCONVERT($$likeprefix^%ydboctoplanhelpers($GET(%ydboctocursor(cursorId,"parameters",1))),"L")
+    SET %ydboctozlikeprefix(1)=$ZCONVERT($$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1)),"L")
     $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr,1)
     QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
     $ZEXTRACT($ZCONVERT(%ydboctoexpr,"L"),1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
@@ -170,11 +170,11 @@ SELECT id FROM lk WHERE upper(c) LIKE '_MI%' ORDER BY id;
   Plan D (same plan as above)
 SELECT id FROM lk WHERE upper(c) NOT LIKE 'SMI%' ORDER BY id;
   Plan E: no AIM cross reference
-    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers($GET(%ydboctocursor(cursorId,"parameters",1)))
+    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1))
     $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
 SELECT id FROM lk WHERE upper(c) ILIKE 'smi%' ORDER BY id;
   Plan F: no AIM cross reference
-    SET %ydboctozlikeprefix(1)=$ZCONVERT($$likeprefix^%ydboctoplanhelpers($GET(%ydboctocursor(cursorId,"parameters",1))),"L")
+    SET %ydboctozlikeprefix(1)=$ZCONVERT($$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1)),"L")
     $ZEXTRACT($ZCONVERT(%ydboctoexpr,"L"),1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
 SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY c;
   Plan G: walks index lk_upper

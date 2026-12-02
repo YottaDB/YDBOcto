@@ -115,31 +115,31 @@ OCTO>
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"䀀",2)
  SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$LOWER^%ydboctosqlfunctions(rawValue)
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$LOWER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # upper(d) : AIM type 2 passes piece 2 by "|" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"上下",2)
  SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # upper(n) : AIM type 2 passes piece 1 by "|" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"Y上",2)
  SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # upper(v2) : AIM type 2 passes piece 1 by "|" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"䀀",2)
  SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # upper(w2) : AIM type 2 passes piece 2 by "䀀" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"|",1)
  SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # The index entries
 <AIM global of mbchar_v2>(1,"#B",1)=""

@@ -157,7 +157,7 @@ setString('PAT%') : v LIKE ? AND v <> '<1100 x Z>' (a query of more than 1024 by
 [upper(v) LIKE ?] bound to 'PAT%' -> [1,2,3,10,11,17]
   Plan H:
     NEW %ydboctoz,%ydboctoexpr,%ydboctozlikeprefix
-    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers($GET(%ydboctocursor(cursorId,"parameters",1)))
+    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1))
     $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
 
 CREATE INDEX

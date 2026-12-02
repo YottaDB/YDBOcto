@@ -167,25 +167,25 @@ XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"!",1)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
- SET rawValue=$$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d"))
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")))
  QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # lower(deep) : AIM type 2 passes piece 2 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE($PIECE(rawValue,"!",2),"~",2)
  SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$LOWER^%ydboctosqlfunctions(rawValue)
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$LOWER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # upper(cdel) : AIM type 2 passes piece 4 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,$CHAR(9),2)
  SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # upper(units) : AIM type 2 passes piece 3 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"!",7)
  SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # The index entries
 ^%ydbAIMD4rkbpXoMqT0pURocfLuC8C(4,"#",4)=""

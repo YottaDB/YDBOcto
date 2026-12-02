@@ -9,7 +9,9 @@ id|firstname|lastname
 5|Zero|Cool
 (2 rows)
 id|firstname|lastname
-(0 rows)
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool

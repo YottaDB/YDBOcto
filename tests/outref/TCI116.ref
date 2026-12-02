@@ -99,13 +99,13 @@ OCTO>
 XFORM(rawValue)
  SET rawValue=$EXTRACT(rawValue,1,10)
  SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$LOWER^%ydboctosqlfunctions(rawValue)
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$LOWER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # upper(code) : AIM type 6 passes piece 2 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"!",2)
  SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # yr + 0 : AIM type 6 passes piece 3 by "^" to this routine
 XFORM(rawValue)

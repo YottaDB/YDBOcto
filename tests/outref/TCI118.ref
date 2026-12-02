@@ -59,11 +59,11 @@ SELECT * FROM kv WHERE upper(b) LIKE 'Q%' ORDER BY c;
     QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
 SELECT * FROM kv WHERE a = 1 AND upper(b) LIKE 'P%' ORDER BY c;
   Plan D: no AIM cross reference
-    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers($GET(%ydboctocursor(cursorId,"parameters",2)))
+    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",2))
     $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
 SELECT * FROM kv WHERE upper(b) LIKE 'P%' AND a = 1 ORDER BY c;
   Plan E: no AIM cross reference
-    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers($GET(%ydboctocursor(cursorId,"parameters",1)))
+    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1))
     $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
 SELECT * FROM kv WHERE a = 3 AND upper(b) LIKE 'Q%' ORDER BY c;
   Plan D (same plan as above)

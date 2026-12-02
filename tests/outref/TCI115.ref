@@ -58,7 +58,7 @@ OCTO>
 XFORM(rawValue)
  SET rawValue=$EXTRACT(rawValue,1,3)
  SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$UPPER^%ydboctosqlfunctions(rawValue)
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # The index entries
 ^%ydbAIMDdbkXrAziSvy0tchIZzse57(1,"#",4)=""

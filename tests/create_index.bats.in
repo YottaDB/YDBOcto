@@ -900,7 +900,7 @@ print_indexdef() {
 }
 
 @test "TCI63 : expression indexes store string results with a # prefix, numbers bare, and NULL as AIM's NULL" {
-	# Row 4 has a NULL lastName. No lastName has 9 characters, so substring() returns a non-NULL empty string.
+	# Row 4 has a NULL lastName. No lastName has 9 characters, so substring() returns an empty string, which is NULL.
 	# Octo has no built-in length(). M's \$LENGTH returns 0 for NULL, so nullif() turns that back into NULL.
 	octo <<-OCTO 2>&1 | tee output.txt
 		CREATE FUNCTION length(VARCHAR) RETURNS INTEGER AS \$L;
@@ -913,9 +913,9 @@ print_indexdef() {
 	print_aim_values idx_len >> output.txt
 	echo "# coalesce(): row 4's NULL lastName reaches the function as NULL, so it indexes 'none'" >> output.txt
 	print_aim_values idx_coalesce >> output.txt
-	echo "# substring(): a non-NULL empty string is stored as #, the same as NULL" >> output.txt
+	echo "# substring(): its empty string is NULL (YDBOcto#1174), stored as #" >> output.txt
 	print_aim_values idx_substring >> output.txt
-	echo "# ||: the literal is part of the routine, and NULL || '!' is NULL" >> output.txt
+	echo "# ||: the literal is part of the routine, and NULL || '!' is '!' because || takes a NULL operand as ''" >> output.txt
 	print_aim_values idx_concat >> output.txt
 	verify_output TCI63 output.txt noinfo nodebug
 }

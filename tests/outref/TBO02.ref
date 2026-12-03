@@ -465,7 +465,7 @@ id|v
 3|30
 5|30
 (5 rows)
-PLAN: [sort] xref: tbo02b.v fixed: tbo02b.v (walk) check: none
+PLAN: [no sort, descending walk] xref: tbo02b.v fixed: tbo02b.v (walk) check: none
 
 -- [walk 30 to 60] LIMIT 2, after the sort: 10|60 and 1|50
 SELECT * FROM TBO02b WHERE v BETWEEN 30 AND 60 ORDER BY v DESC LIMIT 2;
@@ -473,7 +473,7 @@ id|v
 10|60
 1|50
 (2 rows)
-PLAN: [sort] xref: tbo02b.v fixed: tbo02b.v (walk) check: none
+PLAN: [no sort, descending walk] xref: tbo02b.v fixed: tbo02b.v (walk) check: none
 
 -- [walk to 30] one bound: the walk starts at the first value of v, and ends at 30. The NULL values of v are not in a
 -- range: 2|10, 7|20, 3|30 and 5|30
@@ -800,7 +800,7 @@ g|k|v
 2|4|204
 3|4|304
 (9 rows)
-PLAN: [sort] xref: tbo02d.k fixed: tbo02d.k (walk) check: none
+PLAN: [no sort, descending walk] xref: tbo02d.k fixed: tbo02d.k (walk) check: none
 
 -- [walk 4 to 6 under g = 2] 2|4|204, 2|5|205 and 2|6|206
 SELECT * FROM TBO02d WHERE g = 2 AND k BETWEEN 4 AND 6;

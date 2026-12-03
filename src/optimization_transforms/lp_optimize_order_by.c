@@ -171,18 +171,6 @@ boolean_t lp_is_order_by_with_limit_given_by_key_loops(LogicalPlan *plan, SqlTab
 	return (NULL == cur_order_by) && key_before_matched;
 }
 
-/* Returns TRUE if the AIM cross reference of "column" (of "table") can have subscripts that do not collate in the order of the
- * column values. That is the case for an INTEGER or NUMERIC column of a READONLY table: the cross reference stores each value
- * as it is in the global, and a value that is not a canonical number (e.g. "-0.25" or "010") is then a string subscript,
- * which collates after all numbers (YDBOcto#1168). Walking such a cross reference would return the rows in the wrong order.
- */
-static boolean_t is_xref_order_unreliable(SqlTable *table, SqlColumn *column) {
-	SqlDataType data_type;
-
-	data_type = column->data_type_struct.data_type;
-	return (!table->readwrite && ((INTEGER_TYPE == data_type) || (NUMERIC_TYPE == data_type)));
-}
-
 /* Walk a cross reference of the first ORDER BY column instead of sorting, if the walk gives the ORDER BY order
  *
  * If the first ORDER BY column is a non-key column of a table, then walking an AIM cross reference of that column in
@@ -275,9 +263,6 @@ static void insert_order_by_xref_walk_key(LogicalPlan *plan, LogicalPlan *lp_ord
 	}
 	if (table->has_iterator) {
 		return; /* Tables with an ITERATOR cannot be cross referenced */
-	}
-	if (is_xref_order_unreliable(table, column)) {
-		return; /* The cross reference of this column might not be in the order of its values (YDBOcto#1168) */
 	}
 
 	SqlOptionalKeyword *source_keyword;
@@ -617,12 +602,13 @@ void lp_optimize_order_by(LogicalPlan *plan) {
 					/* This is an xref key that is used for a range of values. The FOR loop walks the cross
 					 * reference over that range, in the collation order of the cross reference. That is the
 					 * ORDER BY order if the ORDER BY column is the cross referenced column itself
-					 * (YDBOcto#1160), and if that collation order is the ORDER BY order: for an AIM cross
-					 * reference (which stores a string value as "#"_value) except for an INTEGER or NUMERIC
-					 * column of a READONLY table (see "is_xref_order_unreliable()"), but for a cross reference
-					 * in a local variable only for a non-string column (canonical numbers sort before all other
-					 * strings there, YDBOcto#397). NULL values are never in a range, so their position in the
-					 * cross reference does not matter.
+					 * (YDBOcto#1160), and if that collation order is the ORDER BY order: always for an AIM
+					 * cross reference, which stores a string value as "#"_value and a non-key INTEGER or
+					 * NUMERIC value of a READONLY table as its canonical number (YDBOcto#1168); a key column's
+					 * subscripts are taken to be canonical, as its own FOR loop takes them. But for a cross
+					 * reference in a local variable only for a non-string column (canonical numbers sort
+					 * before all other strings there, YDBOcto#397). NULL values are never in a range, so
+					 * their position in the cross reference does not matter.
 					 *
 					 * Otherwise disable the ORDER BY optimization for the same reasons as described in the
 					 * previous comment block (LIST of values).
@@ -630,8 +616,7 @@ void lp_optimize_order_by(LogicalPlan *plan) {
 					enum OptionalKeyword direction;
 					direction = cur_order_by->extra_detail.lp_order_by.direction;
 					ok_to_optimize = is_order_by_column
-							 && (('^' == key->xref_prefix[0]) || !IS_COLUMN_STRING_TYPE(key->column))
-							 && !is_xref_order_unreliable(key->table, key->column);
+							 && (('^' == key->xref_prefix[0]) || !IS_COLUMN_STRING_TYPE(key->column));
 					if (!ok_to_optimize) {
 						break;
 					}

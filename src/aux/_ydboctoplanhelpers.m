@@ -743,7 +743,10 @@ PieceOfPieceXform(val,spec,conv,dtype,dtformat,txtfmt,substrspec)
 	;         ordering; restoring the "#" here matches what the read-side plan looks up.
 	;   "d" - date/time column: apply Transform2UnixTime(val,dtype,dtformat,txtfmt) (READONLY tables only).
 	;   "b" - boolean column: apply ForceBoolean(val) (READONLY tables only).
-	;   ""  - no conversion (e.g. an integer/numeric column): index the raw extracted value.
+	;   "n" - integer/numeric column: apply numcolval2aimsubs (the canonical number). AIM's transformation (type 2)
+	;         and its canonical number flag (force="+") share one parameter, so a numeric transform loses the
+	;         canonical number; restoring it here matches what the read-side plan looks up.
+	;   ""  - no conversion: index the raw extracted value.
 	; AIM indexes (and, via its trigger, re-derives) the value returned here whenever the node changes.
 	;
 	; Examples ("val" is the inner piece AIM already extracted; the returned value is what gets indexed):
@@ -751,8 +754,8 @@ PieceOfPieceXform(val,spec,conv,dtype,dtformat,txtfmt,substrspec)
 	;        one outer level: $ZCHAR(94)="^", so $PIECE(val,"^",1)="45 Oak", then the "#" string prefix.
 	;   val="B^C~Alpha~G^H"   spec="2:Z94/2:Z126" conv="s" ->  "#Alpha"
 	;        two outer levels: $PIECE(val,"^",2)="C~Alpha~G", then $PIECE("C~Alpha~G","~",2)="Alpha".
-	;   val="100^c"           spec="1:Z94"       conv=""   ->  100
-	;        integer column: $PIECE(val,"^",1)="100", and no conversion is applied.
+	;   val="010^c"           spec="1:Z94"       conv="n"  ->  10
+	;        integer column: $PIECE(val,"^",1)="010", then the canonical number of it.
 	;   val="x/y"             spec="1:Z47"       conv="s"  ->  "#x"
 	;        the delimiter "/" is itself code 47, so it never clashes with the spec's "/" level separator.
 	;   val="a<U+4E0A>b"      spec="1:Z228.184.138" conv="s" -> "#a"
@@ -782,11 +785,12 @@ PieceOfPieceXform(val,spec,conv,dtype,dtformat,txtfmt,substrspec)
 	; An empty result (empty inner piece, or empty DELIMS/PIECES + SUBSTR extraction) is SQL NULL and is passed
 	; straight through the "conv" $SELECT below like any value -- each conversion already maps "" to the correct
 	; NULL marker: "s" -> strcolval2aimsubs("")="#" (AIM's native string NULL, the same "#" a plain forceStr
-	; string column uses), "d" -> Transform2UnixTime("")="", "b" -> ForceBoolean("")=""
+	; string column uses), "d" -> Transform2UnixTime("")="", "b" -> ForceBoolean("")="",
+	; "n" -> numcolval2aimsubs("")="" (NOT +""=0, which would collide with a genuine 0)
 	; %YDBAIM feeds a MISSING node's NULL through this transform too, so a missing-node NULL and an
 	; empty-extraction NULL land on the identical subscript ("#" for strings, "" for the rest), and the
 	; read-side IS NULL lookup probes that same subscript (see tmpl_key_source.ctemplate).
-	QUIT $SELECT(conv="s":$$strcolval2aimsubs(val),conv="d":$$Transform2UnixTime(val,dtype,dtformat,txtfmt),conv="b":$$ForceBoolean(val),1:val)
+	QUIT $SELECT(conv="s":$$strcolval2aimsubs(val),conv="d":$$Transform2UnixTime(val,dtype,dtformat,txtfmt),conv="b":$$ForceBoolean(val),conv="n":$$numcolval2aimsubs(val),1:val)
 
 SubstrXform(val,spec,conv,dtype,dtformat,txtfmt)
 	; AIM transformation function for a SUBSTR column (YDBOcto#763/#764). AIM passes in "val" the value it
@@ -797,7 +801,7 @@ SubstrXform(val,spec,conv,dtype,dtformat,txtfmt)
 	; M source. The returned value is $EXTRACT(val,start[,end]).
 	;
 	; "conv" then selects the SAME post-extraction conversion AIM would otherwise apply on its own (see
-	; PieceOfPieceXform above for the "s"/"d"/"b"/"" conversion codes; AIM applies only one transformation
+	; PieceOfPieceXform above for the "s"/"d"/"b"/"n"/"" conversion codes; AIM applies only one transformation
 	; function per index, so the conversions are chained here).
 	; AIM indexes (and, via its trigger, re-derives) the value returned here whenever the node changes.
 	;
@@ -807,11 +811,11 @@ SubstrXform(val,spec,conv,dtype,dtformat,txtfmt)
 	;   val="ab"              spec="5"    conv="s"  ->  "" (empty extraction = SQL NULL; see below)
 	;   val="20250115ABC"     spec="1-8"  conv="d"  ->  1736899200 (date column: Transform2UnixTime applied)
 	;   val="1yes"            spec="2-4"  conv="b"  ->  1 (boolean column: ForceBoolean applied)
-	;   val="A100"            spec="2-4"  conv=""   ->  100 (integer column: no conversion applied)
+	;   val="A010"            spec="2-4"  conv="n"  ->  10 (integer column: the canonical number of "010")
 	QUIT:$ZYISSQLNULL(val) val
 	SET val=$SELECT(spec["-":$EXTRACT(val,$PIECE(spec,"-",1),$PIECE(spec,"-",2)),1:$EXTRACT(val,spec))
 	; See SQL NULL comment on the same line in PieceOfPieceXform
-	QUIT $SELECT(conv="s":$$strcolval2aimsubs(val),conv="d":$$Transform2UnixTime(val,dtype,dtformat,txtfmt),conv="b":$$ForceBoolean(val),1:val)
+	QUIT $SELECT(conv="s":$$strcolval2aimsubs(val),conv="d":$$Transform2UnixTime(val,dtype,dtformat,txtfmt),conv="b":$$ForceBoolean(val),conv="n":$$numcolval2aimsubs(val),1:val)
 
 max(isString,a,b)
 	; return the greatest of a and b
@@ -2049,6 +2053,15 @@ strcolval2aimsubs(colvalue)
 
 aimsubs2strcolval(subscript)
 	QUIT $ZEXTRACT(subscript,2,$ZLENGTH(subscript))
+
+; -------------------------------------------------------------------------------------------------------------------
+; An INTEGER/NUMERIC column value of a READONLY table, e.g. '1.50', is stored as its canonical number 1.5 in the
+; ^ydbAIM.* global, so that values the application did not write as canonical numbers still collate as numbers.
+; The empty string (SQL NULL) stays "", as +"" is 0. See YDBOcto#1168.
+
+numcolval2aimsubs(colvalue)
+	QUIT:$ZYISSQLNULL(colvalue) colvalue
+	QUIT $SELECT(""=colvalue:"",1:+colvalue)
 
 likeprefix(patt,icase)
 	; YDBOcto#1158 : Returns the literal prefix of a LIKE pattern, i.e. the text before the first unescaped "%" or "_",

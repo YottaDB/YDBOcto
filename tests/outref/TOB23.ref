@@ -248,6 +248,7 @@ OCTO>
 # Verify ORDER BY optimization took effect (i.e. ORDER BY got removed) from queries where applicable
 # [no sort] : the plan has no OrderBy step, i.e. the rows come out of the key FOR loops in ORDER BY order
 # [sort]    : the plan still collects and sorts the rows in an OrderBy step
+[no sort] : select * from TOB23 order by isn desc limit 1
 [no sort] : select * from TOB23 where test_code = 'PSA' order by isn
 [no sort] : select * from TOB23 where test_code = 'PSA' order by isn desc limit 1
 [no sort] : select * from TOB23 where test_code = 'PSA' order by test_code desc, isn desc limit 2
@@ -282,7 +283,6 @@ OCTO>
 [no sort] : select n1.id, n2.firstname from names n1 left join names n2 on n2.id < n1.id where n1.id = 3 order by n2.id
 [no sort] : select n1.id, n2.id from names n1 left join names n2 on n2.id > n1.id where n1.id = 2 order by n2.id desc
 [no sort] : select n1.id, n2.id from names n1, names n2 where n1.id = 2 order by n2.id desc limit 3
-[sort]    : select * from TOB23 order by isn desc limit 1
 [sort]    : select * from TOB23 where isn = 2 order by test_code
 [sort]    : select * from TOB23 where test_code in ('PSA', 'A1C') order by isn desc limit 1
 [sort]    : select * from TOB23R_date where k1 = date '03-01-2024' order by k2

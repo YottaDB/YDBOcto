@@ -336,7 +336,11 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 			%{}`n{{ PLAN_LINE_START }}{}%
 			%{};   is still indexed, under NULL; the record anchor comes from recSubs),{}%
 			%{}`n{{ PLAN_LINE_START }}{}%
-			%{};   forceStrOrder (1 for STRING type columns so canonical strings are correctly ordered, 0 otherwise){}%
+			%{};   force (the transformation function if any, else "+" for a READONLY non-key INTEGER/NUMERIC{}%
+			%{}`n{{ PLAN_LINE_START }}{}%
+			%{};   column so AIM cross references its canonical number, else 1 for STRING type columns so{}%
+			%{}`n{{ PLAN_LINE_START }}{}%
+			%{};   canonical strings are correctly ordered, 0 otherwise){}%
 
 			%{}`n{{ PLAN_LINE_START }}{}%
 			%{}NEW comment SET comment="{{ comment }}"{}%

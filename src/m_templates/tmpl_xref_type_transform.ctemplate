@@ -19,16 +19,19 @@
  * closing ")" of the XREFDATA call. The same arguments end an XREFSUB^%YDBAIM call, for a primary key column
  * (YDBOcto#660), with "needs_anchor" FALSE: XREFSUB has no record anchor, and takes type 0 or 2.
  *
- * A column is indexed either directly (no transform) or through a single AIM transformation function that
- * composes everything AIM must apply so that it indexes the same value the read-side plans look up (AIM allows
- * only ONE transform per index):
+ * A column is indexed directly (no transform), by a coercion AIM applies itself, or through a single AIM
+ * transformation function that composes everything AIM must apply so that it indexes the same value the read-side
+ * plans look up (AIM allows only ONE transform per index, which is why the composing cases chain):
  *	- piece-of-piece (chained DELIMS/PIECES, YDBOcto#1108): "PieceOfPieceXform" applies the outer piece
- *	  levels ("outer_spec"), then the column's date/boolean/string conversion, then (for a DELIMS/PIECES +
- *	  SUBSTR column) the "substr_spec" $EXTRACT range.
+ *	  levels ("outer_spec"), then the column's date/boolean/numeric/string conversion, then (for a
+ *	  DELIMS/PIECES + SUBSTR column) the "substr_spec" $EXTRACT range.
  *	- SUBSTR whole-node/single-piece (YDBOcto#763/#764): "SubstrXform" applies the "substr_spec" $EXTRACT
- *	  range, then the column's date/boolean/string conversion.
+ *	  range, then the column's date/boolean/numeric/string conversion.
  *	- DATE/TIME (non-readwrite): "Transform2UnixTime".
  *	- BOOLEAN (non-readwrite): "ForceBoolean".
+ *	- INTEGER/NUMERIC (non-readwrite), plain: no function at all. AIM compiles the coercion into its
+ *	  trigger code and its scan when "force" is "+" (YDBAIM#105, YDBOcto#1168). Octo passes "+" where it
+ *	  would otherwise pass the forceStrOrder flag (0 for a number); the "type" stays 0 or 4.
  *	- anything else: no transform; the "type" and "forceStrOrder" arguments are emitted directly.
  *
  * YDBAIM#96: the "type" is not a user preference any more (the AIMTYPE keyword is deprecated). It says whether
@@ -50,10 +53,26 @@ TEMPLATE(tmpl_xref_type_transform, SqlTable *table, SqlColumn *column, boolean_t
 	boolean_t	is_column_string_type;
 	boolean_t	is_date_col;
 	boolean_t	is_bool_col;
+	boolean_t	is_numeric_col;
+	SqlDataType	data_type;
 
+	data_type = column->data_type_struct.data_type;
 	is_column_string_type = IS_COLUMN_STRING_TYPE(column);
-	is_date_col = (!table->readwrite && IS_DATE_TIME_DATA_TYPE(column->data_type_struct.data_type));
-	is_bool_col = (!table->readwrite && (BOOLEAN_TYPE == column->data_type_struct.data_type));
+	is_date_col = (!table->readwrite && IS_DATE_TIME_DATA_TYPE(data_type));
+	is_bool_col = (!table->readwrite && (BOOLEAN_TYPE == data_type));
+
+	/* Whether this cross reference holds the canonical number of each value rather than the value as the global
+	 * stores it (YDBOcto#1168). A READONLY table's INTEGER/NUMERIC column holds whatever the application wrote,
+	 * which need not be a canonical number ("-0.25", "1.50", "010"); a READWRITE table's values come from Octo
+	 * and are canonical already.
+	 *
+	 * Never for a key column. Its value is a subscript of the table's own global, which Octo fixes in place or
+	 * walks directly, so a cross reference of it has to hold the subscript exactly as the global does: a coerced
+	 * one could not address the global, and would stop a key that the WHERE clause fixes from being fixed in
+	 * place.
+	 */
+	is_numeric_col = (!table->readwrite && ((INTEGER_TYPE == data_type) || (NUMERIC_TYPE == data_type))
+			  && !IS_KEY_COLUMN(column));
 
 	if (is_multi_level_piece || (NULL != substr_spec) || is_date_col || is_bool_col) {
 		/* Transform-function index: type 6 (transform + decoupled record anchor) or 2 (transform only). */
@@ -78,10 +97,18 @@ TEMPLATE(tmpl_xref_type_transform, SqlTable *table, SqlColumn *column, boolean_t
 				     column->data_type_struct.format, FALSE, TRUE);
 			} else if (is_bool_col) {
 				%{}""b""{}%
-			} else if (is_column_string_type) {
-				%{}""s""{}%
+			} else if (is_numeric_col) {
+				/* A DELIMS/PIECES or SUBSTR numeric column cannot have AIM coerce the value with
+				 * "force", because this transformation function is already what "force" carries.
+				 * So the coercion is chained after the piece/$EXTRACT step instead.
+				 */
+				%{}""n""{}%
 			} else {
-				%{}""""{}%	// no conversion (e.g. integer/numeric column)
+				/* Only a string column is left. A chained DELIMS/PIECES or a SUBSTR column makes the table
+				 * READONLY, and neither can be a key column, so an INTEGER/NUMERIC one took the "n" branch above.
+				 */
+				assert(is_column_string_type);
+				%{}""s""{}%
 			}
 
 			if (is_multi_level_piece && (NULL != substr_spec)) {
@@ -107,15 +134,23 @@ TEMPLATE(tmpl_xref_type_transform, SqlTable *table, SqlColumn *column, boolean_t
 
 		%{})"{}%	// close the transformation function
 	} else {
-		/* No transform: emit the AIM metadata type (4 with a record anchor, 0 without) and the
-		 * forceStrOrder flag.
+		/* No transformation function: emit the AIM metadata type (4 with a record anchor, 0 without), then
+		 * what AIM is to make of each value. "+" has it coerce the value to its canonical number, inline in
+		 * its trigger code and in its initial scan (YDBAIM#105); otherwise it is the forceStrOrder flag, 1
+		 * for a string column and 0 for anything else. Both are representations of the value rather than
+		 * functions, so both take these same types, and a plain numeric column needs no transformation
+		 * function and no case of its own here.
 		 */
 		if (needs_anchor) {
 			%{}4,{}%
 		} else {
 			%{}0,{}%
 		}
-		%{}{{ is_column_string_type|%d }}{}%
+		if (is_numeric_col) {
+			%{}"+"{}%
+		} else {
+			%{}{{ is_column_string_type|%d }}{}%
+		}
 	}
 
 	/* "comment" (AIM metadata slot 11) labels the cross reference with the table and column it

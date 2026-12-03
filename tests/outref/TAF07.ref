@@ -494,8 +494,8 @@ OCTO>
 ---------------------------------------------------------
  select max(id2) is null from TAF07octoro2;
 ---------------------------------------------------------
-   SET %ydboctoexpr=$ORDER(^%ydbAIMD9EwkVEZNv7ZOFlcZa7MHBH(0,""),-1)
-   SET:$DATA(^%ydbAIMD9EwkVEZNv7ZOFlcZa7MHBH(0,%ydboctoexpr))&(""=%ydboctoexpr) %ydboctoexpr=$ORDER(^%ydbAIMD9EwkVEZNv7ZOFlcZa7MHBH(0,%ydboctoexpr),-1)
+   SET %ydboctoexpr=$ORDER(^%ydbAIMDOrR1Gd4RdTTrINnaUS5vL6(0,""),-1)
+   SET:$DATA(^%ydbAIMDOrR1Gd4RdTTrINnaUS5vL6(0,%ydboctoexpr))&(""=%ydboctoexpr) %ydboctoexpr=$ORDER(^%ydbAIMDOrR1Gd4RdTTrINnaUS5vL6(0,%ydboctoexpr),-1)
 ---------------------------------------------------------
  select max(id2) is null from TAF07octorw9;
 ---------------------------------------------------------
@@ -553,8 +553,8 @@ OCTO>
 ---------------------------------------------------------
  select min(id2) is null from TAF07octoro2;
 ---------------------------------------------------------
-   SET %ydboctoexpr=$ORDER(^%ydbAIMD9EwkVEZNv7ZOFlcZa7MHBH(0,""),1)
-   SET:$DATA(^%ydbAIMD9EwkVEZNv7ZOFlcZa7MHBH(0,%ydboctoexpr))&(""=%ydboctoexpr) %ydboctoexpr=$ORDER(^%ydbAIMD9EwkVEZNv7ZOFlcZa7MHBH(0,%ydboctoexpr),1)
+   SET %ydboctoexpr=$ORDER(^%ydbAIMDOrR1Gd4RdTTrINnaUS5vL6(0,""),1)
+   SET:$DATA(^%ydbAIMDOrR1Gd4RdTTrINnaUS5vL6(0,%ydboctoexpr))&(""=%ydboctoexpr) %ydboctoexpr=$ORDER(^%ydbAIMDOrR1Gd4RdTTrINnaUS5vL6(0,%ydboctoexpr),1)
 ---------------------------------------------------------
  select min(id2) is null from TAF07octorw5;
 ---------------------------------------------------------
@@ -602,10 +602,10 @@ OCTO>
    SET:$DATA(^%ydbAIMDzTCd4V2sM2UYTl4fE2sv47(2,%ydboctoexpr))&("#"=%ydboctoexpr) %ydboctoexpr=$ORDER(^%ydbAIMDzTCd4V2sM2UYTl4fE2sv47(2,%ydboctoexpr),1)
    SET %ydboctoexpr=$ORDER(^%ydbAIMDzTCd4V2sM2UYTl4fE2sv47(2,""),-1)
    SET:$DATA(^%ydbAIMDzTCd4V2sM2UYTl4fE2sv47(2,%ydboctoexpr))&("#"=%ydboctoexpr) %ydboctoexpr=$ORDER(^%ydbAIMDzTCd4V2sM2UYTl4fE2sv47(2,%ydboctoexpr),-1)
-   SET %ydboctoexpr=$ORDER(^%ydbAIMDjrxHoM6teHpBHmytfyBe36(3,""),1)
-   SET:$DATA(^%ydbAIMDjrxHoM6teHpBHmytfyBe36(3,%ydboctoexpr))&(""=%ydboctoexpr) %ydboctoexpr=$ORDER(^%ydbAIMDjrxHoM6teHpBHmytfyBe36(3,%ydboctoexpr),1)
-   SET %ydboctoexpr=$ORDER(^%ydbAIMDjrxHoM6teHpBHmytfyBe36(3,""),-1)
-   SET:$DATA(^%ydbAIMDjrxHoM6teHpBHmytfyBe36(3,%ydboctoexpr))&(""=%ydboctoexpr) %ydboctoexpr=$ORDER(^%ydbAIMDjrxHoM6teHpBHmytfyBe36(3,%ydboctoexpr),-1)
+   SET %ydboctoexpr=$ORDER(^%ydbAIMDZAMGeziEsqnCnRwXSpW32L(3,""),1)
+   SET:$DATA(^%ydbAIMDZAMGeziEsqnCnRwXSpW32L(3,%ydboctoexpr))&(""=%ydboctoexpr) %ydboctoexpr=$ORDER(^%ydbAIMDZAMGeziEsqnCnRwXSpW32L(3,%ydboctoexpr),1)
+   SET %ydboctoexpr=$ORDER(^%ydbAIMDZAMGeziEsqnCnRwXSpW32L(3,""),-1)
+   SET:$DATA(^%ydbAIMDZAMGeziEsqnCnRwXSpW32L(3,%ydboctoexpr))&(""=%ydboctoexpr) %ydboctoexpr=$ORDER(^%ydbAIMDZAMGeziEsqnCnRwXSpW32L(3,%ydboctoexpr),-1)
    SET %ydboctoexpr=$ORDER(^orders(""),1)
    SET:$DATA(^orders(%ydboctoexpr)) %ydboctocursor(cursorId,"keys",3,"","","GroupBy","",2)=%ydboctoexpr
    SET %ydboctoexpr=$ORDER(^orders(""),-1)
@@ -681,8 +681,8 @@ OCTO>
 ---------------------------------------------------------
  select min(id2) is null from TAF07octoro1;
 ---------------------------------------------------------
-   SET %ydboctoexpr=$ORDER(^%ydbAIMDzKlkiSPOaJqn9eJ7uROg2C(0,""),1)
-   SET:$DATA(^%ydbAIMDzKlkiSPOaJqn9eJ7uROg2C(0,%ydboctoexpr))&(""=%ydboctoexpr) %ydboctoexpr=$ORDER(^%ydbAIMDzKlkiSPOaJqn9eJ7uROg2C(0,%ydboctoexpr),1)
+   SET %ydboctoexpr=$ORDER(^%ydbAIMDSvMalUDgzWoVx11PNiP7IH(0,""),1)
+   SET:$DATA(^%ydbAIMDSvMalUDgzWoVx11PNiP7IH(0,%ydboctoexpr))&(""=%ydboctoexpr) %ydboctoexpr=$ORDER(^%ydbAIMDSvMalUDgzWoVx11PNiP7IH(0,%ydboctoexpr),1)
 ---------------------------------------------------------
  select max(id2) is null from TAF07octoro6;
 ---------------------------------------------------------
@@ -746,8 +746,8 @@ OCTO>
 ---------------------------------------------------------
  select max(id2) is null from TAF07octoro1;
 ---------------------------------------------------------
-   SET %ydboctoexpr=$ORDER(^%ydbAIMDzKlkiSPOaJqn9eJ7uROg2C(0,""),-1)
-   SET:$DATA(^%ydbAIMDzKlkiSPOaJqn9eJ7uROg2C(0,%ydboctoexpr))&(""=%ydboctoexpr) %ydboctoexpr=$ORDER(^%ydbAIMDzKlkiSPOaJqn9eJ7uROg2C(0,%ydboctoexpr),-1)
+   SET %ydboctoexpr=$ORDER(^%ydbAIMDSvMalUDgzWoVx11PNiP7IH(0,""),-1)
+   SET:$DATA(^%ydbAIMDSvMalUDgzWoVx11PNiP7IH(0,%ydboctoexpr))&(""=%ydboctoexpr) %ydboctoexpr=$ORDER(^%ydbAIMDSvMalUDgzWoVx11PNiP7IH(0,%ydboctoexpr),-1)
 ---------------------------------------------------------
  select min(id2) is null from TAF07octorw1;
 ---------------------------------------------------------

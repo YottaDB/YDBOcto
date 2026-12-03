@@ -65,14 +65,14 @@ a|b|v|s
 1|2|12|q2
 1|3|13|p3
 (2 rows)
-PLAN: [sort] xref: two25a.b fixed: two25a.b (walk)
+PLAN: [no sort, ascending walk] xref: two25a.b fixed: two25a.b (walk)
 
 -- [xref on b] 1|3|13|p3
 SELECT * FROM TWO25a WHERE b > 1 ORDER BY b DESC LIMIT 1;
 a|b|v|s
 1|3|13|p3
 (1 row)
-PLAN: [sort] xref: two25a.b fixed: two25a.b (walk)
+PLAN: [no sort, descending walk] xref: two25a.b fixed: two25a.b (walk)
 
 -- [xref on b] no row: b = 4 is not in the table
 SELECT * FROM TWO25a WHERE b = 4;

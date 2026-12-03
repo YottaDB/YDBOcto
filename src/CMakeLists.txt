@@ -92,13 +92,12 @@ else()
 	set(fetch_ydbaim 1)
 endif()
 if(fetch_ydbaim)
-	# Fixed commit (the YDBAIM master of 2026-11-24, the first where a type 2 trigger cross references a node created
-	# with an empty piece under f(""), the transformation function applied to "", YDBAIM#107, as XREFDATA() already
-	# did; YDBOcto#1209 updates the reference files that show that trigger); see the YDBPosix GIT_TAG note above.
-	# Update it when a newer YDBAIM matters to Octo.
+	# Fixed commit (the YDBAIM master of 2026-12-01, the first that accepts force="+" to cross reference a value by its
+	# canonical number, YDBAIM#105, which YDBOcto#1168 needs for a READONLY INTEGER/NUMERIC column); see the YDBPosix
+	# GIT_TAG note above. Update it when a newer YDBAIM matters to Octo.
 	FetchContent_Declare(YDBAIM
 		GIT_REPOSITORY https://gitlab.com/YottaDB/Util/YDBAIM.git
-		GIT_TAG	       74c655fc41dce011c0a8e7731f60d1f914f72819
+		GIT_TAG	       e6fdb26ca02dae4105fe69fdcb32424dbe85bfc6
 		)
 	FetchContent_MakeAvailable(YDBAIM)
 	# The following sets ydbaim_BINARY_DIR, where _ydbaim.so (and utf8/_ydbaim.so) are built

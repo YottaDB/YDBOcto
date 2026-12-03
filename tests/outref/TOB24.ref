@@ -82,9 +82,10 @@ select * from TOB24r_timestamp order by v, k;
 create table TOB24r_timestamptz (k timestamp with time zone primary key, v varchar) global "^TOB24rtimestamptz" readonly;
 select * from TOB24r_timestamptz order by v, k;
 
--- 2) An INTEGER or NUMERIC column of a READONLY table. Its AIM cross reference stores the values as they are in the global,
---    and a value that is not a canonical number ("-0.25") is a string subscript there, which collates after all numbers
---    (YDBOcto#1168). Also with a WHERE range on the column, which walks the same cross reference.
+-- 2) An INTEGER or NUMERIC column of a READONLY table. Its AIM cross reference stores the canonical number of each
+--    value, so a value that is not one ("-0.25") is a number there rather than a string subscript collating after all
+--    numbers, and the walk is in value order (YDBOcto#1168). Such a value prints as its canonical number here because
+--    it comes from the cross reference. Also with a WHERE range on the column, which walks the same cross reference.
 select id, i from TOB24h order by i, id;
 select id, i from TOB24h order by i desc, id;
 select id, n from TOB24h order by n, id;
@@ -381,7 +382,7 @@ id|i
 (6 rows)
 OCTO> select id, n from TOB24h order by n, id;
 id|n
-2|-0.25
+2|-.25
 1|1.5
 5|1.5
 4|2.75
@@ -395,7 +396,7 @@ id|n
 4|2.75
 1|1.5
 5|1.5
-2|-0.25
+2|-.25
 (6 rows)
 OCTO> select id, i from TOB24h where i > 0 order by i desc, id;
 id|i
@@ -488,7 +489,12 @@ OCTO>
 [no sort] : select id, d from TOB24h order by d desc, id
 [no sort] : select id, d from TOB24h order by d, id
 [no sort] : select id, i from TOB24a order by i desc, id limit 3
+[no sort] : select id, i from TOB24h order by i desc, id
+[no sort] : select id, i from TOB24h order by i, id
+[no sort] : select id, i from TOB24h where i > 0 order by i desc, id
 [no sort] : select id, lastname as ln from names order by ln, id
+[no sort] : select id, n from TOB24h order by n desc, id
+[no sort] : select id, n from TOB24h order by n, id
 [no sort] : select id, s from TOB24a order by s, id limit 3
 [no sort] : select id, s from TOB24h order by s desc, id
 [no sort] : select id, s from TOB24h order by s, id
@@ -518,11 +524,6 @@ OCTO>
 [sort]    : select * from names order by names.*
 [sort]    : select * from names where firstname = 'Zero' order by lastname, id
 [sort]    : select * from names where id > 1 order by lastname, id
-[sort]    : select id, i from TOB24h order by i desc, id
-[sort]    : select id, i from TOB24h order by i, id
-[sort]    : select id, i from TOB24h where i > 0 order by i desc, id
-[sort]    : select id, n from TOB24h order by n desc, id
-[sort]    : select id, n from TOB24h order by n, id
 [sort]    : select lastname, count(*) from names group by lastname order by lastname
 [sort]    : select n1.id, n2.lastname from names n1 right join names n2 on n1.id = n2.id order by n2.lastname, n2.id
 [sort]    : select name from pg_catalog.pg_settings order by setting limit 0

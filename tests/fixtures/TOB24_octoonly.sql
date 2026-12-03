@@ -77,9 +77,10 @@ select * from TOB24r_timestamp order by v, k;
 create table TOB24r_timestamptz (k timestamp with time zone primary key, v varchar) global "^TOB24rtimestamptz" readonly;
 select * from TOB24r_timestamptz order by v, k;
 
--- 2) An INTEGER or NUMERIC column of a READONLY table. Its AIM cross reference stores the values as they are in the global,
---    and a value that is not a canonical number ("-0.25") is a string subscript there, which collates after all numbers
---    (YDBOcto#1168). Also with a WHERE range on the column, which walks the same cross reference.
+-- 2) An INTEGER or NUMERIC column of a READONLY table. Its AIM cross reference stores the canonical number of each
+--    value, so a value that is not one ("-0.25") is a number there rather than a string subscript collating after all
+--    numbers, and the walk is in value order (YDBOcto#1168). Such a value prints as its canonical number here because
+--    it comes from the cross reference. Also with a WHERE range on the column, which walks the same cross reference.
 select id, i from TOB24h order by i, id;
 select id, i from TOB24h order by i desc, id;
 select id, n from TOB24h order by n, id;

@@ -432,7 +432,8 @@ _ydboctoX*.m:    ; Store state information in case query is canceled in middle o
 _ydboctoX*.m:    ; Actual cleanup happens in _ydboctoCleanup.m using this saved state information
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
-_ydboctoX*.m:    ;   forceStrOrder (1 for STRING type columns so canonical strings are correctly ordered, 0 otherwise)
+_ydboctoX*.m:    ;   force (the transformation function if any, else "+" for a READONLY non-key INTEGER/NUMERIC
+_ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1 for STRING type columns so
 _ydboctoX*.m:    NEW comment SET comment="xref for table testr column dob"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"",,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,17,34,"""")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
@@ -447,7 +448,8 @@ _ydboctoX*.m:    ; Store state information in case query is canceled in middle o
 _ydboctoX*.m:    ; Actual cleanup happens in _ydboctoCleanup.m using this saved state information
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
-_ydboctoX*.m:    ;   forceStrOrder (1 for STRING type columns so canonical strings are correctly ordered, 0 otherwise)
+_ydboctoX*.m:    ;   force (the transformation function if any, else "+" for a READONLY non-key INTEGER/NUMERIC
+_ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1 for STRING type columns so
 _ydboctoX*.m:    NEW comment SET comment="xref for table timestamp_fileman_tbl column order_timestamp"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"",,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,20,34,"""")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
@@ -462,7 +464,8 @@ _ydboctoX*.m:    ; Store state information in case query is canceled in middle o
 _ydboctoX*.m:    ; Actual cleanup happens in _ydboctoCleanup.m using this saved state information
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
-_ydboctoX*.m:    ;   forceStrOrder (1 for STRING type columns so canonical strings are correctly ordered, 0 otherwise)
+_ydboctoX*.m:    ;   force (the transformation function if any, else "+" for a READONLY non-key INTEGER/NUMERIC
+_ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1 for STRING type columns so
 _ydboctoX*.m:    NEW comment SET comment="xref for table orders column order_date"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"|",1,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,17,36,""%m-%d-%Y"")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
@@ -477,7 +480,8 @@ _ydboctoX*.m:    ; Store state information in case query is canceled in middle o
 _ydboctoX*.m:    ; Actual cleanup happens in _ydboctoCleanup.m using this saved state information
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
-_ydboctoX*.m:    ;   forceStrOrder (1 for STRING type columns so canonical strings are correctly ordered, 0 otherwise)
+_ydboctoX*.m:    ;   force (the transformation function if any, else "+" for a READONLY non-key INTEGER/NUMERIC
+_ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1 for STRING type columns so
 _ydboctoX*.m:    NEW comment SET comment="xref for table testrtexttz column dob"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"",,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,21,36,""%m-%d-%Y %H:%M:%S%z"")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
@@ -492,7 +496,8 @@ _ydboctoX*.m:    ; Store state information in case query is canceled in middle o
 _ydboctoX*.m:    ; Actual cleanup happens in _ydboctoCleanup.m using this saved state information
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
-_ydboctoX*.m:    ;   forceStrOrder (1 for STRING type columns so canonical strings are correctly ordered, 0 otherwise)
+_ydboctoX*.m:    ;   force (the transformation function if any, else "+" for a READONLY non-key INTEGER/NUMERIC
+_ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1 for STRING type columns so
 _ydboctoX*.m:    NEW comment SET comment="xref for table flmn column dateofbirth"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"|",3,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,17,34,"""")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
@@ -507,7 +512,8 @@ _ydboctoX*.m:    ; Store state information in case query is canceled in middle o
 _ydboctoX*.m:    ; Actual cleanup happens in _ydboctoCleanup.m using this saved state information
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
-_ydboctoX*.m:    ;   forceStrOrder (1 for STRING type columns so canonical strings are correctly ordered, 0 otherwise)
+_ydboctoX*.m:    ;   force (the transformation function if any, else "+" for a READONLY non-key INTEGER/NUMERIC
+_ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1 for STRING type columns so
 _ydboctoX*.m:    NEW comment SET comment="xref for table testrtexttziso column dob"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"",,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,21,36,""%m-%d-%Y %H:%M:%S%z"")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
@@ -522,7 +528,8 @@ _ydboctoX*.m:    ; Store state information in case query is canceled in middle o
 _ydboctoX*.m:    ; Actual cleanup happens in _ydboctoCleanup.m using this saved state information
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
-_ydboctoX*.m:    ;   forceStrOrder (1 for STRING type columns so canonical strings are correctly ordered, 0 otherwise)
+_ydboctoX*.m:    ;   force (the transformation function if any, else "+" for a READONLY non-key INTEGER/NUMERIC
+_ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1 for STRING type columns so
 _ydboctoX*.m:    NEW comment SET comment="xref for table txt column dateofbirth"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"|",3,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,17,36,""%Y-%m-%d"")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
@@ -537,7 +544,8 @@ _ydboctoX*.m:    ; Store state information in case query is canceled in middle o
 _ydboctoX*.m:    ; Actual cleanup happens in _ydboctoCleanup.m using this saved state information
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
-_ydboctoX*.m:    ;   forceStrOrder (1 for STRING type columns so canonical strings are correctly ordered, 0 otherwise)
+_ydboctoX*.m:    ;   force (the transformation function if any, else "+" for a READONLY non-key INTEGER/NUMERIC
+_ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1 for STRING type columns so
 _ydboctoX*.m:    NEW comment SET comment="xref for table testrtext column dob"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"",,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,17,36,""%m-%d-%Y"")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
@@ -552,7 +560,8 @@ _ydboctoX*.m:    ; Store state information in case query is canceled in middle o
 _ydboctoX*.m:    ; Actual cleanup happens in _ydboctoCleanup.m using this saved state information
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
-_ydboctoX*.m:    ;   forceStrOrder (1 for STRING type columns so canonical strings are correctly ordered, 0 otherwise)
+_ydboctoX*.m:    ;   force (the transformation function if any, else "+" for a READONLY non-key INTEGER/NUMERIC
+_ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1 for STRING type columns so
 _ydboctoX*.m:    NEW comment SET comment="xref for table timestamp_zut_tbl column order_timestamp"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"",,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,20,35,"""")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information

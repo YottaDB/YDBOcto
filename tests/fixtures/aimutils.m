@@ -18,6 +18,15 @@ zwriteAIMData ; ZWRITE ^%ydbAIMD globals
  FOR  SET %=$ORDER(@%) QUIT:%'[%1  ZWRITE @%
  QUIT
  ;
+zwriteXref(table,column) ; Write the index entries of the AIM cross reference of one column of one table, and nothing else
+ ; Octo records where that cross reference is in ^%ydbAIMOctoCache(table,column,"location"): the AIM global and the
+ ; piece number its entries are under, at (piece,value,key...). "table" and "column" are lower case, as Octo stores them.
+ NEW gbl,loc,piece,q
+ SET loc=^%ydbAIMOctoCache(table,column,"location"),gbl=$QSUBSCRIPT(loc,0),piece=$QSUBSCRIPT(loc,1)
+ SET q=$NAME(@gbl@(piece))
+ FOR  SET q=$QUERY(@q) QUIT:(""=q)!(piece'=$QSUBSCRIPT(q,1))  WRITE:2<$QLENGTH(q) q,"=",$ZWRITE(@q),!
+ QUIT
+ ;
 zwriteAIMIndex ; Write the index entries of every ^%ydbAIMD and ^%ydbAIMS global, and nothing else
  ; An index entry lives at (piece,value,key...), so it has at least three subscripts;
  ; AIM's metadata (build status, triggers, comments, ...) has at most two. The metadata

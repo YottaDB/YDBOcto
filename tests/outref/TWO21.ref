@@ -512,7 +512,7 @@ a|b|v
 2|5|q
 2|7|r
 (2 rows)
-PLAN: [sort] xref: trd.b fixed: trd.b (walk)
+PLAN: [no sort, ascending walk] xref: trd.b fixed: trd.b (walk)
 
 -- [xref on trd.b] a RIGHT JOIN: 2|5 of trd with 1|5 of trl, and 2|7 of trd with NULL, which the second half finds by
 -- walking trd in key order.

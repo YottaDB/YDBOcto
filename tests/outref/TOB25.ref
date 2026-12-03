@@ -688,7 +688,7 @@ a|b|v
 2|3|b
 2|5|f
 (4 rows)
-PLAN: [sort] xref: none fixed: none
+PLAN: [no sort, descending walk] xref: tob25x1.b fixed: none
 
 -- [sort] (2,5,f) (5,3,g) (4,3,e)
 SELECT a, b, v FROM TOB25x1 ORDER BY b DESC, a DESC LIMIT 3;
@@ -697,7 +697,7 @@ a|b|v
 5|3|g
 4|3|e
 (3 rows)
-PLAN: [sort] xref: none fixed: none
+PLAN: [no sort, descending walk] xref: tob25x1.b fixed: none
 
 -- [no sort, descending walk] START 0: (5,3,g) (4,3,e) (2,3,b)
 SELECT a, b, v FROM TOB25x0 WHERE b = 3 ORDER BY a DESC;

@@ -106,7 +106,7 @@ teardown() {
 	verify_output TDI06 output.txt noinfo nodebug
 }
 
-@test "TDI07 : DISCARD XREFS still skips a column referenced by an index, even after one of two CREATE INDEXes on it is dropped" {
+@test "TDI07 : DISCARD XREFS drops the index that is left on a column after one of two CREATE INDEXes on it is dropped" {
 	log_source_data ^names
 	#: Two indexes on the same column, drop the first, then DISCARD XREFS
 	log octo -p <<-OCTO
@@ -115,13 +115,16 @@ teardown() {
 		DROP INDEX names_firstName;
 		DISCARD XREFS names;
 	OCTO
-	#: Expect names_firstName2's catalog entry and the shared AIM data to both survive
+	#: Expect names_firstName2's record and the AIM cache entry of the column to both be gone
 	#: (unquoted identifiers fold to lowercase)
-	log yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname2")'
+	log_exists '^%ydboctoschema("names_firstname2")'
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	#: Expect no AIM data
 	log yottadb -run zwriteAIMData^aimutils
-	#: Expect names_firstName2 to still give rows 0 and 5, and then to drop cleanly
+	#: Expect rows 0 and 5 still, as the query builds an automatic index. Expect DROP INDEX to find no names_firstName2.
 	log octo -p <<-OCTO
 		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+		\d names;
 		DROP INDEX names_firstName2;
 	OCTO
 	verify_output TDI07 output.txt noinfo nodebug
@@ -314,6 +317,14 @@ show_pg_catalog_rows() {
 	yottadb -run %XCMD 'write "$data(pg_index row)=",$data(^%ydboctoocto("tables","pg_catalog","pg_index",'$1')),!'
 }
 
+# Runs "DROP TABLE names" with "octo -v", and prints the command, then its INFO_INDEX_DROPPED_WITH_TABLE lines without
+# the "[ INFO]" prefix, and then the command tag. "octo -v" prints many other INFO lines, which are left out.
+drop_table_names_verbose() {
+	echo "octo -v <<< 'DROP TABLE names;'"
+	octo -v <<< "DROP TABLE names;" > drop_table_verbose.txt 2>&1
+	grep -E "INFO_INDEX_DROPPED_WITH_TABLE|^DROP TABLE" drop_table_verbose.txt | sed 's/^.*INFO_INDEX/INFO_INDEX/'
+}
+
 @test "TDI14 : DROP TABLE removes the automatic index records of its table and their pg_catalog rows" {
 	log_source_data ^names
 	#: Two queries that build automatic indexes on firstname and lastname, then a CREATE INDEX that adopts the first
@@ -325,13 +336,10 @@ show_pg_catalog_rows() {
 	#: Expect the table to have one CREATE INDEX record and one automatic index record
 	log show_names_index_records
 	oid=$(yottadb -run %XCMD 'write ^%ydboctoschema("names_lastname_autoindex","pg_class"),!')
-	#: DROP TABLE, with -v so that it issues INFO messages
-	log octo -v -p <<-OCTO
-		DROP TABLE names;
-	OCTO
-	#: Expect DROP TABLE to issue INFO_INDEX_DROPPED_WITH_TABLE for the CREATE INDEX object only, so once.
-	#: INFO messages are filtered out of this file, so count it instead.
-	log echo "INFO_INDEX_DROPPED_WITH_TABLE messages: $(grep -v '^#' output.txt | grep -c INFO_INDEX_DROPPED_WITH_TABLE)"
+	#: DROP TABLE, with -v so that it issues INFO messages.
+	#: Expect an INFO_INDEX_DROPPED_WITH_TABLE line for each of the two indexes, the automatic one included, and then
+	#: the command tag.
+	log drop_table_names_verbose
 	#: Expect no index records, dependencies or pg_catalog rows of either index left.
 	#: The pg_catalog rows are those of the automatic index's oid, noted before DROP TABLE.
 	log_exists '^%ydboctoschema("names_firstname")'
@@ -383,4 +391,34 @@ show_names_firstname_state() {
 	log_exists '^%ydboctoschema("names_firstname")'
 	log_exists '^%ydbAIMOctoCache("names","firstname")'
 	verify_output TDI15 output.txt noinfo nodebug
+}
+
+@test "TDI16 : DROP INDEX drops an automatic index by its listed name, and a query builds it again" {
+	log_source_data ^names
+	#: A query on firstName, which has no index, builds an automatic index.
+	#: Expect rows 0 and 5, and \d to list names_firstname_autoindex after the primary key.
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+		\d names;
+	OCTO
+	#: Expect DROP INDEX to drop the automatic index, as it drops one made by CREATE INDEX.
+	#: It used to fail with ERR_CANNOT_DROP_INDEX "as it does not exist", although \d lists the index.
+	#: Expect \d to list only the primary key afterwards.
+	log octo -p <<-OCTO
+		DROP INDEX names_firstname_autoindex;
+		\d names;
+	OCTO
+	#: Expect the record and the AIM cache entry of the index to be gone
+	log_exists '^%ydboctoschema("names_firstname_autoindex")'
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	#: Expect a second DROP INDEX to fail with ERR_CANNOT_DROP_INDEX, as the index is gone now
+	log octo -p <<-OCTO
+		DROP INDEX names_firstname_autoindex;
+	OCTO
+	#: Expect the same query to return rows 0 and 5 again, and to build the automatic index again: \d lists it
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+		\d names;
+	OCTO
+	verify_output TDI16 output.txt noinfo nodebug
 }

@@ -1,6 +1,6 @@
 .. #################################################################
 .. #								   #
-.. # Copyright (c) 2020-2024 YottaDB LLC and/or its subsidiaries.  #
+.. # Copyright (c) 2020-2026 YottaDB LLC and/or its subsidiaries.  #
 .. # All rights reserved.					   #
 .. #								   #
 .. #	This source code contains the intellectual property	   #
@@ -35,4 +35,4 @@ Fixing out of sync cross reference
 
      $ OCTO> DISCARD XREFS names;
 
-  After cross reference is deleted run your original query, in Octo, to rebuild the cross reference.
+  After cross reference is deleted run your original query, in Octo, to rebuild the cross reference. An index made by :code:`CREATE INDEX` is deleted too, and a query does not rebuild it: run its :code:`CREATE INDEX` statement again.

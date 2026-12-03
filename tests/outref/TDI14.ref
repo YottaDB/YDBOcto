@@ -26,14 +26,13 @@ OCTO>
 names_firstname INDEX
 names_lastname_autoindex AUTOINDEX
 
-# DROP TABLE, with -v so that it issues INFO messages
-OCTO> DROP TABLE names;
+# DROP TABLE, with -v so that it issues INFO messages.
+# Expect an INFO_INDEX_DROPPED_WITH_TABLE line for each of the two indexes, the automatic one included, and then
+# the command tag.
+octo -v <<< 'DROP TABLE names;'
+INFO_INDEX_DROPPED_WITH_TABLE: Index "names_firstname" on table "names" dropped along with the table
+INFO_INDEX_DROPPED_WITH_TABLE: Index "names_lastname_autoindex" on table "names" dropped along with the table
 DROP TABLE
-OCTO> 
-
-# Expect DROP TABLE to issue INFO_INDEX_DROPPED_WITH_TABLE for the CREATE INDEX object only, so once.
-# INFO messages are filtered out of this file, so count it instead.
-INFO_INDEX_DROPPED_WITH_TABLE messages: 1
 
 # Expect no index records, dependencies or pg_catalog rows of either index left.
 # The pg_catalog rows are those of the automatic index's oid, noted before DROP TABLE.

@@ -242,7 +242,8 @@
 /* ^%ydboctoocto("indexxformplans",tableName,cachekey)=plan_filename registers an expression index's transform
  * routine (see "generate_index_column_expression_routine()"). The routine belongs to the index, not the plan cache.
  * AIM's trigger on the table calls it on every write, so it lives exactly as long as that trigger.
- * DISCARD ALL keeps it, and only the last DROP INDEX of "cachekey" deletes it (see "dropIndex^%ydboctoIndex").
+ * A plan-format upgrade keeps it. The last DROP INDEX of "cachekey" deletes it (see "dropIndex^%ydboctoIndex"), as do
+ * DISCARD XREFS and DISCARD ALL, which drop the index (see "discard_indexes_and_xrefs()" in run_query.c).
  * Its "bodyhash" subnode (OCTOLIT_BODYHASH) lets a plan-format upgrade detect a stale routine cheaply.
  */
 #define OCTOLIT_INDEXXFORMPLANS		    "indexxformplans"
@@ -317,6 +318,7 @@
 #define OCTOLIT_VIEWDEPENDENCY		    "viewdependency"
 #define OCTOLIT_YDBOCTOCANCEL		    "%ydboctoCancel"
 #define OCTOLIT_YDBOCTOCANCELLOCALXF	    "localTableXref"
+#define OCTOLIT_YDBOCTODISCARDED	    "%ydboctoDiscarded"
 #define OCTOLIT_YDBOCTOSECRETKEYLIST	    "%ydboctoSecretKeyList"
 #define OCTOLIT_YDBOCTOTBLCONSTRAINT	    "%ydboctoTblConstraint"
 #define OCTOLIT_YDBOCTOSCHEMA		    "^%ydboctoschema"
@@ -333,6 +335,7 @@
 #define OCTOLIT_YDBOCTOVIEWDEPENDENCY "%ydboctoViewDependency"
 #define OCTOLIT_YDBOCTOINDEXDEPENDENCY "%ydboctoIndexDependency" /* keep in sync with storeIndex^%ydboctoIndex */
 #define OCTOLIT_AIM_OCTO_CACHE	      "^%ydbAIMOctoCache"
+#define OCTOLIT_AIMGBLREFS	       "aimGblRefs" /* see "discard_indexes_and_xrefs()" in run_query.c */
 #define OCTOLIT_AIM_SUB_COMPLETED     "completed?"
 #define OCTOLIT_AIM_SUB_LOCATION      "location"
 #define OCTOLIT_AIM_SUB_CANCELXREF    "aimXref"
@@ -473,6 +476,8 @@ typedef struct IndexDefinition {
 #define CREATE_FUNCTION_COMMAND_TAG "CREATE FUNCTION"
 #define DROP_FUNCTION_COMMAND_TAG   "DROP FUNCTION"
 #define TRUNCATE_TABLE_COMMAND_TAG  "TRUNCATE TABLE"
+#define DISCARD_ALL_COMMAND_TAG	    "DISCARD ALL"
+#define DISCARD_XREFS_COMMAND_TAG   "DISCARD XREFS"
 #define BEGIN_COMMAND_TAG	    "BEGIN"
 #define COMMIT_COMMAND_TAG	    "COMMIT"
 #define ROLLBACK_COMMAND_TAG	    "ROLLBACK"
@@ -540,6 +545,9 @@ typedef struct IndexDefinition {
  *	1) Generated physical plan (_ydboctoP*.m) file name OR contents
  *	2) Generated cross-reference/xref plan (_ydboctoX*.m) file name OR contents (if any)
  *	3) Generated trigger (associated with a cross-reference/xref plan) name OR contents (if any)
+ * A bump makes the next process discard every plan of 1) and 2) ("auto_upgrade_plan_definition_if_needed()"). It keeps
+ * every index, automatic or made by CREATE INDEX: the cross references that the plans of 2) built, and their triggers of
+ * 3). So a change to what a cross reference holds, or to its trigger, does not reach an existing one through this bump.
  * The "test-auto-upgrade" pipeline job (that automatically runs) will alert us if it detects the need for the bump.
  * And that is considered good enough for now (i.e. no manual review of code necessary to detect the need for a bump).
  */

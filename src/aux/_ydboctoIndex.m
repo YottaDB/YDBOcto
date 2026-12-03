@@ -72,15 +72,35 @@ storeAutoIndex(tableName,column,indexName,attnum)	;
 	; So the record exists exactly when the cross reference does, whichever query path built it.
 	; When CREATE INDEX initiates this build, it later adopts the index by replacing this record with its own.
 	; So if a later column of that CREATE INDEX fails, the columns built so far are still listed.
-	; If the name is taken, the cross reference still works, but \d and pg_catalog do not list it.
+	; If a table, a view or another index has the name, it takes the next free name (see freeAutoIndexName()).
+	; So \d and pg_catalog list every automatic index, and DROP INDEX can name it.
 	NEW %ydboctoIndexDef
 	SET %ydboctoIndexDef("columns",1)=column,%ydboctoIndexDef("cachekeys",1)=column
 	; Several SELECTs can build at once, as they hold only the shared DDL lock. The transaction makes the checks atomic.
 	TSTART ()
-	; Store only if index not already recorded && name not already taken
-	DO:'$$indexOnXref(tableName,column,0)&'$DATA(^%ydboctoschema(indexName)) storeRecord(indexName,tableName,"AUTOINDEX",attnum)
+	; Store only if index not already recorded
+	DO:'$$indexOnXref(tableName,column,0) storeRecord($$freeAutoIndexName(indexName),tableName,"AUTOINDEX",attnum)
 	TCOMMIT
 	QUIT
+
+freeAutoIndexName(indexName)	;
+	; Returns a name for an automatic index that no table, view or index has.
+	;
+	; "indexName" is the name that the plan built: "<table>_<column>_autoindex" (build_autoindex_name() C function).
+	; Returns it if it is free. Else returns the first free name with a number after it, as PostgreSQL does for an
+	; index it names: "<table>_<column>_autoindex1", then "<table>_<column>_autoindex2" and so on.
+	; A name is at most 63 bytes (OCTO_MAX_IDENT in octo.h). To make room for the number, this trims the part before
+	; "_autoindex", one character at a time, as that C function does. So the name always ends in the label and number.
+	; The caller is in a transaction, so no other process takes the returned name before the caller stores it.
+	NEW label,stem,number,suffix,name
+	QUIT:'$DATA(^%ydboctoschema(indexName)) indexName
+	SET label="_autoindex"
+	SET stem=$EXTRACT(indexName,1,$LENGTH(indexName)-$LENGTH(label))
+	FOR number=1:1  DO  QUIT:'$DATA(^%ydboctoschema(name))
+	. SET suffix=label_number
+	. FOR  QUIT:($ZLENGTH(stem)+$ZLENGTH(suffix))'>63  SET stem=$EXTRACT(stem,1,$LENGTH(stem)-1)
+	. SET name=stem_suffix
+	QUIT name
 
 storeRecord(indexName,tableName,type,indkey)	;
 	; Writes a new index record and its derived entries from %ydboctoIndexDef. See "octo-seed.sql" for the pg_class and
@@ -153,19 +173,24 @@ deleteAutoIndex(tableName,cacheKey)	;
 	DO:""'=name deleteIndex(name)
 	QUIT
 
-dropIndex(indexName)	;
-	; Called by DROP INDEX and the DROP TABLE cascade (drop_index_and_xrefs() C function).
+dropIndex(indexName,countIsBuilt)	;
+	; Called by DROP INDEX, the DROP TABLE cascade, DISCARD XREFS and DISCARD ALL (drop_index_and_xrefs() C function).
 	; Deletes an index record, and tears down each cross reference it named, unless another CREATE INDEX record names it.
 	; Both happen in one transaction, so a crash cannot leave a built cross reference that no record names.
 	; Transform routine files are deleted after the commit, since a rollback cannot restore a deleted file.
-	; If Octo stops before then, the routine is an orphan that nothing calls, and DISCARD ALL deletes it.
+	; If Octo stops before then, the routine is an orphan that nothing calls, and DISCARD ALL or DISCARD XREFS deletes it.
+	; If "countIsBuilt" is 1, the caller already counted the users of each AIM global ("aimGblRefs"), and this uses and
+	; updates that count. DISCARD XREFS and DISCARD ALL pass that, as they drop many indexes (see buildAimGblRefs^%ydboctoDiscard).
 	; Returns 1 if it tore down any cross reference, and 0 otherwise.
-	NEW tableName,num,keys,torn,key,aimGblRefs
-	TSTART ()
-	KILL keys,torn,aimGblRefs
+	NEW tableName,num,keys,torn,key
+	SET countIsBuilt=+$GET(countIsBuilt)
+	NEW:'countIsBuilt aimGblRefs
+	; A restart restores the caller's count, and the counts of what was discarded (see discardXREFAIMData^%ydboctoDiscard)
+	TSTART (aimGblRefs,%ydboctoDiscarded)
+	KILL keys,torn
 	; Count the users of each AIM global once for all of this index's columns, not once per column.
 	; Build it inside the transaction, so a restart recounts from the restarted state.
-	DO buildAimGblRefs^%ydboctoDiscard
+	DO:'countIsBuilt buildAimGblRefs^%ydboctoDiscard
 	SET tableName=$GET(^%ydboctoschema(indexName,"table"))
 	FOR num=1:1:$GET(^%ydboctoschema(indexName,"columns"))  SET keys(num)=^%ydboctoschema(indexName,"cachekeys",num)
 	DO deleteIndex(indexName)

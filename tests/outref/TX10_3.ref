@@ -47,6 +47,9 @@ id|firstname|lastname
 ^%ydbAIMOctoCache("names","lastname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)"
 # 3. Discard xrefs using Octo command
  --> DISCARD all xrefs
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "names"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "lastname" of table "names"; a query that needs it builds it again
+DISCARD XREFS
 # 4. Verify all xrefs are deleted (i.e. no cross references are seen)
  --> ZWRITE ^%ydbAIMD* after DISCARD
 # 5. Re-Run SQL query to re-generate xrefs
@@ -175,6 +178,9 @@ customer_id|first_name|last_name|email|address|city|state|zipcode
 ^%ydbAIMOctoCache("names","lastname","completed?")=1
 ^%ydbAIMOctoCache("names","lastname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)"
 # 3. Discard xrefs for table names using Octo command
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "names"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "lastname" of table "names"; a query that needs it builds it again
+DISCARD XREFS
 # 4. Verify xrefs belonging to only names table are deleted (i.e. no cross references are seen) and verify xrefs belonging to customers table are NOT deleted
  --> ZWRITE ^%ydbAIMD* after DISCARD
 ^%ydbAIMDYC1ZzbpHR6f2IPlJaI1tB7="^customers"

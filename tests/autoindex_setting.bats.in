@@ -228,17 +228,27 @@ show_min_max_xref() {
 	verify_output TAI11 output.txt noinfo nodebug
 }
 
-@test "TAI12 : DISCARD XREFS keeps cached plans when it keeps every cross reference" {
+@test "TAI12 : DISCARD XREFS discards the cached plans of a table only if it discards a cross reference of that table" {
 	log_source_data ^names
-	#: The only cross reference belongs to CREATE INDEX, so DISCARD XREFS must keep it. Expect the largest lastname, Nikon.
+	#: The only cross reference belongs to CREATE INDEX, and DISCARD XREFS drops that index too.
+	#: Expect the largest lastname, Nikon.
 	log octo -p <<-OCTO
 		CREATE INDEX names_lastName ON names (lastName);
 		SELECT MAX(lastName) FROM names;
 		DISCARD XREFS names;
 	OCTO
-	#: Expect "[xref]": DISCARD XREFS kept the plan that reads the cross reference
+	#: Expect no plan files: DISCARD XREFS discarded the plan that read the cross reference
+	log ls _ydboctoP*.m
+	#: Expect neither the index record nor an AIM cache entry
+	log_exists '^%ydboctoschema("names_lastname")'
+	log_exists '^%ydbAIMOctoCache'
+	#: Now set "autoindex = false", so the same query builds no cross reference, and run DISCARD XREFS again
+	echo 'autoindex = false' > octo.conf
+	log octo -p <<-OCTO
+		SELECT MAX(lastName) FROM names;
+		DISCARD XREFS names;
+	OCTO
+	#: Expect "[scan]": DISCARD XREFS found nothing to discard, so it kept the plan
 	log show_min_max_xref
-	#: Expect 1: the cross reference is still complete
-	log yottadb -run %XCMD 'write $get(^%ydbAIMOctoCache("names","lastname","completed?")),!'
 	verify_output TAI12 output.txt noinfo nodebug
 }

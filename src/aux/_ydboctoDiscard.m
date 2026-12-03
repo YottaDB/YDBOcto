@@ -29,21 +29,24 @@ killGvnTree(gvnlist)	;
 	TCOMMIT
 	QUIT
 
-discardALL	;
-	; Discard plans, xrefs and triggers for ALL tables
-	; Discard plans for ALL views
-	NEW tableOrViewName,aimGblRefs
-	DO buildAimGblRefs
+discardAllPlans	;
+	; Discard the plans and the cross reference plans of ALL tables, and the plans of ALL views.
+	; This keeps every index, automatic or made by CREATE INDEX, with its cross references, their triggers and its
+	; transform routines. That is what a plan-format upgrade needs (auto_upgrade_plan_definition_if_needed() C function):
+	; an Octo upgrade does not drop an index, whoever made it.
+	; DISCARD ALL drops every index before it calls this, and names each one as it goes (discard_indexes_and_xrefs()
+	; C function and then discardXREFS() of this routine). So nothing is left of them by the time it gets here.
+	NEW tableOrViewName
 	; Go through list of all tables and views
 	SET tableOrViewName="" FOR  SET tableOrViewName=$ORDER(^%ydboctoschema(tableOrViewName))  QUIT:""=tableOrViewName  DO
 	. if ("view"=$GET(^%ydboctoschema(tableOrViewName))) DO discardView(tableOrViewName) IF 1
-	. else  DO discardTable(tableOrViewName) ;  For each table discard plan/xref/triggers
-	; At this point all derived data should have been removed but it is possible some still remain
+	. else  DO discardTablePlans(tableOrViewName),discardTableXREFPlans(tableOrViewName)
+	; At this point all plans should have been removed but it is possible some still remain
 	; in case of application integrity error situation (e.g. for some tableOrViewName say TABLE, ^%ydboctoschema(TABLE)
 	; does not exist but ^%ydboctoocto("tableplans",TABLE,*) does exist. Since we know we have to discard
-	; everything, we just KILL all such possible out-of-sync global nodes and delete all known plans etc.
+	; every plan, we just KILL all such possible out-of-sync global nodes and delete all known plans etc.
 	; Keep the transform routine of every live expression index (see comments on OCTOLIT_INDEXXFORMPLANS in octo.h).
-	; discardXREFTable() above kept the AIM trigger that calls it, so deleting it would fail every write to the table.
+	; Its AIM trigger was kept above and calls it, so deleting it would fail every write to the table.
 	; Discard the routine only if no index uses it any more (e.g. left behind by a failed CREATE INDEX).
 	NEW srcPlan,keepPlan,tableName,cacheKey
 	SET tableName="" FOR  SET tableName=$ORDER(^%ydboctoocto("indexxformplans",tableName))  QUIT:""=tableName  DO
@@ -59,7 +62,9 @@ discardALL	;
 	QUIT
 
 discardXREFS	;
-	; Remove AIM data (xref and triggers) stored in the AIM global
+	; Remove AIM data (xref and triggers) stored in the AIM global.
+	; DISCARD XREFS first discards each cross reference by itself, those of CREATE INDEX indexes too, so that it can
+	; name each one as it goes (discard_indexes_and_xrefs() C function). This then does what is left for each table.
 	NEW aimGblRefs
 	DO buildAimGblRefs
 	SET tableOrViewName="" FOR  SET tableOrViewName=$ORDER(^%ydboctoschema(tableOrViewName))  QUIT:""=tableOrViewName  DO
@@ -68,12 +73,14 @@ discardXREFS	;
 
 discardXREFTable(tableName)
 	; Delete all generated cross references, and the triggers that maintain them, associated with columns in "tableName",
-	; except for columns whose AIM entry is still referenced by at least one CREATE INDEX object
-	; -- those require an explicit DROP INDEX/TABLE to remove.
+	; except for columns whose AIM entry is still referenced by at least one CREATE INDEX object.
+	; DROP INDEX and DROP TABLE remove those. So do DISCARD XREFS and DISCARD ALL, which drop each such index before they
+	; get here (discard_indexes_and_xrefs() C function). A plan-format upgrade does not get here at all: it keeps every
+	; index (see discardAllPlans()).
 	; The cross references of a table stored in a global variable are AIM cross references. A table stored in a local
 	; variable (e.g. pg_settings) keeps its cross references in the local variable %ydboctoxref, which lives and dies
 	; with the process, so there is nothing to discard for it here.
-	NEW column,discarded
+	NEW column,discarded,cacheKey
 	SET discarded=0
 	; Callers that discard many tables build this once. Otherwise, build it here for this one table.
 	NEW:'$DATA(aimGblRefs) aimGblRefs
@@ -83,6 +90,10 @@ discardXREFTable(tableName)
 	.  QUIT:$$indexOnXref^%ydboctoIndex(tableName,column,1)
 	.  DO discardXREFAIMData(tableName,column)
 	.  SET discarded=1
+	; Delete each expression index transform routine of the table that no CREATE INDEX index uses. A CREATE INDEX that
+	; failed after it wrote its routine (e.g. in the AIM build) leaves one. Nothing calls it, as no trigger was left.
+	SET cacheKey="" FOR  SET cacheKey=$ORDER(^%ydboctoocto("indexxformplans",tableName,cacheKey))  QUIT:""=cacheKey  DO
+	.  DO:'$$indexOnXref^%ydboctoIndex(tableName,cacheKey,1) discardIndexXformPlan(tableName,cacheKey)
 	DO deleteStaleAutoIndexes^%ydboctoIndex(tableName)
 	; A cached plan of this table would rebuild a discarded cross reference, even with "autoindex" off.
 	; So discard the plans too, as DROP INDEX does. Each query then replans for the current "autoindex" setting.
@@ -144,6 +155,9 @@ aimGblFromLocation(location)	;
 buildAimGblRefs	;
 	; Sets aimGblRefs(aimgbl), a variable the caller NEWed, to the number of cache entries that point at each AIM global.
 	; discardXREFAIMData() decrements these counts. So discarding many columns reads the whole cache only once.
+	; DISCARD XREFS and DISCARD ALL call this by itself (_ydboctoBuildAimGblRefs call-in). The variable is then not NEWed,
+	; and stays for the calls that discard one cross reference each, until discard_indexes_and_xrefs() C function deletes it.
+	; Counting again in each of those calls would cost one read of the whole cache per cross reference.
 	; The root node marks the map as built, even if the cache is empty.
 	NEW table,column
 	SET aimGblRefs=1
@@ -198,9 +212,13 @@ discardXREFAIMData(tableName,column)	;
 	.  .  .  IF $EXTRACT($QSUBSCRIPT(aimgbl,0),1,9)="^%ydbAIMS" DO UNXREFSUB^%YDBAIM(aimgbl) IF 1
 	.  .  .  ELSE  DO UNXREFDATA^%YDBAIM(aimgbl)
 	.  .  ELSE  KILL @aimgbl
+	.  .  ; The AIM global is gone. Count it for the INFO_DISCARD_COUNTS message (see report_discard_counts() in run_query.c).
+	.  .  IF $INCREMENT(%ydboctoDiscarded("aimglobals"))
 	; An automatic cross reference's index record goes with it. A CREATE INDEX object's record stays until DROP INDEX.
 	DO deleteAutoIndex^%ydboctoIndex(tableName,column)
 	KILL ^%ydbAIMOctoCache(tableName,column)
+	; The cross reference is gone. Count it for the INFO_DISCARD_COUNTS message (see report_discard_counts() in run_query.c).
+	IF $INCREMENT(%ydboctoDiscarded("xrefs"))
 	QUIT
 
 discardTablePlans(tableName)	;
@@ -220,7 +238,7 @@ discardTableXREFPlans(tableName)	;
 	; reference) and their metadata associated with "tableName" -- the routine files themselves, as opposed
 	; to the AIM data/triggers they built (see discardXREFTable() for those).
 	;
-	; Used ONLY by DROP TABLE/DISCARD ALL (via discardTable()) -- unlike discardTablePlans()
+	; Used ONLY by DROP TABLE (via discardTable()) and by discardAllPlans() -- unlike discardTablePlans()
 	; above, CREATE INDEX/DROP INDEX must NOT sweep this list: these routines are not invalidated by a
 	; column gaining or losing an index the way a cached SELECT plan is, so deleting them there would only
 	; force needless regeneration the next time the same column's cross reference is (re)built.
@@ -235,8 +253,8 @@ discardTable(tableName,tableGVNAME)	;
 	; Discards all generated xrefs, plans and triggers associated with a table.
 	; Also KILLs the M global name associated with a table in case "tableGVNAME" parameter is set to a non-empty string.
 	; ----------------------------------------------------------------------------
-	; The second parameter "tableGVNAME ", if defined, indicates this is a call from DROP TABLE. Whereas if it is a
-	; call from DISCARD ALL, the second parameter would be undefined.
+	; The second parameter "tableGVNAME ", if defined, indicates this is a call from DROP TABLE, which is the only
+	; caller now: discardAllPlans() keeps the cross references, and so discards the plans of each table by itself.
 	; ----------------------------------------------------------------------------
 	DO discardTablePlans(tableName)
 	DO discardTableXREFPlans(tableName)
@@ -248,13 +266,7 @@ discardTable(tableName,tableGVNAME)	;
 	. ; If tableGVNAME is not "", it points to an gvn whose subtree needs to be KILLed as part of the DROP TABLE
 	. KILL:(""'=tableGVNAME) @tableGVNAME
 	. ; DROP TABLE's index cascade (run_query.c) already deleted the transform routine of each expression index.
-	. ; But a CREATE INDEX that failed after writing its routine (e.g. in the AIM build) left the routine with no index.
-	. ; The cascade cannot find it, so delete every routine still registered for this table.
-	. ; This sweep sits inside DO:$DATA(tableGVNAME) because DISCARD ALL, which calls discardTable() without
-	. ; tableGVNAME, must keep the routines of live indexes.
-	. NEW cacheKey
-	. SET cacheKey="" FOR  SET cacheKey=$ORDER(^%ydboctoocto("indexxformplans",tableName,cacheKey))  QUIT:cacheKey=""  DO
-	. . DO discardIndexXformPlan(tableName,cacheKey)
+	. ; discardXREFTable() above deleted the routine that a failed CREATE INDEX may have left with no index.
 	. ; Now that we know we are in the middle of a DROP TABLE and this table is going away, remove global variable nodes
 	. ; that record which functions this table's CHECK constraints depend on.
 	. NEW gvn,i
@@ -393,6 +405,8 @@ discardPlan(srcPlan)
 	;
 	; 3) Delete the M nodes corresponding to the plan
 	KILL ^%ydboctoocto("plan_metadata",srcPlan)
+	; The routine is gone. Count it for the INFO_DISCARD_COUNTS message (see report_discard_counts() in run_query.c).
+	IF $INCREMENT(%ydboctoDiscarded("routines"))
 	QUIT
 
 deleteFile(fileName)

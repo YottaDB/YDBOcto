@@ -87,13 +87,15 @@ int auto_upgrade_plan_definition_if_needed(void) {
 			break;
 		}
 	}
-	/* Call an M routine to discard all plans, xrefs and triggers associated with all tables and views in Octo.
-	 * This code is very similar to that in "src/run_query.c" to implement "DISCARD ALL".
+	/* Call an M routine to discard the plans of all tables and views in Octo.
+	 * It keeps every index, automatic or made by CREATE INDEX, with its cross references, their triggers and its
+	 * expression index routines: an Octo upgrade does not drop an index, whoever made it.
+	 * DISCARD ALL (run_query.c) calls the same M routine, but only after it dropped every index.
 	 */
-	status = ydb_ci("_ydboctoDiscardAll");
+	status = ydb_ci("_ydboctoDiscardAllPlans");
 	CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, release_ddl_lock, octo_global, locksub);
 
-	/* DISCARD ALL kept the expression index routines, which this Octo may generate differently. Request a staleness
+	/* The call above kept the expression index routines, which this Octo may generate differently. Request a staleness
 	 * check before marking the upgrade done below. Then a process that dies before the check still leaves it pending.
 	 */
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXXFORMCHECK, &check_subs);

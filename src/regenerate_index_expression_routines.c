@@ -228,7 +228,7 @@ static int reparse_and_regenerate(char *table_name, char *cache_key, char *index
 	if (status != YDB_OK)
 		return 1;
 	if (!found) {
-		/* No index uses the routine, e.g. one left by a failed CREATE INDEX. DISCARD ALL deletes such a routine.
+		/* No index uses the routine, e.g. one left by a failed CREATE INDEX. DISCARD ALL or DISCARD XREFS deletes it.
 		 * If its file is already gone, delete its registration now. Else every process start finds it missing,
 		 * and takes the DDL lock for it again.
 		 */
@@ -438,8 +438,8 @@ static int routine_file_missing(ydb_buffer_t *octo_global, ydb_buffer_t *subs, b
 /* Regenerates the stale transform routines of all expression indexes, after a plan-format upgrade.
  * A newer Octo may generate different code for the same expression, so compare the body hash of every routine
  * to see if it's stale. Regenerates each routine once, even when several indexes share it.
- * Stale check is necessary because DISCARD ALL keeps these routines since AIM's trigger on the table
- * needs them on every write (see comments on OCTOLIT_INDEXXFORMPLANS in octo.h).
+ * Stale check is necessary because the upgrade keeps these routines (see "discardAllPlans^%ydboctoDiscard"), since AIM's
+ * trigger on the table needs them on every write (see comments on OCTOLIT_INDEXXFORMPLANS in octo.h).
  *
  * Kills ^%ydboctoocto(OCTOLIT_INDEXXFORMCHECK) only if every routine was regenerated. Otherwise the next process
  * start checks them all again, and warns again about each routine it cannot regenerate.

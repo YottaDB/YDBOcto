@@ -12,5 +12,7 @@ Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
     "names_lastname_autoindex" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
 # DISCARD XREFS removes the auto-index, which frees its name
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "lastname" of table "names"; a query that needs it builds it again
+DISCARD XREFS
 CREATE TABLE
 DROP TABLE

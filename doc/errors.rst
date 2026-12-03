@@ -370,6 +370,14 @@ ERR_DELIMS_TABLE_LEVEL
 
   Description/Action: This error is issued when a multi-element :code:`DELIMS (..)` (chained delimiters) is specified at the table level. Chained delimiters describe the per-level delimiters of a single piece-of-piece column and must be paired with that column's :code:`PIECES (..)`, so they are only accepted at the column level. Move the :code:`DELIMS (..)` onto the column. PSQL Error Code: 42601
 
++++++++++++++++++++
+INFO_DISCARD_COUNTS
++++++++++++++++++++
+
+  Text: Discarded xxx generated routines, xxx cross references and xxx AIM globals with their triggers
+
+  Description/Action: This message is issued by :code:`DISCARD XREFS` and :code:`DISCARD ALL`. It counts what the command discarded: the generated M routines it deleted (query plans, cross reference plans and the routines of expression indexes), the cross references it discarded, and the AIM globals it removed along with the triggers that maintained them. More than one cross reference can share an AIM global, so the last count can be the smaller one. PSQL Error Code: 00000
+
 ++++++++++++++++++++++++
 ERR_DOLLAR_SYNTAX
 ++++++++++++++++++++++++
@@ -704,7 +712,7 @@ INFO_INDEX_DROPPED_WITH_TABLE
 
   Text: Index "xxx" on table "xxx" dropped along with the table
 
-  Description/Action: This message lets the user know that :code:`DROP TABLE` also dropped an index that was created via :code:`CREATE INDEX` on the table. PSQL Error Code: 00000
+  Description/Action: This message lets the user know that :code:`DROP TABLE` also dropped an index of the table, either an automatic one or one that was created via :code:`CREATE INDEX`. PSQL Error Code: 00000
 
 +++++++++++++++++++++
 INFO_INDEX_REBUILDING
@@ -1305,6 +1313,22 @@ WARN_AIM_REGION_RECREATED
   Text: The AIM region was recreated; rebuilding indexes may take a while
 
   Description/Action: This warning is issued once at Octo startup, before Octo rebuilds the indexes created by :code:`CREATE INDEX`. Index definitions are stored in Octo's regions, but their cross references live in the AIM region, which crash recovery or a restore may recreate empty. Octo then logs :code:`INFO_INDEX_REBUILDING` for each index, if the verbosity includes INFO messages. The rebuild holds the DDL lock, so other processes that start meanwhile wait for it, for up to 10 seconds. If the rebuild takes longer, they fail with a lock timeout, and can be restarted once it ends. No action is needed, but check why the AIM region was recreated. PSQL Error Code: 00000
+
++++++++++++++++++++++++++
+WARN_DISCARDING_AUTOINDEX
++++++++++++++++++++++++++
+
+  Text: Discarding automatic index on "xxx" of table "xxx"; a query that needs it builds it again
+
+  Description/Action: This warning is issued by :code:`DISCARD XREFS` and :code:`DISCARD ALL`, once for each automatic index, right before the command discards it. Removing the index of a large table can take a while. Queries still return the same rows without the index. The first query that needs it builds it again, and runs more slowly for that, unless :code:`autoindex = false` is set in :code:`octo.conf`. PSQL Error Code: 00000
+
++++++++++++++++++++++
+WARN_DISCARDING_INDEX
++++++++++++++++++++++
+
+  Text: Dropping index "xxx" on table "xxx"; run its CREATE INDEX statement again to create it
+
+  Description/Action: This warning is issued by :code:`DISCARD XREFS` and :code:`DISCARD ALL`, once for each index created by :code:`CREATE INDEX`, right before the command drops it. Both commands discard every index, and Octo builds only the automatic ones again as queries need them. Queries still return the same rows without the index, but may run more slowly. To get the index back, run its :code:`CREATE INDEX` statement again. PSQL Error Code: 00000
 
 ++++++++++++++++++++++++++++
 WARN_FEATURE_NOT_IMPLEMENTED
@@ -2120,7 +2144,7 @@ ERR_ROCTO_NO_SCHEMA
 
   Text: Rocto is not allowed to make schema changes without startup flag --allowschemachanges
 
-  Description/Action: This error indicates that Rocto is not allowed to make schema changes without the startup flag set to :code:`--allowschemachanges`. PSQL Error Code: XX000
+  Description/Action: This error indicates that Rocto is not allowed to make schema changes without the startup flag set to :code:`--allowschemachanges`. Schema changes are :code:`CREATE` and :code:`DROP` of a table, view, function or index, for example :code:`CREATE INDEX` and :code:`DROP INDEX`, and :code:`DISCARD ALL` and :code:`DISCARD XREFS`. PSQL Error Code: XX000
 
 +++++++++++++++++++++++
 ERR_ROCTO_NOSCHEMA_USER
@@ -2128,7 +2152,7 @@ ERR_ROCTO_NOSCHEMA_USER
 
   Text: Cannot modify schema: user 'xxx' not allowed to change schema
 
-  Description/Action: This error indicates that a user attempted to change a schema using :code:`CREATE` or :code:`DROP`, but lacks permission to do so. To give a user permission to modify schemas, recreate the user using :code:`ydboctoAdmin` with the :code:`--allowschemachanges` option. PSQL Error Code: 42601
+  Description/Action: This error indicates that a user attempted to change a schema using :code:`CREATE`, :code:`DROP`, :code:`DISCARD ALL` or :code:`DISCARD XREFS`, but lacks permission to do so. To give a user permission to modify schemas, recreate the user using :code:`ydboctoAdmin` with the :code:`--allowschemachanges` option. PSQL Error Code: 42601
 
 +++++++++++++++++++++++++++++++++++++
 ERR_ROCTO_NO_SUCH_PARAMETER

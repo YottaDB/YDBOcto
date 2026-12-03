@@ -123,7 +123,7 @@ autoindex
 
   The :code:`autoindex` configuration setting, if set to :code:`true` (the default), allows Octo to automatically build an AIM cross reference the first time a qualifying :code:`WHERE` clause is seen on a column that has none yet. Setting it to :code:`false` prevents automatic creation of cross references.
 
-  Setting :code:`autoindex` to :code:`false` does not delete cross references already created; use :code:`DISCARD XREFS` for that. This setting has no effect on explicit :code:`CREATE INDEX` / :code:`DROP INDEX` commands, which continue to work regardless of its value.
+  Setting :code:`autoindex` to :code:`false` does not delete cross references already created; use :code:`DISCARD XREFS` for that. :code:`DISCARD XREFS` also drops the indexes made by :code:`CREATE INDEX`, which then need to be created again. This setting has no effect on explicit :code:`CREATE INDEX` / :code:`DROP INDEX` commands, which continue to work regardless of its value.
 
 ~~~~~~~~~~~~~
 verbosity

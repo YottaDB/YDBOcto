@@ -1,0 +1,154 @@
+# TCI123 : a plan-format upgrade keeps every index, automatic or made by CREATE INDEX, and DISCARD ALL drops them all
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make an index on a column and one on an expression, and run a query that each index serves.
+# The third query is on firstName, which has no index, so Octo builds an automatic index for it.
+# Expect rows 0 and 5 from all three queries, and \d to list the three indexes after the primary key.
+OCTO> CREATE INDEX names_last ON names (lastName);
+CREATE INDEX
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> SELECT * FROM names WHERE lastName = 'Cool';
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+OCTO> 
+
+# PART 1 : a plan-format upgrade. The next octo process sees an older plan format and discards every plan.
+# Expect no WARN_DISCARDING_INDEX or WARN_DISCARDING_AUTOINDEX line: the upgrade keeps every index.
+# Expect \d to still list the three indexes. No query ran in between, so none of them was built again.
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+OCTO> 
+
+# Expect the record and the AIM cache entry of each of the three indexes to still exist
+^%ydboctoschema("names_last") exists: true
+^%ydbAIMOctoCache("names","lastname") exists: true
+^%ydboctoschema("idx_upper") exists: true
+^%ydbAIMOctoCache("names","%ydboctoXQDTP3UVYtaseghO7BqfTKL") exists: true
+^%ydboctoschema("names_firstname_autoindex") exists: true
+^%ydbAIMOctoCache("names","firstname") exists: true
+
+# Expect the routine that computes upper(firstName) to still exist, as the trigger of idx_upper calls it
+routine of idx_upper: exists
+
+# Expect the upgrade to have deleted every plan, those that build a cross reference included: only the routine of
+# idx_upper is left
+query plans (_ydboctoP*.m): 0
+cross reference plans and expression index routines (_ydboctoX*.m): 1
+
+# Expect the three queries to still return rows 0 and 5
+OCTO> SELECT * FROM names WHERE lastName = 'Cool';
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> 
+
+# Expect "AIM:" before the three queries: the plans made after the upgrade read the indexes
+AIM:  SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT * FROM names WHERE lastName = 'Cool';
+AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+
+# The generated routines that DISCARD ALL is about to delete
+query plans (_ydboctoP*.m): 3
+cross reference plans and expression index routines (_ydboctoX*.m): 4
+
+# PART 2 : DISCARD ALL, run with -v, which adds the INFO_DISCARD_COUNTS line.
+# Expect a WARN_DISCARDING_INDEX line for each of the two indexes that CREATE INDEX made, and a
+# WARN_DISCARDING_AUTOINDEX line for the automatic one.
+# Expect counts of as many routines as were listed just above, 3 cross references, and 2 AIM globals: the cross
+# references on firstName and lastName are in one AIM global, as these are pieces 1 and 2 of ^names(id).
+# Expect the command tag last.
+octo -v <<< 'DISCARD ALL;'
+WARN_DISCARDING_INDEX: Dropping index "idx_upper" on table "names"; run its CREATE INDEX statement again to create it
+WARN_DISCARDING_INDEX: Dropping index "names_last" on table "names"; run its CREATE INDEX statement again to create it
+WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "names"; a query that needs it builds it again
+INFO_DISCARD_COUNTS: Discarded 7 generated routines, 3 cross references and 2 AIM globals with their triggers
+DISCARD ALL
+
+# Now with "autoindex = false" in octo.conf, so that a query builds no automatic index in place of a dropped one.
+# Expect \d to list only the primary key, and the three queries to still return rows 0 and 5.
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> SELECT * FROM names WHERE lastName = 'Cool';
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> 
+
+# Expect "scan:" before the three queries: there is no index left to read
+scan: SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+scan: SELECT * FROM names WHERE lastName = 'Cool';
+scan: SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+
+# Expect the routine, the three index records and every AIM cache entry to be gone
+routine of idx_upper: gone
+^%ydboctoschema("names_last") exists: false
+^%ydboctoschema("idx_upper") exists: false
+^%ydboctoschema("names_firstname_autoindex") exists: false
+^%ydbAIMOctoCache exists: false

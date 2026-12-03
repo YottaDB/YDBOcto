@@ -140,3 +140,56 @@ teardown() {
 
 	verify_output TP011 output.txt noinfo nodebug
 }
+
+@test "TP012 : OCTO141 : rocto runs DISCARD ALL and DISCARD XREFS only if it was started with -a and the user may change the schema" {
+	log_source_data ^names
+	#: Make an index with octo, which needs no permission. Each psql session below tries to discard it through rocto.
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+	OCTO
+
+	#: PART 1 : rocto started with -w and without -a. The user has the readwrite and allowschemachanges permissions.
+	#: Expect each of the three commands to fail, as rocto is not allowed to make schema changes.
+	create_user $username $password --readwrite --allowschemachanges
+	test_port=$(start_rocto 1339 -w)
+	log run_psql_user $test_port "" --echo-all $username $password <<-PSQL
+		DISCARD ALL;
+		DISCARD XREFS;
+		DISCARD XREFS names;
+	PSQL
+	#: Expect the index and its cross reference to still exist
+	log_exists '^%ydboctoschema("names_first")'
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	stop_rocto
+	delete_users $username
+
+	#: PART 2 : rocto started with -a and -w. The user has the readwrite permission, and not allowschemachanges.
+	#: Expect each of the three commands to fail, as the user is not allowed to change the schema.
+	create_user $username $password --readwrite
+	test_port=$(start_rocto 1339 -a -w)
+	log run_psql_user $test_port "" --echo-all $username $password <<-PSQL
+		DISCARD ALL;
+		DISCARD XREFS;
+		DISCARD XREFS names;
+	PSQL
+	#: Expect the index and its cross reference to still exist
+	log_exists '^%ydboctoschema("names_first")'
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	delete_users $username
+
+	#: PART 3 : the same rocto, started with -a and -w. The user now has the allowschemachanges permission.
+	#: Expect each of the three commands to succeed: a warning that names the index, and then the command tag.
+	#: The index is made again before the second and the third command, so that each has an index to drop.
+	create_user $username $password --allowschemachanges
+	log run_psql_user $test_port "" --echo-all $username $password <<-PSQL
+		DISCARD XREFS names;
+		CREATE INDEX names_first ON names (firstName);
+		DISCARD XREFS;
+		CREATE INDEX names_first ON names (firstName);
+		DISCARD ALL;
+	PSQL
+	#: Expect the index and its cross reference to be gone
+	log_exists '^%ydboctoschema("names_first")'
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	verify_output TP012 output.txt noinfo nodebug
+}

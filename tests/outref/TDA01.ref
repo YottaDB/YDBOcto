@@ -310,6 +310,10 @@ dft(var)
 >>
 
 # Stage 2 : Run DISCARD ALL
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "first_name" of table "customers"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "order_amount" of table "orders"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "order_date" of table "orders"; a query that needs it builds it again
+DISCARD ALL
 # Verify generated _ydbocto*.m and _ydbocto*.o plan files
 # Verify how many queries created new plans
 # Verify db nodes correctly represent tables and plans that rely on them

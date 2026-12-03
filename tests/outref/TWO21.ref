@@ -1272,6 +1272,21 @@ PLAN: xref: none fixed: none
 #   Globals with an AIM subscript cross reference: ^ANC ^BC ^BE ^BI ^BP ^BS ^GXRF ^RWK ^STK ^T3 ^TRL
 #   AIM triggers on ^RWK: 5
 OCTO> DISCARD XREFS;
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "b" of table "anc"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "b" of table "bc"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "b" of table "be"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "b" of table "bi"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "b" of table "bp"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "b" of table "bs"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "id" of table "gxrf"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "b" of table "rwk"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "k" of table "stk"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "b" of table "t3"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "c" of table "t3"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "b" of table "trc"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "b" of table "trd"; a query that needs it builds it again
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "b" of table "trl"; a query that needs it builds it again
+DISCARD XREFS
 OCTO> 
 # After DISCARD XREFS
 #   Globals with an AIM subscript cross reference:

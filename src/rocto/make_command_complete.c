@@ -88,6 +88,14 @@ CommandComplete *make_command_complete(SqlStatementType cmd_type, int32_t row_co
 		assert(MAX_TAG_LEN >= sizeof(TRUNCATE_TABLE_COMMAND_TAG));
 		snprintf(command_tag, MAX_TAG_LEN, TRUNCATE_TABLE_COMMAND_TAG);
 		break;
+	case discard_all_STATEMENT:
+		assert(MAX_TAG_LEN >= sizeof(DISCARD_ALL_COMMAND_TAG));
+		snprintf(command_tag, MAX_TAG_LEN, DISCARD_ALL_COMMAND_TAG);
+		break;
+	case discard_xrefs_STATEMENT:
+		assert(MAX_TAG_LEN >= sizeof(DISCARD_XREFS_COMMAND_TAG));
+		snprintf(command_tag, MAX_TAG_LEN, DISCARD_XREFS_COMMAND_TAG);
+		break;
 	case begin_STATEMENT:
 		assert(MAX_TAG_LEN >= sizeof(BEGIN_COMMAND_TAG));
 		snprintf(command_tag, MAX_TAG_LEN, BEGIN_COMMAND_TAG);

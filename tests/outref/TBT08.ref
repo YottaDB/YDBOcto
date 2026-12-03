@@ -5,6 +5,7 @@ discard all;
 select id::boolean is true from names;
 select * from stock_availability where available is false;
 OCTO> discard all;
+DISCARD ALL
 OCTO> select id::boolean is true from names;
 ???
 f
@@ -31,6 +32,8 @@ select id::boolean is true from names;
 select * from stock_availability where available is unknown;
 select * from stock_availability where available is false;
 OCTO> discard all;
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "available" of table "stock_availability"; a query that needs it builds it again
+DISCARD ALL
 OCTO> select id::boolean is unknown from names;
 ???
 f

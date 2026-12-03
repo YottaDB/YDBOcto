@@ -1,4 +1,4 @@
-# TDI07 : DISCARD XREFS still skips a column referenced by an index, even after one of two CREATE INDEXes on it is dropped
+# TDI07 : DISCARD XREFS drops the index that is left on a column after one of two CREATE INDEXes on it is dropped
 # Source data: ^names
 ^names(0)="Zero|Cool"
 ^names(1)="Acid|Burn"
@@ -15,39 +15,32 @@ CREATE INDEX
 OCTO> DROP INDEX names_firstName;
 DROP INDEX
 OCTO> DISCARD XREFS names;
+[ WARN]: WARN_DISCARDING_INDEX: Dropping index "names_firstname2" on table "names"; run its CREATE INDEX statement again to create it
+DISCARD XREFS
 OCTO> 
 
-# Expect names_firstName2's catalog entry and the shared AIM data to both survive
+# Expect names_firstName2's record and the AIM cache entry of the column to both be gone
 # (unquoted identifiers fold to lowercase)
-^%ydboctoschema("names_firstname2")="INDEX"
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7="^names"
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(0)="*YottaDB*"
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)=1
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Acid",1)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Cereal",2)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Joey",4)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Lord",3)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",0)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)="|"
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(3)="#1"
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(4)="#1"
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(5)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(6)="+^names(sub1=*) -command=set -name=%ydbERzGTIrQTVBoOhdanoKcC7S -xecute=<<"_$C(10)_" ; SET: for each cross referenced piece i, p and q are the old and the new value of that piece"_$C(10)_" ; a changed piece moves the key's entry from p to q; an unchanged EMPTY piece is a node created with that piece empty, so the key's empty-string entry for it is made here"_$C(10)_" for i=1 set p=""#""_$piece($ztoldval,""|"",i),q=""#""_$piece($ztvalue,""|"",i) do"_$C(10)_" . if p'=q zkill ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(i,p,sub1) set ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(i,q,sub1)="""""_$C(10)_" . else  set:'($zlength(q)-1) ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(i,""#"",sub1)="""""_$C(10)
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(7)="+^names(sub1=*) -command=kill -name=%ydbERzGTIrQTVBoOhdanoKcC7K -xecute=<<"_$C(10)_" ; KILL: turn the KILL into ZKILLs, so that the ZKILL triggers retire the entries of every node that goes"_$C(10)_" ; a node with no children ($ZTDATA under 10) is ZKILLed outright; a subtree is walked depth first by dft"_$C(10)_"  if '($ztdata\10) set var=$reference zkill:$ztdata @var quit"_$C(10)_" do dft($reference) quit"_$C(10)_" ; never reached: keeps the label below inside the trigger code (YDB#799)"_$C(10)_" if ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7"_$C(10)_"dft(var)"_$C(10)_" ; depth first: recurse into each child that has children, ZKILL each that has none, then ZKILL the node itself"_$C(10)_" new sub,vard,vars,varsd,vsroot"_$C(10)_" set vard=$data(@var)"_$C(10)_" do:vard\10"_$C(10)_" . if $qlength(var) set vsroot=$zextract(var,1,$zlength(var)-1)_"","""_$C(10)_" . else  set vsroot=var_""("""_$C(10)_" . set vars=vsroot_""sub)"""_$C(10)_" . set sub="""" for  do  set sub=$order(@vars) quit:'$zlength(sub)"_$C(10)_" . . set varsd=$data(@vars)"_$C(10)_" . . if varsd\10 do dft(vsroot_$zwrite(sub)_"")"")"_$C(10)_" . . else  zkill:varsd#10 @(vsroot_$zwrite(sub)_"")"")"_$C(10)_" zkill:vard#10 @var"_$C(10)_" quit"_$C(10)
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(8)="+^names(sub1=*) -command=zkill -name=%ydbERzGTIrQTVBoOhdanoKcC7Z -xecute=<<"_$C(10)_" ; ZKILL: for each cross referenced piece i, remove the key's entry for the value that is going"_$C(10)_" for i=1 zkill ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(i,""#""_$piece($ztoldval,""|"",i),sub1)"_$C(10)
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(9)=1
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(10)=0
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(11,1)="xref for table names column firstname"
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(12)="+^names -command=kill -name=%ydbERzGTIrQTVBoOhdanoKcC70 -xecute=<<"_$C(10)_" ; KILL: turn the KILL into ZKILLs, so that the ZKILL triggers retire the entries of every node that goes"_$C(10)_" ; a node with no children ($ZTDATA under 10) is ZKILLed outright; a subtree is walked depth first by dft"_$C(10)_"  if '($ztdata\10) set var=$reference zkill:$ztdata @var quit"_$C(10)_" do dft($reference) quit"_$C(10)_" ; never reached: keeps the label below inside the trigger code (YDB#799)"_$C(10)_" if ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7"_$C(10)_"dft(var)"_$C(10)_" ; depth first: recurse into each child that has children, ZKILL each that has none, then ZKILL the node itself"_$C(10)_" new sub,vard,vars,varsd,vsroot"_$C(10)_" set vard=$data(@var)"_$C(10)_" do:vard\10"_$C(10)_" . if $qlength(var) set vsroot=$zextract(var,1,$zlength(var)-1)_"","""_$C(10)_" . else  set vsroot=var_""("""_$C(10)_" . set vars=vsroot_""sub)"""_$C(10)_" . set sub="""" for  do  set sub=$order(@vars) quit:'$zlength(sub)"_$C(10)_" . . set varsd=$data(@vars)"_$C(10)_" . . if varsd\10 do dft(vsroot_$zwrite(sub)_"")"")"_$C(10)_" . . else  zkill:varsd#10 @(vsroot_$zwrite(sub)_"")"")"_$C(10)_" zkill:vard#10 @var"_$C(10)_" quit"_$C(10)
-^%ydbAIMDxref("^names","^%ydbAIMDERzGTIrQTVBoOhdanoKcC7")=""
+^%ydboctoschema("names_firstname2") exists: false
+^%ydbAIMOctoCache("names","firstname") exists: false
 
-# Expect names_firstName2 to still give rows 0 and 5, and then to drop cleanly
+# Expect no AIM data
+
+# Expect rows 0 and 5 still, as the query builds an automatic index. Expect DROP INDEX to find no names_firstName2.
 OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
 OCTO> DROP INDEX names_firstName2;
-DROP INDEX
+[ERROR]: ERR_CANNOT_DROP_INDEX: Cannot DROP index "names_firstname2" as it does not exist
 OCTO> 

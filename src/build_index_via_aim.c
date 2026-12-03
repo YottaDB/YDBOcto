@@ -88,7 +88,8 @@ int build_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_
  * (see "regenerate_index_expression_routines()"). The old routine computed the old AIM subscripts, so those are stale.
  *
  * Tears down the trigger and AIM data but keeps the routine, then builds them again with "build_index_via_aim()".
- * If the build fails, the index's record remains. So DISCARD ALL still sees the index as live and keeps its routine.
+ * If the build fails, the index's record remains. So the next plan-format upgrade still sees the index as live and
+ * keeps its routine.
  *
  * Returns 0 on success, 1 on failure (an ERROR will already have been issued).
  */

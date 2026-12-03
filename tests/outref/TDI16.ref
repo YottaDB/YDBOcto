@@ -1,0 +1,67 @@
+# TDI16 : DROP INDEX drops an automatic index by its listed name, and a query builds it again
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# A query on firstName, which has no index, builds an automatic index.
+# Expect rows 0 and 5, and \d to list names_firstname_autoindex after the primary key.
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> 
+
+# Expect DROP INDEX to drop the automatic index, as it drops one made by CREATE INDEX.
+# It used to fail with ERR_CANNOT_DROP_INDEX "as it does not exist", although \d lists the index.
+# Expect \d to list only the primary key afterwards.
+OCTO> DROP INDEX names_firstname_autoindex;
+DROP INDEX
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> 
+
+# Expect the record and the AIM cache entry of the index to be gone
+^%ydboctoschema("names_firstname_autoindex") exists: false
+^%ydbAIMOctoCache("names","firstname") exists: false
+
+# Expect a second DROP INDEX to fail with ERR_CANNOT_DROP_INDEX, as the index is gone now
+OCTO> DROP INDEX names_firstname_autoindex;
+[ERROR]: ERR_CANNOT_DROP_INDEX: Cannot DROP index "names_firstname_autoindex" as it does not exist
+OCTO> 
+
+# Expect the same query to return rows 0 and 5 again, and to build the automatic index again: \d lists it
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> 

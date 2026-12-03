@@ -6,3 +6,5 @@
 [SOCKET] [ERROR] PATH:LINENUM DATE TIME: ERR_ROCTO_UNEXPECTED_CLIENT_DISCONNECT: Client disconnected unexpectedly
 # Run DISCARD ALL after the interrupted query. Expect no error.
 # Before the #1081 fix this issued %YDB-E-GVUNDEF from UNXREFDATA^%YDBAIM.
+[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "productid" of table "orderdetails"; a query that needs it builds it again
+DISCARD ALL

@@ -1,0 +1,73 @@
+# TCI124 : DISCARD XREFS drops the index of one of two tables that map one global, and keeps the cross reference they share
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# The tables names and namesWithAges both map their firstName column to piece 1 of ^names(id).
+# Make an index on names.firstName. Then run a query on namesWithAges.firstName, which builds an automatic index.
+# Expect rows 0 and 5.
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> SELECT id FROM namesWithAges WHERE firstName = 'Zero';
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# Expect the cross references of both tables to be in one AIM global: AIM keeps one for a piece of a global,
+# whichever table asked for it. So this AIM global has two users.
+^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
+^%ydbAIMOctoCache("nameswithages","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
+
+# DISCARD XREFS of names only. Expect a WARN_DISCARDING_INDEX line for names_first, and no line for namesWithAges.
+OCTO> DISCARD XREFS names;
+[ WARN]: WARN_DISCARDING_INDEX: Dropping index "names_first" on table "names"; run its CREATE INDEX statement again to create it
+DISCARD XREFS
+OCTO> 
+
+# Expect the index record and the AIM cache entry of names to be gone
+^%ydboctoschema("names_first") exists: false
+^%ydbAIMOctoCache("names") exists: false
+
+# Expect the AIM cache entry of namesWithAges to still exist
+^%ydbAIMOctoCache("nameswithages","firstname") exists: true
+
+# Expect the AIM global to still have an entry for each row of ^names, as namesWithAges still uses it.
+# Had DISCARD XREFS removed it, "no index entries" would be printed here.
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Acid",1)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Cereal",2)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Joey",4)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Lord",3)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",0)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
+
+# Expect the trigger of the AIM global to still be there: after the INSERT of row 6, the query on namesWithAges
+# returns rows 0, 5 and 6.
+OCTO> INSERT INTO names VALUES (6, 'Zero', 'New');
+INSERT 0 1
+OCTO> SELECT id FROM namesWithAges WHERE firstName = 'Zero';
+id
+0
+5
+6
+(3 rows)
+OCTO> 
+
+# Expect "AIM:" before the query on namesWithAges: its plan still reads the AIM global.
+# ("scan:" before the INSERT only says that an INSERT reads no index.)
+AIM:  SELECT id FROM namesWithAges WHERE firstName = 'Zero';
+scan: INSERT INTO names VALUES (6, 'Zero', 'New');
+
+# Expect the AIM global to have the new entry "#Zero",6
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Acid",1)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Cereal",2)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Joey",4)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Lord",3)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",0)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",6)=""

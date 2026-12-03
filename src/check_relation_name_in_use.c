@@ -19,7 +19,8 @@
  * Tables, views and indexes share one namespace, as relations do in PostgreSQL.
  * CREATE TABLE, CREATE VIEW and CREATE INDEX call this to reject a duplicate name.
  * Otherwise the new object would overwrite the existing one's ^%ydboctoschema(name) nodes.
- * An automatic index makes the same $DATA check in M instead (see storeAutoIndex^%ydboctoIndex).
+ * An automatic index makes the same $DATA check in M instead, and takes the next free name if its own is in use
+ * (see freeAutoIndexName^%ydboctoIndex).
  *
  * All four kinds keep their nodes under ^%ydboctoschema(name), so one $DATA call covers them.
  * That avoids loading and caching a whole table definition just to test a name.

@@ -49,7 +49,7 @@ Command Line Flags
 
   	  The :code:`-a/--allowschemachanges` option is off by default and must be explicitly enabled since normal users will not need to change the schema. When using this option, implement security measures appropriate to the environment, e.g. network controls to restrict access to the listening TCP port to a specific host or subnet.
 
-      Allows ROcto to make changes to the schema (CREATE TABLE and DROP TABLE) and to modify existing tables (INSERT, UPDATE, and DELETE).
+      Allows users with the allowschemachanges permission to make changes to the schema (CREATE and DROP of a table, view, function or index, for example CREATE INDEX and DROP INDEX, and DISCARD ALL and DISCARD XREFS). This option does not allow INSERT, UPDATE, and DELETE: those need the :code:`-w/--readwrite` option.
 
   #. **-c,  \-\-config-file=<filepath>**
 

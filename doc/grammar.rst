@@ -1300,9 +1300,9 @@ Indexes
   * A column with its own :code:`GLOBAL` has no index unless that :code:`GLOBAL` starts with the table's first key columns, in key order. See `CREATE INDEX`_.
   * A table with an :code:`ITERATOR` has no index on any of its columns: the :code:`ITERATOR` function decides which rows the table has, and an index is built without calling it.
 
-  :code:`DISCARD XREFS table_name` removes the indexes of one table, and :code:`DISCARD XREFS` those of every table. Octo builds them again as queries need them, so the first query to use each one runs more slowly again. This frees the space they take in the database, and is how to recover if an index gets out of sync with the data. DISCARD XREFS keeps an index made by `CREATE INDEX`_. See `DISCARD XREFS`_.
+  :code:`DISCARD XREFS table_name` removes the indexes of one table, and :code:`DISCARD XREFS` those of every table. Octo builds the automatic ones again as queries need them, so the first query to use each one runs more slowly again. An index made by `CREATE INDEX`_ is dropped as DROP INDEX drops it, and exists again only once its CREATE INDEX statement is run again. This frees the space the indexes take in the database, and is how to recover if an index gets out of sync with the data. See `DISCARD XREFS`_.
 
-  With :code:`autoindex = false` in :code:`octo.conf`, queries build no new index. They use only the indexes that already exist. `CREATE INDEX`_ builds an index ahead of time, and gives it a name. ``\d table_name`` lists the indexes of a table, both automatic and named ones.
+  With :code:`autoindex = false` in :code:`octo.conf`, queries build no new index. They use only the indexes that already exist. `CREATE INDEX`_ builds an index ahead of time, and gives it a name. ``\d table_name`` lists the indexes of a table, both automatic and named ones. An automatic index is listed as :code:`<table>_<column>_autoindex`, e.g. :code:`names_firstname_autoindex`. If a table, a view or another index already has that name, a number follows it, e.g. :code:`names_firstname_autoindex1`.
 
 Extracting a nested piece (DELIMS / PIECES)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1669,11 +1669,11 @@ CREATE INDEX
 
      CREATE INDEX index_name ON table_name (column_name [, column_name ...]);
 
-  The CREATE INDEX statement adds a persistent, named index on one or more columns of an existing table, and gives them a permanent, catalog-tracked identity (unlike Octo's automatic indexes, which are lazily built the first time a matching query needs them, and which are discarded by DISCARD XREFS, see below). An index of a column serves the same queries as its automatic index would, as `Indexes`_ describes. Octo builds each index as an AIM cross reference. Index names share the same namespace as table and view names, so an index cannot have the same name as an existing table, view, or another index; doing so raises :code:`ERR_CANNOT_CREATE_INDEX`.
+  The CREATE INDEX statement adds a persistent, named index on one or more columns of an existing table, and gives them a permanent, catalog-tracked identity (unlike Octo's automatic indexes, which are lazily built the first time a matching query needs them). An index of a column serves the same queries as its automatic index would, as `Indexes`_ describes. Octo builds each index as an AIM cross reference. Index names share the same namespace as table and view names, so an index cannot have the same name as an existing table, view, or another index; doing so raises :code:`ERR_CANNOT_CREATE_INDEX`.
 
   When more than one column is listed, CREATE INDEX builds a separate, independent cross reference for each column. YottaDB's AIM plugin, which Octo's cross references are built on, has no native multi-column index primitive. So :code:`CREATE INDEX i ON t (a, b)` works like two indexes, one on :code:`a` and one on :code:`b`. Yet ``\d`` and :code:`pg_get_indexdef()` show it as :code:`btree (a, b)`. It has none of the leading-column benefits of a PostgreSQL composite index. A WHERE clause that ANDs predicates on several indexed columns uses the cross reference of the first such column. Octo uses it even if another would narrow the scan more, and checks the remaining predicates on each row.
 
-  An index built by CREATE INDEX precludes any subsequent lazy creation of the underlying cross reference(s) and they are not discarded by DISCARD XREFS; only by DROP INDEX or DROP TABLE. CREATE INDEX may be used multiple times on the same table and column. A column's underlying cross reference is not discarded until the last index referencing that column is dropped.
+  An index built by CREATE INDEX precludes any subsequent lazy creation of the underlying cross reference(s). DROP INDEX and DROP TABLE drop it. So do DISCARD XREFS and DISCARD ALL, which discard every index, automatic or not. After one of them, run the CREATE INDEX statement again. An Octo upgrade keeps every index, automatic or not. CREATE INDEX may be used multiple times on the same table and column. A column's underlying cross reference is not discarded until the last index referencing that column is dropped.
 
   If a column already has an automatic cross reference, CREATE INDEX adopts it rather than rebuilding it, and ``\d`` then lists only the new index. DROP INDEX does not hand an adopted cross reference back: dropping the last index on the column discards the cross reference. So the next query that qualifies for one, if :code:`autoindex` is on, rebuilds it as an automatic cross reference.
 
@@ -1864,7 +1864,11 @@ DISCARD ALL
 
   The DISCARD ALL command is safe to run at any time. As running a DISCARD command will cause subsequent commands to run slowly as Octo recreates required artifacts, use it when you need to minimize the size of an Octo environment, for example, to distribute it or archive it.
 
-  DISCARD ALL does not discard the cross references, triggers, or generated M routines of indexes created by CREATE INDEX. For example, after :code:`CREATE INDEX idx ON names (upper(firstname))`, the routine that computes :code:`upper(firstname)` is kept, because the index's trigger needs it on every write to :code:`names`. Only DROP INDEX or DROP TABLE removes them. After an Octo upgrade, Octo regenerates such a routine if the new version generates different code for it.
+  DISCARD ALL also drops the indexes created by CREATE INDEX, with their cross references, triggers and generated M routines, as DROP INDEX does. Octo does not create those indexes again. Run each CREATE INDEX statement again to get them back. DISCARD ALL issues a warning that names each index right before it discards it: :code:`WARN_DISCARDING_INDEX` for one created by CREATE INDEX, and :code:`WARN_DISCARDING_AUTOINDEX` for an automatic one. ``\d table_name`` lists the indexes of a table, so it shows beforehand which ones that will be.
+
+  The discard that Octo does by itself after an upgrade is different: it deletes the generated query plans, and keeps every index, automatic or created by CREATE INDEX, with its cross references and triggers. For example, after :code:`CREATE INDEX idx ON names (upper(firstname))`, an upgrade keeps the routine that computes :code:`upper(firstname)`, because the index's trigger needs it on every write to :code:`names`. Octo regenerates such a routine if the new version generates different code for it.
+
+  ROcto runs DISCARD ALL only if it was started with :code:`-a`/:code:`--allowschemachanges`, and only for a user who has the :code:`allowschemachanges` permission. Otherwise it issues :code:`ERR_ROCTO_NO_SCHEMA` or :code:`ERR_ROCTO_NOSCHEMA_USER`, and discards nothing.
 
 ---------------
 DISCARD XREFS
@@ -1877,7 +1881,9 @@ DISCARD XREFS
 
   :code:`DISCARD XREFS` removes all metadata (cross references and statistics). :code:`DISCARD XREFS table_name` does the same but for a specific table. Octo automatically recreates the metadata as needed. Note however, that recreating metadata causes the first query that needs it to run more slowly. It also discards the cached query plans of each table that lost a cross reference, so each query replans on next use. With :code:`autoindex = false` in :code:`octo.conf`, the new plans do not recreate those cross references. See `Indexes`_.
 
-  DISCARD XREFS does **not** remove an index created via CREATE INDEX; see that command's description for removal of such an index.
+  DISCARD XREFS also drops each index created via CREATE INDEX on those tables, as DROP INDEX does, with its triggers and generated M routines. Octo does not create such an index again. Run its CREATE INDEX statement again to get it back. DISCARD XREFS issues a warning that names each index right before it discards it: :code:`WARN_DISCARDING_INDEX` for one created by CREATE INDEX, and :code:`WARN_DISCARDING_AUTOINDEX` for an automatic one. ``\d table_name`` lists the indexes of a table, so it shows beforehand which ones that will be.
+
+  ROcto runs DISCARD XREFS only if it was started with :code:`-a`/:code:`--allowschemachanges`, and only for a user who has the :code:`allowschemachanges` permission. Otherwise it issues :code:`ERR_ROCTO_NO_SCHEMA` or :code:`ERR_ROCTO_NOSCHEMA_USER`, and discards nothing.
 
 -----------------
 DROP TABLE
@@ -1901,7 +1907,7 @@ DROP TABLE
 
 .. _drop-table-cascades-to-indexes:
 
-  DROP TABLE cascades to any indexes created on that table via CREATE INDEX: each dependent index is silently dropped along with the table (an :code:`INFO_INDEX_DROPPED_WITH_TABLE` message is emitted at :code:`INFO` log severity level for each one), rather than blocking the DROP TABLE the way a dependent view does. See :ref:`DROP INDEX <drop-index-section>`.
+  DROP TABLE cascades to every index of that table, automatic or created via CREATE INDEX: each dependent index is silently dropped along with the table (an :code:`INFO_INDEX_DROPPED_WITH_TABLE` message is emitted at :code:`INFO` log severity level for each one), rather than blocking the DROP TABLE the way a dependent view does. See :ref:`DROP INDEX <drop-index-section>`.
 
 .. _drop-table-error:
 
@@ -1962,7 +1968,7 @@ DROP INDEX
 
      DROP INDEX [IF EXISTS] index_name;
 
-  The DROP INDEX statement removes an index previously created with :code:`CREATE INDEX`, tearing down its underlying cross-reference data (and trigger) along with its catalog entry.
+  The DROP INDEX statement removes an index previously created with :code:`CREATE INDEX`, tearing down its underlying cross-reference data (and trigger) along with its catalog entry. It removes an automatic index in the same way, by the name that ``\d table_name`` lists for it, e.g. :code:`names_firstname_autoindex`. If :code:`autoindex` is on, the next query that needs that automatic index builds it again.
 
   Where IF EXISTS is supplied to a DROP INDEX statement and the index does not exist, the result is a no-op with no errors. In this case, error type :code:`INFO_INDEX_DOES_NOT_EXIST` is emitted at :code:`INFO` log severity level. Without :code:`IF EXISTS`, dropping an index that does not exist raises :code:`ERR_CANNOT_DROP_INDEX` instead.
 

@@ -1,4 +1,4 @@
-# TAI12 : DISCARD XREFS keeps cached plans when it keeps every cross reference
+# TAI12 : DISCARD XREFS discards the cached plans of a table only if it discards a cross reference of that table
 # Source data: ^names
 ^names(0)="Zero|Cool"
 ^names(1)="Acid|Burn"
@@ -7,7 +7,8 @@
 ^names(4)="Joey|"
 ^names(5)="Zero|Cool"
 
-# The only cross reference belongs to CREATE INDEX, so DISCARD XREFS must keep it. Expect the largest lastname, Nikon.
+# The only cross reference belongs to CREATE INDEX, and DISCARD XREFS drops that index too.
+# Expect the largest lastname, Nikon.
 OCTO> CREATE INDEX names_lastName ON names (lastName);
 CREATE INDEX
 OCTO> SELECT MAX(lastName) FROM names;
@@ -15,10 +16,25 @@ max
 Nikon
 (1 row)
 OCTO> DISCARD XREFS names;
+[ WARN]: WARN_DISCARDING_INDEX: Dropping index "names_lastname" on table "names"; run its CREATE INDEX statement again to create it
+DISCARD XREFS
 OCTO> 
 
-# Expect "[xref]": DISCARD XREFS kept the plan that reads the cross reference
-[xref] : SELECT MAX(lastName) FROM names
+# Expect no plan files: DISCARD XREFS discarded the plan that read the cross reference
+ls: cannot access '_ydboctoP*.m': No such file or directory
 
-# Expect 1: the cross reference is still complete
-1
+# Expect neither the index record nor an AIM cache entry
+^%ydboctoschema("names_lastname") exists: false
+^%ydbAIMOctoCache exists: false
+
+# Now set "autoindex = false", so the same query builds no cross reference, and run DISCARD XREFS again
+OCTO> SELECT MAX(lastName) FROM names;
+max
+Nikon
+(1 row)
+OCTO> DISCARD XREFS names;
+DISCARD XREFS
+OCTO> 
+
+# Expect "[scan]": DISCARD XREFS found nothing to discard, so it kept the plan
+[scan] : SELECT MAX(lastName) FROM names

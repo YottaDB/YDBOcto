@@ -1235,15 +1235,18 @@ postgres_cluster_on_primary_key() {
 # XECUTE_M_CODE (one that sets up or shows a global).
 print_plan_line() {
 	local stmt=$1 plan=$2 show_check=$3 label xrefs fixed
+	local fixed_key_regex='SET %ydboctocursor\(cursorId,"keys",[0-9]+,"[a-z0-9_]+","[a-z0-9_]+"(,"xref")?\)=(%ydboctozkeyfix\([0-9]+,[0-9]+\) (DO|IF)|[^ ]+ IF .\$ZYISSQLNULL)'
 	if ! grep -qiE '^(select|update|delete) ' $stmt || grep -q XECUTE_M_CODE $stmt; then
 		return
 	fi
 	xrefs=$(grep -ohE '%ydbAIMOctoCache\("[a-z0-9_]+","[a-z0-9_]+","completed\?"\)' $plan | sed -E 's/.*\("([a-z0-9_]+)","([a-z0-9_]+)".*/\1.\2/' | sort -u | tr '\n' ' ')
 	xrefs=${xrefs% }
-	# A key fixed to a value: SET <key>=<value> IF '$ZYISSQLNULL(<key>) ... The key of a key column whose cross reference
-	# holds converted values has a last subscript "xref" (see "tmpl_key").
-	fixed=$(grep -oE 'SET %ydboctocursor\(cursorId,"keys",[0-9]+,"[a-z0-9_]+","[a-z0-9_]+"(,"xref")?\)=[^ ]+ IF .\$ZYISSQLNULL' $plan \
-		| sed -E 's/.*"keys",[0-9]+,"([a-z0-9_]+)","([a-z0-9_]+)"(,"xref")?\)=([^ ]+) IF.*/\1.\2 \4/' \
+	# A key fixed to a value: SET <key>=<value> IF '$ZYISSQLNULL(<key>) ... A key fixed to each value of a range or LIKE
+	# prefix in turn: SET <key>=%ydboctozkeyfix(<n>,<m>) DO or IF ..., which needs no such test (YDBOcto#1183); the walk of
+	# an ORDER BY sets its key alone at the end of the line, and is not a fixed key. The key of a key column whose cross
+	# reference holds converted values has a last subscript "xref" (see "tmpl_key").
+	fixed=$(grep -oE "$fixed_key_regex" $plan \
+		| sed -E 's/.*"keys",[0-9]+,"([a-z0-9_]+)","([a-z0-9_]+)"(,"xref")?\)=([^ ]+).*/\1.\2 \4/' \
 		| awk '{ print $1 (($2 ~ /^%ydboctozkeyfix/) ? " (walk)" : "") }' | sort -u | paste -sd ' ')
 	# A cross reference walk: a cross reference key that runs through several values. Either the walk of an ORDER BY
 	# (from the start or the end of the cross reference: a key column's walk sets its subscript first, to "" or, for an
@@ -1259,7 +1262,7 @@ print_plan_line() {
 	# are looked for in the statement's own plan, which is the last octoPlan<n> of the file (the plans of its sub-queries
 	# come before it), in the file "own_plan".
 	awk '/^octoPlan[0-9]+\(/ {buf = ""} {buf = buf $0 "\n"} END {printf "%s", buf}' $plan > own_plan
-	if ! grep -qE 'SET %ydboctocursor\(cursorId,"keys",[0-9]+,"[a-z0-9_]+","[a-z0-9_]+"(,"xref")?\)=[^ ]+ IF .\$ZYISSQLNULL' own_plan \
+	if ! grep -qE "$fixed_key_regex" own_plan \
 	    && grep -qiE '(min|max)\(' $stmt \
 	    && ! grep -E '^ *(\. )*(DO:\$DATA\(.*\)  )?FOR  SET %ydboctocursor\(cursorId,"keys",[0-9]+,"[^"]+"' own_plan | grep -qv '\$ORDER(^%ydbAIM'; then
 		label="[one value]"	# MIN/MAX read the first or last value of each source that is in a row: no FOR loop walks the keys of a table, only (past START) those of a cross reference (YDBOcto#617)

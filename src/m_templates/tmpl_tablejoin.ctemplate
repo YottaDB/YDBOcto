@@ -181,9 +181,11 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 					|| !IS_NUL_VALUE(fixed_to_value->v.lp_value.value->type)) {
 				boolean_t	is_key_column;
 				boolean_t	use_pp_ydb_octo_expr;
+				boolean_t	row_guard_in_body;	/* the loop body tests "$DATA(<row node>)#10" (YDBAIM#96) */
 
 				/* Key is fixed to a value (= operator) or list of values (IN operator) */
 				use_pp_ydb_octo_expr = TRUE;
+				row_guard_in_body = key_needs_row_existence_guard(pplan, key, cur_key, total_keys, FALSE);
 				if (LP_COLUMN_LIST == fixed_to_value->type) {
 					int	in_value_list_id;
 
@@ -321,10 +323,11 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 								TMPL(tmpl_print_dots, dot_count);
 							}
 						}
-						/* The test that ends the walk (see "tmpl_key_range_past_end"). A range with no end bound passes
-						 * the type of its start bound, which ends the walk at the last subscript.
+						/* The test that ends the walk before its last subscript (see "tmpl_key_range_past_end"): that of
+						 * the end bound, or that of the LIKE prefix. A range with no end bound has none: its walk goes on to
+						 * the last subscript, where the "" test that ends every walk ends it.
 						 */
-						past_end_type = (LP_INVALID_ACTION != end_type) ? end_type : key->fixed_to_value_type;
+						past_end_type = (is_like_prefix ? key->fixed_to_value_type : end_type);
 
 						/* Every walk starts with the same line: "IF <bounds are non-NULL> DO[:<condition>]  FOR ...".
 						 *
@@ -359,19 +362,46 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 						 *   value as "" instead of NULL. LIKE never matches NULL, so skip that entry. The FOR loop then
 						 *   walks every other entry. A descending walk starts after the prefix, which no value matches,
 						 *   so it has no DO.
+						 *
+						 * The loop body tests neither whether its value is $ZYSQLNULL nor whether the node of that value
+						 * exists: every other value it gets comes from the $ORDER below, which returns neither (YDBOcto#1183).
+						 * The start value comes from the query instead. The IF above rejects a $ZYSQLNULL one, and the DO's
+						 * own condition asks whether its node exists. Where the loop body has a row-existence guard
+						 * (YDBAIM#96), that guard tests every value, the start value included, and the DO asks nothing more.
 						 */
-						boolean_t	start_is_included;
+						boolean_t	start_is_included, start_runs_body;
+
 						start_is_included = ((LP_BOOLEAN_GREATER_THAN_OR_EQUALS == start_type)
 								     || (LP_BOOLEAN_LESS_THAN_OR_EQUALS == start_type));
-						if (start_is_included) {
+						start_runs_body = (start_is_included || (is_like_prefix && !key->emit_desc_order));
+						if (start_runs_body) {
+							boolean_t	do_has_condition, probe_start_value;
+
+							do_has_condition = (has_two_bounds || is_like_prefix);
+							probe_start_value = !row_guard_in_body;
 							%{}DO{}%
-							if (has_two_bounds) {
+							if (do_has_condition) {
 								%{}:{}%
-								TMPL(tmpl_key_range_past_end, key, cur_key, past_end_type, TRUE);
+								if (probe_start_value) {
+									%{}({}%
+								}
+								if (is_like_prefix) {
+									%{}""'={{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}){}%
+								} else {
+									TMPL(tmpl_key_range_past_end, key, cur_key, past_end_type, TRUE);
+								}
+								if (probe_start_value) {
+									%{})&{}%
+								}
+							} else if (probe_start_value) {
+								%{}:{}%
+							}
+							if (probe_start_value) {
+								%{}$DATA({}%
+								TMPL(tmpl_key_walk_source, pplan, key, cur_key, FALSE);
+								%{}){}%
 							}
 							%{}  {}%
-						} else if (is_like_prefix && !key->emit_desc_order) {
-							%{}DO:""'={{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }})  {}%
 						}
 						%{}FOR  SET {}%
 						%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}){}%
@@ -386,64 +416,11 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 							aimsub_needed = FALSE;
 						}
 						%{}$ORDER({}%
-						if (key->is_cross_reference_key) {
-							SqlTable		*table;
-							table = key->table;
-
-							SqlValue		*value;
-							UNPACK_SQL_STATEMENT(value, table->tableName, value);
-
-							char		*tableName2, *columnName2;
-							tableName2 = value->v.reference;
-							UNPACK_SQL_STATEMENT(value, key->column->columnName, value);
-							columnName2 = value->v.reference;
-							/* A table kept in a local variable has its cross reference in a local variable too, not
-							 * in AIM (as in "tmpl_key_source")
-							 */
-							if ('^' == key->xref_prefix[0]) {
-								TMPL(tmpl_key_source_aim, tableName2, columnName2);
-							} else {
-								%{}{{ key->xref_prefix }}{}%
-								%{}{{ config->global_names.raw_xref }}("{{ tableName2 }}","{{ columnName2 }}"{}%
-							}
-
-							%{},{}%
-
-							boolean_t	aimsub_needed2, desc_from_end;
-							if (('^' == key->xref_prefix[0]) && (IS_COLUMN_STRING_TYPE(key->column))) {
-								aimsub_needed2 = TRUE;
-								/* A descending walk with no start bound (">" or ">=" alone) starts at
-								 * the end of the cross reference, i.e. at the subscript "" (see the SET of
-								 * PP_YDB_OCTO_ZKEYFIX to "" above). That "" must not be converted
-								 * with "strcolval2aimsubs" as it would then become "#", which is the
-								 * subscript of the NULL values and collates BEFORE all other values.
-								 * $ORDER(...,"#",-1) would then return "" right away and the walk
-								 * would find no rows (YDBOcto#1160).
-								 * A descending walk for a LIKE prefix starts at the end of the cross
-								 * reference too when "likeprefixend" returns "" (an empty prefix).
-								 */
-								desc_from_end = (key->emit_desc_order
-										 && ((LP_INVALID_ACTION == start_type) || is_like_prefix));
-								if (desc_from_end) {
-									%{}$SELECT(""={{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-									%{},{{ cur_key|%d }}):"",1:{}%
-								}
-								%{}("#"_({}%
-							} else {
-								aimsub_needed2 = FALSE;
-								desc_from_end = FALSE;
-							}
-							%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}){}%
-							if (aimsub_needed2) {
-								%{})){}%	/* closes the inline form of $$strcolval2aimsubs^%%ydboctoplanhelpers() */
-							}
-							if (desc_from_end) {
-								%{}){}%
-							}
-							%{}){}%
-						} else {
-							TMPL(tmpl_key_source, pplan, key, EmitSourceForm_KeyFix);
-						}
+						/* A descending walk with no start bound, or of a LIKE prefix, can start at the end of the cross
+						 * reference
+						 */
+						TMPL(tmpl_key_walk_source, pplan, key, cur_key,
+							(key->emit_desc_order && ((LP_INVALID_ACTION == start_type) || is_like_prefix)));
 						if (key->emit_desc_order) {
 							%{},-1{}%
 						}
@@ -451,10 +428,26 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 						if (aimsub_needed) {
 							%{}){}%
 						}
+						/* The walk ends past its last subscript (""), or past the end of the range or the LIKE prefix if
+						 * it has one
+						 */
+						boolean_t	has_past_end, more_quit_terms;
+
+						has_past_end = (LP_INVALID_ACTION != past_end_type);
+						more_quit_terms = (has_past_end || (NULL != limit_keyword));
 						%{} QUIT:{}%
-						%{}({{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }})="")!({}%
-						TMPL(tmpl_key_range_past_end, key, cur_key, past_end_type, FALSE);
-						%{}){}%
+						if (more_quit_terms) {
+							%{}({}%
+						}
+						%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }})=""{}%
+						if (more_quit_terms) {
+							%{}){}%
+						}
+						if (has_past_end) {
+							%{}!({}%
+							TMPL(tmpl_key_range_past_end, key, cur_key, past_end_type, FALSE);
+							%{}){}%
+						}
 						if (NULL != limit_keyword) {
 							/* Stop the walk once the LIMIT is reached. The LIMIT check in the IF of the loop
 							 * body below only skips a value; without this one, the walk would go on to the
@@ -537,33 +530,54 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 				 * Hence the "is_key_column" check below.
 				 */
 				is_key_column = ((NULL != key->column) && IS_KEY_COLUMN(key->column));
-				if (is_key_column || !IS_NULL_FIXED_VALUE(key->fixed_to_value) ) {
+				if (use_pp_ydb_octo_expr && (is_key_column || !IS_NULL_FIXED_VALUE(key->fixed_to_value))) {
+					/* The value of a range or LIKE prefix walk (!use_pp_ydb_octo_expr) is never $ZYSQLNULL: it
+					 * comes from a $ORDER, or it is the start value of the walk, which the walk tests itself
+					 * (YDBOcto#1183).
+					 */
 					%{} IF '$ZYISSQLNULL({}%
 					TMPL(tmpl_key, key);
 					%{}){}%
 				}
-				%{} IF {}%
-				if (key_needs_row_existence_guard(pplan, key, cur_key, total_keys, FALSE)) {
-					/* YDBAIM#96 row-existence guard, the fixed-key form. A table scan rejects a node
-					 * that holds only descendants with a "QUIT:'($DATA(<row node>)#10)" in its FOR loop
-					 * (below); a key the WHERE clause fixes by =, IN or a range has no such loop and
-					 * probes the key's node here instead, so the probe itself tests the row node with
-					 * "#10", or "WHERE id = 2" would find a row that "SELECT *" does not. The row node
-					 * is not always the node the key's subscript names, see "tmpl_row_exists". The
-					 * cross reference form below needs none: an index entry exists only for a row.
-					 */
-					TMPL(tmpl_row_exists, key);
-				} else {
-					%{}$DATA({}%
-					TMPL(tmpl_key_source, pplan, key, EmitSourceForm_Value);
-					if (key->is_cross_reference_key) {
-						fixed_xref_key = key;	/* Note down this key for later "tmpl_key_advance" call */
+				if (key->is_cross_reference_key) {
+					fixed_xref_key = key;	/* Note down this key for later "tmpl_key_advance" call */
+				}
+
+				/* Does the node of this value exist? A value given by = or IN is only a value, so its node is
+				 * probed. A value of a range or LIKE prefix walk is not: the $ORDER of the walk returned its node,
+				 * or the walk probed it itself if it is the start value (YDBOcto#1183). What can remain for such a
+				 * walk is the row-existence guard, which asks whether that node is a row.
+				 */
+				boolean_t	probe_node;
+
+				probe_node = (use_pp_ydb_octo_expr || row_guard_in_body);
+				if (probe_node) {
+					%{} IF {}%
+					if (row_guard_in_body) {
+						/* YDBAIM#96 row-existence guard, the fixed-key form. A table scan rejects a node
+						 * that holds only descendants with a "QUIT:'($DATA(<row node>)#10)" in its FOR loop
+						 * (below); a key the WHERE clause fixes by =, IN or a range has no such loop and
+						 * probes the key's node here instead, so the probe itself tests the row node with
+						 * "#10", or "WHERE id = 2" would find a row that "SELECT *" does not. The row node
+						 * is not always the node the key's subscript names, see "tmpl_row_exists". The
+						 * cross reference form below needs none: an index entry exists only for a row.
+						 */
+						TMPL(tmpl_row_exists, key);
+					} else {
+						%{}$DATA({}%
+						TMPL(tmpl_key_source, pplan, key, EmitSourceForm_Value);
+						%{}){}%
 					}
-					%{}){}%
 				}
 				if (NULL != limit_keyword) {
 					/* Note: literal concatenation in the suffix parameter below */
-					TMPL(tmpl_limit_check, limit_keyword, "&", ">" PP_YDB_OCTO_ZLIMIT, pplan->outputKey->unique_id);
+					if (probe_node) {
+						TMPL(tmpl_limit_check, limit_keyword, "&", ">" PP_YDB_OCTO_ZLIMIT, pplan->outputKey->unique_id);
+					} else {
+						/* No probe was emitted, so the LIMIT check needs an IF of its own */
+						%{} IF {}%
+						TMPL(tmpl_limit_check, limit_keyword, "", ">" PP_YDB_OCTO_ZLIMIT, pplan->outputKey->unique_id);
+					}
 				}
 			} else {
 				/* If fixed_to_value is NULL, then there is no output from this key fix.

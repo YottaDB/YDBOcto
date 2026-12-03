@@ -21,9 +21,8 @@
  * Emits an M boolean expression that is TRUE once the current value of the key "key", held in
  * PP_YDB_OCTO_ZKEYFIX(unique_id,cur_key), is past the end bound of its range, held in PP_YDB_OCTO_ZKEYFIX(unique_id,cur_key,1).
  * "type" is the comparison of the end bound: "<" or "<=" in an ascending walk, ">" or ">=" in a descending walk (YDBOcto#1020),
- * or a LIKE prefix (YDBOcto#1158). A range with no end bound passes its start bound ("type" is then ">" or ">=" in an ascending
- * walk, "<" or "<=" in a descending one): the walk goes on to the last subscript, and the expression is TRUE only past it
- * (PP_YDB_OCTO_ZKEYFIX(unique_id,cur_key)="").
+ * or a LIKE prefix (YDBOcto#1158). A range with no end bound has no such test: its walk goes on to the last subscript, which
+ * "tmpl_tablejoin" tests for on its own (YDBOcto#1183).
  * "tmpl_tablejoin" uses it to end the FOR loop of the walk, and, for a range with both bounds, to skip the start value
  * itself if it is already past the end (e.g. "id BETWEEN 5 AND 3").
  * With "negate", the expression is the opposite one, TRUE while the value is not past the end bound, written with the
@@ -41,48 +40,32 @@ TEMPLATE(tmpl_key_range_past_end, SqlKey *key, int cur_key, LPActionType type, b
 		%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}){}%
 		switch(type) {
 		case LP_BOOLEAN_LESS_THAN:
-			if (!key->emit_desc_order) {
-				operator = negate ? "<" : "'<";
-				%{}{{ operator }}{}%
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }},1){}%
-			} else {
-				assert(!negate);
-				%{}=""{}%
-			}
+			assert(!key->emit_desc_order);
+			operator = negate ? "<" : "'<";
+			%{}{{ operator }}{}%
+			%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
+			%{},{{ cur_key|%d }},1){}%
 			break;
 		case LP_BOOLEAN_LESS_THAN_OR_EQUALS:
-			if (!key->emit_desc_order) {
-				operator = negate ? "'>" : ">";
-				%{}{{ operator }}{}%
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }},1){}%
-			} else {
-				assert(!negate);
-				%{}=""{}%
-			}
+			assert(!key->emit_desc_order);
+			operator = negate ? "'>" : ">";
+			%{}{{ operator }}{}%
+			%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
+			%{},{{ cur_key|%d }},1){}%
 			break;
 		case LP_BOOLEAN_GREATER_THAN:
-			if (!key->emit_desc_order) {
-				assert(!negate);
-				%{}=""{}%
-			} else {
-				operator = negate ? ">" : "'>";
-				%{}{{ operator }}{}%
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }},1){}%
-			}
+			assert(key->emit_desc_order);
+			operator = negate ? ">" : "'>";
+			%{}{{ operator }}{}%
+			%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
+			%{},{{ cur_key|%d }},1){}%
 			break;
 		case LP_BOOLEAN_GREATER_THAN_OR_EQUALS:
-			if (!key->emit_desc_order) {
-				assert(!negate);
-				%{}=""{}%
-			} else {
-				operator = negate ? "'<" : "<";
-				%{}{{ operator }}{}%
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }},1){}%
-			}
+			assert(key->emit_desc_order);
+			operator = negate ? "'<" : "<";
+			%{}{{ operator }}{}%
+			%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
+			%{},{{ cur_key|%d }},1){}%
 			break;
 		default:
 			assert(FALSE);
@@ -91,64 +74,40 @@ TEMPLATE(tmpl_key_range_past_end, SqlKey *key, int cur_key, LPActionType type, b
 	} else {
 		switch(type) {
 		case LP_BOOLEAN_LESS_THAN:
-			if (!key->emit_desc_order) {
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }},1){}%
-				operator = negate ? "]" : "']";
-				%{}{{ operator }}{}%
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }}){}%
-			} else {
-				assert(!negate);
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }}){}%
-				%{}=""{}%
-			}
+			assert(!key->emit_desc_order);
+			%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
+			%{},{{ cur_key|%d }},1){}%
+			operator = negate ? "]" : "']";
+			%{}{{ operator }}{}%
+			%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
+			%{},{{ cur_key|%d }}){}%
 			break;
 		case LP_BOOLEAN_LESS_THAN_OR_EQUALS:
-			if (!key->emit_desc_order) {
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }}){}%
-				operator = negate ? "']" : "]";
-				%{}{{ operator }}{}%
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }},1){}%
-			} else {
-				assert(!negate);
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }}){}%
-				%{}=""{}%
-			}
+			assert(!key->emit_desc_order);
+			%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
+			%{},{{ cur_key|%d }}){}%
+			operator = negate ? "']" : "]";
+			%{}{{ operator }}{}%
+			%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
+			%{},{{ cur_key|%d }},1){}%
 			break;
 		case LP_BOOLEAN_GREATER_THAN:
-			if (!key->emit_desc_order) {
-				assert(!negate);
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }}){}%
-				%{}=""{}%
-			} else {
-				operator = negate ? "]" : "']";
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }}){}%
-				%{}{{ operator }}{}%
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }},1){}%
-			}
+			assert(key->emit_desc_order);
+			operator = negate ? "]" : "']";
+			%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
+			%{},{{ cur_key|%d }}){}%
+			%{}{{ operator }}{}%
+			%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
+			%{},{{ cur_key|%d }},1){}%
 			break;
 		case LP_BOOLEAN_GREATER_THAN_OR_EQUALS:
-			if (!key->emit_desc_order) {
-				assert(!negate);
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }}){}%
-				%{}=""{}%
-			} else {
-				operator = negate ? "']" : "]";
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }},1){}%
-				%{}{{ operator }}{}%
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-				%{},{{ cur_key|%d }}){}%
-			}
+			assert(key->emit_desc_order);
+			operator = negate ? "']" : "]";
+			%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
+			%{},{{ cur_key|%d }},1){}%
+			%{}{{ operator }}{}%
+			%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
+			%{},{{ cur_key|%d }}){}%
 			break;
 		case LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX_ONLY:
 		case LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX:

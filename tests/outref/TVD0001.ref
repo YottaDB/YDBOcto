@@ -58,6 +58,7 @@ select count(*) from ORDER1 where BA_COMBAT_VETERAN IS NULL;
 select count(*) from ORDER1 where PFSS_ACCOUNT_REFERENCE IS NULL;
 select count(*) from ORDER1 where BA_SHIPBOARD_HAZARD IS NULL;
 OCTO> discard all;
+DISCARD ALL
 OCTO> select count(*) from ORDER1 where ORDER1 IS NULL;
 count(*)
 0

@@ -36,6 +36,8 @@
  * only for the latter. The caller has emitted the line this follows
  * and its "`n<line-prefix>"; each QUIT line emitted here ends the same way. Nothing is emitted for a key column
  * without any of these keywords, or for a cross reference key of a non-key column, which has none.
+ *
+ * ENDPOINT is not tested on the value of a walk that ends past it ("GET_WALK_ENDPOINT_KEYWORD"): it is never true there.
  */
 TEMPLATE(tmpl_key_start_endpoint, SqlKey *key, int dot_count, boolean_t use_zkeyfix, int cur_key) {
 	SqlOptionalKeyword	*keyword;
@@ -88,7 +90,11 @@ TEMPLATE(tmpl_key_start_endpoint, SqlKey *key, int dot_count, boolean_t use_zkey
 		%{}`n{{ PLAN_LINE_START }}{}%
 	}
 
-	keyword = get_keyword(key->column, OPTIONAL_ENDPOINT);
+	if (use_zkeyfix && (NULL != GET_WALK_ENDPOINT_KEYWORD(key))) {
+		keyword = NULL; /* the walk ends past ENDPOINT (see "tmpl_tablejoin") */
+	} else {
+		keyword = get_keyword(key->column, OPTIONAL_ENDPOINT);
+	}
 	if (NULL != keyword) {
 		char	*endpoint;
 

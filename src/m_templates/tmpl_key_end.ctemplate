@@ -32,6 +32,24 @@ TEMPLATE(tmpl_key_end, SqlKey *key) {
 
 			optional_end      = get_keyword(key->column, OPTIONAL_END);
 			optional_endpoint = get_keyword(key->column, OPTIONAL_ENDPOINT);
+			if ((NULL != optional_endpoint) && (NULL != key->cross_reference_output_key)) {
+				/* This key's FOR loop walks the key dimension of a cross reference of one of the table's other
+				 * columns (see "tmpl_key_advance"), not the table's own global. AIM builds a cross reference over
+				 * the key column's START:ENDPOINT subscript range, so it holds no key past ENDPOINT and the test
+				 * below would never be true (YDBOcto#1183). END is an M expression that AIM knows nothing about,
+				 * so it stays.
+				 *
+				 * An ENDPOINT of "" is the exception: "tmpl_emit_source" leaves it out of the range it hands AIM
+				 * (EmitSourceForm_AIM), so the cross reference runs to the end of the global, and every key in it
+				 * follows ENDPOINT. The test is what makes such a table return no row at all (TW27).
+				 */
+				SqlValue	*endpoint_value;
+
+				UNPACK_SQL_STATEMENT(endpoint_value, optional_endpoint->v, value);
+				if (!IS_EMPTY_STRING_LITERAL(endpoint_value->v.string_literal)) {
+					optional_endpoint = NULL;
+				}
+			}
 
 			if (optional_end || optional_endpoint) {
 				assert(NULL == iterator);

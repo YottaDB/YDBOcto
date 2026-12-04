@@ -378,7 +378,7 @@ TEMPLATE(tmpl_emit_source, SqlTable *table, char *source, char *parm1, int uniqu
 					start = value->v.string_literal;
 					// Emit start ONLY if it's not the empty string
 					// Otherwise, we end up double quoting it in $ZWRITE.
-					if (!((2 == strlen(start)) && (0 == strncmp("\"\"", start, 2)))) {
+					if (!IS_EMPTY_STRING_LITERAL(start)) {
 						%{}$zwrite({{start}})_{}%
 					}
 				}
@@ -393,7 +393,7 @@ TEMPLATE(tmpl_emit_source, SqlTable *table, char *source, char *parm1, int uniqu
 					endpoint = value->v.string_literal;
 					// Emit endpoint ONLY if it's not the empty string
 					// Otherwise, we end up double quoting it in $ZWRITE.
-					if (!((2 == strlen(endpoint)) && (0 == strncmp("\"\"", endpoint, 2)))) {
+					if (!IS_EMPTY_STRING_LITERAL(endpoint)) {
 						%{}_$zwrite({{endpoint}}){}%
 					}
 				}

@@ -371,21 +371,46 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 						 * The start value comes from the query instead. The IF above rejects a $ZYSQLNULL one, and the DO's
 						 * own condition asks whether its node exists. Where the loop body has a row-existence guard
 						 * (YDBAIM#96), that guard tests every value, the start value included, and the DO asks nothing more.
+						 *
+						 * An ascending walk of the table's global ends past the key column's ENDPOINT, in the QUIT of its
+						 * FOR loop below, so the loop body no longer tests ENDPOINT (YDBOcto#1183). The start value is not
+						 * tested by that QUIT, so the DO's own condition tests it instead.
 						 */
+						SqlOptionalKeyword	*walk_endpoint_keyword;
+						char			*walk_endpoint;
+
+						walk_endpoint_keyword = GET_WALK_ENDPOINT_KEYWORD(key);
+						if (NULL != walk_endpoint_keyword) {
+							SqlValue	*endpoint_value;
+
+							UNPACK_SQL_STATEMENT(endpoint_value, walk_endpoint_keyword->v, value);
+							walk_endpoint = endpoint_value->v.string_literal;
+						} else {
+							walk_endpoint = NULL;
+						}
+
 						boolean_t	start_is_included, start_runs_body;
 
 						start_is_included = ((LP_BOOLEAN_GREATER_THAN_OR_EQUALS == start_type)
 								     || (LP_BOOLEAN_LESS_THAN_OR_EQUALS == start_type));
 						start_runs_body = (start_is_included || (is_like_prefix && !key->emit_desc_order));
 						if (start_runs_body) {
-							boolean_t	do_has_condition, probe_start_value;
+							boolean_t	do_has_condition, test_start_endpoint, probe_start_value;
+							int		do_term_count;
 
+							/* The DO's condition is up to three terms, joined by "&": the range or LIKE prefix
+							 * test, the ENDPOINT test, and the probe of the start value's node.
+							 */
 							do_has_condition = (has_two_bounds || is_like_prefix);
+							test_start_endpoint = (NULL != walk_endpoint);
 							probe_start_value = !row_guard_in_body;
+							do_term_count = do_has_condition + test_start_endpoint + probe_start_value;
 							%{}DO{}%
-							if (do_has_condition) {
+							if (0 < do_term_count) {
 								%{}:{}%
-								if (probe_start_value) {
+							}
+							if (do_has_condition) {
+								if (1 < do_term_count) {
 									%{}({}%
 								}
 								if (is_like_prefix) {
@@ -393,13 +418,26 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 								} else {
 									TMPL(tmpl_key_range_past_end, key, cur_key, past_end_type, TRUE);
 								}
-								if (probe_start_value) {
-									%{})&{}%
+								if (1 < do_term_count) {
+									%{}){}%
 								}
-							} else if (probe_start_value) {
-								%{}:{}%
+							}
+							if (test_start_endpoint) {
+								if (do_has_condition) {
+									%{}&{}%
+								}
+								if (1 < do_term_count) {
+									%{}({}%
+								}
+								%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }})']]{{ walk_endpoint }}{}%
+								if (1 < do_term_count) {
+									%{}){}%
+								}
 							}
 							if (probe_start_value) {
+								if (do_has_condition || test_start_endpoint) {
+									%{}&{}%
+								}
 								%{}$DATA({}%
 								TMPL(tmpl_key_walk_source, pplan, key, cur_key, FALSE);
 								%{}){}%
@@ -431,13 +469,13 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 						if (aimsub_needed) {
 							%{}){}%
 						}
-						/* The walk ends past its last subscript (""), or past the end of the range or the LIKE prefix if
-						 * it has one
+						/* The walk ends past its last subscript (""), past the end of the range or the LIKE prefix if
+						 * it has one, and past the key column's ENDPOINT if it ends there (see above)
 						 */
 						boolean_t	has_past_end, more_quit_terms;
 
 						has_past_end = (LP_INVALID_ACTION != past_end_type);
-						more_quit_terms = (has_past_end || (NULL != limit_keyword));
+						more_quit_terms = (has_past_end || (NULL != walk_endpoint) || (NULL != limit_keyword));
 						%{} QUIT:{}%
 						if (more_quit_terms) {
 							%{}({}%
@@ -450,6 +488,10 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 							%{}!({}%
 							TMPL(tmpl_key_range_past_end, key, cur_key, past_end_type, FALSE);
 							%{}){}%
+						}
+						if (NULL != walk_endpoint) {
+							/* ENDPOINT is inclusive: the walk ends at the first value past it */
+							%{}!({{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }})]]{{ walk_endpoint }}){}%
 						}
 						if (NULL != limit_keyword) {
 							/* Stop the walk once the LIMIT is reached. The LIMIT check in the IF of the loop

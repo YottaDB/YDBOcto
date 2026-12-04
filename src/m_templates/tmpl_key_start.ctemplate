@@ -54,7 +54,7 @@ TEMPLATE(tmpl_key_start, SqlKey *key) {
 				 * Otherwise, we end up double quoting it in $ZWRITE.
 				 * This logic is similar to that in "tmpl_emit_source.ctemplate" for OPTIONAL_ENDPOINT.
 				 */
-				zwrite_needed = (!((2 == strlen(start)) && (0 == strncmp("\"\"", start, 2))));
+				zwrite_needed = !IS_EMPTY_STRING_LITERAL(start);
 			}
 		}
 	}

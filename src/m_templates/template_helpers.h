@@ -265,6 +265,23 @@ TEMPLATE(tmpl_tablejoin_octo617_optimize, PhysicalPlan *pplan, int dot_count);
 #define GET_EXCLUSIVE_START_KEYWORD(KEY_COLUMN) \
 	((NULL == get_keyword((KEY_COLUMN), OPTIONAL_STARTINCLUDE)) ? get_keyword((KEY_COLUMN), OPTIONAL_START) : NULL)
 
+/* Test if a START or ENDPOINT literal is the empty string
+ *
+ * TRUE if LITERAL, a START or ENDPOINT keyword as written in the CREATE TABLE, is "". "tmpl_emit_source" leaves such a
+ * bound out of the range it hands AIM (EmitSourceForm_AIM), so the templates that rely on that range must agree on it.
+ */
+#define IS_EMPTY_STRING_LITERAL(LITERAL) ((2 == strlen(LITERAL)) && (0 == strncmp("\"\"", (LITERAL), 2)))
+
+/* The ENDPOINT keyword that ends the walk of a range, NULL if none
+ *
+ * A range (<, >, <=, >=) on a key column walks the table's global with $ORDER. If the walk is ascending, it ends at the
+ * first value past the key column's ENDPOINT, as "]]" (sorts after) is true of every value after that one: the loop body
+ * then has no ENDPOINT to test (YDBOcto#1183). A descending walk moves towards START instead, and the walk of a cross
+ * reference is left alone.
+ */
+#define GET_WALK_ENDPOINT_KEYWORD(KEY) \
+	((!(KEY)->emit_desc_order && !(KEY)->is_cross_reference_key) ? get_keyword((KEY)->column, OPTIONAL_ENDPOINT) : NULL)
+
 /* What the templates of one MIN or MAX need to know to read it from an AIM cross reference (YDBOcto#617)
  *
  * How the YDBOcto#617 optimization reads the MIN or MAX of a column from the column's AIM cross reference.

@@ -1,0 +1,103 @@
+# TDTT114: OCTO1183 : A key column printed while its cross reference is walked is read from that cross reference
+# Source data: ^tdtt114d,^tdtt114f,^tdtt114o,^tdtt114b
+^tdtt114d("2023-01-01")=1
+^tdtt114d("2023-01-02")=2
+^tdtt114d("2023-01-03")=3
+^tdtt114d("2023-01-04")=4
+^tdtt114f(3230101.08)="08"
+^tdtt114f(3230102.1015)=1015
+^tdtt114f(3230103)=""
+^tdtt114f(3230104.2359)=2359
+^tdtt114o(1)="2023-01-02"
+^tdtt114o(2)="2023-01-03"
+^tdtt114o(3)="2023-01-04"
+^tdtt114o(4)="2023-02-01"
+^tdtt114o(5)="2023-02-01"
+^tdtt114b(0)="no"
+^tdtt114b(1)="yes"
+
+# An ORDER BY on the key column walks its cross reference, in both directions
+OCTO> SELECT dob FROM tdtt114d ORDER BY dob DESC LIMIT 2;
+dob
+2023-01-04
+2023-01-03
+(2 rows)
+OCTO> SELECT dob FROM tdtt114d ORDER BY dob LIMIT 3;
+dob
+2023-01-01
+2023-01-02
+2023-01-03
+(3 rows)
+OCTO> SELECT ts, id FROM tdtt114f ORDER BY ts DESC LIMIT 2;
+ts|id
+2023-01-04 23:59:00|2359
+2023-01-03 00:00:00|
+(2 rows)
+OCTO> 
+
+# A range on the key column walks its cross reference from the range's start
+OCTO> SELECT dob FROM tdtt114d WHERE dob >= DATE'2023-01-02';
+dob
+2023-01-02
+2023-01-03
+2023-01-04
+(3 rows)
+OCTO> SELECT dob FROM tdtt114d WHERE dob BETWEEN DATE'2023-01-02' AND DATE'2023-01-03';
+dob
+2023-01-02
+2023-01-03
+(2 rows)
+OCTO> SELECT ts, id FROM tdtt114f WHERE ts > TIMESTAMP'2023-01-02 00:00:00';
+ts|id
+2023-01-02 10:15:00|1015
+2023-01-03 00:00:00|
+2023-01-04 23:59:00|2359
+(3 rows)
+OCTO> SELECT flag, word FROM tdtt114b WHERE flag >= false ORDER BY flag;
+flag|word
+f|no
+t|yes
+(2 rows)
+OCTO> 
+
+# A join probes the cross reference with the value of the other table. The second half of a RIGHT JOIN, which
+# outputs the rows of tdtt114d that matched no row of tdtt114o (2023-01-01), walks the table's global instead, and
+# converts the key there
+OCTO> SELECT o.id, o.dob, d.dob FROM tdtt114o o LEFT JOIN tdtt114d d ON d.dob = o.dob ORDER BY o.id;
+id|dob|dob
+1|2023-01-02|2023-01-02
+2|2023-01-03|2023-01-03
+3|2023-01-04|2023-01-04
+4|2023-02-01|
+5|2023-02-01|
+(5 rows)
+OCTO> SELECT o.id, o.dob, d.dob FROM tdtt114o o RIGHT JOIN tdtt114d d ON d.dob = o.dob ORDER BY d.dob, o.id;
+id|dob|dob
+||2023-01-01
+1|2023-01-02|2023-01-02
+2|2023-01-03|2023-01-03
+3|2023-01-04|2023-01-04
+(4 rows)
+OCTO> 
+
+# Each plan's query, then the lines that print the key column: a cross reference value (%ydboctozkeyfix for an
+# ORDER BY walk, the "xref" key otherwise), or, in the second half of the RIGHT JOIN, $$Transform2UnixTime of the key
+SELECT dob FROM tdtt114d ORDER BY dob DESC LIMIT 2;
+    . . . SET %ydboctoexpr=%ydboctozkeyfix(1,0)
+SELECT dob FROM tdtt114d ORDER BY dob LIMIT 3;
+    . . . SET %ydboctoexpr=%ydboctozkeyfix(1,0)
+SELECT ts, id FROM tdtt114f ORDER BY ts DESC LIMIT 2;
+    . . . SET %ydboctoexpr=%ydboctozkeyfix(1,0)
+SELECT dob FROM tdtt114d WHERE dob >= DATE'2023-01-02';
+    . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"keys",1,"tdtt114d","dob","xref")
+SELECT dob FROM tdtt114d WHERE dob BETWEEN DATE'2023-01-02' AND DATE'2023-01-03';
+    . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"keys",1,"tdtt114d","dob","xref")
+SELECT ts, id FROM tdtt114f WHERE ts > TIMESTAMP'2023-01-02 00:00:00';
+    . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"keys",1,"tdtt114f","ts","xref")
+SELECT flag, word FROM tdtt114b WHERE flag >= false ORDER BY flag;
+    . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"keys",1,"tdtt114b","flag","xref")
+SELECT o.id, o.dob, d.dob FROM tdtt114o o LEFT JOIN tdtt114d d ON d.dob = o.dob ORDER BY o.id;
+    . SET %ydboctoexpr=%ydboctocursor(cursorId,"keys",2,"tdtt114d","dob","xref")
+SELECT o.id, o.dob, d.dob FROM tdtt114o o RIGHT JOIN tdtt114d d ON d.dob = o.dob ORDER BY d.dob, o.id;
+    . . . . SET %ydboctoexpr=%ydboctocursor(cursorId,"keys",2,"tdtt114d","dob","xref")
+    . . . SET %ydboctoexpr=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctocursor(cursorId,"keys",2,"tdtt114d","dob"),17,36,"%Y-%m-%d")

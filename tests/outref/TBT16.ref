@@ -35,14 +35,12 @@ t|0
 OCTO> 
 _ydboctoP*.m:;  select * from test2 where foo=true;
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"test2","foo")=$ORDER(^%ydbAIMS0LHVS8zMlrCAkVrNlzYdD7(1,%ydboctocursor(cursorId,"keys",1,"test2","foo","xref"),%ydboctocursor(cursorId,"keys",1,"test2","foo"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"test2","foo")="")  DO
-_ydboctoP*.m:    . . . SET %ydboctoexpr=$$ForceBoolean^%ydboctoplanhelpers(%ydboctocursor(cursorId,"keys",1,"test2","foo"))
 _ydboctoP*.m:    . . . SET %ydboctoexpr=$select((1=%ydboctoexpr):"t",(0=%ydboctoexpr):"f",1:$ZYSQLNULL)
 _ydboctoP*.m:    . . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHAR(0),127>$ZLENGTH(%ydboctoexpr):$ZCHAR(1+$ZLENGTH(%ydboctoexpr))_%ydboctoexpr,1:$$str2mval^%ydboctoplanhelpers(%ydboctoexpr))
 _ydboctoP*.m:    . . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHAR(0),127>$ZLENGTH(%ydboctoexpr):$ZCHAR(1+$ZLENGTH(%ydboctoexpr))_%ydboctoexpr,1:$$str2mval^%ydboctoplanhelpers(%ydboctoexpr))
 _ydboctoP*.m:;  select * from test2 where foo in (true,false);
 _ydboctoP*.m:    SET %ydboctoin0="" FOR  DO:$DATA(%ydboctoin0(%ydboctoin0))  SET %ydboctoin0=$ORDER(%ydboctoin0(%ydboctoin0)) QUIT:""=%ydboctoin0
 _ydboctoP*.m:    . . FOR  SET %ydboctocursor(cursorId,"keys",1,"test2","foo")=$ORDER(^%ydbAIMS0LHVS8zMlrCAkVrNlzYdD7(1,%ydboctocursor(cursorId,"keys",1,"test2","foo","xref"),%ydboctocursor(cursorId,"keys",1,"test2","foo"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"test2","foo")="")  DO
-_ydboctoP*.m:    . . . . SET %ydboctoexpr=$$ForceBoolean^%ydboctoplanhelpers(%ydboctocursor(cursorId,"keys",1,"test2","foo"))
 _ydboctoP*.m:    . . . . SET %ydboctoexpr=$select((1=%ydboctoexpr):"t",(0=%ydboctoexpr):"f",1:$ZYSQLNULL)
 _ydboctoP*.m:    . . . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHAR(0),127>$ZLENGTH(%ydboctoexpr):$ZCHAR(1+$ZLENGTH(%ydboctoexpr))_%ydboctoexpr,1:$$str2mval^%ydboctoplanhelpers(%ydboctoexpr))
 _ydboctoP*.m:    . . . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHAR(0),127>$ZLENGTH(%ydboctoexpr):$ZCHAR(1+$ZLENGTH(%ydboctoexpr))_%ydboctoexpr,1:$$str2mval^%ydboctoplanhelpers(%ydboctoexpr))

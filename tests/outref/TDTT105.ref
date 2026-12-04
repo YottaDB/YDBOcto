@@ -62,7 +62,6 @@ _ydboctoP*.m:;  select * from datep where dob in (date(fileman)'3230101');
 _ydboctoP*.m:    . SET %ydboctoexpr=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1),17,34,"""")
 _ydboctoP*.m:    SET %ydboctoin0="" FOR  DO:$DATA(%ydboctoin0(%ydboctoin0))  SET %ydboctoin0=$ORDER(%ydboctoin0(%ydboctoin0)) QUIT:""=%ydboctoin0
 _ydboctoP*.m:    . . FOR  SET %ydboctocursor(cursorId,"keys",1,"datep","dob")=$ORDER(^%ydbAIMS3Q1YmFz6I0N8NCHhLoAYK8(1,%ydboctocursor(cursorId,"keys",1,"datep","dob","xref"),%ydboctocursor(cursorId,"keys",1,"datep","dob"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"datep","dob")="")  DO
-_ydboctoP*.m:    . . . . SET %ydboctoexpr=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctocursor(cursorId,"keys",1,"datep","dob"),17,36,"%Y-%m-%d")
 _ydboctoP*.m:    . . . . SET %ydboctoexpr=$$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(%ydboctoexpr,17,%ydboctodatetimeoutputformat,"%Y-%m-%d")
 _ydboctoP*.m:    . . . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHAR(0),127>$ZLENGTH(%ydboctoexpr):$ZCHAR(1+$ZLENGTH(%ydboctoexpr))_%ydboctoexpr,1:$$str2mval^%ydboctoplanhelpers(%ydboctoexpr))
 _ydboctoP*.m:    . . . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHAR(0),127>$ZLENGTH(%ydboctoexpr):$ZCHAR(1+$ZLENGTH(%ydboctoexpr))_%ydboctoexpr,1:$$str2mval^%ydboctoplanhelpers(%ydboctoexpr))
@@ -75,7 +74,6 @@ _ydboctoP*.m:    . . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHA
 _ydboctoP*.m:;  select * from datep where dob = date'2023-01-02';
 _ydboctoP*.m:    . SET %ydboctoexpr=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1),17,36,"%Y-%m-%d")
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"datep","dob")=$ORDER(^%ydbAIMS3Q1YmFz6I0N8NCHhLoAYK8(1,%ydboctocursor(cursorId,"keys",1,"datep","dob","xref"),%ydboctocursor(cursorId,"keys",1,"datep","dob"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"datep","dob")="")  DO
-_ydboctoP*.m:    . . . SET %ydboctoexpr=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctocursor(cursorId,"keys",1,"datep","dob"),17,36,"%Y-%m-%d")
 _ydboctoP*.m:    . . . SET %ydboctoexpr=$$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(%ydboctoexpr,17,%ydboctodatetimeoutputformat,"%Y-%m-%d")
 _ydboctoP*.m:    . . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHAR(0),127>$ZLENGTH(%ydboctoexpr):$ZCHAR(1+$ZLENGTH(%ydboctoexpr))_%ydboctoexpr,1:$$str2mval^%ydboctoplanhelpers(%ydboctoexpr))
 _ydboctoP*.m:    . . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHAR(0),127>$ZLENGTH(%ydboctoexpr):$ZCHAR(1+$ZLENGTH(%ydboctoexpr))_%ydboctoexpr,1:$$str2mval^%ydboctoplanhelpers(%ydboctoexpr))

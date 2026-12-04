@@ -97,6 +97,28 @@ TEMPLATE(tmpl_column_reference, PhysicalPlan *pplan, SqlColumnAlias *column_alia
 		for (i = 0; i < cur_plan->total_iter_keys; i++) {
 			key = cur_plan->iterKeys[i];
 			if (key->unique_id == unique_id) {
+				if ((key->column == column) && IS_TRANSFORMED_KEY_COLUMN_XREF(key) && (cur_plan == pplan)) {
+					/* Use the cross reference value of a READONLY date/time or boolean key column
+					 *
+					 * The plan walks the cross reference of this key column, whose subscripts are the column's
+					 * values converted by the same function and arguments as the conversion below (see
+					 * "tmpl_xref_type_transform"). So the current subscript is the converted value of the
+					 * column, and converting the column's own key again on each row is not needed
+					 * (YDBOcto#1183). An ORDER BY walk (YDBOcto#1160) keeps that subscript in
+					 * PP_YDB_OCTO_ZKEYFIX only; the other walks keep it in the key's own variable.
+					 *
+					 * The second half of a RIGHT JOIN walks the table's global, not the cross reference, and
+					 * moves this key after the column's own key in "iterKeys" while it does (see
+					 * "key_xref_from" in "tmpl_tablejoin"). So this loop reaches the column's own key first
+					 * there, and the value is converted from it below.
+					 */
+					if (key->is_order_by_xref_walk) {
+						%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ i|%d }}){}%
+					} else {
+						TMPL(tmpl_key, key);
+					}
+					return;
+				}
 				if ((key->column == column) && !IS_TRANSFORMED_KEY_COLUMN_XREF(key)) {
 					/* The cross reference key of a READONLY date/time or boolean key column holds the converted
 					 * value, not the column's (YDBOcto#660): skip it. The column's own key comes later in

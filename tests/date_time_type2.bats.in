@@ -371,3 +371,54 @@ teardown() {
 	octo -pf post_trigger_input.sql >> output.txt 2>&1 || true
 	verify_output TDTT108 output.txt nodatetimefilter noinfo nodebug
 }
+
+# Prints, for each SELECT of TDTT114 in the order it ran, the query and the lines of its plan that print the key column
+print_tdtt114_key_lines() {
+	local query plan
+	grep "^OCTO> SELECT" output.txt | sed 's/^OCTO> //' | while read -r query; do
+		plan=$(grep -lxF ";  $query" _ydboctoP*.m)
+		echo "$query"
+		grep -E 'SET %ydboctoexpr=(%ydboctozkeyfix|%ydboctocursor\(cursorId,"keys",[0-9]+,"tdtt114[dfb]"|\$\$(Transform2UnixTime|ForceBoolean)\^%ydboctoplanhelpers\(%ydboctocursor\(cursorId,"keys",[0-9]+,"tdtt114[dfb]")' $plan
+	done
+}
+
+@test "TDTT114: OCTO1183 : A key column printed while its cross reference is walked is read from that cross reference" {
+	# The cross reference of a date/time or boolean key column of a READONLY table holds the column's values converted by
+	# $$Transform2UnixTime or $$ForceBoolean (YDBOcto#660). When a plan walks that cross reference and prints the column,
+	# it prints the current cross reference value instead of converting the key again on each row (YDBOcto#1183).
+	yottadb -run %XCMD 'for d="2023-01-01","2023-01-02","2023-01-03","2023-01-04" set ^tdtt114d(d)=$extract(d,10)'
+	yottadb -run %XCMD 'for d=3230101.08,3230102.1015,3230103,3230104.2359 set ^tdtt114f(d)=$piece(d,".",2)'
+	yottadb -run %XCMD 'for i=1:1:5 set ^tdtt114o(i)=$select(i<4:"2023-01-0"_(i+1),1:"2023-02-01")'
+	yottadb -run %XCMD 'set ^tdtt114b(0)="no",^tdtt114b(1)="yes"'
+	octo <<OCTO
+CREATE TABLE tdtt114d (dob DATE PRIMARY KEY, id INTEGER) GLOBAL "^tdtt114d" READONLY;
+CREATE TABLE tdtt114f (ts TIMESTAMP(FILEMAN) PRIMARY KEY, id INTEGER) GLOBAL "^tdtt114f" READONLY;
+CREATE TABLE tdtt114o (id INTEGER PRIMARY KEY, dob DATE) GLOBAL "^tdtt114o" READONLY;
+CREATE TABLE tdtt114b (flag BOOLEAN PRIMARY KEY, word VARCHAR) GLOBAL "^tdtt114b" READONLY;
+OCTO
+	log_source_data ^tdtt114d,^tdtt114f,^tdtt114o,^tdtt114b
+	#: An ORDER BY on the key column walks its cross reference, in both directions
+	log octo -p <<OCTO
+SELECT dob FROM tdtt114d ORDER BY dob DESC LIMIT 2;
+SELECT dob FROM tdtt114d ORDER BY dob LIMIT 3;
+SELECT ts, id FROM tdtt114f ORDER BY ts DESC LIMIT 2;
+OCTO
+	#: A range on the key column walks its cross reference from the range's start
+	log octo -p <<OCTO
+SELECT dob FROM tdtt114d WHERE dob >= DATE'2023-01-02';
+SELECT dob FROM tdtt114d WHERE dob BETWEEN DATE'2023-01-02' AND DATE'2023-01-03';
+SELECT ts, id FROM tdtt114f WHERE ts > TIMESTAMP'2023-01-02 00:00:00';
+SELECT flag, word FROM tdtt114b WHERE flag >= false ORDER BY flag;
+OCTO
+	#: A join probes the cross reference with the value of the other table. The second half of a RIGHT JOIN, which
+	#: outputs the rows of tdtt114d that matched no row of tdtt114o (2023-01-01), walks the table's global instead, and
+	#: converts the key there
+	log octo -p <<OCTO
+SELECT o.id, o.dob, d.dob FROM tdtt114o o LEFT JOIN tdtt114d d ON d.dob = o.dob ORDER BY o.id;
+SELECT o.id, o.dob, d.dob FROM tdtt114o o RIGHT JOIN tdtt114d d ON d.dob = o.dob ORDER BY d.dob, o.id;
+OCTO
+	#: Each plan's query, then the lines that print the key column: a cross reference value (%ydboctozkeyfix for an
+	#: ORDER BY walk, the "xref" key otherwise), or, in the second half of the RIGHT JOIN, $$Transform2UnixTime of the key
+	log print_tdtt114_key_lines
+	verify_output TDTT114 output.txt nodatetimefilter noinfo nodebug
+}

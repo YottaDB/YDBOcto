@@ -53,26 +53,28 @@ TEMPLATE(tmpl_key_source, PhysicalPlan *pplan, SqlKey *key, enum EmitSourceForm 
 		 */
 		assert(!key->is_order_by_xref_walk);
 
-		boolean_t	aimsub_needed;
-		if (('^' == key->xref_prefix[0]) && (IS_COLUMN_STRING_TYPE(key->column))) {
-			aimsub_needed = TRUE;
-			%{}("#"_({}%
-		} else {
-			aimsub_needed = FALSE;
-		}
+		boolean_t	is_aim_string;
+		is_aim_string = (('^' == key->xref_prefix[0]) && (IS_COLUMN_STRING_TYPE(key->column)));
 		// We only look at the first subscript, since we don't want to look at actual values of the keys
 		assert(key == pplan->iterKeys[iter_key_index]);
 		if (IS_NULL_FIXED_VALUE(key->fixed_to_value)) {
 			/* Use empty string instead of $ZYSQLNULL when generating xref global subscript.
 			 * This is because we use "" to store NULL values in the xref global.
 			 * Cannot use $ZSYSQLNULL as a subscript (will issue ZYSQLNULLNOTVALID error).
+			 * AIM stores a string value as "#"_value, so the NULL values of a string column are under "#" itself
+			 * (YDBOcto#1183).
 			 */
-			%{}""{}%
+			if (is_aim_string) {
+				%{}"#"{}%
+			} else {
+				%{}""{}%
+			}
+		} else if (is_aim_string) {
+			%{}("#"_({}%
+			TMPL(tmpl_key, key);
+			%{})){}%	/* closes the inline form of $$strcolval2aimsubs^%%ydboctoplanhelpers() */
 		} else {
 			TMPL(tmpl_key, key);
-		}
-		if (aimsub_needed) {
-			%{})){}%	/* closes the inline form of $$strcolval2aimsubs^%%ydboctoplanhelpers() */
 		}
 		%{}){}%
 	} else {

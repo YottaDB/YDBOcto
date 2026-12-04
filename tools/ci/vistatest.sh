@@ -17,10 +17,24 @@ set -u # Enable detection of uninitialized variables.
 set -o pipefail # this way $? is set to zero only if ALL commands in a pipeline succeed. Else only last command determines $?
 set -e # Below ensures any errors in this script cause it to exit with a non-zero status right away
 
-# Copy of the same function in tools/ci/build.sh
+# The build directory, which the pipeline keeps as the job's artifacts
+build_dir="$PWD/build"
+
+# Copy of the same function in tools/ci/build.sh, plus the AIM files at its start
 # See https://gitlab.com/YottaDB/DBMS/YDBOcto/-/merge_requests/1644#note_2631746498 for explanation of next line
 # shellcheck disable=SC2317
 cleanup_before_exit() {
+	# Keep the output and error files of the processes that AIM starts with JOB to build a cross reference. AIM deletes
+	# them once it has read them, except the error file of a process that reported an error: the messages of that
+	# process are only in that file, and the file is in /tmp, which is not in the artifacts.
+	local aim_files
+	shopt -s nullglob
+	aim_files=(/tmp/xrefdata^*YDBAIM_* /tmp/xrefsub^*YDBAIM_*)
+	shopt -u nullglob
+	if [[ ${#aim_files[@]} -ne 0 ]]; then
+		mkdir -p "$build_dir/aim_tmp"
+		cp "${aim_files[@]}" "$build_dir/aim_tmp/" || true
+	fi
 	echo "# Cleanup files and directories that don't need to be included in the pipeline artifacts"
 	rm -rf CMakeFiles _CPack_Packages bats-test.*/go src/CMakeFiles || true
 	rm -f postgresql*.jar ./*.cmake || true

@@ -150,6 +150,26 @@ static boolean_t is_key_fixing_value(SqlStatement *stmt) {
 	}
 }
 
+/* Test if "stmt" is a value that the key of an "=" can be fixed to.
+ *
+ * That is a literal or "$n" parameter, with or without a sign before it. The parser makes "-0.25" a unary minus of the
+ * literal 0.25, and "+7" a unary plus of the literal 7. "lp_optimize_where_multi_equals_ands()" takes such a sign before a
+ * value as a value for a plain column (YDBOcto#1020), so an expression index does the same. A sign before anything else
+ * (e.g. "-n") is not a value. An element of an IN list cannot have a sign, for a plain column either.
+ */
+static boolean_t is_signed_key_fixing_value(SqlStatement *stmt) {
+	SqlUnaryOperation *unary;
+
+	if (unary_STATEMENT != stmt->type)
+		return is_key_fixing_value(stmt);
+
+	UNPACK_SQL_STATEMENT(unary, stmt, unary);
+	if ((NEGATIVE != unary->operation) && (FORCE_NUM != unary->operation))
+		return FALSE; /* e.g. NOT: the plan computes no single value to look up */
+
+	return is_key_fixing_value(unary->operand);
+}
+
 /* Sets "*uses" to TRUE if index "index_name" depends on every function in "state", else FALSE.
  * This guards against a display text match on functions with the same name but a different definition.
  * E.g. a CREATE FUNCTION may add an overload that a query now picks over the one the index calls.
@@ -316,8 +336,8 @@ static int match_comparison(SqlBinaryOperation *binary) {
 	is_like_prefix = FALSE;
 	switch (binary->operation) {
 	case BOOLEAN_EQUALS:
-		if (!is_key_fixing_value(binary->operands[1])) {
-			if (!is_key_fixing_value(binary->operands[0]))
+		if (!is_signed_key_fixing_value(binary->operands[1])) {
+			if (!is_signed_key_fixing_value(binary->operands[0]))
 				return 0;
 			swap_operands = TRUE;
 		}

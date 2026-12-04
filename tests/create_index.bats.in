@@ -3168,11 +3168,13 @@ show_generated_routine_counts() {
 		SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;
 		SELECT id, n FROM ro WHERE coalesce(n, 0) = 10 ORDER BY id;
 		SELECT id, n FROM ro WHERE coalesce(n, 0) IN (7, 1.5) ORDER BY id;
+		SELECT id, n FROM ro WHERE coalesce(n, 0) = -0.25 ORDER BY id;
+		SELECT id, n FROM ro WHERE +7 = coalesce(n, 0) ORDER BY id;
 		SELECT id, n FROM rw WHERE round(n, 2) = 1.5 ORDER BY id;
 		SELECT id, n FROM rw WHERE round(n, 2) = 10 ORDER BY id;
 	SQL
 	#: PART 1 : the queries with no index, so by a full scan.
-	#: Expect rows 1 and 2, row 3, and rows 1, 2 and 5 of ro. Expect row 1, and row 3 of rw.
+	#: Expect rows 1 and 2, row 3, rows 1, 2 and 5, row 4, and row 5 of ro. Expect row 1, and row 3 of rw.
 	log octo -p -f queries.sql
 	#: Expect "scan:" before each statement
 	log print_plan_aim_use
@@ -3189,7 +3191,8 @@ show_generated_routine_counts() {
 	#: PART 3 : the same queries, now by the indexes.
 	#: Expect the rows of PART 1.
 	log octo -p -f queries.sql
-	#: Expect "AIM:" before each query
+	#: Expect "AIM:" before each query. That includes the two that compare with a signed number, -0.25 and +7:
+	#: a sign before a literal is a value to look up, as it is for a plain column.
 	log print_plan_aim_use
 	#: PART 4 : a row added in M, outside Octo, with a number that is not canonical. The trigger of AIM adds its entry.
 	log yottadb -run %XCMD 'set ^ro(6)="01.500" zwrite ^ro(6)'
@@ -3201,5 +3204,11 @@ show_generated_routine_counts() {
 	OCTO
 	#: Expect "AIM:" before the query: its plan read the index to find row 6
 	log eval 'print_plan_aim_use | grep -F "ro WHERE coalesce(n, 0) = 1.5"'
+	#: PART 5 : for comparison, the plain column and a negative number. A query builds an automatic index on n.
+	#: Expect row 4, and "AIM:" before the query.
+	log octo -p <<-OCTO
+		SELECT id FROM ro WHERE n = -0.25 ORDER BY id;
+	OCTO
+	log eval 'print_plan_aim_use | grep -F "WHERE n = "'
 	verify_output TCI127 output.txt noinfo nodebug
 }

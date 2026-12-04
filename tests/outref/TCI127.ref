@@ -17,7 +17,7 @@ INSERT 0 3
 OCTO> 
 
 # PART 1 : the queries with no index, so by a full scan.
-# Expect rows 1 and 2, row 3, and rows 1, 2 and 5 of ro. Expect row 1, and row 3 of rw.
+# Expect rows 1 and 2, row 3, rows 1, 2 and 5, row 4, and row 5 of ro. Expect row 1, and row 3 of rw.
 OCTO> SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;
 id|n
 1|1.5
@@ -33,6 +33,14 @@ id|n
 2|1.50
 5|7
 (3 rows)
+OCTO> SELECT id, n FROM ro WHERE coalesce(n, 0) = -0.25 ORDER BY id;
+id|n
+4|-0.25
+(1 row)
+OCTO> SELECT id, n FROM ro WHERE +7 = coalesce(n, 0) ORDER BY id;
+id|n
+5|7
+(1 row)
 OCTO> SELECT id, n FROM rw WHERE round(n, 2) = 1.5 ORDER BY id;
 id|n
 1|1.5
@@ -45,6 +53,8 @@ OCTO>
 
 # Expect "scan:" before each statement
 scan: INSERT INTO rw VALUES (1, 1.5), (2, 2.25), (3, 10);
+scan: SELECT id, n FROM ro WHERE +7 = coalesce(n, 0) ORDER BY id;
+scan: SELECT id, n FROM ro WHERE coalesce(n, 0) = -0.25 ORDER BY id;
 scan: SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;
 scan: SELECT id, n FROM ro WHERE coalesce(n, 0) = 10 ORDER BY id;
 scan: SELECT id, n FROM ro WHERE coalesce(n, 0) IN (7, 1.5) ORDER BY id;
@@ -98,6 +108,14 @@ id|n
 2|1.50
 5|7
 (3 rows)
+OCTO> SELECT id, n FROM ro WHERE coalesce(n, 0) = -0.25 ORDER BY id;
+id|n
+4|-0.25
+(1 row)
+OCTO> SELECT id, n FROM ro WHERE +7 = coalesce(n, 0) ORDER BY id;
+id|n
+5|7
+(1 row)
 OCTO> SELECT id, n FROM rw WHERE round(n, 2) = 1.5 ORDER BY id;
 id|n
 1|1.5
@@ -108,7 +126,10 @@ id|n
 (1 row)
 OCTO> 
 
-# Expect "AIM:" before each query
+# Expect "AIM:" before each query. That includes the two that compare with a signed number, -0.25 and +7:
+# a sign before a literal is a value to look up, as it is for a plain column.
+AIM:  SELECT id, n FROM ro WHERE +7 = coalesce(n, 0) ORDER BY id;
+AIM:  SELECT id, n FROM ro WHERE coalesce(n, 0) = -0.25 ORDER BY id;
 AIM:  SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;
 AIM:  SELECT id, n FROM ro WHERE coalesce(n, 0) = 10 ORDER BY id;
 AIM:  SELECT id, n FROM ro WHERE coalesce(n, 0) IN (7, 1.5) ORDER BY id;
@@ -140,3 +161,12 @@ OCTO>
 
 # Expect "AIM:" before the query: its plan read the index to find row 6
 AIM:  SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;
+
+# PART 5 : for comparison, the plain column and a negative number. A query builds an automatic index on n.
+# Expect row 4, and "AIM:" before the query.
+OCTO> SELECT id FROM ro WHERE n = -0.25 ORDER BY id;
+id
+4
+(1 row)
+OCTO> 
+AIM:  SELECT id FROM ro WHERE n = -0.25 ORDER BY id;

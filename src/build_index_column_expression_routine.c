@@ -210,7 +210,11 @@ static void prepare_routine_leaf(SqlStatement **leaf_ptr, void *column_alias_stm
  * The routine encodes its result the way AIM encodes a plain column of the same type, so reads need one convention.
  * That depends on the expression's result type, not the column's type:
  *   string:  "#"_value, as "strcolval2aimsubs^%ydboctoplanhelpers" does for a string column. NULL is "#".
- *   integer or numeric: the bare value, as for a numeric column. NULL is empty string.
+ *   integer or numeric: the canonical number of the value (e.g. 1.5 for 1.50, 10 for 010, -.25 for -0.25), as
+ *            "numcolval2aimsubs^%ydboctoplanhelpers" does for a numeric column of a READONLY table (YDBOcto#1168).
+ *            NULL is empty string. A query applies "+" to the value it looks up, so it finds only a canonical number.
+ *            The value is not canonical as computed if a READONLY table holds it that way, or if a function returns
+ *            it that way (e.g. "round(n, 2)" returns 1.50).
  * Other result types (date/time, boolean) are rejected with ERR_FEATURE_NOT_IMPLEMENTED. Queries would not use them.
  *
  * NULL handling: AIM passes empty string for a NULL column, so the routine first turns empty string into $ZYSQLNULL,
@@ -411,12 +415,16 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	/* Add the "#" of "strcolval2aimsubs^%ydboctoplanhelpers" inline, so a change to it changes the body hash.
 	 * "#"_$ZYSQLNULL is $ZYSQLNULL, so map NULL to "" before adding the "#".
 	 */
-	if (is_string_result)
+	if (is_string_result) {
 		fprintf(memstream, " QUIT \"#\"_$SELECT($ZYISSQLNULL(%s):\"\",1:%s)\n", INDEX_COL_EXPR_RAW_VALUE_LABEL,
 			INDEX_COL_EXPR_RAW_VALUE_LABEL);
-	else
-		fprintf(memstream, " QUIT $SELECT($ZYISSQLNULL(%s):\"\",1:%s)\n", INDEX_COL_EXPR_RAW_VALUE_LABEL,
-			INDEX_COL_EXPR_RAW_VALUE_LABEL);
+	} else {
+		/* Add the "+" of "numcolval2aimsubs^%ydboctoplanhelpers" inline, for the same reason as the "#" above.
+		 * An empty string stays an empty string, as there: +"" is 0.
+		 */
+		fprintf(memstream, " QUIT $SELECT($ZYISSQLNULL(%s):\"\",\"\"=%s:\"\",1:+%s)\n", INDEX_COL_EXPR_RAW_VALUE_LABEL,
+			INDEX_COL_EXPR_RAW_VALUE_LABEL, INDEX_COL_EXPR_RAW_VALUE_LABEL);
+	}
 	free(buffer);
 	fclose(memstream);
 

@@ -78,7 +78,7 @@ OCTO>
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$SELECT('$ZYISSQLNULL(rawValue):rawValue,'$ZYISSQLNULL(0):0,1:$ZYSQLNULL)
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
 # coalesce(name, 'none') : AIM type 2 passes piece 1 by "|" to this routine
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
@@ -88,7 +88,7 @@ XFORM(rawValue)
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=(rawValue+0)
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
 # upper(name) : AIM type 2 passes piece 1 by "|" to this routine
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL

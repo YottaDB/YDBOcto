@@ -112,7 +112,7 @@ XFORM(rawValue)
  SET rawValue=$EXTRACT(rawValue,1,4)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=(rawValue+0)
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
 # The index entries
 ^%ydbAIMD8CIsCIiTojDNPhtukRHWGA(3,"",3)=""
 ^%ydbAIMD8CIsCIiTojDNPhtukRHWGA(3,"",4)=""

@@ -2062,6 +2062,8 @@ aimsubs2strcolval(subscript)
 ; The empty string (SQL NULL) stays "", as +"" is 0. See YDBOcto#1168.
 
 numcolval2aimsubs(colvalue)
+	; Note: The routine of an expression index with a numeric result has this $SELECT inline
+	; (see "generate_index_column_expression_routine()"). Keep the two in sync.
 	QUIT:$ZYISSQLNULL(colvalue) colvalue
 	QUIT $SELECT(""=colvalue:"",1:+colvalue)
 

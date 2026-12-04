@@ -1,0 +1,142 @@
+# TCI127 : an expression index stores a numeric result as its canonical number, so a query by the index finds the rows of a full scan
+# Source data: ^ro
+^ro(1)=1.5
+^ro(2)="1.50"
+^ro(3)="010"
+^ro(4)="-0.25"
+^ro(5)=7
+
+# A READONLY table over ^ro, where 1.50, 010 and -0.25 are not canonical numbers, and a READWRITE table.
+# round(n, 2) returns a number with two decimals, e.g. 1.50 for 1.5, which is not a canonical number either.
+OCTO> CREATE TABLE ro (id INTEGER PRIMARY KEY, n NUMERIC) GLOBAL "^ro(keys(""id""))" READONLY;
+CREATE TABLE
+OCTO> CREATE TABLE rw (id INTEGER PRIMARY KEY, n NUMERIC);
+CREATE TABLE
+OCTO> INSERT INTO rw VALUES (1, 1.5), (2, 2.25), (3, 10);
+INSERT 0 3
+OCTO> 
+
+# PART 1 : the queries with no index, so by a full scan.
+# Expect rows 1 and 2, row 3, and rows 1, 2 and 5 of ro. Expect row 1, and row 3 of rw.
+OCTO> SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;
+id|n
+1|1.5
+2|1.50
+(2 rows)
+OCTO> SELECT id, n FROM ro WHERE coalesce(n, 0) = 10 ORDER BY id;
+id|n
+3|010
+(1 row)
+OCTO> SELECT id, n FROM ro WHERE coalesce(n, 0) IN (7, 1.5) ORDER BY id;
+id|n
+1|1.5
+2|1.50
+5|7
+(3 rows)
+OCTO> SELECT id, n FROM rw WHERE round(n, 2) = 1.5 ORDER BY id;
+id|n
+1|1.5
+(1 row)
+OCTO> SELECT id, n FROM rw WHERE round(n, 2) = 10 ORDER BY id;
+id|n
+3|10
+(1 row)
+OCTO> 
+
+# Expect "scan:" before each statement
+scan: INSERT INTO rw VALUES (1, 1.5), (2, 2.25), (3, 10);
+scan: SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;
+scan: SELECT id, n FROM ro WHERE coalesce(n, 0) = 10 ORDER BY id;
+scan: SELECT id, n FROM ro WHERE coalesce(n, 0) IN (7, 1.5) ORDER BY id;
+scan: SELECT id, n FROM rw WHERE round(n, 2) = 1.5 ORDER BY id;
+scan: SELECT id, n FROM rw WHERE round(n, 2) = 10 ORDER BY id;
+
+# PART 2 : an expression index on each table
+OCTO> CREATE INDEX ro_zero ON ro (coalesce(n, 0));
+CREATE INDEX
+OCTO> CREATE INDEX rw_round ON rw (round(n, 2));
+CREATE INDEX
+OCTO> 
+
+# Expect the last line of each routine to return +rawValue, the canonical number of the result
+# coalesce(n, 0) : AIM type 2 passes the whole node to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$SELECT('$ZYISSQLNULL(rawValue):rawValue,'$ZYISSQLNULL(0):0,1:$ZYSQLNULL)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+# round(n, 2) : AIM type 2 passes the whole node to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$ROUND^%ydboctosqlfunctions(rawValue,2))
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+
+# Expect each entry of both indexes to be a canonical number: 1.5 for rows 1 and 2 of ro, 10 for row 3,
+# -.25 for row 4, and 1.5, 2.25 and 10 for rw
+^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,-.25,4)=""
+^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,1.5,1)=""
+^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,1.5,2)=""
+^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,7,5)=""
+^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,10,3)=""
+^%ydbAIMDXBPYUfo8aSgsvXIxiHBDL4(0,1.5,1)=""
+^%ydbAIMDXBPYUfo8aSgsvXIxiHBDL4(0,2.25,2)=""
+^%ydbAIMDXBPYUfo8aSgsvXIxiHBDL4(0,10,3)=""
+
+# PART 3 : the same queries, now by the indexes.
+# Expect the rows of PART 1.
+OCTO> SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;
+id|n
+1|1.5
+2|1.50
+(2 rows)
+OCTO> SELECT id, n FROM ro WHERE coalesce(n, 0) = 10 ORDER BY id;
+id|n
+3|010
+(1 row)
+OCTO> SELECT id, n FROM ro WHERE coalesce(n, 0) IN (7, 1.5) ORDER BY id;
+id|n
+1|1.5
+2|1.50
+5|7
+(3 rows)
+OCTO> SELECT id, n FROM rw WHERE round(n, 2) = 1.5 ORDER BY id;
+id|n
+1|1.5
+(1 row)
+OCTO> SELECT id, n FROM rw WHERE round(n, 2) = 10 ORDER BY id;
+id|n
+3|10
+(1 row)
+OCTO> 
+
+# Expect "AIM:" before each query
+AIM:  SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;
+AIM:  SELECT id, n FROM ro WHERE coalesce(n, 0) = 10 ORDER BY id;
+AIM:  SELECT id, n FROM ro WHERE coalesce(n, 0) IN (7, 1.5) ORDER BY id;
+AIM:  SELECT id, n FROM rw WHERE round(n, 2) = 1.5 ORDER BY id;
+AIM:  SELECT id, n FROM rw WHERE round(n, 2) = 10 ORDER BY id;
+
+# PART 4 : a row added in M, outside Octo, with a number that is not canonical. The trigger of AIM adds its entry.
+^ro(6)="01.500"
+
+# Expect one more entry in the index of ro: 1.5 for row 6
+^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,-.25,4)=""
+^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,1.5,1)=""
+^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,1.5,2)=""
+^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,1.5,6)=""
+^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,7,5)=""
+^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,10,3)=""
+^%ydbAIMDXBPYUfo8aSgsvXIxiHBDL4(0,1.5,1)=""
+^%ydbAIMDXBPYUfo8aSgsvXIxiHBDL4(0,2.25,2)=""
+^%ydbAIMDXBPYUfo8aSgsvXIxiHBDL4(0,10,3)=""
+
+# Expect rows 1, 2 and 6
+OCTO> SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;
+id|n
+1|1.5
+2|1.50
+6|01.500
+(3 rows)
+OCTO> 
+
+# Expect "AIM:" before the query: its plan read the index to find row 6
+AIM:  SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;

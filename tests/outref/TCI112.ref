@@ -149,7 +149,7 @@ XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$ForceBoolean^%ydboctoplanhelpers(rawValue)
  SET rawValue=((rawValue)\1)
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
 # coalesce(units, 'none') : AIM type 2 passes piece 3 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"!",7)
@@ -161,14 +161,14 @@ XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"!",3)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=(rawValue+0)
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
 # dayofmonth(d) : AIM type 2 passes piece 5 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"!",1)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")))
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
 # lower(deep) : AIM type 2 passes piece 2 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE($PIECE(rawValue,"!",2),"~",2)

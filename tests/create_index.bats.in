@@ -3153,3 +3153,53 @@ show_generated_routine_counts() {
 	log_exists '^%ydbAIMOctoCache'
 	verify_output TCI126 output.txt noinfo nodebug
 }
+
+@test "TCI127 : an expression index stores a numeric result as its canonical number, so a query by the index finds the rows of a full scan" {
+	yottadb -run %XCMD 'set ^ro(1)="1.5",^ro(2)="1.50",^ro(3)="010",^ro(4)="-0.25",^ro(5)="7"'
+	log_source_data ^ro
+	#: A READONLY table over ^ro, where 1.50, 010 and -0.25 are not canonical numbers, and a READWRITE table.
+	#: round(n, 2) returns a number with two decimals, e.g. 1.50 for 1.5, which is not a canonical number either.
+	log octo -p <<-OCTO
+		CREATE TABLE ro (id INTEGER PRIMARY KEY, n NUMERIC) GLOBAL "^ro(keys(""id""))" READONLY;
+		CREATE TABLE rw (id INTEGER PRIMARY KEY, n NUMERIC);
+		INSERT INTO rw VALUES (1, 1.5), (2, 2.25), (3, 10);
+	OCTO
+	cat > queries.sql <<-'SQL'
+		SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;
+		SELECT id, n FROM ro WHERE coalesce(n, 0) = 10 ORDER BY id;
+		SELECT id, n FROM ro WHERE coalesce(n, 0) IN (7, 1.5) ORDER BY id;
+		SELECT id, n FROM rw WHERE round(n, 2) = 1.5 ORDER BY id;
+		SELECT id, n FROM rw WHERE round(n, 2) = 10 ORDER BY id;
+	SQL
+	#: PART 1 : the queries with no index, so by a full scan.
+	#: Expect rows 1 and 2, row 3, and rows 1, 2 and 5 of ro. Expect row 1, and row 3 of rw.
+	log octo -p -f queries.sql
+	#: Expect "scan:" before each statement
+	log print_plan_aim_use
+	#: PART 2 : an expression index on each table
+	log octo -p <<-OCTO
+		CREATE INDEX ro_zero ON ro (coalesce(n, 0));
+		CREATE INDEX rw_round ON rw (round(n, 2));
+	OCTO
+	#: Expect the last line of each routine to return +rawValue, the canonical number of the result
+	log print_index_routines
+	#: Expect each entry of both indexes to be a canonical number: 1.5 for rows 1 and 2 of ro, 10 for row 3,
+	#: -.25 for row 4, and 1.5, 2.25 and 10 for rw
+	log print_index_entries
+	#: PART 3 : the same queries, now by the indexes.
+	#: Expect the rows of PART 1.
+	log octo -p -f queries.sql
+	#: Expect "AIM:" before each query
+	log print_plan_aim_use
+	#: PART 4 : a row added in M, outside Octo, with a number that is not canonical. The trigger of AIM adds its entry.
+	log yottadb -run %XCMD 'set ^ro(6)="01.500" zwrite ^ro(6)'
+	#: Expect one more entry in the index of ro: 1.5 for row 6
+	log print_index_entries
+	#: Expect rows 1, 2 and 6
+	log octo -p <<-OCTO
+		SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;
+	OCTO
+	#: Expect "AIM:" before the query: its plan read the index to find row 6
+	log eval 'print_plan_aim_use | grep -F "ro WHERE coalesce(n, 0) = 1.5"'
+	verify_output TCI127 output.txt noinfo nodebug
+}

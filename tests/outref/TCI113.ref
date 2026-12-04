@@ -149,14 +149,14 @@ XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$ForceBoolean^%ydboctoplanhelpers(rawValue)
  SET rawValue=((rawValue)\1)
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
 # dayofmonth(d) : AIM type 2 passes piece 5 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$EXTRACT(rawValue,1,10)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")))
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
 # lower(initial) : AIM type 2 passes piece 1 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$EXTRACT(rawValue,1)
@@ -186,7 +186,7 @@ XFORM(rawValue)
  SET rawValue=$EXTRACT(rawValue,1,4)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=(rawValue+0)
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
 # The index entries
 ^%ydbAIMD1TWCJwCgZRXrGy2gGRpyAE(2,"",5)=""
 ^%ydbAIMD1TWCJwCgZRXrGy2gGRpyAE(2,"",6)=""

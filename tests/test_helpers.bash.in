@@ -1230,24 +1230,40 @@ postgres_cluster_on_primary_key() {
 	fi
 }
 
+# Prints the keys that the plan file "$1" fixes, as "<table>.<column>", one per line. A key fixed to a value: SET <key>=<value>
+# IF '$ZYISSQLNULL(<key>) ... A key fixed to each value of a range or LIKE prefix in turn: SET <key>=%ydboctozkeyfix(<n>,<m>),
+# alone at the end of the line or followed by a test, and printed with " (walk)"; it needs no NULL test of its own, as the
+# walk starts with "IF '$ZYISSQLNULL(%ydboctozkeyfix(<n>,<m>[,1]))" (YDBOcto#1183). The walk of an ORDER BY also sets its key
+# to %ydboctozkeyfix(<n>,<m>) alone at the end of the line, but has no such start, and is not a fixed key. The key of a key
+# column whose cross reference holds converted values has a last subscript "xref" (see "tmpl_key").
+plan_fixed_keys() {
+	local plan=$1 key value keyfix
+	grep -oE 'SET %ydboctocursor\(cursorId,"keys",[0-9]+,"[a-z0-9_]+","[a-z0-9_]+"(,"xref")?\)=([^ ]+ IF .\$ZYISSQLNULL|%ydboctozkeyfix\([0-9]+,[0-9]+\)( |$))' $plan \
+		| sed -E 's/.*"keys",[0-9]+,"([a-z0-9_]+)","([a-z0-9_]+)"(,"xref")?\)=([^ ]+).*/\1.\2 \4/' \
+		| while read -r key value; do
+			if [[ $value != %ydboctozkeyfix* ]]; then
+				echo "$key"
+				continue
+			fi
+			keyfix=${value#%ydboctozkeyfix(}
+			keyfix=${keyfix%)}
+			if grep -qE "IF '\\\$ZYISSQLNULL\(%ydboctozkeyfix\($keyfix(,1)?\)\)" $plan; then
+				echo "$key (walk)"
+			fi
+		done | sort -u
+}
+
 # Appends to output.txt the PLAN: line of the statement in the file "$1", whose plan is the file "$2" (see
 # "run_queries_with_plans()" below). "$3" is "check" to end the line with whether a condition is checked on each row. Nothing for a statement that is not a SELECT, UPDATE or DELETE, or that calls
 # XECUTE_M_CODE (one that sets up or shows a global).
 print_plan_line() {
 	local stmt=$1 plan=$2 show_check=$3 label xrefs fixed
-	local fixed_key_regex='SET %ydboctocursor\(cursorId,"keys",[0-9]+,"[a-z0-9_]+","[a-z0-9_]+"(,"xref")?\)=(%ydboctozkeyfix\([0-9]+,[0-9]+\) (DO|IF)|[^ ]+ IF .\$ZYISSQLNULL)'
 	if ! grep -qiE '^(select|update|delete) ' $stmt || grep -q XECUTE_M_CODE $stmt; then
 		return
 	fi
 	xrefs=$(grep -ohE '%ydbAIMOctoCache\("[a-z0-9_]+","[a-z0-9_]+","completed\?"\)' $plan | sed -E 's/.*\("([a-z0-9_]+)","([a-z0-9_]+)".*/\1.\2/' | sort -u | tr '\n' ' ')
 	xrefs=${xrefs% }
-	# A key fixed to a value: SET <key>=<value> IF '$ZYISSQLNULL(<key>) ... A key fixed to each value of a range or LIKE
-	# prefix in turn: SET <key>=%ydboctozkeyfix(<n>,<m>) DO or IF ..., which needs no such test (YDBOcto#1183); the walk of
-	# an ORDER BY sets its key alone at the end of the line, and is not a fixed key. The key of a key column whose cross
-	# reference holds converted values has a last subscript "xref" (see "tmpl_key").
-	fixed=$(grep -oE "$fixed_key_regex" $plan \
-		| sed -E 's/.*"keys",[0-9]+,"([a-z0-9_]+)","([a-z0-9_]+)"(,"xref")?\)=([^ ]+).*/\1.\2 \4/' \
-		| awk '{ print $1 (($2 ~ /^%ydboctozkeyfix/) ? " (walk)" : "") }' | sort -u | paste -sd ' ')
+	fixed=$(plan_fixed_keys $plan | paste -sd ' ')
 	# A cross reference walk: a cross reference key that runs through several values. Either the walk of an ORDER BY
 	# (from the start or the end of the cross reference: a key column's walk sets its subscript first, to "" or, for an
 	# ascending walk of a string key column, to "#"; a non-key column's walk has a NULL phase), or a key fixed to each
@@ -1262,7 +1278,7 @@ print_plan_line() {
 	# are looked for in the statement's own plan, which is the last octoPlan<n> of the file (the plans of its sub-queries
 	# come before it), in the file "own_plan".
 	awk '/^octoPlan[0-9]+\(/ {buf = ""} {buf = buf $0 "\n"} END {printf "%s", buf}' $plan > own_plan
-	if ! grep -qE "$fixed_key_regex" own_plan \
+	if [[ -z $(plan_fixed_keys own_plan) ]] \
 	    && grep -qiE '(min|max)\(' $stmt \
 	    && ! grep -E '^ *(\. )*(DO:\$DATA\(.*\)  )?FOR  SET %ydboctocursor\(cursorId,"keys",[0-9]+,"[^"]+"' own_plan | grep -qv '\$ORDER(^%ydbAIM'; then
 		label="[one value]"	# MIN/MAX read the first or last value of each source that is in a row: no FOR loop walks the keys of a table, only (past START) those of a cross reference (YDBOcto#617)

@@ -3,4 +3,4 @@ order1_id|patient_id|status_name|signedby|patient_name|signed_date|startdate|sto
 octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
 octoPlan1(cursorId)
-    . . FOR  SET %ydboctocursor(cursorId,"keys",1,"order1","order1_id")
+    . FOR  SET %ydboctocursor(cursorId,"keys",1,"order1","order1_id")

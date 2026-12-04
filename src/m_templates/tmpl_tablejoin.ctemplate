@@ -174,8 +174,11 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 		if ((NULL != key->fixed_to_value) && !right_join_second_half) {
 			LogicalPlan	*fixed_to_value;
 			boolean_t	fixed_to_one_value;	/* TRUE if the key takes one value at a time, from = or IN (not a range) */
+			boolean_t	do_is_conditional;	/* TRUE if a test on the key's line decides whether its block runs */
+			int		body_dot_count;		/* dot level of the code that follows the key's line */
 
 			fixed_to_one_value = FALSE;
+			do_is_conditional = TRUE;
 			fixed_to_value = key->fixed_to_value;
 			if ((LP_VALUE != fixed_to_value->type)
 					|| !IS_NUL_VALUE(fixed_to_value->v.lp_value.value->type)) {
@@ -551,6 +554,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 				boolean_t	probe_node;
 
 				probe_node = (use_pp_ydb_octo_expr || row_guard_in_body);
+				do_is_conditional = (probe_node || (NULL != limit_keyword));
 				if (probe_node) {
 					%{} IF {}%
 					if (row_guard_in_body) {
@@ -592,8 +596,16 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 				TMPL(tmpl_print_dots, dot_count);
 				%{}IF 0{}%
 			}
-			%{} DO{}%
+			/* An argumentless DO only to run the rest of the key's code would cost an M stack frame per value of
+			 * the key. Without a test on the line, that code follows at the line's own dot level instead: it is
+			 * the rest of the block the line is in, and a QUIT in it ends the same iteration, as nothing follows
+			 * the DO on its line (YDBOcto#1183).
+			 */
+			if (do_is_conditional) {
+				%{} DO{}%
+			}
 			%{}`n{{ PLAN_LINE_START }}{}%
+			body_dot_count = (do_is_conditional ? (dot_count + 1) : dot_count);
 			/* Emit column-level SKIP/SKIPCONDITION filter inside the just-opened DO
 			 * for the key-fix code path (used when the WHERE clause pins the key to
 			 * a specific value or constrains it to a range). Without this, the
@@ -608,7 +620,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 			boolean_t	is_transformed_key;
 			is_transformed_key = IS_TRANSFORMED_KEY_COLUMN_XREF(key);
 			if (!is_transformed_key) {
-				TMPL(tmpl_key_skip, key, key->cross_reference_output_key, dot_count + 1);
+				TMPL(tmpl_key_skip, key, key->cross_reference_output_key, body_dot_count);
 			}
 			/* Likewise START, STARTINCLUDE and ENDPOINT (YDBOcto#1177): a key fixed to a value by = or IN has no
 			 * FOR loop to bound it, and the $DATA probe above finds the START subscript, or one past ENDPOINT, as
@@ -617,9 +629,9 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 			 * every case, END included (see the range case above).
 			 */
 			if ((fixed_to_one_value || IS_KEY_COLUMN_XREF(key)) && !is_transformed_key) {
-				TMPL(tmpl_key_start_endpoint, key, dot_count + 1, FALSE, cur_key);
+				TMPL(tmpl_key_start_endpoint, key, body_dot_count, FALSE, cur_key);
 			}
-			dot_count++;
+			dot_count = body_dot_count;
 			continue;
 		}
 		if (key->is_order_by_xref_walk) {

@@ -24,11 +24,13 @@ OCTO>
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
 ^%ydbAIMOctoCache("nameswithages","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
 
-# DISCARD XREFS of names only. Expect a WARN_DISCARDING_INDEX line for names_first, and no line for namesWithAges.
-OCTO> DISCARD XREFS names;
-[ WARN]: WARN_DISCARDING_INDEX: Dropping index "names_first" on table "names"; run its CREATE INDEX statement again to create it
+# DISCARD XREFS of names only, run with -v, which shows the INFO lines.
+# Expect an INFO_DISCARDING_INDEX line for names_first, and no line for namesWithAges.
+# Expect a count of 1 cross reference and 0 AIM globals: namesWithAges still uses the AIM global.
+octo -v <<< 'DISCARD XREFS names;'
+INFO_DISCARDING_INDEX: Dropping index "names_first" on table "names"; run its CREATE INDEX statement again to create it
+INFO_DISCARD_COUNTS: Discarded 0 generated routines, 1 cross references and 0 AIM globals with their triggers
 DISCARD XREFS
-OCTO> 
 
 # Expect the index record and the AIM cache entry of names to be gone
 ^%ydboctoschema("names_first") exists: false

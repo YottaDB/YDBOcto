@@ -214,11 +214,12 @@ discardXREFAIMData(tableName,column)	;
 	.  .  ELSE  KILL @aimgbl
 	.  .  ; The AIM global is gone. Count it for the INFO_DISCARD_COUNTS message (see report_discard_counts() in run_query.c).
 	.  .  IF $INCREMENT(%ydboctoDiscarded("aimglobals"))
+	.  ; The cross reference is gone, with its AIM global or not. Count it for the INFO_DISCARD_COUNTS message.
+	.  ; An entry with no "location" node had no cross reference, so it is not counted.
+	.  IF $INCREMENT(%ydboctoDiscarded("xrefs"))
 	; An automatic cross reference's index record goes with it. A CREATE INDEX object's record stays until DROP INDEX.
 	DO deleteAutoIndex^%ydboctoIndex(tableName,column)
 	KILL ^%ydbAIMOctoCache(tableName,column)
-	; The cross reference is gone. Count it for the INFO_DISCARD_COUNTS message (see report_discard_counts() in run_query.c).
-	IF $INCREMENT(%ydboctoDiscarded("xrefs"))
 	QUIT
 
 discardTablePlans(tableName)	;
@@ -394,6 +395,12 @@ discardPlan(srcPlan)
 	; Thereby ensuring all plan artifacts are erased and recreated the next time a need arises.
 	; ---------------------------------------------------------------------------------------------------------------
 	;
+	; Note first if the .m file is there, for the count at the end. A plan of a join is listed under each of its tables.
+	; So a command that discards the plans of several tables gets here once per table for that plan, and its file is
+	; there only the first time.
+	NEW fileExisted
+	SET fileExisted=(""'=$ZSEARCH(srcPlan,-1))
+	;
 	; 1) Delete the .m file.
 	DO deleteFile(srcPlan)
 	;
@@ -405,8 +412,9 @@ discardPlan(srcPlan)
 	;
 	; 3) Delete the M nodes corresponding to the plan
 	KILL ^%ydboctoocto("plan_metadata",srcPlan)
-	; The routine is gone. Count it for the INFO_DISCARD_COUNTS message (see report_discard_counts() in run_query.c).
-	IF $INCREMENT(%ydboctoDiscarded("routines"))
+	; The routine is gone. Count it for the INFO_DISCARD_COUNTS message (see report_discard_counts() in run_query.c),
+	; unless an earlier call for the same plan deleted its file and counted it.
+	IF fileExisted,$INCREMENT(%ydboctoDiscarded("routines"))
 	QUIT
 
 deleteFile(fileName)

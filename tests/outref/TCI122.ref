@@ -54,14 +54,14 @@ OCTO>
 ^%ydboctoocto("functionindexdependency","acnpad","%ydboctoFbZsj5ChMagsviwxe0fwYB3","gsimple_pad")="gsimple"
 
 # Run DISCARD XREFS with -v, which adds the INFO_DISCARD_COUNTS line.
-# Expect a WARN_DISCARDING_INDEX line for each of the three indexes.
+# Expect an INFO_DISCARDING_INDEX line for each of the three indexes.
 # Expect counts of 3 routines (those of names_upper and gsimple_pad, and the orphan that was registered by hand
 # for this test), 3 cross references, and 3 AIM globals.
 # Expect the command tag last.
 octo -v <<< 'DISCARD XREFS;'
-WARN_DISCARDING_INDEX: Dropping index "gsimple_pad" on table "gsimple"; run its CREATE INDEX statement again to create it
-WARN_DISCARDING_INDEX: Dropping index "names_last" on table "names"; run its CREATE INDEX statement again to create it
-WARN_DISCARDING_INDEX: Dropping index "names_upper" on table "names"; run its CREATE INDEX statement again to create it
+INFO_DISCARDING_INDEX: Dropping index "gsimple_pad" on table "gsimple"; run its CREATE INDEX statement again to create it
+INFO_DISCARDING_INDEX: Dropping index "names_last" on table "names"; run its CREATE INDEX statement again to create it
+INFO_DISCARDING_INDEX: Dropping index "names_upper" on table "names"; run its CREATE INDEX statement again to create it
 INFO_DISCARD_COUNTS: Discarded 3 generated routines, 3 cross references and 3 AIM globals with their triggers
 DISCARD XREFS
 

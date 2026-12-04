@@ -39,20 +39,18 @@ ERROR:  Cannot modify schema: user 'leibniz' not allowed to change schema
 ^%ydbAIMOctoCache("names","firstname") exists: true
 
 # PART 3 : the same rocto, started with -a and -w. The user now has the allowschemachanges permission.
-# Expect each of the three commands to succeed: a warning that names the index, and then the command tag.
+# Expect each of the three commands to succeed, with only its command tag: the INFO message that names the index
+# is not issued at the default verbosity.
 # The index is made again before the second and the third command, so that each has an index to drop.
 DISCARD XREFS names;
-WARNING:  Dropping index "names_first" on table "names"; run its CREATE INDEX statement again to create it
 DISCARD XREFS
 CREATE INDEX names_first ON names (firstName);
 CREATE INDEX
 DISCARD XREFS;
-WARNING:  Dropping index "names_first" on table "names"; run its CREATE INDEX statement again to create it
 DISCARD XREFS
 CREATE INDEX names_first ON names (firstName);
 CREATE INDEX
 DISCARD ALL;
-WARNING:  Dropping index "names_first" on table "names"; run its CREATE INDEX statement again to create it
 DISCARD ALL
 
 # Expect the index and its cross reference to be gone

@@ -25,9 +25,8 @@ OCTO>
 ^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,1)=""
 ^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,2)=""
 
-# Expect a WARN_DISCARDING_INDEX line for kb_b, and then the command tag
+# Expect only the command tag (the INFO_DISCARDING_INDEX message of kb_b is shown only with -v)
 OCTO> DISCARD XREFS kb;
-[ WARN]: WARN_DISCARDING_INDEX: Dropping index "kb_b" on table "kb"; run its CREATE INDEX statement again to create it
 DISCARD XREFS
 OCTO> 
 
@@ -52,9 +51,8 @@ OCTO>
 ^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,1)=""
 ^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,2)=""
 
-# Expect a WARN_DISCARDING_AUTOINDEX line for column b, and then the command tag
+# Expect only the command tag (the INFO_DISCARDING_AUTOINDEX message of column b is shown only with -v)
 OCTO> DISCARD XREFS kb;
-[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "b" of table "kb"; a query that needs it builds it again
 DISCARD XREFS
 OCTO> 
 

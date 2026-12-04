@@ -20,9 +20,9 @@ OCTO>
 ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",0)=""
 ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
 
-# Expect a WARN_DISCARDING_INDEX line for the index, and then the command tag
+# Expect only the command tag: DISCARD XREFS names the index in an INFO_DISCARDING_INDEX message, which octo
+# shows only with -v
 OCTO> DISCARD XREFS names;
-[ WARN]: WARN_DISCARDING_INDEX: Dropping index "names_firstname" on table "names"; run its CREATE INDEX statement again to create it
 DISCARD XREFS
 OCTO> 
 

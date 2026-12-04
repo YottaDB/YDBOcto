@@ -2,7 +2,6 @@ id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
-[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "names"; a query that needs it builds it again
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
 id|INTEGER||NOT NULL|

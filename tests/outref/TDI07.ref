@@ -15,7 +15,6 @@ CREATE INDEX
 OCTO> DROP INDEX names_firstName;
 DROP INDEX
 OCTO> DISCARD XREFS names;
-[ WARN]: WARN_DISCARDING_INDEX: Dropping index "names_firstname2" on table "names"; run its CREATE INDEX statement again to create it
 DISCARD XREFS
 OCTO> 
 

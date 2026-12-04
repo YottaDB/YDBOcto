@@ -17,9 +17,8 @@ OCTO>
 ^%ydboctoocto("indexxformplans","names") exists: true
 routine of idx_upper: exists
 
-# Expect a WARN_DISCARDING_INDEX line for the index, and then the command tag
+# Expect only the command tag (the INFO_DISCARDING_INDEX message of the index is shown only with -v)
 OCTO> DISCARD ALL;
-[ WARN]: WARN_DISCARDING_INDEX: Dropping index "idx_upper" on table "names"; run its CREATE INDEX statement again to create it
 DISCARD ALL
 OCTO> 
 

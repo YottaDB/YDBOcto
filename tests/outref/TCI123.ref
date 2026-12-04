@@ -43,8 +43,8 @@ Indexes:
 OCTO> 
 
 # PART 1 : a plan-format upgrade. The next octo process sees an older plan format and discards every plan.
-# Expect no WARN_DISCARDING_INDEX or WARN_DISCARDING_AUTOINDEX line: the upgrade keeps every index.
-# Expect \d to still list the three indexes. No query ran in between, so none of them was built again.
+# Expect \d to still list the three indexes: the upgrade keeps every index. No query ran in between, so none of
+# them was built again.
 OCTO> \d names;
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
@@ -102,15 +102,15 @@ query plans (_ydboctoP*.m): 3
 cross reference plans and expression index routines (_ydboctoX*.m): 4
 
 # PART 2 : DISCARD ALL, run with -v, which adds the INFO_DISCARD_COUNTS line.
-# Expect a WARN_DISCARDING_INDEX line for each of the two indexes that CREATE INDEX made, and a
-# WARN_DISCARDING_AUTOINDEX line for the automatic one.
+# Expect an INFO_DISCARDING_INDEX line for each of the two indexes that CREATE INDEX made, and an
+# INFO_DISCARDING_AUTOINDEX line for the automatic one.
 # Expect counts of as many routines as were listed just above, 3 cross references, and 2 AIM globals: the cross
 # references on firstName and lastName are in one AIM global, as these are pieces 1 and 2 of ^names(id).
 # Expect the command tag last.
 octo -v <<< 'DISCARD ALL;'
-WARN_DISCARDING_INDEX: Dropping index "idx_upper" on table "names"; run its CREATE INDEX statement again to create it
-WARN_DISCARDING_INDEX: Dropping index "names_last" on table "names"; run its CREATE INDEX statement again to create it
-WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "names"; a query that needs it builds it again
+INFO_DISCARDING_INDEX: Dropping index "idx_upper" on table "names"; run its CREATE INDEX statement again to create it
+INFO_DISCARDING_INDEX: Dropping index "names_last" on table "names"; run its CREATE INDEX statement again to create it
+INFO_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "names"; a query that needs it builds it again
 INFO_DISCARD_COUNTS: Discarded 7 generated routines, 3 cross references and 2 AIM globals with their triggers
 DISCARD ALL
 

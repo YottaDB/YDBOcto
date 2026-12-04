@@ -378,6 +378,22 @@ INFO_DISCARD_COUNTS
 
   Description/Action: This message is issued by :code:`DISCARD XREFS` and :code:`DISCARD ALL`. It counts what the command discarded: the generated M routines it deleted (query plans, cross reference plans and the routines of expression indexes), the cross references it discarded, and the AIM globals it removed along with the triggers that maintained them. More than one cross reference can share an AIM global, so the last count can be the smaller one. PSQL Error Code: 00000
 
++++++++++++++++++++++++++
+INFO_DISCARDING_AUTOINDEX
++++++++++++++++++++++++++
+
+  Text: Discarding automatic index on "xxx" of table "xxx"; a query that needs it builds it again
+
+  Description/Action: This message is issued by :code:`DISCARD XREFS` and :code:`DISCARD ALL`, once for each automatic index, right before the command discards it. Removing the index of a large table can take a while. Queries still return the same rows without the index. The first query that needs it builds it again, and runs more slowly for that, unless :code:`autoindex = false` is set in :code:`octo.conf`. PSQL Error Code: 00000
+
++++++++++++++++++++++
+INFO_DISCARDING_INDEX
++++++++++++++++++++++
+
+  Text: Dropping index "xxx" on table "xxx"; run its CREATE INDEX statement again to create it
+
+  Description/Action: This message is issued by :code:`DISCARD XREFS` and :code:`DISCARD ALL`, once for each index created by :code:`CREATE INDEX`, right before the command drops it. Both commands discard every index, and Octo builds only the automatic ones again as queries need them. Queries still return the same rows without the index, but may run more slowly. To get the index back, run its :code:`CREATE INDEX` statement again. PSQL Error Code: 00000
+
 ++++++++++++++++++++++++
 ERR_DOLLAR_SYNTAX
 ++++++++++++++++++++++++
@@ -1313,22 +1329,6 @@ WARN_AIM_REGION_RECREATED
   Text: The AIM region was recreated; rebuilding indexes may take a while
 
   Description/Action: This warning is issued once at Octo startup, before Octo rebuilds the indexes created by :code:`CREATE INDEX`. Index definitions are stored in Octo's regions, but their cross references live in the AIM region, which crash recovery or a restore may recreate empty. Octo then logs :code:`INFO_INDEX_REBUILDING` for each index, if the verbosity includes INFO messages. The rebuild holds the DDL lock, so other processes that start meanwhile wait for it, for up to 10 seconds. If the rebuild takes longer, they fail with a lock timeout, and can be restarted once it ends. No action is needed, but check why the AIM region was recreated. PSQL Error Code: 00000
-
-+++++++++++++++++++++++++
-WARN_DISCARDING_AUTOINDEX
-+++++++++++++++++++++++++
-
-  Text: Discarding automatic index on "xxx" of table "xxx"; a query that needs it builds it again
-
-  Description/Action: This warning is issued by :code:`DISCARD XREFS` and :code:`DISCARD ALL`, once for each automatic index, right before the command discards it. Removing the index of a large table can take a while. Queries still return the same rows without the index. The first query that needs it builds it again, and runs more slowly for that, unless :code:`autoindex = false` is set in :code:`octo.conf`. PSQL Error Code: 00000
-
-+++++++++++++++++++++
-WARN_DISCARDING_INDEX
-+++++++++++++++++++++
-
-  Text: Dropping index "xxx" on table "xxx"; run its CREATE INDEX statement again to create it
-
-  Description/Action: This warning is issued by :code:`DISCARD XREFS` and :code:`DISCARD ALL`, once for each index created by :code:`CREATE INDEX`, right before the command drops it. Both commands discard every index, and Octo builds only the automatic ones again as queries need them. Queries still return the same rows without the index, but may run more slowly. To get the index back, run its :code:`CREATE INDEX` statement again. PSQL Error Code: 00000
 
 ++++++++++++++++++++++++++++
 WARN_FEATURE_NOT_IMPLEMENTED

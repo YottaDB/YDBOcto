@@ -125,7 +125,8 @@ show_aim_data() {
 	OCTO
 	#: Before DISCARD XREFS. Expect an index entry for each row of ^names.
 	log yottadb -run zwriteAIMIndex^aimutils
-	#: Expect a WARN_DISCARDING_INDEX line for the index, and then the command tag
+	#: Expect only the command tag: DISCARD XREFS names the index in an INFO_DISCARDING_INDEX message, which octo
+	#: shows only with -v
 	log octo -p <<-OCTO
 		DISCARD XREFS names;
 	OCTO
@@ -250,7 +251,7 @@ show_aim_data() {
 	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")'
 	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","lastname","location")'
 	log yottadb -run zwriteAIMIndex^aimutils
-	#: Expect one WARN_DISCARDING_INDEX line, for the one index, and then the command tag
+	#: Expect only the command tag (the INFO_DISCARDING_INDEX message of the index is shown only with -v)
 	log octo -p <<-OCTO
 		DISCARD XREFS names;
 	OCTO
@@ -721,7 +722,7 @@ simulate_plan_format_upgrade() {
 	#: Before DISCARD ALL. Expect the routine to be registered, and its file to exist.
 	log_exists '^%ydboctoocto("indexxformplans","names")'
 	log show_file_state "routine of idx_upper" "$routine"
-	#: Expect a WARN_DISCARDING_INDEX line for the index, and then the command tag
+	#: Expect only the command tag (the INFO_DISCARDING_INDEX message of the index is shown only with -v)
 	log octo -p <<-OCTO
 		DISCARD ALL;
 	OCTO
@@ -1155,8 +1156,8 @@ print_plan_aim_use() {
 	OCTO
 	#: Expect "AIM:" before the substring(firstName,1,3) query only: only it matches the index
 	log print_plan_aim_use
-	#: REVERSE ORDER : DISCARD ALL deletes the plans of the first order. It drops the index too (expect its
-	#: WARN_DISCARDING_INDEX line), so make the index again. Expect rows 0 and 5 from both queries.
+	#: REVERSE ORDER : DISCARD ALL deletes the plans of the first order. It drops the index too, so make the index
+	#: again. Expect rows 0 and 5 from both queries.
 	log octo -p <<-OCTO
 		DISCARD ALL;
 		CREATE INDEX idx_substring ON names (substring(firstName,1,3));
@@ -1587,7 +1588,8 @@ print_failed_index_leftovers() {
 	#: firstName and lastName are pieces 1 and 2 of ^names(id). So AIM puts the cross references of both columns in
 	#: one AIM global, which then has two users.
 	#: PART 1 : two automatic indexes, each built by its query, and then DISCARD XREFS.
-	#: Expect rows 0 and 5 from both queries. Expect a WARN_DISCARDING_AUTOINDEX line for each column.
+	#: Expect rows 0 and 5 from both queries, and then the command tag. DISCARD XREFS names each index it discards in
+	#: an INFO message, which octo shows only with -v.
 	log octo -p <<-OCTO
 		SELECT id FROM names WHERE firstName = 'Zero';
 		SELECT id FROM names WHERE lastName = 'Cool';
@@ -1619,7 +1621,7 @@ print_failed_index_leftovers() {
 	#: Expect "AIM:" before the query: its plan reads the AIM global
 	log print_plan_aim_use
 	#: PART 3 : make the index again, and then DISCARD XREFS, which takes away both users.
-	#: Expect a WARN_DISCARDING_INDEX line for names_first, and a WARN_DISCARDING_AUTOINDEX line for lastname.
+	#: Expect the two command tags
 	log octo -p <<-OCTO
 		CREATE INDEX names_first ON names (firstName);
 		DISCARD XREFS names;
@@ -1935,7 +1937,7 @@ create_key_table() {
 	OCTO
 	#: Before DISCARD XREFS. Expect an index entry for each of the four rows. Its last two subscripts are b and a.
 	log yottadb -run zwriteAIMIndex^aimutils
-	#: Expect a WARN_DISCARDING_INDEX line for kb_b, and then the command tag
+	#: Expect only the command tag (the INFO_DISCARDING_INDEX message of kb_b is shown only with -v)
 	log octo -p <<-OCTO
 		DISCARD XREFS kb;
 	OCTO
@@ -1951,7 +1953,7 @@ create_key_table() {
 	#: Expect the record of the automatic index, and the same four index entries as in part 1
 	log_exists '^%ydboctoschema("kb_b_autoindex")'
 	log yottadb -run zwriteAIMIndex^aimutils
-	#: Expect a WARN_DISCARDING_AUTOINDEX line for column b, and then the command tag
+	#: Expect only the command tag (the INFO_DISCARDING_AUTOINDEX message of column b is shown only with -v)
 	log octo -p <<-OCTO
 		DISCARD XREFS kb;
 	OCTO
@@ -2089,7 +2091,7 @@ create_string_later_key_table() {
 	OCTO
 	#: Before DISCARD XREFS. Expect an index entry for each of the four rows. Its last three subscripts are abs(a), a and b.
 	log yottadb -run zwriteAIMIndex^aimutils
-	#: Expect a WARN_DISCARDING_INDEX line for kn_abs, and then the command tag
+	#: Expect only the command tag (the INFO_DISCARDING_INDEX message of kn_abs is shown only with -v)
 	log octo -p <<-OCTO
 		DISCARD XREFS kn;
 	OCTO
@@ -2861,12 +2863,17 @@ create_like_table() {
 }
 
 # Runs the DISCARD command "$1" with "octo -v", and prints the command and then what it reported, without the "[ WARN]"
-# or "[ INFO]" prefix: the warning that names each index it discarded, the INFO_DISCARD_COUNTS line, and the command tag.
+# or "[ INFO]" prefix: the line that names each index it discarded (INFO_DISCARDING_INDEX, INFO_DISCARDING_AUTOINDEX),
+# the INFO_DISCARD_COUNTS line, and the command tag.
 # "octo -v" prints many other INFO lines, with paths and times in them, which are left out.
+# If the command fails with a YottaDB error, prints "ERR_YOTTADB: " and the name of that error. The rest of the error
+# line is left out: it has an error number, an M line number and, for some errors, a path.
 discard_verbose() {
 	echo "octo -v <<< '$1'"
-	octo -v <<< "$1" > discard_verbose.txt 2>&1
-	grep -E "WARN_DISCARDING_|INFO_DISCARD_COUNTS|^DISCARD" discard_verbose.txt | sed 's/^.*\(INFO_\|WARN_\)/\1/'
+	# "|| true": bats ends a test function at a command that fails, and a DISCARD that fails still has lines to print
+	octo -v <<< "$1" > discard_verbose.txt 2>&1 || true
+	grep -E "INFO_DISCARDING_|INFO_DISCARD_COUNTS|ERR_YOTTADB|^DISCARD" discard_verbose.txt \
+		| sed 's/^.*\(INFO_\|WARN_\)/\1/;s/^.*\(ERR_YOTTADB\).*\(%YDB-E-[A-Z0-9]*\).*/\1: \2/'
 }
 
 # Prints "$1: exists" if the file "$2" exists, else "$1: gone". "$1" names the file in the reference file, as the
@@ -2913,7 +2920,7 @@ show_generated_routine_counts() {
 	#: Before DISCARD XREFS. Expect gsimple_pad to depend on the function ACNPAD().
 	log yottadb -run %XCMD 'zwrite ^%ydboctoocto("functionindexdependency","acnpad",*)'
 	#: Run DISCARD XREFS with -v, which adds the INFO_DISCARD_COUNTS line.
-	#: Expect a WARN_DISCARDING_INDEX line for each of the three indexes.
+	#: Expect an INFO_DISCARDING_INDEX line for each of the three indexes.
 	#: Expect counts of 3 routines (those of names_upper and gsimple_pad, and the orphan that was registered by hand
 	#: for this test), 3 cross references, and 3 AIM globals.
 	#: Expect the command tag last.
@@ -2970,8 +2977,8 @@ show_generated_routine_counts() {
 	# It then discards every plan, and keeps every index.
 	simulate_plan_format_upgrade
 	#: PART 1 : a plan-format upgrade. The next octo process sees an older plan format and discards every plan.
-	#: Expect no WARN_DISCARDING_INDEX or WARN_DISCARDING_AUTOINDEX line: the upgrade keeps every index.
-	#: Expect \d to still list the three indexes. No query ran in between, so none of them was built again.
+	#: Expect \d to still list the three indexes: the upgrade keeps every index. No query ran in between, so none of
+	#: them was built again.
 	log octo -p <<-OCTO
 		\d names;
 	OCTO
@@ -3000,8 +3007,8 @@ show_generated_routine_counts() {
 	# With "autoindex" off, the queries after DISCARD ALL build no automatic index in place of the dropped ones
 	echo 'autoindex = false' > octo.conf
 	#: PART 2 : DISCARD ALL, run with -v, which adds the INFO_DISCARD_COUNTS line.
-	#: Expect a WARN_DISCARDING_INDEX line for each of the two indexes that CREATE INDEX made, and a
-	#: WARN_DISCARDING_AUTOINDEX line for the automatic one.
+	#: Expect an INFO_DISCARDING_INDEX line for each of the two indexes that CREATE INDEX made, and an
+	#: INFO_DISCARDING_AUTOINDEX line for the automatic one.
 	#: Expect counts of as many routines as were listed just above, 3 cross references, and 2 AIM globals: the cross
 	#: references on firstName and lastName are in one AIM global, as these are pieces 1 and 2 of ^names(id).
 	#: Expect the command tag last.
@@ -3038,10 +3045,10 @@ show_generated_routine_counts() {
 	#: whichever table asked for it. So this AIM global has two users.
 	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")'
 	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("nameswithages","firstname","location")'
-	#: DISCARD XREFS of names only. Expect a WARN_DISCARDING_INDEX line for names_first, and no line for namesWithAges.
-	log octo -p <<-OCTO
-		DISCARD XREFS names;
-	OCTO
+	#: DISCARD XREFS of names only, run with -v, which shows the INFO lines.
+	#: Expect an INFO_DISCARDING_INDEX line for names_first, and no line for namesWithAges.
+	#: Expect a count of 1 cross reference and 0 AIM globals: namesWithAges still uses the AIM global.
+	log discard_verbose 'DISCARD XREFS names;'
 	#: Expect the index record and the AIM cache entry of names to be gone
 	log_exists '^%ydboctoschema("names_first")'
 	log_exists '^%ydbAIMOctoCache("names")'
@@ -3062,4 +3069,87 @@ show_generated_routine_counts() {
 	#: Expect the AIM global to have the new entry "#Zero",6
 	log yottadb -run zwriteAIMIndex^aimutils
 	verify_output TCI124 output.txt noinfo nodebug
+}
+
+@test "TCI125 : a DISCARD XREFS or DISCARD ALL that fails partway discards the plans of the indexes it discarded before the failure" {
+	log_source_data ^names
+	#: Two queries build an automatic index each, on firstName and on lastName. Expect rows 0 and 5 from both.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero';
+		SELECT id FROM names WHERE lastName = 'Cool';
+	OCTO
+	#: Expect a plan for each query, and a cross reference plan for each index
+	log show_generated_routine_counts
+	# The code has no hook to make a discard fail. So change the AIM cache entry of one index by hand, as it would be
+	# if the table were in a global directory that was removed since.
+	#: Point the AIM cache entry of the index on lastName at a global directory that does not exist.
+	#: A discard of that index then fails with a ZGBLDIRACC error.
+	log yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names","lastname","location")="^|""nosuch.gld""|x(1)" zwrite ^%ydbAIMOctoCache("names","lastname","location")'
+	#: PART 1 : DISCARD XREFS, run with -v, which adds the INFO_DISCARD_COUNTS line.
+	#: It discards the index on firstName, and then fails on the index on lastName.
+	#: Expect an INFO_DISCARDING_AUTOINDEX line for each of the two, and then the ZGBLDIRACC error.
+	#: Expect counts of 2 routines, 1 cross reference and 1 AIM global: the plans of both queries are discarded after
+	#: the failure, as they are plans of the table that lost the index on firstName.
+	#: Expect no command tag.
+	log discard_verbose 'DISCARD XREFS;'
+	#: Expect the AIM cache entry of the index on firstName to be gone, and that of the index on lastName to be left
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	log_exists '^%ydbAIMOctoCache("names","lastname")'
+	#: Expect no query plan to be left. A plan of the query on firstName would build the discarded index again.
+	log show_generated_routine_counts
+	#: Run the query on firstName again. Expect rows 0 and 5, and "AIM:" before the query: its new plan built the
+	#: automatic index again, as "autoindex" is on.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero';
+	OCTO
+	log print_plan_aim_use
+	#: PART 2 : DISCARD ALL, run with -v. It fails as DISCARD XREFS did.
+	#: Expect the same lines, with a count of 3 routines: the plan of the query, and the two cross reference plans.
+	log discard_verbose 'DISCARD ALL;'
+	#: Expect the AIM cache entry of the index on firstName to be gone, and that of the index on lastName to be left
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	log_exists '^%ydbAIMOctoCache("names","lastname")'
+	#: Expect no generated routine to be left: DISCARD ALL discards every plan after the failure
+	log show_generated_routine_counts
+	# With "autoindex" off, a new plan builds no automatic index. So an index that exists after the query below
+	# could only come from a plan that DISCARD ALL left.
+	echo 'autoindex = false' > octo.conf
+	#: Now with "autoindex = false" in octo.conf. Run the query on firstName again.
+	#: Expect rows 0 and 5, and "scan:" before the query: no plan was left to build the index again.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero';
+	OCTO
+	log print_plan_aim_use
+	#: Expect no AIM cache entry and no record of an automatic index on firstName
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	log_exists '^%ydboctoschema("names_firstname_autoindex")'
+	verify_output TCI125 output.txt noinfo nodebug
+}
+
+@test "TCI126 : INFO_DISCARD_COUNTS counts the plan of a join once, and counts no cross reference for an AIM cache entry that has none" {
+	log_source_data ^names
+	#: The first two queries build an automatic index each: on names.firstName and on namesWithAges.lastName.
+	#: The third query joins the two tables, so its plan is a plan of both.
+	#: Expect rows 0 and 5 from all three queries.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero';
+		SELECT id FROM namesWithAges WHERE lastName = 'Cool';
+		SELECT n.id FROM names n INNER JOIN namesWithAges a ON n.id = a.id WHERE n.firstName = 'Zero';
+	OCTO
+	#: Expect three query plans
+	log show_generated_routine_counts
+	# A CREATE INDEX that is interrupted can leave an AIM cache entry with no "location" node: a cross reference that
+	# was never built. Make such an entry by hand, as the code has no hook to stop a CREATE INDEX at that point.
+	#: Add an AIM cache entry with no "location" node for names.lastName: an entry of a cross reference that was never built
+	log yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names","lastname","completed?")=0 zwrite ^%ydbAIMOctoCache("names","lastname",*)'
+	#: DISCARD XREFS, run with -v, which shows the INFO lines.
+	#: Expect an INFO_DISCARDING_AUTOINDEX line for each of the three AIM cache entries.
+	#: Expect a count of 3 routines: the plan of the join is a plan of both tables, and is counted once.
+	#: Expect a count of 2 cross references: the entry with no "location" node had none.
+	#: Expect a count of 1 AIM global: both cross references are of pieces of ^names(id), so AIM keeps them in one.
+	log discard_verbose 'DISCARD XREFS;'
+	#: Expect no query plan and no AIM cache entry to be left
+	log show_generated_routine_counts
+	log_exists '^%ydbAIMOctoCache'
+	verify_output TCI126 output.txt noinfo nodebug
 }

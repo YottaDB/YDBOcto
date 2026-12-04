@@ -9,7 +9,6 @@ id
 # Both cache entries name the same AIM global
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
 ^%ydbAIMOctoCache("nameswithages","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
-[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "names"; a query that needs it builds it again
 DISCARD XREFS
 # Only the cache entry of names is gone: names, then namesWithAges
 0
@@ -38,5 +37,4 @@ scan: INSERT INTO names VALUES (6, 'Zero', 'New');
 ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
 ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",6)=""
 # DISCARD XREFS on namesWithAges removes the last cache entry, and with it the AIM global
-[ WARN]: WARN_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "nameswithages"; a query that needs it builds it again
 DISCARD XREFS

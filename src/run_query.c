@@ -179,6 +179,7 @@ static int delete_discard_counts(void) {
 static int get_discard_count(char *count_name) {
 	ydb_buffer_t discarded, subscript, count;
 	char	     count_buff[INT32_TO_STRING_MAX + 1];
+	unsigned int count_exists;
 	int	     status;
 
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTODISCARDED, &discarded);
@@ -186,9 +187,18 @@ static int get_discard_count(char *count_name) {
 	count.buf_addr = count_buff;
 	count.len_alloc = sizeof(count_buff) - 1; /* reserve 1 byte for null terminator */
 
-	status = ydb_get_s(&discarded, 1, &subscript, &count);
-	if (YDB_ERR_LVUNDEF == status)
+	/* Test if the count exists before reading it. Before YottaDB r2.04, a "ydb_get_s()" of a node that does not exist
+	 * sets $ZSTATUS to its LVUNDEF error. A count that the M code never set is not an error, so do not leave one there for
+	 * whatever reads $ZSTATUS next. "ydb_data_s()" leaves $ZSTATUS alone ("ydb_error_check()" does the same).
+	 */
+	status = ydb_data_s(&discarded, 1, &subscript, &count_exists);
+	YDB_ERROR_CHECK(status);
+	if (YDB_OK != status)
+		return 0; /* The count cannot be tested. The error was issued just above. */
+	if (0 == count_exists)
 		return 0; /* Nothing of this kind was discarded */
+
+	status = ydb_get_s(&discarded, 1, &subscript, &count);
 	YDB_ERROR_CHECK(status);
 	if (YDB_OK != status)
 		return 0; /* The count cannot be read. The error was issued just above. */
@@ -219,24 +229,26 @@ static void report_discard_counts(void) {
 	YDB_ERROR_CHECK(status);
 }
 
-/* Discard every cross reference of one table, and name each one in a warning before it goes.
+/* Discard every cross reference of one table, and name each one in an INFO message before it goes.
  *
  * DISCARD XREFS and DISCARD ALL call this for each table. It drops each index that CREATE INDEX made, as DROP INDEX does
- * (WARN_DISCARDING_INDEX), and then discards each cross reference that is left, which is an automatic one
- * (WARN_DISCARDING_AUTOINDEX). The warning comes first, as removing a large cross reference can take a while.
+ * (INFO_DISCARDING_INDEX), and then discards each cross reference that is left, which is an automatic one
+ * (INFO_DISCARDING_AUTOINDEX). Neither is a warning: the command does what it was asked to do. The message comes
+ * first, as removing a large cross reference can take a while.
  * The caller counted the users of each AIM global beforehand (see "discard_indexes_and_xrefs()").
  *
  * If "discard_plans" is TRUE and something was discarded, this also discards the cached plans of the table. A plan
- * would otherwise build a discarded cross reference again, even with "autoindex" off.
+ * would otherwise build a discarded cross reference again, even with "autoindex" off. That is done after a failure
+ * too, for the cross references that were discarded before it.
  *
- * Returns YDB_OK, or the status of the YottaDB call that failed. No error message is issued for that.
+ * Returns YDB_OK, or the status of the first YottaDB call that failed. The error message of each failure is issued here.
  */
 static int discard_table_indexes_and_xrefs(char *table_name, boolean_t discard_plans) {
 	ydb_buffer_t octo_global, schema_global, aim_cache_global, dependency_subs[3], cache_subs[2], index_type;
 	ydb_string_t ci_table, ci_column;
 	char	     index_name_buff[OCTO_MAX_IDENT + 1], column_buff[OCTO_MAX_IDENT + 1], index_type_buff[OCTO_MAX_IDENT + 1];
 	boolean_t    any_discarded, unused_discarded;
-	int	     status;
+	int	     status, plans_status;
 
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
 	YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
@@ -255,54 +267,65 @@ static int discard_table_indexes_and_xrefs(char *table_name, boolean_t discard_p
 	index_type.len_alloc = sizeof(index_type_buff) - 1; /* reserve 1 byte for null terminator */
 	for (;;) {
 		status = ydb_subscript_next_s(&octo_global, 3, &dependency_subs[0], &dependency_subs[2]);
-		if (YDB_ERR_NODEEND == status)
-			break; /* No more indexes on this table */
+		if (YDB_ERR_NODEEND == status) {
+			status = YDB_OK; /* No more indexes on this table */
+			break;
+		}
 		if (YDB_OK != status)
-			return status;
+			break; /* A failure. It is handled after the loops. */
 		dependency_subs[2].buf_addr[dependency_subs[2].len_used] = '\0';
 
 		status = ydb_get_s(&schema_global, 1, &dependency_subs[2], &index_type);
 		if (YDB_ERR_GVUNDEF == status)
 			continue; /* No record of that name, so there is no index to drop */
 		if (YDB_OK != status)
-			return status;
+			break; /* A failure. It is handled after the loops. */
 		index_type.buf_addr[index_type.len_used] = '\0';
 		if (0 != strcmp(index_type.buf_addr, OCTOLIT_INDEX))
 			continue; /* The record of an automatic index. It goes with its cross reference, in the loop below. */
 
-		WARNING(WARN_DISCARDING_INDEX, dependency_subs[2].buf_addr, table_name);
+		INFO(INFO_DISCARDING_INDEX, dependency_subs[2].buf_addr, table_name);
 		status = drop_index_and_xrefs(dependency_subs[2].buf_addr, TRUE, &unused_discarded);
 		if (YDB_OK != status)
-			return status;
+			break; /* A failure. It is handled after the loops. */
 		any_discarded = TRUE;
 	}
 
-	/* Discard each cross reference that is left: ^%ydbAIMOctoCache(table_name,column) */
+	/* Discard each cross reference that is left: ^%ydbAIMOctoCache(table_name,column). Not after a failure above. */
 	YDB_STRING_TO_BUFFER(table_name, &cache_subs[0]);
 	cache_subs[1].buf_addr = column_buff;
 	cache_subs[1].len_alloc = sizeof(column_buff) - 1; /* reserve 1 byte for null terminator */
 	cache_subs[1].len_used = 0;
-	for (;;) {
+	while (YDB_OK == status) {
 		status = ydb_subscript_next_s(&aim_cache_global, 2, &cache_subs[0], &cache_subs[1]);
-		if (YDB_ERR_NODEEND == status)
-			break; /* No more cross references on this table */
+		if (YDB_ERR_NODEEND == status) {
+			status = YDB_OK; /* No more cross references on this table */
+			break;
+		}
 		if (YDB_OK != status)
-			return status;
+			break; /* A failure. It is handled just below. */
 		cache_subs[1].buf_addr[cache_subs[1].len_used] = '\0';
 
-		WARNING(WARN_DISCARDING_AUTOINDEX, cache_subs[1].buf_addr, table_name);
+		INFO(INFO_DISCARDING_AUTOINDEX, cache_subs[1].buf_addr, table_name);
 		ci_column.address = cache_subs[1].buf_addr;
 		ci_column.length = cache_subs[1].len_used;
 		status = ydb_ci("_ydboctoDiscardXREFColumn", &ci_table, &ci_column);
 		if (YDB_OK != status)
-			return status;
+			break; /* A failure. It is handled just below. */
 		any_discarded = TRUE;
 	}
 
-	if (discard_plans && any_discarded) {
-		status = ydb_ci("_ydboctoDiscardTablePlans", &ci_table);
-	} else {
-		status = YDB_OK;
+	/* Issue the error of a failure now. The call below could replace its message in $ZSTATUS. */
+	YDB_ERROR_CHECK(status);
+
+	/* Discard the plans of the table after a failure too. The cross references that were discarded before the failure are
+	 * gone, and a plan that is left would build them again. The call that failed may have discarded part of one as well.
+	 */
+	if (discard_plans && (any_discarded || (YDB_OK != status))) {
+		plans_status = ydb_ci("_ydboctoDiscardTablePlans", &ci_table);
+		YDB_ERROR_CHECK(plans_status);
+		if (YDB_OK == status)
+			status = plans_status; /* Otherwise, the first failure is the one to return */
 	}
 
 	return status;
@@ -319,7 +342,7 @@ static int discard_table_indexes_and_xrefs(char *table_name, boolean_t discard_p
  * each of those calls would count again, and the time taken would grow with the square of the number of cross references.
  * The variable is deleted before this returns, as M code that finds it trusts it.
  *
- * Returns YDB_OK, or the status of the YottaDB call that failed. No error message is issued for that.
+ * Returns YDB_OK, or the status of the first YottaDB call that failed. The error message of each failure is issued here.
  */
 static int discard_indexes_and_xrefs(char *table_name, boolean_t discard_plans) {
 	ydb_buffer_t aim_global_users, schema_global, name;
@@ -328,9 +351,12 @@ static int discard_indexes_and_xrefs(char *table_name, boolean_t discard_plans) 
 
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIMGBLREFS, &aim_global_users);
 	status = ydb_delete_s(&aim_global_users, 0, NULL, YDB_DEL_TREE);
+	YDB_ERROR_CHECK(status);
 	if (YDB_OK != status)
-		return status;
+		return status; /* M code would trust a count that is left from before. Nothing was discarded yet. */
+
 	status = ydb_ci("_ydboctoBuildAimGblRefs");
+	YDB_ERROR_CHECK(status);
 
 	if ((YDB_OK == status) && (NULL != table_name)) {
 		status = discard_table_indexes_and_xrefs(table_name, discard_plans);
@@ -346,18 +372,20 @@ static int discard_indexes_and_xrefs(char *table_name, boolean_t discard_plans) 
 				status = YDB_OK; /* Every table is done */
 				break;
 			}
+			YDB_ERROR_CHECK(status);
 			if (YDB_OK != status)
-				break;
+				break; /* The tables that are left keep their cross references and their plans */
 			name.buf_addr[name.len_used] = '\0';
 
 			status = discard_table_indexes_and_xrefs(name.buf_addr, discard_plans);
 			if (YDB_OK != status)
-				break;
+				break; /* That call issued the error. The tables that are left are not touched either. */
 		}
 	}
 
 	/* Delete the count even after a failure. The first failure is the one to return. */
 	delete_status = ydb_delete_s(&aim_global_users, 0, NULL, YDB_DEL_TREE);
+	YDB_ERROR_CHECK(delete_status);
 
 	return ((YDB_OK != status) ? status : delete_status);
 }
@@ -720,6 +748,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		status = delete_discard_counts();
 		CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 		if (result_type == discard_all_STATEMENT) {
+			int plans_status;
+
 			/* DISCARD ALL is DISCARD XREFS, and then the discard of every plan.
 			 *
 			 * First discard every cross reference, with a warning that names each one. That drops every index,
@@ -729,12 +759,17 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			/* Then, as DISCARD XREFS does, let the M routine do what is left for each table */
 			if (YDB_OK == status) {
 				status = ydb_ci("_ydboctoDiscardXREFS");
+				YDB_ERROR_CHECK(status);
 			}
 			/* Then discard the plans of all tables and views. This call-in keeps every index, as it is also
 			 * what a plan-format upgrade calls ("auto_upgrade_plan_definition_if_needed()"). Here none is left.
+			 * This is done after a failure above too: a plan that is left would build again a cross reference
+			 * that was discarded before the failure.
 			 */
+			plans_status = ydb_ci("_ydboctoDiscardAllPlans");
+			YDB_ERROR_CHECK(plans_status);
 			if (YDB_OK == status) {
-				status = ydb_ci("_ydboctoDiscardAllPlans");
+				status = plans_status; /* Otherwise, the first failure is the one to report */
 			}
 		} else {
 			assert(result_type == discard_xrefs_STATEMENT);
@@ -747,6 +782,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				status = discard_indexes_and_xrefs(NULL, TRUE);
 				if (YDB_OK == status) {
 					status = ydb_ci("_ydboctoDiscardXREFS");
+					YDB_ERROR_CHECK(status);
 				}
 			} else {
 				assert(DISCARD_XREFS_TABLE == discard_xrefs->type);
@@ -812,12 +848,17 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				status = discard_indexes_and_xrefs(tablename, TRUE);
 				if (YDB_OK == status) {
 					status = ydb_ci("_ydboctoDiscardXREFTable", &ci_param1);
+					YDB_ERROR_CHECK(status);
 				}
 			}
 		}
-		/* Count what was discarded. This comes before the check of "status", so that it is also done after a failure. */
+		/* Count what was discarded. This comes before the check of "status", so that it is also done after a failure.
+		 * The error message of a failure was issued where it happened, above or in "discard_indexes_and_xrefs()".
+		 */
 		report_discard_counts();
-		CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
+		if (YDB_OK != status) {
+			CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
+		}
 		status = ydb_lock_decr_s(&query_lock[0], 1, &query_lock[1]); /* Release exclusive query lock */
 		if (YDB_OK != status) {
 			/* Signal an error using the standard macro but reset a few variables to NULL as those

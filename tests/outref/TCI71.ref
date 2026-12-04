@@ -28,10 +28,9 @@ OCTO>
 AIM:  SELECT * FROM names WHERE substring(firstName,1,3) = 'Zer';
 scan: SELECT * FROM names WHERE substring(firstName,1,4) = 'Zero';
 
-# REVERSE ORDER : DISCARD ALL deletes the plans of the first order. It drops the index too (expect its
-# WARN_DISCARDING_INDEX line), so make the index again. Expect rows 0 and 5 from both queries.
+# REVERSE ORDER : DISCARD ALL deletes the plans of the first order. It drops the index too, so make the index
+# again. Expect rows 0 and 5 from both queries.
 OCTO> DISCARD ALL;
-[ WARN]: WARN_DISCARDING_INDEX: Dropping index "idx_substring" on table "names"; run its CREATE INDEX statement again to create it
 DISCARD ALL
 OCTO> CREATE INDEX idx_substring ON names (substring(firstName,1,3));
 CREATE INDEX

@@ -29,9 +29,8 @@ OCTO>
 ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#Killer",2)=""
 ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#Nikon",3)=""
 
-# Expect one WARN_DISCARDING_INDEX line, for the one index, and then the command tag
+# Expect only the command tag (the INFO_DISCARDING_INDEX message of the index is shown only with -v)
 OCTO> DISCARD XREFS names;
-[ WARN]: WARN_DISCARDING_INDEX: Dropping index "names_fullname" on table "names"; run its CREATE INDEX statement again to create it
 DISCARD XREFS
 OCTO> 
 

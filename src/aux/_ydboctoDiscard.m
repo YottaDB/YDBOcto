@@ -88,7 +88,7 @@ discardXREFTable(tableName)
 	; Remove AIM data (xref and triggers) stored in the AIM global
 	SET column="" FOR  SET column=$ORDER(^%ydbAIMOctoCache(tableName,column))  QUIT:""=column  DO
 	.  QUIT:$$indexOnXref^%ydboctoIndex(tableName,column,1)
-	.  DO discardXREFAIMData(tableName,column)
+	.  DO discardXREFColumnData(tableName,column)
 	.  SET discarded=1
 	; Delete each expression index transform routine of the table that no CREATE INDEX index uses. A CREATE INDEX that
 	; failed after it wrote its routine (e.g. in the AIM build) leaves one. Nothing calls it, as no trigger was left.
@@ -112,22 +112,54 @@ discardXREFColumn(tableName,column)	;
 	QUIT
 
 discardFailedIndexColumn(tableName,column)	;
-	; Undo what a failed or canceled CREATE INDEX set up for the cross reference on (tableName,column).
+	; Undo what a failed or canceled CREATE INDEX set up for the cross reference on (tableName,column). Also used for
+	; a rebuild at process start that failed (dropFailedRebuild^%ydboctoIndex).
 	; Without this, the half-built cross reference's trigger fails every write of a value its expression rejects.
 	; Also clear the state that the failed build left in this process. Its "aimXref" cancel subscript would otherwise
 	; make the next query report that it was canceled. Because AIM keeps its scan metadata after a scan fails.
 	KILL %ydboctoCancel(tableName,column),%ydboctoForcedIndexBuild
 	KILL ^%ydbAIMtmp("%YDBAIM",$JOB),^%ydboctoocto("errorrelay",$JOB)
-	; Keep a cross reference that a CREATE INDEX record names, such as one a failed plan-format upgrade left unbuilt
+	; Keep a cross reference that a CREATE INDEX record names: that index still needs it
 	QUIT:$$indexOnXref^%ydboctoIndex(tableName,column,1)
 	DO discardXREFColumn(tableName,column)
 	QUIT
 
 discardXREFColumnData(tableName,column)	;
-	; Discard the trigger, AIM data and bookkeeping of the cross reference on (tableName,column).
+	; Discard the trigger, AIM data and bookkeeping of the cross reference on (tableName,column), and the record of
+	; its automatic index, if it has one. A CREATE INDEX object's record stays until DROP INDEX.
 	; Unlike discardXREFColumn(), which calls this, keep an expression index's transform routine.
-	; Used to rebuild the AIM data after a plan-format upgrade regenerated that routine.
+	; Also used to rebuild the AIM data after a plan-format upgrade regenerated that routine.
 	DO discardXREFAIMData(tableName,column)
+	DO deleteAutoIndex^%ydboctoIndex(tableName,column)
+	QUIT
+
+upgradeIndexFormat(format)	;
+	; Discard the AIM data of every cross reference if the index format of the database is not "format", then store
+	; "format".
+	;
+	; Called at process start under the DDL lock, with the FMT_INDEX_DEFINITION of this Octo, when the stored index
+	; format was found to differ (upgrade_index_format_if_needed() C function). Does nothing if it is now the same, as
+	; a concurrent process start then already did the upgrade.
+	; A cross reference that an older Octo built may be wrong for this one, with its trigger. AIM would reuse it as it
+	; is if only asked to build it. So the trigger, AIM data and bookkeeping of each one is removed here.
+	; Every index record stays, that of an automatic index too, and the transform routine of each expression.
+	; Killing ^%ydbAIMOctoGen first is what makes this process, or a later one if this one stops, build the cross
+	; references of every index record again, as after a recreated AIM region (repair_index_xrefs() C function).
+	; A cross reference with no index record, as an Octo from before automatic indexes had records left it, is only
+	; discarded. The queries that need it build it again.
+	; The plans of each table go too, and the routines that build its cross references: a plan that is left would
+	; build a discarded cross reference again, even with "autoindex" off.
+	; This is not one transaction, as AIM cannot remove many cross references in one. The format is stored once every
+	; cross reference is gone. So if the process stops before that, the next process does what is left.
+	NEW tableName,column,aimGblRefs,%ydboctoDiscarded
+	QUIT:format=$GET(^%ydboctoocto("indexfmt"))
+	KILL ^%ydbAIMOctoGen
+	DO buildAimGblRefs
+	SET tableName="" FOR  SET tableName=$ORDER(^%ydbAIMOctoCache(tableName))  QUIT:""=tableName  DO
+	.  SET column="" FOR  SET column=$ORDER(^%ydbAIMOctoCache(tableName,column))  QUIT:""=column  DO
+	.  .  DO discardXREFAIMData(tableName,column)
+	.  DO discardTablePlans(tableName),discardTableXREFPlans(tableName)
+	SET ^%ydboctoocto("indexfmt")=format
 	QUIT
 
 discardIndexXformPlan(tableName,cacheKey)	;
@@ -169,6 +201,8 @@ buildAimGblRefs	;
 
 discardXREFAIMData(tableName,column)	;
 	; Remove AIM data (xref and triggers) stored in the AIM global for (tableName,column).
+	; This keeps the record of an automatic index on it. Only an index-format upgrade wants that (upgradeIndexFormat()).
+	; Every other caller goes through discardXREFColumnData(), which deletes that record too.
 	NEW aimgbl
 	; Callers that discard many columns build this once. Otherwise, build it here for this one column.
 	NEW:'$DATA(aimGblRefs) aimGblRefs
@@ -217,8 +251,6 @@ discardXREFAIMData(tableName,column)	;
 	.  ; The cross reference is gone, with its AIM global or not. Count it for the INFO_DISCARD_COUNTS message.
 	.  ; An entry with no "location" node had no cross reference, so it is not counted.
 	.  IF $INCREMENT(%ydboctoDiscarded("xrefs"))
-	; An automatic cross reference's index record goes with it. A CREATE INDEX object's record stays until DROP INDEX.
-	DO deleteAutoIndex^%ydboctoIndex(tableName,column)
 	KILL ^%ydbAIMOctoCache(tableName,column)
 	QUIT
 
@@ -239,8 +271,8 @@ discardTableXREFPlans(tableName)	;
 	; reference) and their metadata associated with "tableName" -- the routine files themselves, as opposed
 	; to the AIM data/triggers they built (see discardXREFTable() for those).
 	;
-	; Used ONLY by DROP TABLE (via discardTable()) and by discardAllPlans() -- unlike discardTablePlans()
-	; above, CREATE INDEX/DROP INDEX must NOT sweep this list: these routines are not invalidated by a
+	; Used ONLY by DROP TABLE (via discardTable()), by discardAllPlans() and by upgradeIndexFormat() -- unlike
+	; discardTablePlans() above, CREATE INDEX/DROP INDEX must NOT sweep this list: these routines are not invalidated by a
 	; column gaining or losing an index the way a cached SELECT plan is, so deleting them there would only
 	; force needless regeneration the next time the same column's cross reference is (re)built.
 	NEW planName

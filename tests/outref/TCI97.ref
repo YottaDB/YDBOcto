@@ -1,6 +1,6 @@
 CREATE INDEX
 # A new plan reads the rebuilt index
-[ WARN]: WARN_AIM_REGION_RECREATED: The AIM region was recreated; rebuilding indexes may take a while
+[ WARN]: WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
 id
 0
 5

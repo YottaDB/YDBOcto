@@ -142,7 +142,7 @@ default_region_label|SET|27
 octo_region_label|KILL|41
 octo_region_label|TCOM|62
 octo_region_label|TSET|62
-octo_region_label|SET|6387
+octo_region_label|SET|6388
 (17 rows)
 OCTO> SELECT RECTYPE, TBLTYPE FROM YDBJNLFRECTYPE;
 rectype|tbltype

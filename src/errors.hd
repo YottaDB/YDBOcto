@@ -241,8 +241,9 @@ ERROR_DEF(WARN_READLINE_LOAD_FAIL, "Failed to load history file %s (check your f
 ERROR_DEF(WARN_READLINE_SAVE_FAIL, "Failed to save history file %s (check your file name and permissions)", PSQL_Code_Success)
 ERROR_DEF(WARN_FEATURE_NOT_IMPLEMENTED, "Feature not implemented but some of its usages are allowed: %s", PSQL_Code_Feature_Not_Supported)
 ERROR_DEF(WARN_INDEX_NOT_REGENERATED, "Cannot regenerate the routine of index %s on table %s", PSQL_Code_Success)
-ERROR_DEF(WARN_INDEX_NOT_REBUILT, "Cannot rebuild index %s on table %s after the AIM region was recreated", PSQL_Code_Success)
-ERROR_DEF(WARN_AIM_REGION_RECREATED, "The AIM region was recreated; rebuilding indexes may take a while", PSQL_Code_Success)
+ERROR_DEF(WARN_INDEX_NOT_REBUILT, "Cannot rebuild index %s on table %s; the index was dropped; to create it again run: %s", PSQL_Code_Success)
+ERROR_DEF(WARN_AUTOINDEX_NOT_REBUILT, "Cannot rebuild automatic index %s on table %s; the index was dropped; a query that needs it builds it again", PSQL_Code_Success)
+ERROR_DEF(WARN_INDEX_REBUILD, "The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while", PSQL_Code_Success)
 // ROCTO //
 ERROR_DEF(INFO_ROCTO_CHILD_STATE_UPDATED, "Process %d switched to state %d", PSQL_Code_Success)
 ERROR_DEF(INFO_ROCTO_CLEAN_DISCONNECT, "connection closed cleanly", PSQL_Code_Success)

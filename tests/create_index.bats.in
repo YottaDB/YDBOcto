@@ -1687,18 +1687,20 @@ print_index_rebuilds() {
 	verify_output TCI92 output.txt noinfo nodebug
 }
 
-@test "TCI93 : the repair deletes automatic index records, and \d lists them again once a query rebuilds them" {
+@test "TCI93 : after the AIM region is recreated, the next start rebuilds an automatic index too, and \d still lists it" {
 	octo <<-OCTO 2>&1 | tee output.txt
 		CREATE INDEX names_first ON names (firstName);
 		SELECT id FROM names WHERE lastName = 'Cool';
 		\d names
 	OCTO
 	recreate_aim_region
-	echo "# The automatic index is gone after the next start, but the CREATE INDEX one is not" >> output.txt
-	octo <<-OCTO 2>&1 | tee -a output.txt
-		\d names
+	echo "# The next start rebuilds both indexes: the automatic one as well as the CREATE INDEX one" >> output.txt
+	octo -v <<-OCTO > start.txt 2>&1
 	OCTO
-	echo "# A query rebuilds the automatic index, and records it again" >> output.txt
+	print_index_rebuilds start.txt >> output.txt
+	yottadb -run %XCMD 'write "# Completed: ",^%ydbAIMOctoCache("names","firstname","completed?"),'`
+	`'" ",^%ydbAIMOctoCache("names","lastname","completed?"),!' >> output.txt
+	echo "# The query returns the same rows, and \d still lists the automatic index under its name" >> output.txt
 	octo <<-OCTO 2>&1 | tee -a output.txt
 		SELECT id FROM names WHERE lastName = 'Cool';
 		\d names
@@ -1795,46 +1797,88 @@ print_index_rebuilds() {
 	verify_output TCI99 output.txt noinfo nodebug
 }
 
-@test "TCI100 : an index that cannot be rebuilt gets a warning at each start, until a start rebuilds it" {
-	# The index's function fails while ^tci100fail is set. That global is not in the AIM region, so it survives.
+@test "TCI100 : an index that cannot be rebuilt at process start is dropped with a warning, and the next start does not try it again" {
+	log_source_data ^names
 	cat > tci100.m <<-'M'
 		fail(x)
 		 quit:$get(^tci100fail) 1/0
 		 quit x
 	M
-	octo <<-OCTO 2>&1 | tee output.txt
+	yottadb -run %XCMD 'set ^tci100t(1)=3240115,^tci100t(2)=3240220'
+	log_source_data ^tci100t
+	#: The M function behind tci100() returns its argument, and fails with DIVZERO while ^tci100fail is set.
+	#: Make an index on tci100(lastName) and one on a plain column. Table tci100t has a Fileman date column "d".
+	#: The query on "d" makes Octo build an automatic index for it.
+	#: Expect \d to list two indexes after the primary key of names, and one after that of tci100t.
+	log octo -p <<-OCTO
 		CREATE FUNCTION tci100(VARCHAR) RETURNS VARCHAR AS \$\$fail^tci100;
 		CREATE INDEX names_f ON names ((tci100(lastName)));
+		CREATE INDEX names_first ON names (firstName);
+		CREATE TABLE tci100t (id INTEGER PRIMARY KEY, d DATE(FILEMAN)) GLOBAL "^tci100t(keys(""id""))" READONLY;
+		SELECT id FROM tci100t WHERE d = DATE(FILEMAN)'3240220';
+		\d names;
+		\d tci100t;
 	OCTO
+	#: PART 1 : the AIM region is recreated empty, and tci100() now fails.
 	recreate_aim_region
 	yottadb -run %XCMD 'set ^tci100fail=1'
-	local start query
-	for start in 1 2; do
-		echo "# Start $start fails to rebuild the index, and does not mark the AIM region repaired" >> output.txt
-		# Start 1 then records an automatic index. That record must not mark the AIM region repaired either.
-		# Else start 2 would skip the repair, and names_f would stay empty without any warning.
-		query=""
-		if [[ $start == 1 ]]; then
-			query="SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
-		fi
-		octo -v <<-OCTO > start.txt 2>&1
-			$query
-		OCTO
-		print_index_rebuilds start.txt >> output.txt
-		echo "# Automatic index record: $(yottadb -run %XCMD 'write $get(^%ydboctoschema("names_firstname_autoindex"))')" \
-			>> output.txt
-		echo "# Mark: $(yottadb -run %XCMD 'write $data(^%ydbAIMOctoGen)')" >> output.txt
-	done
-	echo "# Once the function works, the next start rebuilds the index, and marks the AIM region repaired" >> output.txt
-	yottadb -run %XCMD 'kill ^tci100fail'
-	octo -v <<-OCTO > start.txt 2>&1
+	#: Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the three indexes: the automatic
+	#: one is rebuilt too. Expect the DIVZERO error and WARN_INDEX_NOT_REBUILT after that of names_f.
+	log start_and_print_index_rebuilds
+	#: Expect \d to list only names_first after the primary key: names_f was dropped
+	log octo -p <<-OCTO
+		\d names;
 	OCTO
-	print_index_rebuilds start.txt >> output.txt
-	echo "# Mark: $(yottadb -run %XCMD 'write $data(^%ydbAIMOctoGen)')" >> output.txt
-	octo <<-OCTO 2>&1 | tee -a output.txt
+	#: Expect the AIM region to be marked as repaired, though one rebuild failed
+	log_exists '^%ydbAIMOctoGen'
+	#: Expect no rebuild at the next start, and so no error
+	log start_and_print_index_rebuilds
+	#: Now tci100() works again. Make the index again. Expect rows 0 and 5, and "AIM:" before the query.
+	yottadb -run %XCMD 'kill ^tci100fail'
+	log octo -p <<-OCTO
+		CREATE INDEX names_f ON names ((tci100(lastName)));
 		SELECT id FROM names WHERE tci100(lastName) = 'Cool' ORDER BY id;
 	OCTO
-	print_plan_aim_use >> output.txt
+	log eval 'print_plan_aim_use | grep -F "tci100("'
+	#: PART 2 : an index-format upgrade, and tci100() fails again. The automatic index on "d" is still there, as the
+	#: start after the AIM region was recreated rebuilt it. Expect the query to return row 2, and \d to list the index.
+	log octo -p <<-OCTO
+		SELECT id FROM tci100t WHERE d = DATE(FILEMAN)'3240220';
+		\d tci100t;
+	OCTO
+	yottadb -run %XCMD 'set ^tci100fail=1'
+	# Add a row whose value has a time, which is not a valid Fileman date, so that a rebuild of the automatic index
+	# fails. MUPIP LOAD does not run triggers, so the trigger of the cross reference does not reject the row.
+	# In UTF-8 mode, MUPIP LOAD only takes a file whose first line says UTF-8.
+	local zwr_label="TCI100"
+	if [[ $ydb_chset == "UTF-8" ]]; then
+		zwr_label="TCI100 UTF-8"
+	fi
+	printf '%s\nZWR\n^tci100t(3)="2931019.00006"\n' "$zwr_label" > tci100t.zwr
+	$ydb_dist/mupip load -format=zwr tci100t.zwr > load.txt 2>&1
+	#: Row 3 of tci100t now has a value with a time, which is not a valid Fileman date
+	log_source_data ^tci100t
+	simulate_index_format_upgrade
+	#: Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the three indexes.
+	#: Expect the DIVZERO error and WARN_INDEX_NOT_REBUILT after that of names_f.
+	#: Expect ERR_INVALID_DATE_TIME_VALUE and WARN_INDEX_NOT_REBUILT after that of the automatic index.
+	log start_and_print_index_rebuilds
+	#: Expect \d to list only names_first after the primary key of names, and no index after that of tci100t
+	log octo -p <<-OCTO
+		\d names;
+		\d tci100t;
+	OCTO
+	#: Expect nothing to be left of the automatic index: no record, and no AIM cache entry of its table
+	log_exists '^%ydboctoschema("tci100t_d_autoindex")'
+	log_exists '^%ydbAIMOctoCache("tci100t")'
+	#: Expect no rebuild at the next start, and so no error
+	log start_and_print_index_rebuilds
+	#: Now row 3 is gone. Expect row 2 from the query, which builds the automatic index again, and \d to list it.
+	yottadb -run %XCMD 'kill ^tci100fail,^tci100t(3)'
+	log octo -p <<-OCTO
+		SELECT id FROM tci100t WHERE d = DATE(FILEMAN)'3240220';
+		\d tci100t;
+	OCTO
 	verify_output TCI100 output.txt noinfo nodebug
 }
 
@@ -3211,4 +3255,147 @@ show_generated_routine_counts() {
 	OCTO
 	log eval 'print_plan_aim_use | grep -F "WHERE n = "'
 	verify_output TCI127 output.txt noinfo nodebug
+}
+
+# Simulates an Octo upgrade that changed FMT_INDEX_DEFINITION. The next octo process then discards every cross reference.
+simulate_index_format_upgrade() {
+	yottadb -run %XCMD 'set ^%ydboctoocto("indexfmt")=^%ydboctoocto("indexfmt")-1'
+}
+
+# Adds an entry for row 3 under the value "Cool" to the cross reference on lastName of table "names", whose last name
+# is "Nikon". It stands for an entry that an older Octo built in a way that is wrong for this one.
+# A cross reference holds a string after a "#".
+add_wrong_lastname_entry() {
+	yottadb -run %XCMD 'set location=^%ydbAIMOctoCache("names","lastname","location")'`
+		`' set @($extract(location,1,$length(location)-1)_",""#Cool"",3)")=""'
+}
+
+# Starts octo with -v and no query, and prints the lines of the index rebuild that the start did, or "no index rebuild"
+start_and_print_index_rebuilds() {
+	local output
+	echo "octo -v < /dev/null"
+	octo -v < /dev/null > start.txt 2>&1
+	output=$(print_index_rebuilds start.txt)
+	echo "${output:-no index rebuild}"
+}
+
+@test "TCI128 : an index-format upgrade discards every cross reference and rebuilds every index at once, automatic or made by CREATE INDEX" {
+	log_source_data ^names
+	#: Make an index on a column and one on an expression. The third query is on firstName, which has no index, so
+	#: Octo builds an automatic index for it. Expect \d to list the three indexes after the primary key.
+	log octo -p <<-OCTO
+		CREATE INDEX names_last ON names (lastName);
+		CREATE INDEX idx_upper ON names (upper(firstName));
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+		\d names;
+	OCTO
+	indexfmt=$(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!')
+	# Make the cross reference on lastName wrong, as if an older Octo had built it differently
+	add_wrong_lastname_entry
+	# A marker in the AIM global of idx_upper shows whether that global was built again
+	mark_aim_global
+	#: The cross reference on lastName now has an entry for row 3 under "Cool", which stands for what an older Octo
+	#: built wrongly. Expect a row 3 between rows 0 and 5. It shows the last name Cool, which the query takes from
+	#: the cross reference, though ^names(3) has Nikon.
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+	OCTO
+	# Make the next octo process see an older index format, as after an Octo upgrade that changed FMT_INDEX_DEFINITION
+	simulate_index_format_upgrade
+	#: PART 1 : an index-format upgrade. The next octo process sees an older index format.
+	#: Expect WARN_INDEX_REBUILD, then an INFO_INDEX_REBUILDING line for each of the three indexes: the two
+	#: that CREATE INDEX made, and the automatic one.
+	log start_and_print_index_rebuilds
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') -eq $indexfmt ]]
+	#: Expect \d to list the three indexes: no query ran since the upgrade, so the start built the automatic one too
+	log octo -p <<-OCTO
+		\d names;
+	OCTO
+	#: Expect the marker in the AIM global of idx_upper to be gone: the upgrade removed that global and built it again
+	log print_aim_marker
+	#: Expect rows 0 and 5 from each query: row 3 is no longer under "Cool"
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+		SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	#: Expect "AIM:" before the three queries: each plan reads an index
+	log print_plan_aim_use
+	#: The triggers were built again too. Expect the new row 6 from each query, after rows 0 and 5 from the first one.
+	log octo -p <<-OCTO
+		INSERT INTO names VALUES (6, 'Six', 'Cool');
+		SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+		SELECT * FROM names WHERE upper(firstName) = 'SIX' ORDER BY id;
+		SELECT * FROM names WHERE firstName = 'Six' ORDER BY id;
+	OCTO
+	#: PART 2 : a start with the index format of this Octo. Expect no rebuild, and the marker set before it to stay.
+	mark_aim_global
+	log start_and_print_index_rebuilds
+	log print_aim_marker
+	#: PART 3 : a database with no stored index format, as one that an Octo without FMT_INDEX_DEFINITION left.
+	#: Expect the same rebuild as in PART 1, and the marker to be gone.
+	yottadb -run %XCMD 'kill ^%ydboctoocto("indexfmt")'
+	log start_and_print_index_rebuilds
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') -eq $indexfmt ]]
+	log print_aim_marker
+	#: PART 4 : an index-format upgrade that a process started and did not finish, as one stopped by a Ctrl-C while
+	#: it discarded the cross references. To simulate it: the stored index format is an older one, ^%ydbAIMOctoGen is
+	#: killed, and only the cross reference on firstName is discarded. That on lastName is left, and has the wrong
+	#: entry for row 3 again.
+	add_wrong_lastname_entry
+	mark_aim_global
+	simulate_index_format_upgrade
+	yottadb -run %XCMD 'kill ^%ydbAIMOctoGen do discardXREFAIMData^%ydboctoDiscard("names","firstname")'
+	#: Expect the AIM cache entry of firstName to be gone, and that of lastName to exist
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	log_exists '^%ydbAIMOctoCache("names","lastname")'
+	#: Expect the next start to finish the upgrade: WARN_INDEX_REBUILD and a rebuild of the three indexes
+	log start_and_print_index_rebuilds
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') -eq $indexfmt ]]
+	#: Expect the marker to be gone, and rows 0, 5 and 6 from the query. Row 3 is not under "Cool": the start
+	#: discarded the cross reference on lastName too, which was left, and built it again.
+	log print_aim_marker
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+	OCTO
+	#: Expect no rebuild at the start after that
+	log start_and_print_index_rebuilds
+	#: PART 5 : an index-format upgrade of a database that has only automatic indexes, with "autoindex" off.
+	#: Drop the two CREATE INDEX indexes. Expect \d to list the automatic index on firstName after the primary key.
+	log octo -p <<-OCTO
+		DROP INDEX names_last;
+		DROP INDEX idx_upper;
+		\d names;
+	OCTO
+	# With "autoindex" off, no query builds an automatic index. So only the start can have built the one listed below.
+	echo 'autoindex = false' > octo.conf
+	simulate_index_format_upgrade
+	#: Now with "autoindex = false" in octo.conf.
+	#: Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for the automatic index
+	log start_and_print_index_rebuilds
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') -eq $indexfmt ]]
+	#: Expect \d to list the automatic index, rows 0 and 5 from the query, and "AIM:" before it
+	log octo -p <<-OCTO
+		\d names;
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	log eval 'print_plan_aim_use | grep -F "WHERE firstName = "'
+	rm octo.conf
+	#: PART 6 : a cross reference that has no index record, as an Octo from before automatic indexes had records
+	#: left it. Delete the record of the automatic index. Expect its AIM cache entry to still exist.
+	yottadb -run %XCMD 'do deleteAutoIndex^%ydboctoIndex("names","firstname")'
+	log_exists '^%ydboctoschema("names_firstname_autoindex")'
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	simulate_index_format_upgrade
+	#: Expect no warning and no rebuild: the upgrade only discards such a cross reference
+	log start_and_print_index_rebuilds
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') -eq $indexfmt ]]
+	#: Expect no AIM cache entry to be left
+	log_exists '^%ydbAIMOctoCache'
+	#: Expect rows 0 and 5, and \d to list the automatic index that the query built
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+		\d names;
+	OCTO
+	verify_output TCI128 output.txt noinfo nodebug
 }

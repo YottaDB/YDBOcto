@@ -1,5 +1,5 @@
 CREATE INDEX
-[ WARN]: WARN_AIM_REGION_RECREATED: The AIM region was recreated; rebuilding indexes may take a while
+[ WARN]: WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
 INSERT 0 1
 UPDATE 1
 DELETE 1

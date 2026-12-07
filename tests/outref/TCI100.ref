@@ -1,25 +1,166 @@
+# TCI100 : an index that cannot be rebuilt at process start is dropped with a warning, and the next start does not try it again
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+# Source data: ^tci100t
+^tci100t(1)=3240115
+^tci100t(2)=3240220
+
+# The M function behind tci100() returns its argument, and fails with DIVZERO while ^tci100fail is set.
+# Make an index on tci100(lastName) and one on a plain column. Table tci100t has a Fileman date column "d".
+# The query on "d" makes Octo build an automatic index for it.
+# Expect \d to list two indexes after the primary key of names, and one after that of tci100t.
+OCTO> CREATE FUNCTION tci100(VARCHAR) RETURNS VARCHAR AS $$fail^tci100;
 CREATE FUNCTION
+OCTO> CREATE INDEX names_f ON names ((tci100(lastName)));
 CREATE INDEX
-# Start 1 fails to rebuild the index, and does not mark the AIM region repaired
-WARN_AIM_REGION_RECREATED: The AIM region was recreated; rebuilding indexes may take a while
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> CREATE TABLE tci100t (id INTEGER PRIMARY KEY, d DATE(FILEMAN)) GLOBAL "^tci100t(keys(""id""))" READONLY;
+CREATE TABLE
+OCTO> SELECT id FROM tci100t WHERE d = DATE(FILEMAN)'3240220';
+id
+2
+(1 row)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_f" btree (tci100(lastname)), Global ^%ydbAIMDfMkTWStdvCK6MwqWS19M36(2)
+    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> \d tci100t;
+Table "tci100t" stored in Global: ^tci100t(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+d|DATE(FILEMAN)|||
+Indexes:
+    "tci100t_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci100t(id)
+    "tci100t_d_autoindex" btree (d), Global ^%ydbAIMDN2bdUrC8yaG6NkTThDad3J(0)
+OCTO> 
+
+# PART 1 : the AIM region is recreated empty, and tci100() now fails.
+
+# Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the three indexes: the automatic
+# one is rebuilt too. Expect the DIVZERO error and WARN_INDEX_NOT_REBUILT after that of names_f.
+octo -v < /dev/null
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
 INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
 ERR_YOTTADB: YottaDB error: 150373210,fail+1^tci100,%YDB-E-DIVZERO, Attempt to divide by zero
-WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_f on table names after the AIM region was recreated
-# Automatic index record: AUTOINDEX
-# Mark: 0
-# Start 2 fails to rebuild the index, and does not mark the AIM region repaired
-WARN_AIM_REGION_RECREATED: The AIM region was recreated; rebuilding indexes may take a while
-INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
-ERR_YOTTADB: YottaDB error: 150373210,fail+1^tci100,%YDB-E-DIVZERO, Attempt to divide by zero
-WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_f on table names after the AIM region was recreated
-# Automatic index record: AUTOINDEX
-# Mark: 0
-# Once the function works, the next start rebuilds the index, and marks the AIM region repaired
-WARN_AIM_REGION_RECREATED: The AIM region was recreated; rebuilding indexes may take a while
-INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
-# Mark: 1
+WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_f on table names; the index was dropped; to create it again run: CREATE INDEX names_f ON names ((tci100(lastName)));
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+INFO_INDEX_REBUILDING: Rebuilding index tci100t_d_autoindex on table tci100t
+
+# Expect \d to list only names_first after the primary key: names_f was dropped
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> 
+
+# Expect the AIM region to be marked as repaired, though one rebuild failed
+^%ydbAIMOctoGen exists: true
+
+# Expect no rebuild at the next start, and so no error
+octo -v < /dev/null
+no index rebuild
+
+# Now tci100() works again. Make the index again. Expect rows 0 and 5, and "AIM:" before the query.
+OCTO> CREATE INDEX names_f ON names ((tci100(lastName)));
+CREATE INDEX
+OCTO> SELECT id FROM names WHERE tci100(lastName) = 'Cool' ORDER BY id;
 id
 0
 5
 (2 rows)
+OCTO> 
 AIM:  SELECT id FROM names WHERE tci100(lastName) = 'Cool' ORDER BY id;
+
+# PART 2 : an index-format upgrade, and tci100() fails again. The automatic index on "d" is still there, as the
+# start after the AIM region was recreated rebuilt it. Expect the query to return row 2, and \d to list the index.
+OCTO> SELECT id FROM tci100t WHERE d = DATE(FILEMAN)'3240220';
+id
+2
+(1 row)
+OCTO> \d tci100t;
+Table "tci100t" stored in Global: ^tci100t(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+d|DATE(FILEMAN)|||
+Indexes:
+    "tci100t_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci100t(id)
+    "tci100t_d_autoindex" btree (d), Global ^%ydbAIMDN2bdUrC8yaG6NkTThDad3J(0)
+OCTO> 
+
+# Row 3 of tci100t now has a value with a time, which is not a valid Fileman date
+# Source data: ^tci100t
+^tci100t(1)=3240115
+^tci100t(2)=3240220
+^tci100t(3)=2931019.00006
+
+# Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the three indexes.
+# Expect the DIVZERO error and WARN_INDEX_NOT_REBUILT after that of names_f.
+# Expect ERR_INVALID_DATE_TIME_VALUE and WARN_INDEX_NOT_REBUILT after that of the automatic index.
+octo -v < /dev/null
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
+ERR_YOTTADB: YottaDB error: 150373210,fail+1^tci100,%YDB-E-DIVZERO, Attempt to divide by zero
+WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_f on table names; the index was dropped; to create it again run: CREATE INDEX names_f ON names ((tci100(lastName)));
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+INFO_INDEX_REBUILDING: Rebuilding index tci100t_d_autoindex on table tci100t
+ERR_INVALID_DATE_TIME_VALUE: "2931019.00006" is invalid for type "DATE", format "FILEMAN" and datestyle "ISO, YMD"
+WARN_AUTOINDEX_NOT_REBUILT: Cannot rebuild automatic index tci100t_d_autoindex on table tci100t; the index was dropped; a query that needs it builds it again
+
+# Expect \d to list only names_first after the primary key of names, and no index after that of tci100t
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> \d tci100t;
+Table "tci100t" stored in Global: ^tci100t(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+d|DATE(FILEMAN)|||
+Indexes:
+    "tci100t_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci100t(id)
+OCTO> 
+
+# Expect nothing to be left of the automatic index: no record, and no AIM cache entry of its table
+^%ydboctoschema("tci100t_d_autoindex") exists: false
+^%ydbAIMOctoCache("tci100t") exists: false
+
+# Expect no rebuild at the next start, and so no error
+octo -v < /dev/null
+no index rebuild
+
+# Now row 3 is gone. Expect row 2 from the query, which builds the automatic index again, and \d to list it.
+OCTO> SELECT id FROM tci100t WHERE d = DATE(FILEMAN)'3240220';
+id
+2
+(1 row)
+OCTO> \d tci100t;
+Table "tci100t" stored in Global: ^tci100t(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+d|DATE(FILEMAN)|||
+Indexes:
+    "tci100t_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci100t(id)
+    "tci100t_d_autoindex" btree (d), Global ^%ydbAIMDN2bdUrC8yaG6NkTThDad3J(0)
+OCTO> 

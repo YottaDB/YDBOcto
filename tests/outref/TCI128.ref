@@ -1,0 +1,226 @@
+# TCI128 : an index-format upgrade discards every cross reference and rebuilds every index at once, automatic or made by CREATE INDEX
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make an index on a column and one on an expression. The third query is on firstName, which has no index, so
+# Octo builds an automatic index for it. Expect \d to list the three indexes after the primary key.
+OCTO> CREATE INDEX names_last ON names (lastName);
+CREATE INDEX
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+OCTO> 
+
+# The cross reference on lastName now has an entry for row 3 under "Cool", which stands for what an older Octo
+# built wrongly. Expect a row 3 between rows 0 and 5. It shows the last name Cool, which the query takes from
+# the cross reference, though ^names(3) has Nikon.
+OCTO> SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+3|Lord|Cool
+5|Zero|Cool
+(3 rows)
+OCTO> 
+
+# PART 1 : an index-format upgrade. The next octo process sees an older index format.
+# Expect WARN_INDEX_REBUILD, then an INFO_INDEX_REBUILDING line for each of the three indexes: the two
+# that CREATE INDEX made, and the automatic one.
+octo -v < /dev/null
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index idx_upper on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_firstname_autoindex on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_last on table names
+
+# Expect \d to list the three indexes: no query ran since the upgrade, so the start built the automatic one too
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+OCTO> 
+
+# Expect the marker in the AIM global of idx_upper to be gone: the upgrade removed that global and built it again
+# AIM marker present: no
+
+# Expect rows 0 and 5 from each query: row 3 is no longer under "Cool"
+OCTO> SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> 
+
+# Expect "AIM:" before the three queries: each plan reads an index
+AIM:  SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+
+# The triggers were built again too. Expect the new row 6 from each query, after rows 0 and 5 from the first one.
+OCTO> INSERT INTO names VALUES (6, 'Six', 'Cool');
+INSERT 0 1
+OCTO> SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+6|Six|Cool
+(3 rows)
+OCTO> SELECT * FROM names WHERE upper(firstName) = 'SIX' ORDER BY id;
+id|firstname|lastname
+6|Six|Cool
+(1 row)
+OCTO> SELECT * FROM names WHERE firstName = 'Six' ORDER BY id;
+id|firstname|lastname
+6|Six|Cool
+(1 row)
+OCTO> 
+
+# PART 2 : a start with the index format of this Octo. Expect no rebuild, and the marker set before it to stay.
+octo -v < /dev/null
+no index rebuild
+# AIM marker present: yes
+
+# PART 3 : a database with no stored index format, as one that an Octo without FMT_INDEX_DEFINITION left.
+# Expect the same rebuild as in PART 1, and the marker to be gone.
+octo -v < /dev/null
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index idx_upper on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_firstname_autoindex on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_last on table names
+# AIM marker present: no
+
+# PART 4 : an index-format upgrade that a process started and did not finish, as one stopped by a Ctrl-C while
+# it discarded the cross references. To simulate it: the stored index format is an older one, ^%ydbAIMOctoGen is
+# killed, and only the cross reference on firstName is discarded. That on lastName is left, and has the wrong
+# entry for row 3 again.
+
+# Expect the AIM cache entry of firstName to be gone, and that of lastName to exist
+^%ydbAIMOctoCache("names","firstname") exists: false
+^%ydbAIMOctoCache("names","lastname") exists: true
+
+# Expect the next start to finish the upgrade: WARN_INDEX_REBUILD and a rebuild of the three indexes
+octo -v < /dev/null
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index idx_upper on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_firstname_autoindex on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_last on table names
+
+# Expect the marker to be gone, and rows 0, 5 and 6 from the query. Row 3 is not under "Cool": the start
+# discarded the cross reference on lastName too, which was left, and built it again.
+# AIM marker present: no
+OCTO> SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+6|Six|Cool
+(3 rows)
+OCTO> 
+
+# Expect no rebuild at the start after that
+octo -v < /dev/null
+no index rebuild
+
+# PART 5 : an index-format upgrade of a database that has only automatic indexes, with "autoindex" off.
+# Drop the two CREATE INDEX indexes. Expect \d to list the automatic index on firstName after the primary key.
+OCTO> DROP INDEX names_last;
+DROP INDEX
+OCTO> DROP INDEX idx_upper;
+DROP INDEX
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> 
+
+# Now with "autoindex = false" in octo.conf.
+# Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for the automatic index
+octo -v < /dev/null
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_firstname_autoindex on table names
+
+# Expect \d to list the automatic index, rows 0 and 5 from the query, and "AIM:" before it
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> 
+AIM:  SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+
+# PART 6 : a cross reference that has no index record, as an Octo from before automatic indexes had records
+# left it. Delete the record of the automatic index. Expect its AIM cache entry to still exist.
+^%ydboctoschema("names_firstname_autoindex") exists: false
+^%ydbAIMOctoCache("names","firstname") exists: true
+
+# Expect no warning and no rebuild: the upgrade only discards such a cross reference
+octo -v < /dev/null
+no index rebuild
+
+# Expect no AIM cache entry to be left
+^%ydbAIMOctoCache exists: false
+
+# Expect rows 0 and 5, and \d to list the automatic index that the query built
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> 

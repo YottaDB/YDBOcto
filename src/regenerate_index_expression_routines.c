@@ -597,19 +597,63 @@ static int aim_sentinel_exists(boolean_t *exists) {
 	return status;
 }
 
+/* Rebuilds the cross reference of the automatic index on column "column_name" of "table_name", as a query would.
+ *
+ * "build_index_via_aim()" runs the plan that a query runs for a column with no cross reference. The index keeps its
+ * record, and so its name: that plan stores a record only for a cross reference that has none (see
+ * "storeAutoIndex^%ydboctoIndex").
+ * "index_name", "index_defn" and "parse_context" are unused: they are there to match "reparse_fn_t".
+ * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
+ */
+static int rebuild_automatic_index(char *table_name, char *column_name, char *index_name, IndexDefinition *index_defn,
+				   ParseContext *parse_context) {
+	SqlStatement *table_stmt;
+	SqlTable     *table;
+	SqlColumn    *column;
+	int	      status;
+
+	UNUSED(index_name);
+	UNUSED(index_defn);
+	UNUSED(parse_context);
+
+	INIT_VIEW_CACHE_FOR_CURRENT_QUERY(config->global_names.loadedschemas, status);
+	YDB_ERROR_CHECK(status);
+	if (status != YDB_OK)
+		return 1; /* The table cannot be looked up. The error was issued just above. */
+
+	/* The caller holds the DDL lock, and DROP TABLE deletes the index records of its table. So the table of an index
+	 * record exists, with the column.
+	 */
+	table_stmt = find_view_or_table(table_name);
+	assert((NULL != table_stmt) && (create_table_STATEMENT == table_stmt->type));
+	UNPACK_SQL_STATEMENT(table, table_stmt, create_table);
+	column = find_column(column_name, table);
+	assert(NULL != column);
+
+	return build_index_via_aim(table, column, NULL);
+}
+
 /* Rebuilds each index listed in %ydboctoIndexRebuild(table,name) (see "listRebuilds^%ydboctoIndex").
- * Before the first one, warns that the AIM region was recreated. That shows by default, unlike the INFO line per index.
- * So a user who sees a slow start knows why. An AIM region with only automatic indexes needs no rebuild, so no warning.
- * One that fails gets a warning and sets "*any_failed", and the other indexes are still rebuilt.
+ *
+ * The node of an automatic index holds its column, and that of an index made by CREATE INDEX is empty. The two differ
+ * only in how they are built: an automatic index as a query builds it ("rebuild_automatic_index()"), whatever the
+ * "autoindex" setting is, and one made by CREATE INDEX from its stored statement ("rebuild_index_columns()").
+ * Before the first rebuild, issues WARN_INDEX_REBUILD. That warning shows by default, unlike the INFO line per index,
+ * so a user who sees a slow start knows why. It names both causes of a rebuild: a start that resumes the rebuild of a
+ * stopped process cannot tell which one it was. If nothing is rebuilt, there is no warning.
+ * An index that cannot be rebuilt is dropped, and the other indexes are still rebuilt. It is not left for the next
+ * process start to try: what made it fail, e.g. a row whose value its expression rejects, would make it fail again, at
+ * the cost of a scan of the table under the DDL lock at every start. The warning names it. For an index made by
+ * CREATE INDEX it has the statement too, as the drop deletes that statement and the user may not have kept it.
  * Returns YDB_OK on success, or a YDB_ERR_* status (already reported) on failure.
  */
-static int rebuild_listed_indexes(boolean_t *any_failed) {
-	ydb_buffer_t rebuild_lvn, subs[2];
-	char	     table_name[OCTO_MAX_IDENT + 1], index_name[OCTO_MAX_IDENT + 1];
-	boolean_t    warned;
-	int	     status;
-
-	warned = FALSE;
+static int rebuild_listed_indexes(void) {
+	ydb_buffer_t rebuild_lvn, subs[2], column_buff;
+	ydb_string_t ci_index;
+	char	     table_name[OCTO_MAX_IDENT + 1], index_name[OCTO_MAX_IDENT + 1], column_name[OCTO_MAX_IDENT + 1];
+	char	    *create_index_text;
+	boolean_t    is_automatic, warned;
+	int	     status, failed;
 
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOINDEXREBUILD, &rebuild_lvn);
 	subs[0].buf_addr = table_name;
@@ -617,6 +661,10 @@ static int rebuild_listed_indexes(boolean_t *any_failed) {
 	subs[0].len_used = 0;
 	subs[1].buf_addr = index_name;
 	subs[1].len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
+	column_buff.buf_addr = column_name;
+	column_buff.len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
+
+	warned = FALSE;
 	for (;;) {
 		status = ydb_subscript_next_s(&rebuild_lvn, 1, &subs[0], &subs[0]);
 		if (status == YDB_ERR_NODEEND)
@@ -626,6 +674,7 @@ static int rebuild_listed_indexes(boolean_t *any_failed) {
 			return status;
 		table_name[subs[0].len_used] = '\0';
 		subs[1].len_used = 0;
+
 		for (;;) {
 			status = ydb_subscript_next_s(&rebuild_lvn, 2, &subs[0], &subs[1]);
 			if (status == YDB_ERR_NODEEND)
@@ -634,35 +683,71 @@ static int rebuild_listed_indexes(boolean_t *any_failed) {
 			if (status != YDB_OK)
 				return status;
 			index_name[subs[1].len_used] = '\0';
+
+			status = ydb_get_s(&rebuild_lvn, 2, &subs[0], &column_buff);
+			YDB_ERROR_CHECK(status);
+			if (status != YDB_OK)
+				return status;
+			column_name[column_buff.len_used] = '\0';
+			is_automatic = (0 != column_buff.len_used);
+
+			if (is_automatic && aim_xref_already_built(table_name, column_name))
+				continue; /* An index made by CREATE INDEX on this column was listed before it, and built it */
+
 			if (!warned) {
-				WARNING(WARN_AIM_REGION_RECREATED);
+				WARNING(WARN_INDEX_REBUILD, "");
 				warned = TRUE;
 			}
 			/* Say so before the build, since it can take a while on a large table */
 			INFO(INFO_INDEX_REBUILDING, index_name, table_name);
-			if (run_with_parse_state(rebuild_index_columns, table_name, NULL, index_name)) {
-				WARNING(WARN_INDEX_NOT_REBUILT, index_name, table_name);
-				*any_failed = TRUE;
+			if (is_automatic)
+				failed = run_with_parse_state(rebuild_automatic_index, table_name, column_name, index_name);
+			else
+				failed = run_with_parse_state(rebuild_index_columns, table_name, NULL, index_name);
+			if (!failed)
+				continue; /* The index is rebuilt */
+
+			if (is_automatic) {
+				WARNING(WARN_AUTOINDEX_NOT_REBUILT, index_name, table_name);
+			} else {
+				/* Get the statement before the drop deletes it. If it cannot be read, an error was issued. */
+				create_index_text = NULL;
+				if (get_table_or_view_text_definition(&subs[1], &create_index_text))
+					create_index_text = NULL;
+				WARNING(WARN_INDEX_NOT_REBUILT, index_name, table_name,
+					(create_index_text != NULL) ? create_index_text : "(unknown)");
+				free(create_index_text);
 			}
+
+			ci_index.address = index_name;
+			ci_index.length = subs[1].len_used;
+			status = ydb_ci("_ydboctoDropFailedIndexRebuild", &ci_index);
+			YDB_ERROR_CHECK(status);
+			if (status != YDB_OK)
+				return status;
 		}
 	}
 }
 
-/* Rebuilds the cross references of all indexes after the AIM region was recreated. Runs at every process start.
+/* Rebuilds the cross references of all indexes after the AIM region was recreated, or after an index-format upgrade
+ * discarded them ("upgrade_index_format_if_needed()"). Runs at every process start.
  *
  * Index records live in Octo's regions, but their cross references and ^%ydbAIMOctoCache live in the AIM region.
  * If the AIM region is recreated empty, e.g. on crash recovery (it is not journaled) or a restore, the records survive.
  * Then "\d" lists indexes that hold no data, and queries never read an expression index again, as only CREATE INDEX
  * builds one. Each index record write also sets ^%ydbAIMOctoGen in the AIM region (see "storeRecord^%ydboctoIndex").
- * So if it is missing while any index record exists, the AIM region was recreated.
+ * So if it is missing while any index record exists, the AIM region was recreated. An index-format upgrade kills it
+ * for the same effect, once it has discarded every cross reference. So the two causes need the same repair: build the
+ * cross references of every index record again, automatic or made by CREATE INDEX.
  *
  * Costs one global read when no index exists, which does not open the AIM region, and a second one otherwise.
  * If a repair is needed, takes the DDL lock. "listRebuilds^%ydboctoIndex" then re-checks, in case a concurrent process
- * start already repaired. Else it deletes stale automatic index records, and lists the CREATE INDEX indexes to rebuild.
- * This function rebuilds those, as only C can re-parse their stored text (see "rebuild_listed_indexes()").
+ * start already repaired. Else it lists the indexes to rebuild.
+ * This function rebuilds those, as only C can re-parse a stored CREATE INDEX text (see "rebuild_listed_indexes()"), and
+ * drops one that cannot be rebuilt.
  * Then "finishRebuilds^%ydboctoIndex" discards the plans of each table with an index record.
- * It sets ^%ydbAIMOctoGen only after every index was rebuilt. So a repair that fails reruns at the next start.
- * That rerun skips the cross references already complete.
+ * It sets ^%ydbAIMOctoGen only after the last listed index. So a repair that a YottaDB error or the end of the process
+ * stops partway runs again at the next start, and skips the cross references already complete.
  *
  * Must run after "repair_missing_index_expression_routines()", since an expression's AIM build calls its routine.
  * Returns YDB_OK on success and a non-zero (YDB_ERR_* status code or 1) on errors.
@@ -671,7 +756,7 @@ static int repair_index_xrefs(void) {
 	ydb_buffer_t octo_global, locksub, subs[1];
 	unsigned int data_ret;
 	ydb_int_t    listed;
-	boolean_t    exists, any_failed;
+	boolean_t    exists;
 	int	     status, finish_status, lock_status;
 
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
@@ -697,10 +782,9 @@ static int repair_index_xrefs(void) {
 	status = ydb_ci("_ydboctoListIndexRebuilds", &listed);
 	YDB_ERROR_CHECK(status);
 	if (status == YDB_OK && listed) {
-		any_failed = FALSE;
-		status = rebuild_listed_indexes(&any_failed);
+		status = rebuild_listed_indexes();
 		/* Discard plans even after an error, as some cross references may have been rebuilt */
-		finish_status = ydb_ci("_ydboctoFinishIndexRebuilds", (ydb_int_t)(any_failed || status != YDB_OK));
+		finish_status = ydb_ci("_ydboctoFinishIndexRebuilds", (ydb_int_t)(status != YDB_OK));
 		YDB_ERROR_CHECK(finish_status);
 		if (status == YDB_OK)
 			status = finish_status;
@@ -712,15 +796,67 @@ static int repair_index_xrefs(void) {
 	return status;
 }
 
+/* Discards every cross reference if this Octo builds them differently from the Octo that built those of this database.
+ *
+ * That is the case if ^%ydboctoocto(OCTOLIT_INDEXFMT) is not FMT_INDEX_DEFINITION (see its comment in "octo.h" for when
+ * it is bumped). A database with no such node counts too: it may hold cross references from before the node existed.
+ * Almost every process start finds the stored format current, so it is read here with no lock. If it is not current,
+ * "upgradeIndexFormat^%ydboctoDiscard" does the upgrade under the DDL lock (see there for what it does, and why). It
+ * reads the format again first, in case a concurrent process start did the upgrade meanwhile.
+ * "repair_index_xrefs()" then builds the cross references of every index again, in this same process.
+ *
+ * Returns YDB_OK on success and a non-zero YDB_ERR_* status code (already reported) on errors.
+ */
+static int upgrade_index_format_if_needed(void) {
+	ydb_buffer_t octo_global, format_subs, locksub, format;
+	char	     format_buff[INT32_TO_STRING_MAX];
+	int	     status, lock_status;
+
+	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXFMT, &format_subs);
+	format.buf_addr = format_buff;
+	format.len_alloc = sizeof(format_buff) - 1; /* reserve 1 byte for null terminator */
+
+	status = ydb_get_s(&octo_global, 1, &format_subs, &format);
+	if (YDB_OK == status) {
+		format.buf_addr[format.len_used] = '\0';
+		if (FMT_INDEX_DEFINITION == atoi(format.buf_addr))
+			return YDB_OK; /* The cross references of this database are in the format of this Octo */
+	} else if (YDB_ERR_GVUNDEF != status) {
+		YDB_ERROR_CHECK(status);
+		return status; /* The format cannot be read. The error was issued just above. */
+	}
+
+	/* Get exclusive lock (same as the one used in "run_query.c" to modify DDL) */
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_DDL, &locksub);
+	status = ydb_lock_incr_s(TIMEOUT_DDL_EXCLUSIVELOCK, &octo_global, 1, &locksub);
+	YDB_ERROR_CHECK(status);
+	if (YDB_OK != status)
+		return status;
+
+	status = ydb_ci("_ydboctoUpgradeIndexFormat", (ydb_int_t)FMT_INDEX_DEFINITION);
+	YDB_ERROR_CHECK(status);
+
+	lock_status = ydb_lock_decr_s(&octo_global, 1, &locksub);
+	YDB_ERROR_CHECK(lock_status);
+	if (YDB_OK == status)
+		status = lock_status;
+	return status;
+}
+
 /* Checks the indexes at process start, so queries can read them and writes to their tables keep working.
  *
- * First checks the transform routines of all expression indexes.
+ * First discards every cross reference if the index format changed (see "upgrade_index_format_if_needed()"). That is
+ * done before the routines are checked: a routine that the check regenerates has its cross reference built again,
+ * which would then be discarded.
+ *
+ * Then checks the transform routines of all expression indexes.
  * After a plan-format upgrade (^%ydboctoocto(OCTOLIT_INDEXXFORMCHECK) is set), regenerates every stale routine.
  * It also refreshes the stored display text of every expression index, in case this Octo prints it differently.
  * Otherwise only recreates routines whose ".m" file is missing, which is cheap enough for every start.
  * A routine that cannot be regenerated only gets a warning, so one bad index does not stop Octo from starting.
  *
- * Then rebuilds the cross references of all indexes if the AIM region was recreated (see
+ * Then rebuilds the cross references of all indexes if the AIM region was recreated or the index format changed (see
  * "repair_index_xrefs()"). An index that cannot be rebuilt also only gets a warning.
  *
  * Must run after "auto_upgrade_binary_definition_if_needed()", since it reads the upgraded table definitions.
@@ -730,6 +866,10 @@ int check_index_definitions(void) {
 	ydb_buffer_t octo_global, check_subs;
 	unsigned int data_ret;
 	int	     status;
+
+	status = upgrade_index_format_if_needed();
+	if (status != YDB_OK)
+		return status;
 
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXXFORMCHECK, &check_subs);

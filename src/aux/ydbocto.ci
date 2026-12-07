@@ -24,4 +24,6 @@ _ydboctoSetIndexColumnText    :void        setColumnText^%ydboctoIndex(I:ydb_str
 _ydboctoDropIndex             :ydb_int_t*  dropIndex^%ydboctoIndex(I:ydb_string_t*,I:ydb_int_t)
 _ydboctoBuildAimGblRefs       :void        buildAimGblRefs^%ydboctoDiscard()
 _ydboctoListIndexRebuilds     :ydb_int_t*  listRebuilds^%ydboctoIndex()
+_ydboctoDropFailedIndexRebuild :void       dropFailedRebuild^%ydboctoIndex(I:ydb_string_t*)
 _ydboctoFinishIndexRebuilds   :void        finishRebuilds^%ydboctoIndex(I:ydb_int_t)
+_ydboctoUpgradeIndexFormat    :void        upgradeIndexFormat^%ydboctoDiscard(I:ydb_int_t)

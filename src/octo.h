@@ -252,10 +252,14 @@
  * under OCTOLIT_INDEXXFORMPLANS. It is killed only once every routine was checked, so a failed or interrupted
  * check is retried at the next process start (see "check_index_definitions()").
  * So while one routine keeps failing, every process start repeats the full check under the DDL lock. This is deliberate:
- * the check is cheap, and WARN_INDEX_NOT_REGENERATED names the index to fix. Only a repeatedly failing AIM
- * rebuild is costly, since each start rebuilds that index's AIM data again.
+ * the check is cheap, and WARN_INDEX_NOT_REGENERATED names the index to fix. A rebuild of AIM data is costly, so
+ * an index whose rebuild fails is dropped and not tried again (see WARN_INDEX_NOT_REBUILT).
  */
 #define OCTOLIT_INDEXXFORMCHECK		    "indexxformcheck"
+/* ^%ydboctoocto("indexfmt") is the FMT_INDEX_DEFINITION of the Octo that built the cross references of this database.
+ * See "upgrade_index_format_if_needed()".
+ */
+#define OCTOLIT_INDEXFMT		    "indexfmt"
 #define INDEX_XFORM_BODY_HASH_LEN	    32 /* hex digits written by "ydb_mmrhash_128_hex()", excluding the null terminator */
 #define OCTOLIT_KEY			    "key"
 #define OCTOLIT_PKEY			    "pkey"
@@ -343,10 +347,12 @@
 
 /* Set when an index record is created while none exists (storeRecord^%ydboctoIndex), and after a full repair
  * (finishRebuilds^%ydboctoIndex).
- * Its absence while index records exist means the AIM region was recreated, and a repair is pending.
+ * Its absence while index records exist means that a repair is pending: the AIM region was recreated, or an
+ * index-format upgrade discarded every cross reference (upgradeIndexFormat^%ydboctoDiscard). The repair builds the
+ * cross references of every index record again, automatic or made by CREATE INDEX (see "repair_index_xrefs()").
  */
 #define OCTOLIT_AIM_OCTO_GEN "^%ydbAIMOctoGen"
-/* Lists the indexes to rebuild after the AIM region was recreated. Keep in sync with listRebuilds^%ydboctoIndex. */
+/* Lists the indexes to rebuild in a repair (see OCTOLIT_AIM_OCTO_GEN). Keep in sync with listRebuilds^%ydboctoIndex. */
 #define OCTOLIT_YDBOCTOINDEXREBUILD "%ydboctoIndexRebuild"
 
 /* Max length of a ^%ydbAIMOctoCache(table,column,"location") value, e.g. "^%ydbAIMDXTIlxwLhDMDgDyahUM0VL0(2)" or an
@@ -548,10 +554,28 @@ typedef struct IndexDefinition {
  * A bump makes the next process discard every plan of 1) and 2) ("auto_upgrade_plan_definition_if_needed()"). It keeps
  * every index, automatic or made by CREATE INDEX: the cross references that the plans of 2) built, and their triggers of
  * 3). So a change to what a cross reference holds, or to its trigger, does not reach an existing one through this bump.
+ * Such a change needs a bump of FMT_INDEX_DEFINITION (see below) as well.
  * The "test-auto-upgrade" pipeline job (that automatically runs) will alert us if it detects the need for the bump.
  * And that is considered good enough for now (i.e. no manual review of code necessary to detect the need for a bump).
  */
 #define FMT_PLAN_DEFINITION 84
+
+/* The below macro needs to be manually bumped if a cross reference or a trigger that an older Octo built would now be wrong.
+ *
+ * That is the case if at least one of the following changes.
+ *	1) What Octo asks AIM to build for a column or an expression (e.g. the parameters of XREFDATA^%YDBAIM)
+ *	2) What a cross reference holds for a row (e.g. how a NULL or a number is stored in it)
+ *	3) What the trigger of a cross reference does when a row is set or killed
+ * A bump makes the next process discard every cross reference with its triggers ("upgrade_index_format_if_needed()"),
+ * and build again those of every index, automatic or made by CREATE INDEX. A database that has no stored value is
+ * treated as one that has an older value. A cross reference that has no index record, as an Octo from before automatic
+ * indexes had records left it, is only discarded: the queries that need it build it again.
+ * If the change is also to a generated routine or to the name or contents of a trigger, bump FMT_PLAN_DEFINITION too.
+ * A bump of that one alone keeps every cross reference as it is. If unsure whether an existing cross reference is still
+ * right, bump this: the cost is only the time to build the cross references again.
+ * The "test-auto-upgrade" pipeline job (that automatically runs) will alert us if it detects the need for the bump.
+ */
+#define FMT_INDEX_DEFINITION 1
 
 /* The below macro needs to be manually bumped if there is a non-cosmetic change to octo-seed.sql or code/gvn change that helps
  * octo-seed.sql objects not to be dropped (src/ensure_seed_objects_are_not_dropped.c)

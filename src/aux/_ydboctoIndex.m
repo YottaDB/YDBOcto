@@ -69,7 +69,9 @@ storeIndex(indexName,tableName,indkey,text)	;
 storeAutoIndex(tableName,column,indexName,attnum)	;
 	; Called by a generated xrefPlan after it builds a cross reference, including a rebuild from a cached plan.
 	; It runs before xrefPlan marks the cross reference complete, so an interrupted xrefPlan reruns and records it.
-	; So the record exists exactly when the cross reference does, whichever query path built it.
+	; So the cross reference has a record whichever query path built it. The record outlives the cross reference only
+	; when the AIM region is recreated or an index-format upgrade discards the AIM data. The next process start then
+	; builds the cross reference again (see listRebuilds()).
 	; When CREATE INDEX initiates this build, it later adopts the index by replacing this record with its own.
 	; So if a later column of that CREATE INDEX fails, the columns built so far are still listed.
 	; If a table, a view or another index has the name, it takes the next free name (see freeAutoIndexName()).
@@ -124,7 +126,7 @@ storeRecord(indexName,tableName,type,indkey)	;
 	; So if the AIM region is recreated empty, the record survives, but the sentinel is gone.
 	; Process start then rebuilds the lost cross references (see check_index_definitions() C function).
 	; Set it only when no index record exists yet. Once records exist, only finishRebuilds() may set it.
-	; Else a new record would hide a pending repair, and its failed index would never be retried.
+	; Else a new record would hide a repair that a process start has yet to do, or to finish.
 	; This check must precede the "tableindexdependency" SET that follows, or it would always see a record.
 	SET:'$DATA(^%ydboctoocto("tableindexdependency")) ^%ydbAIMOctoGen=1
 	SET ^%ydboctoocto("tableindexdependency",tableName,indexName)=""
@@ -226,7 +228,7 @@ deleteStaleAutoIndexes(tableName)	;
 	; Deletes the automatic index records of "tableName" whose cross reference no longer exists.
 	; A cross reference can vanish without its record, e.g. if the AIM region is wiped or recreated.
 	; ^%ydbAIMOctoCache lives in that region, but index records live in Octo's regions, so they stay behind.
-	; Called by DISCARD XREFS, and by listRebuilds() at process start after the AIM region was recreated.
+	; Called by DISCARD XREFS. A process start rebuilds such an index instead (see listRebuilds()).
 	NEW name,key
 	SET name=""
 	FOR  SET name=$ORDER(^%ydboctoocto("tableindexdependency",tableName,name))  QUIT:""=name  DO
@@ -241,31 +243,49 @@ listRebuilds()	;
 	; In that case, it first lists in %ydboctoIndexRebuild the work for that C function and for finishRebuilds():
 	;   %ydboctoIndexRebuild(table)="" for each table that has an index record, so finishRebuilds() discards its plans
 	;   %ydboctoIndexRebuild(table,name)="" for each CREATE INDEX index with an incomplete cross reference
-	; The C function rebuilds each listed index, as only it can re-parse the stored CREATE INDEX text.
-	; Automatic indexes whose cross reference is gone are deleted instead. Queries rebuild those lazily, and record them again.
-	NEW table,name,num,key
+	;   %ydboctoIndexRebuild(table,name)=column for each automatic index whose cross reference is not complete
+	; The C function rebuilds each listed index, as only it can re-parse the stored CREATE INDEX text. It drops one that
+	; cannot be rebuilt (see dropFailedRebuild()).
+	NEW table,name,type,num,key
 	KILL %ydboctoIndexRebuild
 	QUIT:$DATA(^%ydbAIMOctoGen) 0
 	SET table=""
 	FOR  SET table=$ORDER(^%ydboctoocto("tableindexdependency",table))  QUIT:table=""  DO
-	. DO deleteStaleAutoIndexes(table)
 	. SET %ydboctoIndexRebuild(table)=""
 	. SET name=""
 	. FOR  SET name=$ORDER(^%ydboctoocto("tableindexdependency",table,name))  QUIT:name=""  DO
-	. . QUIT:$GET(^%ydboctoschema(name))'="INDEX"
+	. . SET type=$GET(^%ydboctoschema(name))
+	. . QUIT:(type'="INDEX")&(type'="AUTOINDEX")
 	. . SET num="" FOR  SET num=$ORDER(^%ydboctoschema(name,"cachekeys",num))  QUIT:num=""  DO
 	. . . SET key=^%ydboctoschema(name,"cachekeys",num)
-	. . . SET:$GET(^%ydbAIMOctoCache(table,key,"completed?"))'=1 %ydboctoIndexRebuild(table,name)=""
+	. . . QUIT:$GET(^%ydbAIMOctoCache(table,key,"completed?"))=1
+	. . . ; The one cross reference of an automatic index is that of a column, which is its key
+	. . . SET %ydboctoIndexRebuild(table,name)=$SELECT(type="AUTOINDEX":key,1:"")
 	QUIT 1
 
-finishRebuilds(anyFailed)	;
-	; Called by repair_index_xrefs() C function after it tried to rebuild each index that listRebuilds() listed.
+dropFailedRebuild(indexName)	;
+	; Drop an index that a process start could not rebuild, automatic or made by CREATE INDEX.
+	;
+	; Called by rebuild_listed_indexes() C function, under the DDL lock. The next start would fail on the index the same
+	; way, e.g. on a row whose value its expression rejects. So it is dropped as DROP INDEX would drop it, and not tried
+	; again. Then undo what the failed build left for each of its columns, as a failed CREATE INDEX does. That keeps a
+	; cross reference that another CREATE INDEX record names.
+	NEW tableName,num,keys,unused
+	SET tableName=$GET(^%ydboctoschema(indexName,"table"))
+	FOR num=1:1:$GET(^%ydboctoschema(indexName,"columns"))  SET keys(num)=^%ydboctoschema(indexName,"cachekeys",num)
+	SET unused=$$dropIndex(indexName,0)
+	SET num="" FOR  SET num=$ORDER(keys(num))  QUIT:""=num  DO discardFailedIndexColumn^%ydboctoDiscard(tableName,keys(num))
+	QUIT
+
+finishRebuilds(incomplete)	;
+	; Called by repair_index_xrefs() C function after it rebuilt, or dropped, each index that listRebuilds() listed.
 	; Discards the cached plans of each listed table, so each query replans against the cross references that now exist.
-	; Sets ^%ydbAIMOctoGen only if every index was rebuilt. Else the next process start retries.
-	; AIM cannot build inside a transaction, so an interrupted repair also leaves it unset, and reruns.
+	; Sets ^%ydbAIMOctoGen unless "incomplete" is 1, which says that an error stopped the repair before the last listed
+	; index. The next process start then does what is left. So does it after a process that was stopped during the
+	; repair, as that process did not get here.
 	NEW table
 	SET table=""
 	FOR  SET table=$ORDER(%ydboctoIndexRebuild(table))  QUIT:table=""  DO discardTablePlans^%ydboctoDiscard(table)
-	SET:'anyFailed ^%ydbAIMOctoGen=1
+	SET:'incomplete ^%ydbAIMOctoGen=1
 	KILL %ydboctoIndexRebuild
 	QUIT

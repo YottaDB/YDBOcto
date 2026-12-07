@@ -161,8 +161,7 @@ SELECT name FROM TWO26 WHERE name >= '9' ORDER BY name DESC;
     . FOR  SET %ydboctocursor(cursorId,"keys",1,"two26","id")=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0),%ydboctocursor(cursorId,"keys",1,"two26","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"two26","id")="")  DO
 
 SELECT id, name FROM TWO26 WHERE name LIKE 'Bo%' ORDER BY id;
-    SET %ydboctozkeyfix(1,0,1)="#"_$$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
-    SET %ydboctozkeyfix(1,0)=%ydboctozkeyfix(1,0,1)
+    SET (%ydboctozkeyfix(1,0),%ydboctozkeyfix(1,0,1))="#"_$$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
     IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:("#"'=%ydboctozkeyfix(1,0))&$DATA(^%ydbAIMD...(0,%ydboctozkeyfix(1,0)))  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))  DO
     . SET %ydboctocursor(cursorId,"keys",1,"two26","name")=$ZEXTRACT(%ydboctozkeyfix(1,0),2,1048576)
     . FOR  SET %ydboctocursor(cursorId,"keys",1,"two26","id")=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0),%ydboctocursor(cursorId,"keys",1,"two26","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"two26","id")="")  DO

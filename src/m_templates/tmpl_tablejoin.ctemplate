@@ -253,7 +253,17 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 						bound_prefix = (raw_subscript_walk ? "\"#\"_" : "");
 						TMPL(tmpl_print_dots, dot_count);
 						if (is_like_prefix) {
-							%{}SET {{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }},1){}%
+							/* An ascending walk starts at the prefix itself, so one SET gives both nodes the prefix.
+							 * A descending walk sets the prefix first, then its start from it.
+							 */
+							%{}SET {}%
+							if (!key->emit_desc_order) {
+								%{}({{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}),{}%
+							}
+							%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }},1){}%
+							if (!key->emit_desc_order) {
+								%{}){}%
+							}
 							%{}={{ bound_prefix }}$$likeprefix^%%ydboctoplanhelpers({{ PP_YDB_OCTO_EXPR }}{}%
 							if ((LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX == key->fixed_to_value_type)
 							    || (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK == key->fixed_to_value_type)) {
@@ -263,16 +273,14 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 							%{}){}%
 							%{}`n{{ PLAN_LINE_START }}{}%
 							TMPL(tmpl_print_dots, dot_count);
-							%{}SET {{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }})={}%
+
 							if (key->emit_desc_order) {
+								%{}SET {{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }})={}%
 								%{}$$likeprefixend^%%ydboctoplanhelpers({}%
+								%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }},1)){}%
+								%{}`n{{ PLAN_LINE_START }}{}%
+								TMPL(tmpl_print_dots, dot_count);
 							}
-							%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }},1){}%
-							if (key->emit_desc_order) {
-								%{}){}%
-							}
-							%{}`n{{ PLAN_LINE_START }}{}%
-							TMPL(tmpl_print_dots, dot_count);
 						}
 
 						/* A range walks the key from its start bound to its end bound (YDBOcto#1020): from the lower bound

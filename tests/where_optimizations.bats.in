@@ -496,7 +496,7 @@ print_two26_walk_lines() {
 		separator=$'\n'
 		echo "$query"
 
-		grep -E 'SET %ydboctozkeyfix\([0-9]+,[0-9]+(,1)?\)=|FOR  SET %ydboctozkeyfix|=\$ZEXTRACT\(%ydboctozkeyfix|FOR  SET %ydboctocursor.*\$ORDER\(\^%ydbAIMD[^(]*\([0-9]+,%ydboctozkeyfix' $plan \
+		grep -E 'SET \(?%ydboctozkeyfix\([0-9]+,[0-9]+(,1)?\)[=,]|FOR  SET %ydboctozkeyfix|=\$ZEXTRACT\(%ydboctozkeyfix|FOR  SET %ydboctocursor.*\$ORDER\(\^%ydbAIMD[^(]*\([0-9]+,%ydboctozkeyfix' $plan \
 			| sed -E 's/\^%ydbAIMD[A-Za-z0-9]+/^%ydbAIMD.../g'
 	done
 }

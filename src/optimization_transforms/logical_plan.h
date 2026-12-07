@@ -130,6 +130,11 @@ typedef enum {
 	((LP_BOOLEAN_LESS_THAN == (TYPE)) || (LP_BOOLEAN_LESS_THAN_OR_EQUALS == (TYPE)) || (LP_BOOLEAN_GREATER_THAN == (TYPE)) \
 	 || (LP_BOOLEAN_GREATER_THAN_OR_EQUALS == (TYPE)))
 
+/* Test if a key fixing comparison is a LIKE or ILIKE prefix, which a cross reference walk ends at (YDBOcto#1158) */
+#define IS_KEY_FIX_LIKE_PREFIX_TYPE(TYPE)                                                                              \
+	((LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX_ONLY == (TYPE)) || (LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX == (TYPE)) \
+	 || (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX == (TYPE)) || (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK == (TYPE)))
+
 /* Test if a range comparison is a lower bound: ">" or ">=" (an upper bound is "<" or "<=") */
 #define IS_KEY_FIX_LOWER_BOUND(TYPE) ((LP_BOOLEAN_GREATER_THAN == (TYPE)) || (LP_BOOLEAN_GREATER_THAN_OR_EQUALS == (TYPE)))
 

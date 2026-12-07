@@ -239,15 +239,22 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 						 * In descending order (ORDER BY the column DESC, YDBOcto#1160), the walk instead starts just
 						 * after the last value that starts with the prefix (see "likeprefixend") and walks down.
 						 */
-						is_like_prefix = ((LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX_ONLY == key->fixed_to_value_type)
-								|| (LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX == key->fixed_to_value_type)
-								|| (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX == key->fixed_to_value_type)
-								|| (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK == key->fixed_to_value_type));
+						is_like_prefix = IS_KEY_FIX_LIKE_PREFIX_TYPE(key->fixed_to_value_type);
 						assert(!is_like_prefix || (key->is_cross_reference_key && ('^' == key->xref_prefix[0])));
+
+						/* The walk of a string column's AIM cross reference keeps the subscripts as stored ("#"_value),
+						 * so its bounds and its LIKE prefix get the "#" here, once (see "IS_AIM_STRING_XREF_WALK").
+						 * "#"_$ZYSQLNULL is $ZYSQLNULL, so the NULL tests of the bounds below are unchanged.
+						 */
+						boolean_t	raw_subscript_walk;
+						char		*bound_prefix;
+
+						raw_subscript_walk = IS_AIM_STRING_XREF_WALK(key);
+						bound_prefix = (raw_subscript_walk ? "\"#\"_" : "");
 						TMPL(tmpl_print_dots, dot_count);
 						if (is_like_prefix) {
 							%{}SET {{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }},1){}%
-							%{}=$$likeprefix^%%ydboctoplanhelpers({{ PP_YDB_OCTO_EXPR }}{}%
+							%{}={{ bound_prefix }}$$likeprefix^%%ydboctoplanhelpers({{ PP_YDB_OCTO_EXPR }}{}%
 							if ((LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX == key->fixed_to_value_type)
 							    || (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK == key->fixed_to_value_type)) {
 								/* ILIKE: the prefix ends at the first letter (see "likeprefix") */
@@ -295,7 +302,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 							if (value_is_end) {
 								%{},1{}%
 							}
-							%{})={{ PP_YDB_OCTO_EXPR }}{}%
+							%{})={{ bound_prefix }}{{ PP_YDB_OCTO_EXPR }}{}%
 							%{}`n{{ PLAN_LINE_START }}{}%
 							if (has_two_bounds) {
 								/* The other bound, in the other node */
@@ -313,15 +320,23 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 								if (!value_is_end) {
 									%{},1{}%
 								}
-								%{})={{ PP_YDB_OCTO_EXPR }}{}%
+								%{})={{ bound_prefix }}{{ PP_YDB_OCTO_EXPR }}{}%
 								%{}`n{{ PLAN_LINE_START }}{}%
 							}
 							TMPL(tmpl_print_dots, dot_count);
 							if (LP_INVALID_ACTION == start_type) {
-								/* No start bound: start at the first subscript */
+								/* No start bound: start at the first subscript. An ascending walk of a string
+								 * column's AIM cross reference starts at "#" instead, the subscript of the NULL
+								 * values, so that its first $ORDER moves past them: a comparison with NULL is
+								 * never true. A descending walk starts at the end ("").
+								 */
 								%{}SET {}%
 								%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}{}%
-								%{},{{ cur_key|%d }})=""{}%
+								if (raw_subscript_walk && !key->emit_desc_order) {
+									%{},{{ cur_key|%d }})="#"{}%
+								} else {
+									%{},{{ cur_key|%d }})=""{}%
+								}
 								%{}`n{{ PLAN_LINE_START }}{}%
 								TMPL(tmpl_print_dots, dot_count);
 							}
@@ -414,7 +429,13 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 									%{}({}%
 								}
 								if (is_like_prefix) {
-									%{}""'={{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}){}%
+									/* An empty prefix is "#" as a raw subscript */
+									if (raw_subscript_walk) {
+										%{}"#"'={}%
+									} else {
+										%{}""'={}%
+									}
+									%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}){}%
 								} else {
 									TMPL(tmpl_key_range_past_end, key, cur_key, past_end_type, TRUE);
 								}
@@ -439,7 +460,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 									%{}&{}%
 								}
 								%{}$DATA({}%
-								TMPL(tmpl_key_walk_source, pplan, key, cur_key, FALSE);
+								TMPL(tmpl_key_walk_source, pplan, key, cur_key);
 								%{}){}%
 							}
 							%{}  {}%
@@ -448,27 +469,15 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 						%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}){}%
 						%{}={}%
 
-						boolean_t	aimsub_needed;
-						if ((key->is_cross_reference_key) && ('^' == key->xref_prefix[0])
-								&& (IS_COLUMN_STRING_TYPE(key->column))) {
-							aimsub_needed = TRUE;
-							%{}$$aimsubs2strcolval^%%ydboctoplanhelpers({}%
-						} else {
-							aimsub_needed = FALSE;
-						}
-						%{}$ORDER({}%
-						/* A descending walk with no start bound, or of a LIKE prefix, can start at the end of the cross
-						 * reference
+						/* The result of the $ORDER is used as is, also for a string column's AIM cross reference (see
+						 * "raw_subscript_walk" above)
 						 */
-						TMPL(tmpl_key_walk_source, pplan, key, cur_key,
-							(key->emit_desc_order && ((LP_INVALID_ACTION == start_type) || is_like_prefix)));
+						%{}$ORDER({}%
+						TMPL(tmpl_key_walk_source, pplan, key, cur_key);
 						if (key->emit_desc_order) {
 							%{},-1{}%
 						}
 						%{}){}%
-						if (aimsub_needed) {
-							%{}){}%
-						}
 						/* The walk ends past its last subscript (""), past the end of the range or the LIKE prefix if
 						 * it has one, and past the key column's ENDPOINT if it ends there (see above)
 						 */
@@ -480,7 +489,14 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 						if (more_quit_terms) {
 							%{}({}%
 						}
-						%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }})=""{}%
+						if (raw_subscript_walk && key->emit_desc_order) {
+							/* A descending walk of a string column's AIM cross reference reaches "#", the subscript
+							 * of the NULL values, before "". "']" (does not follow) is true of both, in one test.
+							 */
+							%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }})']"#"{}%
+						} else {
+							%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }})=""{}%
+						}
 						if (more_quit_terms) {
 							%{}){}%
 						}
@@ -552,6 +568,12 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 				%{}={}%
 				if (use_pp_ydb_octo_expr) {
 					%{}{{ PP_YDB_OCTO_EXPR }}{}%
+				} else if (IS_AIM_STRING_XREF_WALK(key)) {
+					/* The walk holds the subscript as stored ("#"_value): drop the "#". The end position is the
+					 * maximum string length (YDB_MAX_STR), which is never shorter than the subscript, so that no
+					 * $ZLENGTH is needed. This is the only conversion of each value walked (YDBOcto#1183).
+					 */
+					%{}$ZEXTRACT({{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}),2,{{ YDB_MAX_STR|%d }}){}%
 				} else {
 					%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}){}%
 				}

@@ -25,17 +25,13 @@
  *	  argumentless DO that runs the loop body once for that value (YDBOcto#1183). Every other value the loop body
  *	  sees comes from the $ORDER, which only returns nodes that exist, so the loop body does not probe them.
  *
- * AIM stores the value of a string column under the subscript "#"_value, so the walk variable, which holds the value
- * itself, is converted here; the caller converts the result of the $ORDER back with "aimsubs2strcolval".
- * "walk_starts_at_end" is TRUE if the walk variable can hold "" as the start of a descending walk from the end of the
- * cross reference. That "" is not converted (see below). The $DATA form passes FALSE: such a walk has no start value of
- * its own to run the loop body for.
+ * AIM stores the value of a string column under the subscript "#"_value. The walk variable of such a cross reference
+ * holds that subscript as is, so it is used as is too (see "IS_AIM_STRING_XREF_WALK").
  */
-TEMPLATE(tmpl_key_walk_source, PhysicalPlan *pplan, SqlKey *key, int cur_key, boolean_t walk_starts_at_end) {
+TEMPLATE(tmpl_key_walk_source, PhysicalPlan *pplan, SqlKey *key, int cur_key) {
 	SqlTable	*table;
 	SqlValue	*value;
 	char		*tableName, *columnName;
-	boolean_t	aimsub_needed, desc_from_end;
 
 	if (!key->is_cross_reference_key) {
 		/* The table's own global. "EmitSourceForm_KeyFix" puts the walk variable in the place of this key's subscript,
@@ -59,33 +55,7 @@ TEMPLATE(tmpl_key_walk_source, PhysicalPlan *pplan, SqlKey *key, int cur_key, bo
 		%{}{{ key->xref_prefix }}{}%
 		%{}{{ config->global_names.raw_xref }}("{{ tableName }}","{{ columnName }}"{}%
 	}
-	%{},{}%
-
-	if (('^' == key->xref_prefix[0]) && (IS_COLUMN_STRING_TYPE(key->column))) {
-		aimsub_needed = TRUE;
-		/* A descending walk with no start bound (">" or ">=" alone) starts at the end of the cross reference, i.e. at
-		 * the subscript "" (see the SET of PP_YDB_OCTO_ZKEYFIX to "" in "tmpl_tablejoin"). That "" must not be
-		 * converted with "strcolval2aimsubs" as it would then become "#", which is the subscript of the NULL values
-		 * and collates BEFORE all other values. $ORDER(...,"#",-1) would then return "" right away and the walk
-		 * would find no rows (YDBOcto#1160). A descending walk for a LIKE prefix starts at the end of the cross
-		 * reference too when "likeprefixend" returns "" (an empty prefix).
-		 */
-		desc_from_end = walk_starts_at_end;
-		if (desc_from_end) {
-			%{}$SELECT(""={{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}):"",1:{}%
-		}
-		%{}("#"_({}%
-	} else {
-		aimsub_needed = FALSE;
-		desc_from_end = FALSE;
-	}
-	%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}){}%
-	if (aimsub_needed) {
-		%{})){}%	/* closes the inline form of $$strcolval2aimsubs^%%ydboctoplanhelpers() */
-	}
-	if (desc_from_end) {
-		%{}){}%
-	}
+	%{},{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}){}%
 	%{}){}%
 	return;
 }

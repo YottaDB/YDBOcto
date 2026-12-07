@@ -484,3 +484,45 @@ CAT
 	grep -oE '^\+\^TWO25[a-e]\([^ ]*' TWO25trig.txt | sort -u >> output.txt
 	verify_output TWO25 output.txt noinfo nodebug
 }
+
+# Prints, for each SELECT of the TWO26 fixture, the query and the lines of its plan that walk the cross reference
+print_two26_walk_lines() {
+	local query plan separator=""
+	grep -E '^SELECT ' TWO26_input.sql | grep -v XECUTE_M_CODE | while read -r query; do
+		plan=$(grep -lxF ";  $query" _ydboctoP*.m)
+
+		# A blank line between the queries
+		printf "%s" "$separator"
+		separator=$'\n'
+		echo "$query"
+
+		grep -E 'SET %ydboctozkeyfix\([0-9]+,[0-9]+(,1)?\)=|FOR  SET %ydboctozkeyfix|=\$ZEXTRACT\(%ydboctozkeyfix|FOR  SET %ydboctocursor.*\$ORDER\(\^%ydbAIMD[^(]*\([0-9]+,%ydboctozkeyfix' $plan \
+			| sed -E 's/\^%ydbAIMD[A-Za-z0-9]+/^%ydbAIMD.../g'
+	done
+}
+
+@test "TWO26 : OCTO1183 : A range or LIKE prefix walks the cross reference of a string column over its subscripts as stored" {
+	echo "# $BATS_TEST_DESCRIPTION" > output.txt
+	echo "# AIM stores a string value under the subscript \"#\"_value. The walk keeps that subscript as \$ORDER returns it: its" >> output.txt
+	echo "# bounds and LIKE prefix get the \"#\" once, the loop body sets the key to the value without it, and the loops of the" >> output.txt
+	echo "# row keys under the value use the subscript itself (YDBOcto#1183). The NULL values are under \"#\" alone: an" >> output.txt
+	echo "# ascending walk with no lower bound starts there, and a descending walk ends there." >> output.txt
+	echo "# Each statement below is followed by its result, and each SELECT by the plan Octo chose. The comment above each" >> output.txt
+	echo "# query states the rows it should give and the plan: [xref on <column>] when it uses the cross reference of that" >> output.txt
+	echo "# column. The PLAN: line says:" >> output.txt
+	echo "#   xref:  the columns whose AIM cross reference the plan walks or probes" >> output.txt
+	echo "#   fixed: the keys that the WHERE fixes to one value; (walk) for a key fixed to each value of a range in turn." >> output.txt
+	echo "#   and, for a query with an ORDER BY, whether the plan sorts ([sort]) or not ([no sort], and the direction of the" >> output.txt
+	echo "#   walk)." >> output.txt
+
+	load_fixture xecutemcode.sql
+	grep -v '^#' @PROJECT_SOURCE_DIR@/tests/fixtures/TWO26.sql > TWO26_input.sql
+	run_queries_with_plans TWO26_input.sql oneprocess
+
+	echo "" >> output.txt
+	echo "# Each query, then the lines of its plan that set the bounds, walk the cross reference, set the key, and walk the" >> output.txt
+	echo "# row keys under each value" >> output.txt
+	print_two26_walk_lines >> output.txt
+
+	verify_output TWO26 output.txt noinfo nodebug
+}

@@ -973,12 +973,12 @@ _ydboctoP*.m:;  select * from TWO19c where id >= 6 order by id asc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO19b(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from names where firstname > 'Joey' order by id desc limit 2;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from names where firstname < 'Joey' limit 2;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from TWO19f where id >= 6 order by id asc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:%ydboctozkeyfix(1,0)']]11  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO19b(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]]11)!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
@@ -1004,8 +1004,8 @@ _ydboctoP*.m:;  select * from names where id >= 3 order by id desc;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^names(%ydboctozkeyfix(1,0)),-1) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)<%ydboctozkeyfix(1,0,1))  DO
 _ydboctoP*.m:;  select * from names where firstname >= 'Joey' limit 2;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:$DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))  FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:$DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0)))  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from TWO19d where id > 6 order by id desc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO19b(%ydboctozkeyfix(1,0)),-1) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)'>%ydboctozkeyfix(1,0,1))!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
@@ -1033,8 +1033,8 @@ _ydboctoP*.m:;  select * from TWO19c where id >= 6 order by id desc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO19b(%ydboctozkeyfix(1,0)),-1) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)<%ydboctozkeyfix(1,0,1))!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from names where firstname >= 'Joey' order by id limit 2;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:$DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))  FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:$DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0)))  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from names where id < 3 order by id desc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
@@ -1051,8 +1051,8 @@ _ydboctoP*.m:;  select * from TWO19e where id < 12 order by id asc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO19b(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)'<%ydboctozkeyfix(1,0,1))!(%ydboctozkeyfix(1,0)]]11)!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from names where firstname > 'Joey' limit 2;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from names where id >= 3 order by id asc;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^names(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
@@ -1070,8 +1070,8 @@ _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydboctoDLALkBz1lV60Yj46Z0E1BKL(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from names where firstname <= 'Joey';
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]%ydboctozkeyfix(1,0,1))  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]%ydboctozkeyfix(1,0,1))  DO
 _ydboctoP*.m:;  select * from composite where id6 > 7;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMSuPJqsGpcoloEVyQ82BcaKH(7,%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
@@ -1109,8 +1109,8 @@ _ydboctoP*.m:;  select * from TWO19f where id < 12 order by id asc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO19b(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)'<%ydboctozkeyfix(1,0,1))!(%ydboctozkeyfix(1,0)]]11)!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from names where firstname > 'Joey' order by id;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from TWO19f where id > 6 order by id desc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
@@ -1119,8 +1119,8 @@ _ydboctoP*.m:;  select * from composite where id6 > 7 limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMSuPJqsGpcoloEVyQ82BcaKH(7,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from names where firstname <= 'Joey' order by id asc limit 2;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]%ydboctozkeyfix(1,0,1))  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]%ydboctozkeyfix(1,0,1))  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from TWO19a where name > 'efgh' order by name;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
@@ -1134,8 +1134,8 @@ _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydboctoDLALkBz1lV60Yj46Z0E1BKL(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from names where firstname < 'Joey' order by id asc;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from TWO19f where id > 6 order by id asc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
@@ -1163,11 +1163,11 @@ _ydboctoP*.m:;  select * from TWO19g where id < 12 order by id desc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO19b(%ydboctozkeyfix(1,0)),-1) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from names where firstname >= 'Joey';
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:$DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))  FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:$DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0)))  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
 _ydboctoP*.m:;  select * from names where firstname > 'Joey' order by id limit 2;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from TWO19e where id <= 12 order by id desc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
@@ -1182,12 +1182,12 @@ _ydboctoP*.m:;  select * from TWO19c where id <= 12 order by id asc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO19b(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)>%ydboctozkeyfix(1,0,1))!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from names where firstname < 'Joey' order by id desc;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from names where firstname <= 'Joey' order by id asc;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]%ydboctozkeyfix(1,0,1))  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]%ydboctozkeyfix(1,0,1))  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from TWO19f where id >= 6 order by id desc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
@@ -1205,8 +1205,8 @@ _ydboctoP*.m:;  select * from names where id >= 3 limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^names(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from names where firstname < 'Joey' order by id desc limit 2;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from composite where id6 >= 7 limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
@@ -1217,15 +1217,15 @@ _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^names(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from names where id in (3,1,5) order by id desc;
 _ydboctoP*.m:;  select * from names where firstname < 'Joey';
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
 _ydboctoP*.m:;  select * from names where id in (3,1,5) order by id asc;
 _ydboctoP*.m:;  select * from names where id > 3 order by id asc;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^names(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
 _ydboctoP*.m:;  select * from names where firstname > 'Joey';
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
 _ydboctoP*.m:;  select * from names where id <= 3 order by id desc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^names(%ydboctozkeyfix(1,0)),-1) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
@@ -1235,8 +1235,8 @@ _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyf
 _ydboctoP*.m:;  select * from names where id = 3 order by id desc;
 _ydboctoP*.m:;  select * from names where id = 3 limit 2;
 _ydboctoP*.m:;  select * from names where firstname >= 'Joey' order by id desc;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:$DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))  FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:$DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0)))  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from names where id < 3 order by id desc;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
@@ -1245,8 +1245,8 @@ _ydboctoP*.m:;  select * from TWO19g where id < 12 order by id asc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO19b(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)'<%ydboctozkeyfix(1,0,1))!(%ydboctozkeyfix(1,0)]]11)!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from names where firstname <= 'Joey' order by id desc limit 2;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]%ydboctozkeyfix(1,0,1))  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]%ydboctozkeyfix(1,0,1))  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from names where id <= 3 order by id limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
@@ -1265,26 +1265,26 @@ _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^names(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
 _ydboctoP*.m:;  select * from names where id = 3 order by id limit 2;
 _ydboctoP*.m:;  select * from names where firstname >= 'Joey' order by id desc limit 2;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:$DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))  FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:$DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0)))  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from TWO19f where id < 12 order by id desc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO19b(%ydboctozkeyfix(1,0)),-1) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from names where firstname < 'Joey' order by id asc limit 2;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from TWO19g where id > 6 order by id asc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO19b(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]]11)!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from names where firstname >= 'Joey' order by id;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:$DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))  FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:$DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0)))  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from names where firstname > 'Joey' order by id desc;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from names where firstname = 'Joey' order by id asc;
 _ydboctoP*.m:;  select * from TWO19a where name >= 'efgh' order by name desc;
@@ -1296,8 +1296,8 @@ _ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydboctoDLALkBz1lV60Yj46Z0E1BKL(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from names where firstname <= 'Joey' limit 2;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]%ydboctozkeyfix(1,0,1))!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]%ydboctozkeyfix(1,0,1))!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
 _ydboctoP*.m:;  select * from TWO19e where id > 6 order by id desc limit 2;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO19b(%ydboctozkeyfix(1,0)),-1) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)'>%ydboctozkeyfix(1,0,1))!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
@@ -1329,8 +1329,8 @@ _ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
 _ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydboctoDLALkBz1lV60Yj46Z0E1BKL(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from names where firstname <= 'Joey' order by id desc;
-_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
-_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$$aimsubs2strcolval^%ydboctoplanhelpers($ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctozkeyfix(1,0)))))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]%ydboctozkeyfix(1,0,1))  DO
+_ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+_ydboctoP*.m:    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]%ydboctozkeyfix(1,0,1))  DO
 _ydboctoP*.m:    KILL %ydboctocursor(cursorId,"keys",3,"","","OrderBy")
 _ydboctoP*.m:;  select * from composite where id6 < 7;
 _ydboctoP*.m:    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr

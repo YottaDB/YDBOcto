@@ -282,6 +282,20 @@ TEMPLATE(tmpl_tablejoin_octo617_optimize, PhysicalPlan *pplan, int dot_count);
 #define GET_WALK_ENDPOINT_KEYWORD(KEY) \
 	((!(KEY)->emit_desc_order && !(KEY)->is_cross_reference_key) ? get_keyword((KEY)->column, OPTIONAL_ENDPOINT) : NULL)
 
+/* Test if a key walks the AIM cross reference of a string column over its subscripts as stored
+ *
+ * TRUE for the cross reference key of a string column that a range or a LIKE prefix walks. AIM stores a string value
+ * under the subscript "#"_value. The walk keeps that subscript, as $ORDER returns it, in PP_YDB_OCTO_ZKEYFIX: its bounds
+ * and its LIKE prefix are converted to that form once, before the walk, so that nothing is done to the result of each
+ * $ORDER. The loop body sets the key to the value ($ZEXTRACT of the subscript from its second byte), and the loops of
+ * the keys under that value use the subscript itself (YDBOcto#1183). An ORDER BY walk keeps the subscript as is too
+ * (YDBOcto#1160), but has no bound and is told apart by "is_order_by_xref_walk".
+ */
+#define IS_AIM_STRING_XREF_WALK(KEY)                                                                     \
+	((KEY)->is_cross_reference_key && (NULL != (KEY)->xref_prefix) && ('^' == (KEY)->xref_prefix[0]) \
+	 && IS_COLUMN_STRING_TYPE((KEY)->column) && (NULL != (KEY)->fixed_to_value)                      \
+	 && (IS_KEY_FIX_RANGE_TYPE((KEY)->fixed_to_value_type) || IS_KEY_FIX_LIKE_PREFIX_TYPE((KEY)->fixed_to_value_type)))
+
 /* What the templates of one MIN or MAX need to know to read it from an AIM cross reference (YDBOcto#617)
  *
  * How the YDBOcto#617 optimization reads the MIN or MAX of a column from the column's AIM cross reference.
@@ -318,7 +332,7 @@ TEMPLATE(tmpl_group_by, PhysicalPlan *pplan, int dot_count);
 TEMPLATE(tmpl_key_start, SqlKey *key);
 TEMPLATE(tmpl_key_finish, SqlKey *key);
 TEMPLATE(tmpl_key_range_past_end, SqlKey *key, int cur_key, LPActionType type, boolean_t negate);
-TEMPLATE(tmpl_key_walk_source, PhysicalPlan *pplan, SqlKey *key, int cur_key, boolean_t walk_starts_at_end);
+TEMPLATE(tmpl_key_walk_source, PhysicalPlan *pplan, SqlKey *key, int cur_key);
 TEMPLATE(tmpl_like_prefix_init, PhysicalPlan *pplan);
 TEMPLATE(tmpl_key_end, SqlKey *key);
 TEMPLATE(tmpl_key_skip, SqlKey *key, SqlKey *xref_key, int dot_count);

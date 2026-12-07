@@ -1,0 +1,175 @@
+# TWO26 : OCTO1183 : A range or LIKE prefix walks the cross reference of a string column over its subscripts as stored
+# AIM stores a string value under the subscript "#"_value. The walk keeps that subscript as $ORDER returns it: its
+# bounds and LIKE prefix get the "#" once, the loop body sets the key to the value without it, and the loops of the
+# row keys under the value use the subscript itself (YDBOcto#1183). The NULL values are under "#" alone: an
+# ascending walk with no lower bound starts there, and a descending walk ends there.
+# Each statement below is followed by its result, and each SELECT by the plan Octo chose. The comment above each
+# query states the rows it should give and the plan: [xref on <column>] when it uses the cross reference of that
+# column. The PLAN: line says:
+#   xref:  the columns whose AIM cross reference the plan walks or probes
+#   fixed: the keys that the WHERE fixes to one value; (walk) for a key fixed to each value of a range in turn.
+#   and, for a query with an ORDER BY, whether the plan sorts ([sort]) or not ([no sort], and the direction of the
+#   walk).
+
+-- Row 2 has a NULL name. As strings, '10' comes before '9', and both before 'Alice'.
+SELECT XECUTE_M_CODE('set ^TWO26(1)="Alice",^TWO26(2)="",^TWO26(3)="10",^TWO26(4)="9",^TWO26(5)="Bob",^TWO26(6)="Bobby",^TWO26(7)="Carl",^TWO26(8)="Bob"');
+xecute_m_code
+0
+(1 row)
+
+SELECT XECUTE_M_CODE('zwrite ^TWO26');
+^TWO26(1)="Alice"
+^TWO26(2)=""
+^TWO26(3)=10
+^TWO26(4)=9
+^TWO26(5)="Bob"
+^TWO26(6)="Bobby"
+^TWO26(7)="Carl"
+^TWO26(8)="Bob"
+xecute_m_code
+0
+(1 row)
+
+CREATE TABLE TWO26 (id INTEGER PRIMARY KEY, name VARCHAR) GLOBAL "^TWO26" READONLY;
+CREATE TABLE
+
+-- An ascending walk with no lower bound starts at "#", the subscript of the NULL values, and moves past it
+-- [xref on name] 1|Alice, 3|10 and 4|9
+SELECT id, name FROM TWO26 WHERE name < 'Bob' ORDER BY id;
+id|name
+1|Alice
+3|10
+4|9
+(3 rows)
+PLAN: [sort] xref: two26.name fixed: two26.name (walk)
+
+-- A descending walk with no lower bound ends at "#" or "", whichever it reaches first (']"#" is true of both)
+-- [xref on name] Bob, Bob, Alice, 9 and 10
+SELECT name FROM TWO26 WHERE name < 'Bobby' ORDER BY name DESC;
+name
+Bob
+Bob
+Alice
+9
+10
+(5 rows)
+PLAN: [no sort, descending walk] xref: two26.name fixed: two26.name (walk)
+
+-- [xref on name] Bob, Bob and Alice
+SELECT name FROM TWO26 WHERE name <= 'Bob' ORDER BY name DESC LIMIT 3;
+name
+Bob
+Bob
+Alice
+(3 rows)
+PLAN: [no sort, descending walk] xref: two26.name fixed: two26.name (walk)
+
+-- A range with both bounds, and one with a lower bound only, in both directions
+-- [xref on name] 1|Alice, 3|10, 4|9, 5|Bob and 8|Bob
+SELECT id, name FROM TWO26 WHERE name BETWEEN '10' AND 'Bob' ORDER BY id;
+id|name
+1|Alice
+3|10
+4|9
+5|Bob
+8|Bob
+(5 rows)
+PLAN: [sort] xref: two26.name fixed: two26.name (walk)
+
+-- [xref on name] Alice, Bob, Bob, Bobby and Carl
+SELECT name FROM TWO26 WHERE name > '9' ORDER BY name;
+name
+Alice
+Bob
+Bob
+Bobby
+Carl
+(5 rows)
+PLAN: [no sort, ascending walk] xref: two26.name fixed: two26.name (walk)
+
+-- [xref on name] Carl, Bobby, Bob, Bob, Alice and 9
+SELECT name FROM TWO26 WHERE name >= '9' ORDER BY name DESC;
+name
+Carl
+Bobby
+Bob
+Bob
+Alice
+9
+(6 rows)
+PLAN: [no sort, descending walk] xref: two26.name fixed: two26.name (walk)
+
+-- A LIKE prefix in both directions. The ascending walk runs its loop body for the prefix itself unless the prefix is
+-- empty, which is "#" as a subscript
+-- [xref on name] 5|Bob, 6|Bobby and 8|Bob
+SELECT id, name FROM TWO26 WHERE name LIKE 'Bo%' ORDER BY id;
+id|name
+5|Bob
+6|Bobby
+8|Bob
+(3 rows)
+PLAN: [sort] xref: two26.name fixed: two26.name (walk)
+
+-- [xref on name] Bobby, Bob and Bob
+SELECT name FROM TWO26 WHERE name LIKE 'Bo%' ORDER BY name DESC;
+name
+Bobby
+Bob
+Bob
+(3 rows)
+PLAN: [no sort, descending walk] xref: two26.name fixed: two26.name (walk)
+
+# Each query, then the lines of its plan that set the bounds, walk the cross reference, set the key, and walk the
+# row keys under each value
+SELECT id, name FROM TWO26 WHERE name < 'Bob' ORDER BY id;
+    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)="#"
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
+    . SET %ydboctocursor(cursorId,"keys",1,"two26","name")=$ZEXTRACT(%ydboctozkeyfix(1,0),2,1048576)
+    . FOR  SET %ydboctocursor(cursorId,"keys",1,"two26","id")=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0),%ydboctocursor(cursorId,"keys",1,"two26","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"two26","id")="")  DO
+
+SELECT name FROM TWO26 WHERE name < 'Bobby' ORDER BY name DESC;
+    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']"#"  DO
+    . SET %ydboctocursor(cursorId,"keys",1,"two26","name")=$ZEXTRACT(%ydboctozkeyfix(1,0),2,1048576)
+    . FOR  SET %ydboctocursor(cursorId,"keys",1,"two26","id")=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0),%ydboctocursor(cursorId,"keys",1,"two26","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"two26","id")="")  DO
+
+SELECT name FROM TWO26 WHERE name <= 'Bob' ORDER BY name DESC LIMIT 3;
+    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:$DATA(^%ydbAIMD...(0,%ydboctozkeyfix(1,0)))  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0)),-1) QUIT:(%ydboctozkeyfix(1,0)']"#")!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
+    . SET %ydboctocursor(cursorId,"keys",1,"two26","name")=$ZEXTRACT(%ydboctozkeyfix(1,0),2,1048576) IF (%ydboctocursor(cursorId,"parameters",2)>%ydboctozlimit(3)) DO
+    . . FOR  SET %ydboctocursor(cursorId,"keys",1,"two26","id")=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0),%ydboctocursor(cursorId,"keys",1,"two26","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"two26","id")="")!(%ydboctocursor(cursorId,"parameters",2)'>%ydboctozlimit(3))  DO
+
+SELECT id, name FROM TWO26 WHERE name BETWEEN '10' AND 'Bob' ORDER BY id;
+    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)),'$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) DO:(%ydboctozkeyfix(1,0)']%ydboctozkeyfix(1,0,1))&$DATA(^%ydbAIMD...(0,%ydboctozkeyfix(1,0)))  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]%ydboctozkeyfix(1,0,1))  DO
+    . SET %ydboctocursor(cursorId,"keys",1,"two26","name")=$ZEXTRACT(%ydboctozkeyfix(1,0),2,1048576)
+    . FOR  SET %ydboctocursor(cursorId,"keys",1,"two26","id")=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0),%ydboctocursor(cursorId,"keys",1,"two26","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"two26","id")="")  DO
+
+SELECT name FROM TWO26 WHERE name > '9' ORDER BY name;
+    SET %ydboctozkeyfix(1,0)="#"_%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+    . SET %ydboctocursor(cursorId,"keys",1,"two26","name")=$ZEXTRACT(%ydboctozkeyfix(1,0),2,1048576)
+    . FOR  SET %ydboctocursor(cursorId,"keys",1,"two26","id")=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0),%ydboctocursor(cursorId,"keys",1,"two26","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"two26","id")="")  DO
+
+SELECT name FROM TWO26 WHERE name >= '9' ORDER BY name DESC;
+    SET %ydboctozkeyfix(1,0,1)="#"_%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=""
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0)),-1) QUIT:(%ydboctozkeyfix(1,0)']"#")!(%ydboctozkeyfix(1,0,1)]%ydboctozkeyfix(1,0))  DO
+    . SET %ydboctocursor(cursorId,"keys",1,"two26","name")=$ZEXTRACT(%ydboctozkeyfix(1,0),2,1048576)
+    . FOR  SET %ydboctocursor(cursorId,"keys",1,"two26","id")=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0),%ydboctocursor(cursorId,"keys",1,"two26","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"two26","id")="")  DO
+
+SELECT id, name FROM TWO26 WHERE name LIKE 'Bo%' ORDER BY id;
+    SET %ydboctozkeyfix(1,0,1)="#"_$$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    SET %ydboctozkeyfix(1,0)=%ydboctozkeyfix(1,0,1)
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:("#"'=%ydboctozkeyfix(1,0))&$DATA(^%ydbAIMD...(0,%ydboctozkeyfix(1,0)))  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))  DO
+    . SET %ydboctocursor(cursorId,"keys",1,"two26","name")=$ZEXTRACT(%ydboctozkeyfix(1,0),2,1048576)
+    . FOR  SET %ydboctocursor(cursorId,"keys",1,"two26","id")=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0),%ydboctocursor(cursorId,"keys",1,"two26","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"two26","id")="")  DO
+
+SELECT name FROM TWO26 WHERE name LIKE 'Bo%' ORDER BY name DESC;
+    SET %ydboctozkeyfix(1,0,1)="#"_$$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    SET %ydboctozkeyfix(1,0)=$$likeprefixend^%ydboctoplanhelpers(%ydboctozkeyfix(1,0,1))
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0)),-1) QUIT:(%ydboctozkeyfix(1,0)']"#")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))  DO
+    . SET %ydboctocursor(cursorId,"keys",1,"two26","name")=$ZEXTRACT(%ydboctozkeyfix(1,0),2,1048576)
+    . FOR  SET %ydboctocursor(cursorId,"keys",1,"two26","id")=$ORDER(^%ydbAIMD...(0,%ydboctozkeyfix(1,0),%ydboctocursor(cursorId,"keys",1,"two26","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"two26","id")="")  DO

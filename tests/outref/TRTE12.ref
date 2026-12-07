@@ -103,13 +103,13 @@ DELETE FROM TRTE12 WHERE v NOT ILIKE 'pat%';
 SELECT id, v FROM TRTE12e WHERE v ILIKE '12A%' ORDER BY id;
     NEW %ydboctoz,%ydboctoexpr,%ydboctozlikeprefix
     SET %ydboctozlikeprefix(1)=$ZCONVERT($$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1)),"L")
-    SET %ydboctozkeyfix(1,0,1)=$$likeprefix^%ydboctoplanhelpers(%ydboctoexpr,1)
+    SET %ydboctozkeyfix(1,0,1)="#"_$$likeprefix^%ydboctoplanhelpers(%ydboctoexpr,1)
     SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZYSQLNULL,1:$ZEXTRACT($ZCONVERT(%ydboctoexpr,"L"),1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1))
 
 SELECT id, v FROM TRTE12e WHERE v ILIKE '12A%' ORDER BY v DESC;
     NEW %ydboctoz,%ydboctoexpr,%ydboctozlikeprefix
     SET %ydboctozlikeprefix(1)=$ZCONVERT($$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1)),"L")
-    SET %ydboctozkeyfix(1,0,1)=$$likeprefix^%ydboctoplanhelpers(%ydboctoexpr,1)
+    SET %ydboctozkeyfix(1,0,1)="#"_$$likeprefix^%ydboctoplanhelpers(%ydboctoexpr,1)
     SET %ydboctozkeyfix(1,0)=$$likeprefixend^%ydboctoplanhelpers(%ydboctozkeyfix(1,0,1))
     SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZYSQLNULL,1:$ZEXTRACT($ZCONVERT(%ydboctoexpr,"L"),1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1))
 
@@ -124,5 +124,5 @@ SELECT id, v, v ILIKE '12A%' AS ilike FROM TRTE12e ORDER BY id;
     SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZYSQLNULL,1:$ZEXTRACT($ZCONVERT(%ydboctoexpr,"L"),1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1))
 
 SELECT id, v FROM TRTE12e WHERE v ILIKE '12A%B' ORDER BY id;
-    SET %ydboctozkeyfix(1,0,1)=$$likeprefix^%ydboctoplanhelpers(%ydboctoexpr,1)
+    SET %ydboctozkeyfix(1,0,1)="#"_$$likeprefix^%ydboctoplanhelpers(%ydboctoexpr,1)
     SET %ydboctoexpr=$$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(1),%ydboctoexpr,1,2)

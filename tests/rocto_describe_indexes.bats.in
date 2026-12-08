@@ -89,7 +89,7 @@
 #   (8) parent tables ("Inherits:") -- "::pg_catalog.regclass" parsed fine (unlike (6)'s
 #       "regnamespace" cast, before this change), but used to resolve to the existing
 #       "regclass(VARCHAR)" function, which had no INTEGER-argument overload for the "c.oid::regclass"
-#       this query needs -- the same shape of gap as the "regtype" CAST fixed in FIX2.md, just for
+#       this query needs -- the same kind of gap as the "regtype" CAST fixed in FIX2.md, just for
 #       "regclass" and an INTEGER operand instead. Covered directly by TPF03
 #       (tests/pg_functions.bats.in).
 #   (9) child/partition tables -- the same "regclass" gap as (8), fixed the same way, plus
@@ -174,11 +174,12 @@ ORDER BY c2.relname;"
 	verify_output TRDI05 output.txt noinfo nodebug
 }
 
-@test "TRDI06 : pg_get_indexdef() called directly returns the expected string, and NULL for a nonexistent oid" {
+@test "TRDI06 : pg_get_indexdef() called directly returns the expected string, and NULL for a nonexistent oid or a NULL oid" {
 	run_psql $test_port <<-OCTO 2>&1 | tee output.txt
 		CREATE INDEX names_firstName ON names (firstName);
 		SELECT pg_get_indexdef(oid, 0, true) FROM pg_catalog.pg_class WHERE relname = 'names_firstname';
 		SELECT pg_get_indexdef(999999, 0, true);
+		SELECT c.relname, pg_get_indexdef(i.indexrelid, 0, true) FROM pg_catalog.pg_class c LEFT JOIN pg_catalog.pg_index i ON i.indexrelid = c.oid WHERE c.relname IN ('names', 'names_firstname') ORDER BY 1;
 	OCTO
 	verify_output TRDI06 output.txt noinfo nodebug
 }

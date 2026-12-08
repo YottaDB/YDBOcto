@@ -52,8 +52,8 @@ static void print_indexes_header(FILE *memstream) {
  *
  * "column_names[i]" is the DISPLAY text for column i (a plain column's own name, or an expression element's
  * canonical text, e.g. "upper(firstname)"). "cache_keys[i]" is the AIM bookkeeping key used to look up its
- * "Global" location -- identical to "column_names[i]" for a plain column, but a distinct, real-column-name-shaped string for an
- * expression element (see comments on "SqlKey.index_column_expression_routine" in logical_plan.h and on
+ * "Global" location -- identical to "column_names[i]" for a plain column, but a distinct string for an
+ * expression element: the name of its routine (see comments on "SqlKey.index_column_expression_routine" in logical_plan.h and on
  * "IndexDefinition.cache_keys" in octo.h for why these two can differ).
  *
  * Prints the shared "Indexes:\n" header first, via print_indexes_header().

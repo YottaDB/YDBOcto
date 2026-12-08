@@ -177,6 +177,9 @@ pgGetIndexDef(indexrelid,colno,pretty)	;
 	; That's all "\d tablename" ever requests.
 	; A per-column call (colno>0, used by e.g. pg_dump) is not implemented.
 	QUIT:'$ZYISSQLNULL(colno)&(colno'=0) $ZYSQLNULL
+	; A NULL oid names no index. It cannot be a subscript below (ZYSQLNULLNOTVALID). A LEFT JOIN on "pg_index" passes
+	; one for each row that has no index.
+	QUIT:$ZYISSQLNULL(indexrelid) $ZYSQLNULL
 	; Look up the index's own pg_class row for its name, and its pg_index row for indrelid.
 	; The "USING btree (...)" tail comes from the index record, via defSuffix^%ydboctoIndex.
 	NEW indexclassrow,indexrow,indrelid,tableclassrow,indexname,tablename

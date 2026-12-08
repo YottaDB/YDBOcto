@@ -275,8 +275,7 @@ LogicalPlan *lp_generate_xref_keys(LogicalPlan *plan, SqlTable *table, SqlColumn
 		return NULL;
 	}
 	table_join->v.lp_default.operand[0] = lp_generate_xref_plan(table, column, unique_id, index_column_expression_routine);
-	if (NULL == table_join->v.lp_default.operand[0])
-		return NULL;
+	assert(NULL != table_join->v.lp_default.operand[0]); /* "lp_generate_xref_plan()" has no failure return */
 	lp_output_key = lp_get_output_key(table_join->v.lp_default.operand[0]);
 	output_key = lp_output_key->v.lp_key.key;
 

@@ -80,7 +80,7 @@ TEMPLATE(tmpl_xref_type_transform, SqlTable *table, SqlColumn *column, boolean_t
 
 	if (index_column_expression_routine != NULL) {
 		/* CREATE INDEX on an expression: the transform is always our one generated routine, regardless of the
-		 * underlying column's own piece/substr/date/bool shape (that conversion, if any, already happened
+		 * underlying column's own piece, substr, date or boolean keywords (that conversion, if any, already happened
 		 * inside the routine itself -- see "generate_index_column_expression_routine()").
 		 * Type 6 (transform + decoupled record anchor) or 2 (transform only), as for any other transform.
 		 */

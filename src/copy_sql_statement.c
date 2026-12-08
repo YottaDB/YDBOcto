@@ -304,7 +304,7 @@ SqlStatement *copy_sql_statement(SqlStatement *stmt) {
 		ret->v.function_call->function_name = copy_sql_statement(function_call->function_name);
 		ret->v.function_call->parameters = copy_sql_statement(function_call->parameters);
 		/* Share (not deep-copy) the resolved function definition, if this call has already been qualified --
-		 * it is immutable lookup data, not part of the parse tree shape. Copying only "stmt"'s own type,
+		 * it is immutable lookup data, not part of the parse tree itself. Copying only "stmt"'s own type,
 		 * NULL beforehand, is fine too: every existing caller of "copy_sql_statement()" (VIEW dependency/SELECT
 		 * list duplication) always operates before qualification, so "function_schema" was always NULL there
 		 * anyway. Needed so "lp_generate_where()" (which dereferences "function_schema" for every function

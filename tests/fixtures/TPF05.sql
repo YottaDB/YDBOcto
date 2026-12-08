@@ -25,7 +25,7 @@ SELECT pg_catalog.pg_get_statisticsobjdef_columns(1);
 -- Over an empty table, no row reaches the call, so there is no error
 SELECT pg_catalog.string_agg(stxname, ',') FROM pg_catalog.pg_statistic_ext;
 
--- The shape real psql's query uses: a scalar subquery over "unnest(stxkeys)", for each row of the always-empty
+-- What real psql's query uses: a scalar subquery over "unnest(stxkeys)", for each row of the always-empty
 -- "pg_catalog.pg_statistic_ext". Its join reads "stxrelid" from that row, so it never runs, and returns no rows.
 SELECT (SELECT pg_catalog.string_agg(pg_catalog.quote_ident(attname), ', ') FROM pg_catalog.unnest(stxkeys) s(attnum)
 	JOIN pg_catalog.pg_attribute a ON (a.attrelid = stxrelid AND a.attnum = s.attnum)) AS columns

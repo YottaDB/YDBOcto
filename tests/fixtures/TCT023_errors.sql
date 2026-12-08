@@ -15,10 +15,14 @@
 -- Not an integer at all -- stays a mismatch.
 select * from names where id = 'notanumber';
 
--- NUMERIC_LITERAL-shaped (has a '.') against an INTEGER column -- int4in() itself rejects a decimal point in real
+-- Digits with a '.' against an INTEGER column -- int4in() itself rejects a decimal point in real
 -- Postgres, so this stays a mismatch too rather than being coerced.
 select * from names where id = '1.0';
 
 -- Signed quoted literal -- out of scope (the lexer's own INTEGER_LITERAL/NUMERIC_LITERAL grammar never includes a
 -- leading sign), stays a mismatch.
 select * from names where id = '-1';
+
+-- A '.' with no digit is not a number, so it stays a mismatch against a NUMERIC expression too. If it were taken as a
+-- number, it would compare as 0 and this query would return row 0.
+select * from names where id * 1.0 = '.';

@@ -1295,7 +1295,7 @@ cast_specification
   ;
 
 /* The optional "schema." prefix for "::schema.typename" casts, e.g. "::pg_catalog.regtype".
- * Mirrors "qualified_regex_op_prefix"'s shape above, but validates against the type-cast
+ * Has the same rules as "qualified_regex_op_prefix" above, but validates against the type-cast
  * schema check (see "validate_cast_type_schema()") rather than the operator one.
  */
 qualified_cast_type_prefix

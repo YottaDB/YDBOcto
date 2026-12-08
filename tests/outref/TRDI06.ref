@@ -9,3 +9,9 @@ CREATE INDEX
  
 (1 row)
 
+     relname     |                        pg_get_indexdef                        
+-----------------+---------------------------------------------------------------
+ names           | 
+ names_firstname | CREATE INDEX names_firstname ON names USING btree (firstname)
+(2 rows)
+

@@ -44,11 +44,11 @@
  * function name. "visit" may modify the leaf in place or replace "*leaf_ptr" outright.
  * A leaf is a "value_STATEMENT", or a "column_alias_STATEMENT" in a qualified query's WHERE clause.
  * "visit" also gets each COERCE_TYPE value, which holds a cast's size and scale. It may modify that but not replace it.
- * Mirrors the traversal shape of "qualify_create_index_expression_helper()" (src/qualify_create_index.c), which
+ * Walks the expression as "qualify_create_index_expression_helper()" (src/qualify_create_index.c) does, which
  * has already confirmed (before this is ever called) that the expression contains exactly one distinct column
  * reference and none of the node types that would make this unreachable (aggregates, subqueries). Callers
  * operate on a private copy of the expression, not the AST as persisted to the catalog, which stays in its
- * portable, pre-rewrite shape.
+ * portable form, as it was before any rewrite.
  */
 void walk_index_expression_leaves(SqlStatement **stmt_ptr, void (*visit)(SqlStatement **leaf_ptr, void *ctx), void *ctx) {
 	SqlStatement *stmt;
@@ -191,10 +191,10 @@ static void prepare_routine_leaf(SqlStatement **leaf_ptr, void *column_alias_stm
  * expression branch for how it gets called from AIM's XREFDATA "transform" argument.
  *
  * "table"/"column" is the single real column "qualify_create_index_expression()" resolved for "expr". "expr" is
- * that same list element's original, unqualified-shape expression (still holding a plain COLUMN_REFERENCE, not
+ * that same list element's original, unqualified expression (still holding a plain COLUMN_REFERENCE, not
  * yet rewritten) -- typically "cur_cl->value" straight out of the parser. This function works on a private copy
  * of "expr" (see "copy_sql_statement()" below), so the caller's own "expr" is left untouched and can still be
- * persisted in its portable, original shape.
+ * persisted in its portable, original form.
  *
  * A piece-of-piece (chained DELIMS/PIECES, YDBOcto#1108) or SUBSTR (YDBOcto#763/#764) "column" needs one more step.
  * AIM extracts only what its own delimiter and piece arguments describe: the inner (first) piece, or the whole node

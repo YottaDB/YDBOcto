@@ -33,11 +33,11 @@ static SqlValueType numeric_literal_type_of_string(const char *text) {
 			seen_dot = TRUE;
 		else
 			return UNKNOWN_SqlValueType;
-	/* Empty string. In practice a quoted '' literal is parsed as NUL_VALUE, not STRING_LITERAL,
-	 * so this function should not normally be invoked with an empty "text". Treat it as "not numeric"
-	 * regardless, to be safe.
+	/* A number has at least one digit, so a lone "." is not one: the lexer does not take it as a number either, and
+	 * M would compare it as 0. An empty string has no digit either. In practice a quoted '' literal is parsed as
+	 * NUL_VALUE, not STRING_LITERAL, so this function should not normally be invoked with an empty "text".
 	 */
-	if (!seen_digit && !seen_dot)
+	if (!seen_digit)
 		return UNKNOWN_SqlValueType;
 	return (seen_dot ? NUMERIC_LITERAL : INTEGER_LITERAL);
 }
@@ -581,9 +581,9 @@ int binary_operation_data_type_check(SqlBinaryOperation *binary, SqlValueType ch
 
 						numeric_type = numeric_literal_type_of_string(value->v.string_literal);
 						target_type = child_type[num_idx];
-						/* An INTEGER_LITERAL-shaped string (no '.') is valid input for either an
+						/* A string of digits only (no '.') is valid input for either an
 						 * INTEGER or a NUMERIC target (mirrors int4in()/numeric_in() both accepting
-						 * plain digits). A NUMERIC_LITERAL-shaped string (has a '.') is only valid
+						 * plain digits). A string of digits with a '.' is only valid
 						 * input for a NUMERIC target -- int4in() itself rejects a decimal point, so
 						 * e.g. '1.0' against an INTEGER column stays a mismatch, same as real Postgres.
 						 */

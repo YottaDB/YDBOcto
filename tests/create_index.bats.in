@@ -2790,8 +2790,8 @@ create_like_table() {
 	echo "# 1. The pattern of a stored view is a literal, not a plan parameter. So the plan must work out" >> output.txt
 	echo "#    the prefix from the literal itself ([likeprefix(\"SMI%\")]), not from a missing parameter." >> output.txt
 	echo "# 2. A scalar subquery in a view's select list is type checked again when the view is selected" >> output.txt
-	echo "#    from, with its LIKE already a prefix operation. It must keep its rows (the YDBOcto#1158" >> output.txt
-	echo "#    reopen shape)." >> output.txt
+	echo "#    from, with its LIKE already a prefix operation. It must keep its rows (the query that" >> output.txt
+	echo "#    reopened YDBOcto#1158)." >> output.txt
 	echo "# Each view query is followed by the same query without a view, and the two must give the same" >> output.txt
 	echo "# rows. Only the queries without a view read the index, as a query through a view reads none." >> output.txt
 	echo 'autoindex = false' > octo.conf

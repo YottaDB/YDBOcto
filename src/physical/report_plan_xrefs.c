@@ -56,9 +56,10 @@ char *get_xref_column_text(char *column_text, char *transform_routine, char *tex
  * "global_name" (OCTO_AIM_LOCATION_MAX_LEN + 1 bytes) gets ^%ydbAIMOctoCache(table_name,cache_key,"location"), which is
  * what "\d" shows for an index, e.g. "^%ydbAIMDXTIlxwLhDMDgDyahUM0VL0(2)". The "xrefMetadata" entry point of the
  * routine that builds the cross reference sets that node when a plan that reads the cross reference is generated.
- * If the node is not set, "global_name" gets XREF_GLOBAL_NOT_SET: e.g. a plan was kept and the AIM region recreated.
+ * If the node is not set, "global_name" gets XREF_GLOBAL_NOT_SET: e.g. a plan or an index record was kept and the AIM
+ * region recreated. Its callers are the messages of "octo -v" and "\d" ("print_index_entry()").
  */
-static void get_xref_global_name(char *table_name, char *cache_key, char *global_name) {
+void get_xref_global_name(char *table_name, char *cache_key, char *global_name) {
 	ydb_buffer_t aim_cache_global, subs[3], global_name_buffer;
 	int	     status;
 

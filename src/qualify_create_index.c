@@ -340,7 +340,7 @@ static void end_index_function_tracking(void) {
 }
 
 /* Type-checks a CREATE INDEX expression "stmt" already accepted by "qualify_create_index_expression()".
- * Sets "*type" to its result type. A BOOLEAN_OR_STRING_LITERAL result is fixed to STRING_LITERAL.
+ * Sets "*type" to its result type, which is never BOOLEAN_OR_STRING_LITERAL (see the assert below).
  * Modifies "stmt" (e.g. resets each literal's parameter index to 0), so callers pass a private copy.
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
  */
@@ -350,13 +350,13 @@ int get_index_expression_result_type(SqlStatement *stmt, SqlTable *table, SqlVal
 	if (begin_index_function_tracking(stmt))
 		return 1;
 	result = qualify_check_constraint(stmt, table, type, NULL);
-	if (!result && *type == BOOLEAN_OR_STRING_LITERAL) {
-		SqlValueType fix_type;
 
-		fix_type = STRING_LITERAL;
-		result = qualify_check_constraint(stmt, table, type, &fix_type);
-		assert(!result); /* type fixing call of "qualify_check_constraint" should never fail as it is 2nd call */
-	}
+	/* Only a literal like 't', or a COALESCE, GREATEST or LEAST of such literals, has a type that is not yet known to
+	 * be a boolean or a string. Neither reads a column, and both callers pass an expression that reads one. Whatever
+	 * takes such a literal with a column (e.g. a comparison, a CASE or a function call) fixes its type.
+	 */
+	assert(result || (BOOLEAN_OR_STRING_LITERAL != *type));
+
 	end_index_function_tracking();
 	return result;
 }

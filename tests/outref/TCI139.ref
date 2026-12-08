@@ -1,0 +1,22 @@
+# TCI139 : a computed column that reads a piece-of-piece column returns the value computed from it
+# Source data: ^tci139
+^tci139(1)="a^x!Alpha"
+^tci139(2)="b^y!beta"
+^tci139(3)="c^z"
+
+# Column name is piece 2 by "!" of piece 2 by "^". Column shout is computed from it by an EXTRACT.
+# Expect ALPHA and BETA for rows 1 and 2 and a NULL for row 3, then row 2.
+OCTO> CREATE TABLE tci139 (id INTEGER PRIMARY KEY, name VARCHAR DELIMS ("^","!") PIECES (2,2),
+  shout VARCHAR EXTRACT "$ZCONVERT(values(""name""),""U"")") GLOBAL "^tci139(keys(""id""))" READONLY;
+CREATE TABLE
+OCTO> SELECT id, name, shout FROM tci139 ORDER BY id;
+id|name|shout
+1|Alpha|ALPHA
+2|beta|BETA
+3||
+(3 rows)
+OCTO> SELECT id, name, shout FROM tci139 WHERE shout = 'BETA';
+id|name|shout
+2|beta|BETA
+(1 row)
+OCTO> 

@@ -1,0 +1,55 @@
+# TCI138 : a query that compares two indexed expressions of one column reads one of the indexes, and an index on an expression whose value is 't' or 'f'
+
+# PART 1 : two expression indexes on lastName, and a query that compares both expressions.
+# Expect one INFO_INDEX_USE: a query reads at most one index of a table. Expect rows 0 and 5.
+OCTO> CREATE INDEX names_upper ON names (upper(lastName));
+CREATE INDEX
+OCTO> CREATE INDEX names_lower ON names (lower(lastName));
+CREATE INDEX
+OCTO> 
+octo -v <<< "SELECT id FROM names WHERE upper(lastName) = 'COOL' AND lower(lastName) = 'cool' ORDER BY id;"
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_INDEX_USE: Using existing index [names_upper] for table [names] and column [upper(lastname) (transform routine %ydboctoT*)] in global [^%ydbAIMDi3EQuI3yatIbSuKHyEYNIL(2)]
+OCTO> SELECT id FROM names WHERE upper(lastName) = 'COOL' AND lower(lastName) = 'cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# PART 2 : an index on a CASE whose value is 't' or 'f'. Octo takes each as a string here, and not as a boolean.
+# Expect row 3, and "AIM:" for that query.
+OCTO> CREATE INDEX names_case ON names ((CASE WHEN firstName = 'Lord' THEN 't' ELSE 'f' END));
+CREATE INDEX
+OCTO> SELECT id FROM names WHERE CASE WHEN firstName = 'Lord' THEN 't' ELSE 'f' END = 't' ORDER BY id;
+id
+3
+(1 row)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_case" btree (CASE WHEN (firstname = 'Lord') THEN 't' ELSE 'f' END), Global ^%ydbAIMDzC0gLLnXkF2tObFM9TnO3A(1)
+    "names_lower" btree (lower(lastname)), Global ^%ydbAIMDySt9AlTZTA7GqrDY5SWI35(2)
+    "names_upper" btree (upper(lastname)), Global ^%ydbAIMDi3EQuI3yatIbSuKHyEYNIL(2)
+OCTO> 
+AIM:  SELECT id FROM names WHERE CASE WHEN firstName = 'Lord' THEN 't' ELSE 'f' END = 't' ORDER BY id;
+# (CASE WHEN firstName = 'Lord' THEN 't' ELSE 'f' END) : AIM type 2 passes piece 1 by "|" to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$SELECT(((rawValue="Lord"))=(1):("t"),1:"f")
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# lower(lastName) : AIM type 2 passes piece 2 by "|" to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$LOWER^%ydboctosqlfunctions(rawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# upper(lastName) : AIM type 2 passes piece 2 by "|" to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)

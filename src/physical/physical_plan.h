@@ -231,6 +231,7 @@ int emit_physical_or_xref_plan(char *plan_filename, SqlStatement *stmt, char *ta
 int emit_xref_plan(char *plan_filename, char *tableName, char *columnName, PhysicalPlan *xref_plan);
 void	  get_xref_routine_name(char *table_name, char *cache_key, char *routine_name);
 char	 *get_xref_column_text(char *column_text, char *transform_routine, char *text);
+void	  get_xref_global_name(char *table_name, char *cache_key, char *global_name);
 int	  store_plan_xref(char *plan_filename, SqlKey *key);
 int	  report_xref_key(SqlKey *key, boolean_t was_built);
 boolean_t is_index_xref_key(SqlKey *key);

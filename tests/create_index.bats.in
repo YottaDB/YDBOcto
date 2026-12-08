@@ -3664,3 +3664,112 @@ print_names_trigger_count() {
 	OCTO
 	verify_output TCI135 output.txt noinfo nodebug
 }
+
+@test "TCI136 : a query does not read an expression index that calls another function of the same name" {
+	cat > tci136.m <<-'M'
+		numeric(x)
+		 quit "n"_x
+		integer(x)
+		 quit "i"_x
+	M
+	#: A function that takes a NUMERIC, and an index on its value for the INTEGER column id. No function of that name
+	#: takes an INTEGER, so the index and the query both call this one.
+	#: Expect row 1 with "n1", and "AIM:" for the query.
+	log octo -p <<-OCTO
+		CREATE FUNCTION tci136(NUMERIC) RETURNS VARCHAR AS \$\$numeric^tci136;
+		CREATE INDEX names_f ON names ((tci136(id)));
+		SELECT id, tci136(id) FROM names WHERE tci136(id) = 'n1';
+	OCTO
+	log print_plan_aim_use
+	#: A second function of that name takes an INTEGER, so the same expression in a query now calls that one. The index
+	#: holds the values of the first function.
+	#: Expect row 1 with "i1", and "scan:" for the new query.
+	log octo -p <<-OCTO
+		CREATE FUNCTION tci136(INTEGER) RETURNS VARCHAR AS \$\$integer^tci136;
+		SELECT id, tci136(id) FROM names WHERE tci136(id) = 'i1' ORDER BY id;
+		\d names;
+	OCTO
+	log print_plan_aim_use
+	log print_index_routines
+	verify_output TCI136 output.txt noinfo nodebug
+}
+
+@test "TCI137 : octo -v and \d say (not set) for a cross reference that is gone from the AIM cache, and a new query on its expression does a full scan" {
+	local routine
+	#: PART 1 : a query builds an automatic index on lastName. Expect INFO_XREF_BUILD with the AIM global.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	yottadb -run %XCMD 'kill ^%ydbAIMOctoCache("names","lastname")'
+	#: The same query, with the AIM cache entry of that cross reference deleted outside Octo, as it is for a plan
+	#: that was kept when the AIM region was recreated.
+	#: Expect INFO_REUSE_M_PLAN, then INFO_XREF_BUILD with "(not set)" in place of the AIM global: the plan
+	#: builds the cross reference again when it runs.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	#: The same query again. Expect INFO_INDEX_USE with the AIM global.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	#: PART 2 : an index on an expression, and a query that reads it. Expect rows 0 and 5, and "AIM:" for the query.
+	log octo -p <<-OCTO
+		CREATE INDEX names_upper ON names (upper(firstName));
+		SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	routine=$(yottadb -run %XCMD 'write ^%ydboctoschema("names_upper","cachekeys",1)')
+	yottadb -run %XCMD "kill ^%ydbAIMOctoCache(\"names\",\"$routine\")"
+	rm _ydboctoP*.m
+	#: The AIM cache entry of the index is deleted outside Octo. A query never builds the cross reference of an
+	#: expression, so a new query on the expression must not read the index.
+	#: Expect rows 0 and 5, "scan:" for the query, and \d to list the index with "(not set)" in place of its AIM
+	#: global, with no error.
+	log octo -p <<-OCTO
+		SELECT id, firstName FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+		\d names;
+	OCTO
+	log print_plan_aim_use
+	rm _ydboctoP*.m
+	#: Expect DROP INDEX and CREATE INDEX to build the index again: \d lists its AIM global, and the query has the
+	#: same rows and "AIM:".
+	log octo -p <<-OCTO
+		DROP INDEX names_upper;
+		CREATE INDEX names_upper ON names (upper(firstName));
+		\d names;
+		SELECT id, firstName FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI137 output.txt noinfo nodebug
+}
+
+@test "TCI138 : a query that compares two indexed expressions of one column reads one of the indexes, and an index on an expression whose value is 't' or 'f'" {
+	#: PART 1 : two expression indexes on lastName, and a query that compares both expressions.
+	#: Expect one INFO_INDEX_USE: a query reads at most one index of a table. Expect rows 0 and 5.
+	log octo -p <<-OCTO
+		CREATE INDEX names_upper ON names (upper(lastName));
+		CREATE INDEX names_lower ON names (lower(lastName));
+	OCTO
+	log print_index_messages "SELECT id FROM names WHERE upper(lastName) = 'COOL' AND lower(lastName) = 'cool' ORDER BY id;"
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE upper(lastName) = 'COOL' AND lower(lastName) = 'cool' ORDER BY id;
+	OCTO
+	#: PART 2 : an index on a CASE whose value is 't' or 'f'. Octo takes each as a string here, and not as a boolean.
+	#: Expect row 3, and "AIM:" for that query.
+	log octo -p <<-OCTO
+		CREATE INDEX names_case ON names ((CASE WHEN firstName = 'Lord' THEN 't' ELSE 'f' END));
+		SELECT id FROM names WHERE CASE WHEN firstName = 'Lord' THEN 't' ELSE 'f' END = 't' ORDER BY id;
+		\d names;
+	OCTO
+	log print_plan_aim_use
+	log print_index_routines
+	verify_output TCI138 output.txt noinfo nodebug
+}
+
+@test "TCI139 : a computed column that reads a piece-of-piece column returns the value computed from it" {
+	yottadb -run %XCMD 'set ^tci139(1)="a^x!Alpha",^tci139(2)="b^y!beta",^tci139(3)="c^z"'
+	log_source_data ^tci139
+	#: Column name is piece 2 by "!" of piece 2 by "^". Column shout is computed from it by an EXTRACT.
+	#: Expect ALPHA and BETA for rows 1 and 2 and a NULL for row 3, then row 2.
+	log octo -p <<-OCTO
+		CREATE TABLE tci139 (id INTEGER PRIMARY KEY, name VARCHAR DELIMS ("^","!") PIECES (2,2),
+		  shout VARCHAR EXTRACT "\$ZCONVERT(values(""name""),""U"")") GLOBAL "^tci139(keys(""id""))" READONLY;
+		SELECT id, name, shout FROM tci139 ORDER BY id;
+		SELECT id, name, shout FROM tci139 WHERE shout = 'BETA';
+	OCTO
+	verify_output TCI139 output.txt noinfo nodebug
+}

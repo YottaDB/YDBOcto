@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "octo.h"
+#include "physical_plan.h"
 
 /* Prints the shared "Indexes:\n" header exactly once.
  * It prints the first time any of the three index-listing sections has an entry.
@@ -66,23 +67,13 @@ static void print_index_entry(FILE *memstream, const char *table_name, const cha
 		fprintf(memstream, "%s%s", (i == 0) ? "" : ", ", column_names[i]);
 	fprintf(memstream, "), Global ");
 	for (int i = 0; i < num_columns; i++) {
-		ydb_buffer_t aim_cache_global, subs[3], loc_buff;
-		char	    *loc_buff_str;
-		int	     status;
+		char global_name[OCTO_AIM_LOCATION_MAX_LEN + 1];
 
-		loc_buff_str = (char *)malloc(OCTO_AIM_LOCATION_MAX_LEN + 1);
-		YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
-		YDB_STRING_TO_BUFFER((char *)table_name, &subs[0]);
-		YDB_STRING_TO_BUFFER(cache_keys[i], &subs[1]);
-		YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_LOCATION, &subs[2]);
-		loc_buff.buf_addr = loc_buff_str;
-		loc_buff.len_alloc = OCTO_AIM_LOCATION_MAX_LEN;
-		loc_buff.len_used = 0;
-		status = ydb_get_s(&aim_cache_global, 3, &subs[0], &loc_buff);
-		YDB_ERROR_CHECK(status);
-		loc_buff_str[(status == YDB_OK) ? loc_buff.len_used : 0] = '\0';
-		fprintf(memstream, "%s%s", (i == 0) ? "" : ", ", loc_buff_str);
-		free(loc_buff_str);
+		/* The name is "(not set)" if the cross reference has no AIM cache entry, e.g. the AIM region was recreated
+		 * and no process start has rebuilt the index yet. That is not an error of "\d".
+		 */
+		get_xref_global_name((char *)table_name, cache_keys[i], global_name);
+		fprintf(memstream, "%s%s", (i == 0) ? "" : ", ", global_name);
 	}
 	fprintf(memstream, "\n");
 }

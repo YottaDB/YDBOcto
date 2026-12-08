@@ -1,0 +1,42 @@
+# TCI136 : a query does not read an expression index that calls another function of the same name
+
+# A function that takes a NUMERIC, and an index on its value for the INTEGER column id. No function of that name
+# takes an INTEGER, so the index and the query both call this one.
+# Expect row 1 with "n1", and "AIM:" for the query.
+OCTO> CREATE FUNCTION tci136(NUMERIC) RETURNS VARCHAR AS $$numeric^tci136;
+CREATE FUNCTION
+OCTO> CREATE INDEX names_f ON names ((tci136(id)));
+CREATE INDEX
+OCTO> SELECT id, tci136(id) FROM names WHERE tci136(id) = 'n1';
+id|tci136
+1|n1
+(1 row)
+OCTO> 
+AIM:  SELECT id, tci136(id) FROM names WHERE tci136(id) = 'n1';
+
+# A second function of that name takes an INTEGER, so the same expression in a query now calls that one. The index
+# holds the values of the first function.
+# Expect row 1 with "i1", and "scan:" for the new query.
+OCTO> CREATE FUNCTION tci136(INTEGER) RETURNS VARCHAR AS $$integer^tci136;
+CREATE FUNCTION
+OCTO> SELECT id, tci136(id) FROM names WHERE tci136(id) = 'i1' ORDER BY id;
+id|tci136
+1|i1
+(1 row)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_f" btree (tci136(id)), Global ^%ydbAIMS1lmjld0AjsDNQI6oKXVv4J(1)
+OCTO> 
+AIM:  SELECT id, tci136(id) FROM names WHERE tci136(id) = 'n1';
+scan: SELECT id, tci136(id) FROM names WHERE tci136(id) = 'i1' ORDER BY id;
+# (tci136(id)) : AIM type 2 passes the key's subscript to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$numeric^tci136(rawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)

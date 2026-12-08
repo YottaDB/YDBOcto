@@ -47,6 +47,7 @@ ORDER BY
 INFO:  Generating SQL for CURSOR_NUM
 INFO:  Generating M file [$PWD/_ydboctoP*.m] (to execute SQL query)
 INFO:  Generating helper cross reference M file [$PWD/_ydboctoX*.m] for table [orderdetails] and column [productid]
+INFO:  Building cross reference for table [orderdetails] and column [productid] in global [^%ydbAIMDPqcWPbodg23o28werUjgH6(2)] with routine [%ydboctoX*]
 # Kill PSQL to prompt the rocto server to exit
 # Wait for rocto server to die
 # Check for ERR_ROCTO_SEND_FAILED messages. Expect none.

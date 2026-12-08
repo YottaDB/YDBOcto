@@ -17,14 +17,17 @@
 #include "octo.h"
 #include "octo_types.h"
 
-/* Finds index by walking ^%ydboctoocto("tableindexdependency",table_name,*) to read each index's "cachekeys".
+/* Finds index, automatic or made by CREATE INDEX, by walking ^%ydboctoocto("tableindexdependency",table_name,*) to
+ * read each index's "cachekeys".
+ * The walk starts after the name that "index_name" holds: an empty string for the first index that uses "cache_key",
+ * or the name that the previous call returned for the next one.
  * Sets "*found" to TRUE if a live index on "table_name" uses "cache_key", else FALSE.
  * If found, "index_name" (OCTO_MAX_IDENT + 1 bytes) holds its name and "index_defn" its catalog description.
  * Returns YDB_OK on success, or a YDB_ERR_* status (already reported) on failure.
  */
-static int find_index_using_cache_key(char *table_name, char *cache_key, char *index_name, IndexDefinition *index_defn,
-				      boolean_t *found) {
+int find_index_using_cache_key(char *table_name, char *cache_key, char *index_name, IndexDefinition *index_defn, boolean_t *found) {
 	ydb_buffer_t octo_global, subs[3];
+	boolean_t    is_automatic;
 	int	     status;
 
 	*found = FALSE;
@@ -33,7 +36,7 @@ static int find_index_using_cache_key(char *table_name, char *cache_key, char *i
 	YDB_STRING_TO_BUFFER(table_name, &subs[1]);
 	subs[2].buf_addr = index_name;
 	subs[2].len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
-	subs[2].len_used = 0;
+	subs[2].len_used = strlen(index_name);
 	for (;;) {
 		status = ydb_subscript_next_s(&octo_global, 3, &subs[0], &subs[2]);
 		if (status == YDB_ERR_NODEEND)
@@ -42,7 +45,7 @@ static int find_index_using_cache_key(char *table_name, char *cache_key, char *i
 		if (status != YDB_OK)
 			return status;
 		index_name[subs[2].len_used] = '\0';
-		if (!find_index(index_name, index_defn))
+		if (!find_index_or_autoindex(index_name, index_defn, &is_automatic))
 			continue;
 		for (int col = 0; col < index_defn->num_columns; col++) {
 			if (strcmp(index_defn->cache_keys[col], cache_key) == 0) {
@@ -222,6 +225,7 @@ static int reparse_and_regenerate(char *table_name, char *cache_key, char *index
 		return 1;
 	filename[value_buff.len_used] = '\0';
 
+	index_name[0] = '\0'; /* Start the walk at the first index of the table */
 	status = find_index_using_cache_key(table_name, cache_key, index_name, index_defn, &found);
 	if (status != YDB_OK || !found)
 		index_name[0] = '\0'; /* It may hold the name of another index, from the walk */
@@ -572,7 +576,7 @@ static int rebuild_index_columns(char *table_name, char *cache_key, char *index_
 			if (qualify_create_index_expression(cur_cl->value, table, &column))
 				return 1;
 			is_expression = cur_cl->value->type != value_STATEMENT || cur_cl->value->v.value->type != COLUMN_REFERENCE;
-			if (build_index_via_aim(table, column, is_expression ? index_defn->cache_keys[col] : NULL))
+			if (build_index_via_aim(table, column, is_expression ? index_defn->cache_keys[col] : NULL, TRUE))
 				return 1;
 		}
 		col++;
@@ -630,7 +634,7 @@ static int rebuild_automatic_index(char *table_name, char *column_name, char *in
 	column = find_column(column_name, table);
 	assert(NULL != column);
 
-	return build_index_via_aim(table, column, NULL);
+	return build_index_via_aim(table, column, NULL, TRUE);
 }
 
 /* Rebuilds each index listed in %ydboctoIndexRebuild(table,name) (see "listRebuilds^%ydboctoIndex").

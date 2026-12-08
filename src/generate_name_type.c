@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -43,6 +43,11 @@ void generate_name_type(NameType name_type, hash128_state_t *state, int len, cha
 		assert((MAX_ROUTINE_LEN + 1) == ret_name_len);
 		assert(ROUTINE_PREFIX_LEN == LIT_LEN(XREF_PLAN_NAME_PREFIX));
 		MEMCPY_LIT(c, XREF_PLAN_NAME_PREFIX);
+		break;
+	case IndexTransform:
+		assert((MAX_ROUTINE_LEN + 1) == ret_name_len);
+		assert(ROUTINE_PREFIX_LEN == LIT_LEN(INDEX_XFORM_NAME_PREFIX));
+		MEMCPY_LIT(c, INDEX_XFORM_NAME_PREFIX);
 		break;
 	case OutputPlan:
 		assert((MAX_ROUTINE_LEN + 1) == ret_name_len);

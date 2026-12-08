@@ -35,14 +35,14 @@
  * must not free it) and returns 0. Returns 1 on failure (an ERROR will already have been issued).
  */
 int emit_and_reserve_xref_plan(PhysicalPlan *cur_plan, char **routine_name_out) {
-	SqlKey	       *key;
-	SqlValue       *value;
-	char	       *tableName, *columnName, *routine_name;
-	char		plan_name_buffer[MAX_PLAN_NAME_LEN];
-	char		filename[OCTO_PATH_MAX];
-	int		len, status;
-	hash128_state_t state;
-	ydb_string_t	ci_routine_name;
+	SqlKey	    *key;
+	SqlValue    *value;
+	char	    *tableName, *columnName, *routine_name;
+	char	     plan_name_buffer[MAX_PLAN_NAME_LEN];
+	char	     filename[OCTO_PATH_MAX];
+	int	     len, status;
+	ydb_string_t ci_routine_name;
+	boolean_t    report_index, was_built;
 
 	/* Assert that the logical plan corresponding to the xref physical plan points back to this physical plan.
 	 * This is because duplicate xref plans are avoided in "generate_physical_plan.c".
@@ -68,17 +68,23 @@ int emit_and_reserve_xref_plan(PhysicalPlan *cur_plan, char **routine_name_out) 
 	memcpy(cur_plan->plan_name, plan_name_buffer, len);
 	cur_plan->plan_name[len] = '\0';
 
-	HASH128_STATE_INIT(state, 0);
-	ydb_mmrhash_128_ingest(&state, (void *)tableName, strlen(tableName));
-	ydb_mmrhash_128_ingest(&state, (void *)columnName, strlen(columnName));
 	routine_name = octo_cmalloc(memory_chunks, MAX_ROUTINE_LEN + 1); // + 1 needed for null terminator
-	generate_name_type(CrossReference, &state, 0, routine_name, MAX_ROUTINE_LEN + 1);
+	get_xref_routine_name(tableName, columnName, routine_name);
 	// Copy routine name (starts with %)
 	cur_plan->filename = routine_name;
 	/* The below call updates "filename" to be the full path including "routine_name" at the end */
 	status = get_full_path_of_generated_m_file(filename, sizeof(filename), &routine_name[1]);
 	if (status)
 		return 1;
+
+	/* The "-v" message at the end of this function says if the index exists or is about to be built. A process start
+	 * that builds its indexes again names each index instead (INFO_INDEX_REBUILDING), so there is no message then.
+	 * Note down if the cross reference exists before the "xrefMetadata" call-in below, which marks the cross
+	 * reference as not complete until the plan that reads it runs.
+	 */
+	report_index = (is_index_xref_key(key) && !cur_plan->in_global_reindexing);
+	was_built = (report_index && aim_xref_already_built(tableName, columnName));
+
 	status = emit_physical_or_xref_plan(filename, NULL, tableName, columnName, cur_plan);
 	if (status)
 		return 1;
@@ -119,11 +125,19 @@ int emit_and_reserve_xref_plan(PhysicalPlan *cur_plan, char **routine_name_out) 
 		if (ctrlc_pressed)
 			return 1;
 	}
+
+	if (report_index) {
+		/* It is done after the call-in above, which sets the name of the AIM global that the message has */
+		status = report_xref_key(key, was_built);
+		if (status)
+			return 1;
+	}
+
 	*routine_name_out = routine_name;
 	return 0;
 }
 
-int emit_physical_plan(PhysicalPlan *pplan, char *plan_filename) {
+int emit_physical_plan(PhysicalPlan *pplan, char *plan_filename, PhysicalPlan **xref_plans) {
 	int		plan_id, len, fd, status;
 	uint64_t	buffer_index, buffer_len;
 	PhysicalPlan   *cur_plan = pplan, *first_plan, xrefplan, nondeferredplan, deferredplan, *tmp_plan;
@@ -209,6 +223,7 @@ int emit_physical_plan(PhysicalPlan *pplan, char *plan_filename) {
 	// Output the cross reference plans
 	if (NULL != xrefplan.prev)
 		xrefplan.prev->next = NULL;
+	*xref_plans = xrefplan.next; /* The caller notes down which cross references the plan reads */
 	for (cur_plan = xrefplan.next; NULL != cur_plan; cur_plan = cur_plan->next) {
 		char *routine_name;
 

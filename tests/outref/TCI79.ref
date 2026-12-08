@@ -21,8 +21,8 @@ Indexes:
 # DISCARD XREFS removed the automatic index record and its pg_class row
 0
 # pg_index rows: 0
-# The same query, from its cached plan, rebuilds the cross reference, which records the automatic index again
-INFO_REUSE_M_PLAN: Using already generated M file [PLANFILE] (to execute SQL query)
+# The same query rebuilds the cross reference with the routine that DISCARD XREFS kept (INFO_XREF_BUILD), which records the automatic index again
+INFO_XREF_BUILD: Building cross reference for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)] with routine [%ydboctoX*]
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool

@@ -388,6 +388,7 @@ add_library(libocto OBJECT
   physical/emit_physical_or_xref_plan.c
   physical/emit_physical_plan.c
   physical/emit_xref_plan.c
+  physical/report_plan_xrefs.c
   physical/ctx_label.c
   physical/generate_physical_plan.c
   physical/get_num_key_cols_in_set_clause.c

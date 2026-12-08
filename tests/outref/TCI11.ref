@@ -7,8 +7,8 @@ id|firstname|lastname
 AUTOINDEX
 # CREATE INDEX must succeed
 CREATE INDEX
-# -vv output must show the existing xref M plan being reused, not a fresh one generated (path stripped for determinism)
-INFO_REUSE_M_PLAN: Using already generated M file [PLANFILE] (to execute SQL query)
+# -vv output must show INFO_INDEX_USE for the existing cross reference, and no INFO_GENERATING_XREF or INFO_XREF_BUILD
+INFO_INDEX_USE: Using existing index [names_firstname_autoindex] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]
 # AIM cross reference after CREATE INDEX must be byte-identical -- same location, not rebuilt
 ^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
 # The pre-existing auto xref is now adopted by the new index, whose record replaces the automatic one

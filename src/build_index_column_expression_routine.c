@@ -341,9 +341,9 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	 * collide either.
 	 */
 	source_text = get_source_text_for_loc(&expr->loc);
+	char *table_name_str, *column_name_str;
 	{
 		SqlValue *value;
-		char	 *table_name_str, *column_name_str;
 
 		UNPACK_SQL_STATEMENT(value, table->tableName, value);
 		table_name_str = value->v.reference;
@@ -356,7 +356,7 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 		ydb_mmrhash_128_ingest(&state, (void *)source_text, strlen(source_text));
 	}
 	routine_name = octo_cmalloc(memory_chunks, MAX_ROUTINE_LEN + 1);
-	generate_name_type(CrossReference, &state, 0, routine_name, MAX_ROUTINE_LEN + 1);
+	generate_name_type(IndexTransform, &state, 0, routine_name, MAX_ROUTINE_LEN + 1);
 
 	memstream = open_memstream(&outbuf, &outsize);
 	if (memstream == NULL) {
@@ -366,8 +366,8 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	}
 	fprintf(memstream,
 		";; This is a generated file; do not modify.\n"
-		";; %s\n;; Generated M code computes the CREATE INDEX expression column value for: %s\n;; %s\n",
-		HYPHEN_LINE, source_text, HYPHEN_LINE);
+		";; %s\n;; Generated M code computes the CREATE INDEX expression on [%s] column in [%s] table: [%s]\n;; %s\n",
+		HYPHEN_LINE, column_name_str, table_name_str, source_text, HYPHEN_LINE);
 	fflush(memstream); /* updates "outsize" to the header length */
 	body_offset = outsize;
 	fprintf(memstream, "%s(%s)\n", INDEX_COL_EXPR_ENTRY_LABEL, INDEX_COL_EXPR_RAW_VALUE_LABEL);

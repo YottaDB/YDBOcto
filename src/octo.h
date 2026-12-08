@@ -320,6 +320,7 @@
 #define OCTOLIT_VIEW			    "VIEW"
 #define OCTOLIT_VIEWPLANS		    "viewplans"
 #define OCTOLIT_VIEWDEPENDENCY		    "viewdependency"
+#define OCTOLIT_XREFS			    "xrefs" /* ^%ydboctoocto("plan_metadata",plan,"xrefs",table,cache_key)=column */
 #define OCTOLIT_YDBOCTOCANCEL		    "%ydboctoCancel"
 #define OCTOLIT_YDBOCTOCANCELLOCALXF	    "localTableXref"
 #define OCTOLIT_YDBOCTODISCARDED	    "%ydboctoDiscarded"
@@ -419,6 +420,17 @@ typedef struct IndexDefinition {
 #define PHYSICAL_PLAN_NAME_PREFIX "%ydboctoP" /* corresponds to NameType = "OutputPlan"     in octo_types.h */
 #define UNIQUE_GLOBAL_NAME_PREFIX "%ydboctoU" /* corresponds to NameType = "UniqueGlobal"   in octo_types.h */
 #define XREF_PLAN_NAME_PREFIX	  "%ydboctoX" /* corresponds to NameType = "CrossReference" in octo_types.h */
+#define INDEX_XFORM_NAME_PREFIX	  "%ydboctoT" /* corresponds to NameType = "IndexTransform" in octo_types.h */
+
+/* How a message names the column of the cross reference of a CREATE INDEX expression (see "get_xref_column_text()") */
+#define XREF_EXPRESSION_COLUMN_FORMAT "%s (transform routine %s)"
+#define XREF_COLUMN_TEXT_SIZE	      (OCTO_MAX_INDEX_COLUMN_TEXT + sizeof(XREF_EXPRESSION_COLUMN_FORMAT) + MAX_ROUTINE_LEN)
+
+/* Room for the index names that INFO_INDEX_USE lists. More names than fit are cut off. */
+#define INDEX_NAMES_TEXT_SIZE 1024
+
+/* What a message has in place of the AIM global of a cross reference that has none yet (see "get_xref_global_name()") */
+#define XREF_GLOBAL_NOT_SET "(not set)"
 
 /* Below macro defines the name of the hidden primary key column that is added by Octo in a READWRITE table
  * which has no primary key columns specified by the user in the CREATE TABLE command. For a READONLY table
@@ -1587,7 +1599,8 @@ SqlStatement *get_deepest_column_alias_stmt(SqlStatement *new_column_alias_stmt,
 SqlStatement *find_view_or_table(const char *table_name);
 boolean_t     find_index(const char *index_name, IndexDefinition *index_defn_out);
 boolean_t     find_index_or_autoindex(const char *index_name, IndexDefinition *index_defn_out, boolean_t *is_auto);
-int	      build_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine);
+int	      build_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine,
+				  boolean_t in_global_reindexing);
 boolean_t     aim_xref_already_built(const char *table_name, const char *column_name);
 SqlFunction  *find_function(const char *function_name, const char *function_hash);
 void	      get_function_name_and_parmtypes(char *ret_buff, int ret_buff_len, char *function_name, SqlStatement *parm_list_stmt);
@@ -1819,6 +1832,7 @@ int auto_load_octo_seed(void);
 int auto_load_octo_seed_if_needed(void);
 int auto_upgrade_plan_definition_if_needed(void);
 int check_index_definitions(void);
+int find_index_using_cache_key(char *table_name, char *cache_key, char *index_name, IndexDefinition *index_defn, boolean_t *found);
 int auto_upgrade_binary_definition_if_needed(void);
 int auto_upgrade_binary_function_definition(void);
 int auto_upgrade_binary_table_definition(void);

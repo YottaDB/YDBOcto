@@ -3,14 +3,14 @@ INSERT 0 4
 CREATE INDEX
 CREATE INDEX
 # The index entries
-^%ydbAIMSPzJ5rz9E9zOAK0b5zOfiBA(1,"#ABC","ABC")=""
-^%ydbAIMSPzJ5rz9E9zOAK0b5zOfiBA(1,"#ABC","abc")=""
-^%ydbAIMSPzJ5rz9E9zOAK0b5zOfiBA(1,"#ABD","Abd")=""
-^%ydbAIMSPzJ5rz9E9zOAK0b5zOfiBA(1,"#X","x")=""
-^%ydbAIMSj4pdeJaWVq9ZukqubxlI3B(1,"#","Abd")=""
-^%ydbAIMSj4pdeJaWVq9ZukqubxlI3B(1,"#ABC","ABC")=""
-^%ydbAIMSj4pdeJaWVq9ZukqubxlI3B(1,"#abc","abc")=""
-^%ydbAIMSj4pdeJaWVq9ZukqubxlI3B(1,"#x","x")=""
+^%ydbAIMSl8BmoCVNzdLMblf0bqTaD2(1,"#ABC","ABC")=""
+^%ydbAIMSl8BmoCVNzdLMblf0bqTaD2(1,"#ABC","abc")=""
+^%ydbAIMSl8BmoCVNzdLMblf0bqTaD2(1,"#ABD","Abd")=""
+^%ydbAIMSl8BmoCVNzdLMblf0bqTaD2(1,"#X","x")=""
+^%ydbAIMSoeOg8X0vC084hfHEvnaS92(1,"#","Abd")=""
+^%ydbAIMSoeOg8X0vC084hfHEvnaS92(1,"#ABC","ABC")=""
+^%ydbAIMSoeOg8X0vC084hfHEvnaS92(1,"#abc","abc")=""
+^%ydbAIMSoeOg8X0vC084hfHEvnaS92(1,"#x","x")=""
 s|v
 abc|1
 ABC|2

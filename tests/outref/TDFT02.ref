@@ -167,13 +167,13 @@ _ydboctoP*.m:    . . . . . . . SET %ydboctocursor(cursorId,"keys",1,"composite",
 _ydboctoP*.m:    . . . . . . . FOR  SET %ydboctocursor(cursorId,"keys",1,"composite","id7")=$ORDER(^composite(%ydboctocursor(cursorId,"keys",1,"composite","id0"),%ydboctocursor(cursorId,"keys",1,"composite","id1"),%ydboctocursor(cursorId,"keys",1,"composite","id2"),%ydboctocursor(cursorId,"keys",1,"composite","id3"),%ydboctocursor(cursorId,"keys",1,"composite","id4"),%ydboctocursor(cursorId,"keys",1,"composite","id5"),%ydboctocursor(cursorId,"keys",1,"composite","id6"),%ydboctocursor(cursorId,"keys",1,"composite","id7"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"composite","id7")="")  DO
 _ydboctoP*.m:    . . . . . . . . . SET %ydboctocursor(cursorId,"keys",3,"","",%ydboctocursor(cursorId,"keys",3,"",""))=%ydboctoexpr
 _ydboctoX*.m:;; ---------------------------------------------------------
-_ydboctoX*.m:;; Generated M code maintains cross reference for id1 column in composite table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [id1] column in [composite] table
 _ydboctoX*.m:;; ---------------------------------------------------------
 _ydboctoX*.m:    NEW subn FOR subn=1:1:$QLENGTH(global) QUIT:"%ydboctoSNUM"=$QSUBSCRIPT(global,subn)
 _ydboctoX*.m:;; ---------------------------------------------------------
-_ydboctoX*.m:;; Generated M code maintains cross reference for name column in composite table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [name] column in [composite] table
 _ydboctoX*.m:;; ---------------------------------------------------------
 _ydboctoX*.m:;; ---------------------------------------------------------
-_ydboctoX*.m:;; Generated M code maintains cross reference for id7 column in composite table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [id7] column in [composite] table
 _ydboctoX*.m:;; ---------------------------------------------------------
 _ydboctoX*.m:    NEW subn FOR subn=1:1:$QLENGTH(global) QUIT:"%ydboctoSNUM"=$QSUBSCRIPT(global,subn)

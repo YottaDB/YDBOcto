@@ -313,7 +313,7 @@ teardown() {
 	echo "# 3. Verify the cross references built. TJC025B was only queried with values that have no prefix, so each" >> output.txt
 	echo "# Bind picked the table scan plan and no cross reference was built for TJC025B.v." >> output.txt
 	for table in tjc025 tjc025b; do
-		if grep -qh "maintains cross reference for v column in $table table" _ydboctoX*.m 2>/dev/null; then
+		if grep -qh "maintains cross reference for \[v\] column in \[$table\] table" _ydboctoX*.m 2>/dev/null; then
 			echo "$table.v : cross reference built" >> output.txt
 		else
 			echo "$table.v : no cross reference" >> output.txt

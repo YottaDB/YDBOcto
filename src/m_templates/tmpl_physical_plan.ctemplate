@@ -21,7 +21,7 @@
 /* Returns whether "column"'s physical storage global is one of Octo's own catalog/seed tables.
  * That's pg_catalog.*, information_schema.*, and a few other tables that auto_load_octo_seed.c creates.
  */
-static boolean_t table_is_octo_catalog_table(SqlTable *table, SqlColumn *column) {
+boolean_t table_is_octo_catalog_table(SqlTable *table, SqlColumn *column) {
 	SqlOptionalKeyword *source_keyword;
 
 	source_keyword = get_keyword(column, OPTIONAL_GLOBAL);

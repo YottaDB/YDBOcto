@@ -592,7 +592,7 @@ INFO_GENERATING_XREF
 
   Text: Generating helper cross reference M file [xxx] for table [xxx] and column [xxx]
 
-  Description/Action: This message indicates that a cross reference is being generated for the given table and column as an optimization. PSQL Error Code: XX000
+  Description/Action: This message indicates that the M routine that builds a cross reference is being generated for the given table and column as an optimization. :code:`INFO_XREF_BUILD` follows it, as the query or :code:`CREATE INDEX` statement then builds the cross reference. For the cross reference of a :code:`CREATE INDEX` expression, the name of the transform routine that computes the expression follows the column, e.g. :code:`firstname (transform routine %ydboctoTzK3...)`. The header of that routine shows the expression. PSQL Error Code: XX000
 
 +++++++++++++++++++++++++
 ERR_GLOBAL_KEY_COLS_ORDER
@@ -737,6 +737,14 @@ INFO_INDEX_REBUILDING
   Text: Rebuilding index xxx on table xxx
 
   Description/Action: This message is issued at Octo startup for each index whose cross reference Octo rebuilds, automatic or created by :code:`CREATE INDEX`, after :code:`WARN_INDEX_REBUILD`. The index definition is stored in Octo's regions, but its cross reference lives in the AIM region, which crash recovery or a restore may recreate empty. An Octo upgrade that changes the format of cross references discards them too. A rebuild of a large table can take a while. No action is needed. PSQL Error Code: 00000
+
+++++++++++++++
+INFO_INDEX_USE
+++++++++++++++
+
+  Text: Using existing index [xxx] for table [xxx] and column [xxx] in global [xxx]
+
+  Description/Action: This message is issued for each index that the plan of a query reads, when the plan is generated and each time it is reused. :code:`CREATE INDEX` issues it too, for a column or expression whose cross reference already exists. It names the index, the table and the indexed column, or the indexed expression as ``\d`` shows it, followed by the name of the transform routine that computes the expression, e.g. :code:`upper(firstname) (transform routine %ydboctoTzK3...)`. It then names the AIM global that holds the cross reference, as ``\d`` shows it. If more than one index lists the column or expression, they share one cross reference, and the message names them all. If no index record names the cross reference, e.g. one that an older Octo left, the message has :code:`no index record` in place of a name. A query that issues neither this message nor :code:`INFO_XREF_BUILD` reads no index of a user table: the cross references of Octo's own catalog tables are not reported. No action is needed. PSQL Error Code: 00000
 
 +++++++++++++++++
 ERR_INIT_SCANNER
@@ -1932,7 +1940,15 @@ ERR_WRONG_TYPE
 
   Description/Action: This error indicates that the query names an existing object of the wrong type. For example, it names an index where a table is required. The second argument gives the type of object required. PSQL Error Code: 42809
 
-+++++++++++++++++++++++
++++++++++++++++++++++++++++
+INFO_XREF_BUILD
++++++++++++++++
+
+  Text: Building cross reference for table [xxx] and column [xxx] in global [xxx] with routine [xxx]
+
+  Description/Action: This message is issued in place of :code:`INFO_INDEX_USE` when the plan of a query reads an index whose cross reference does not exist, or is not complete. The query builds the cross reference when it runs, which can take a while for a large table. :code:`CREATE INDEX` issues it too, for a column or expression whose cross reference it builds. The message names the table, the column, the AIM global that is to hold the cross reference, and the M routine that builds it. If that routine does not exist either, :code:`INFO_GENERATING_XREF` comes before this message. For the cross reference of a :code:`CREATE INDEX` expression, the name of the transform routine that computes the expression follows the column. No action is needed. PSQL Error Code: 00000
+
++++++++++++
 ERR_YOTTADB
 +++++++++++++++++++++++
 

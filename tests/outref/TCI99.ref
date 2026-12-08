@@ -1,9 +1,11 @@
 CREATE INDEX
 [ WARN]: WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
-# Simulate a stop during the build of lastName, after that of firstName
+# Simulate a stop during the build of lastName, after that of firstName. The routines that build the cross references are discarded too, as an index-format upgrade discards them
+# Cross reference routines before the start: 0
 WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
 INFO_INDEX_REBUILDING: Rebuilding index names_both on table names
-# Cross references built (one plan each): 1
+# The start names the index once, and issues no message for each cross reference: 0
+# Cross reference routines after the start (one for each cross reference built): 1
 # Completed flags of firstName and upper(lastName)
 1 1
 id

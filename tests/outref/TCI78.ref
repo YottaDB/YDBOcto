@@ -4,11 +4,13 @@ LINE 1:1: ... INDEX idx_bad_column ON names (upper(firstName), nosuchcolumn);
 [ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on an expression of type BOOLEAN
 LINE 2:1: ...EX idx_bad_type ON names (upper(firstName), firstName = 'Zero');
                                                          ^^^^^^^^^^^^^^^^^^
-# _ydboctoX*.m files: 0
+# Transform routines (_ydboctoT*.m files): 0
+# Cross reference routines (_ydboctoX*.m files): 0
 # Transform routine registrations (0 means none):
 0
 # The same valid element alone still creates its index
 CREATE INDEX
-# _ydboctoX*.m files, the transform routine and the xref plan: 2
+# Transform routines (_ydboctoT*.m files): 1
+# Cross reference routines (_ydboctoX*.m files): 1
 # Transform routine registrations (10 means some):
 10

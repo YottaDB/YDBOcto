@@ -1,26 +1,26 @@
 CREATE INDEX
 # The AIM cache key for an expression column is the generated transform routine's name, not the real
 # column name -- look it up from the catalog first (unquoted identifiers fold to lowercase)
-^%ydbAIMOctoCache("names","%ydboctoXcHy7Bq8ZnfBKTgOVQ8NO3D","location")="^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(1)"
+^%ydbAIMOctoCache("names","%ydboctoTcHy7Bq8ZnfBKTgOVQ8NO3D","location")="^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(1)"
 # Contents of the AIM global: each firstName suffixed with '!' by the expression, not the raw column value
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8="^names"
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(0)="*YottaDB*"
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(1)=1
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(1,"#Acid!",1)=""
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(1,"#Cereal!",2)=""
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(1,"#Joey!",4)=""
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(1,"#Lord!",3)=""
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(1,"#Zero!",0)=""
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(1,"#Zero!",5)=""
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(2)="|"
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(3)="#1"
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(4)="#1"
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(5)=""
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(6)="+^names(sub1=*) -command=set -name=%ydbRWjiHQuVFUlPSRTOH1x8L8S -xecute=<<"_$C(10)_" ; value through the transformation function: SET: for each cross referenced piece i, p and q are the old and the new value of that piece"_$C(10)_" ; a changed piece moves the key's entry from p to q; an unchanged EMPTY piece is a node created with that piece empty, so the key's empty-string entry for it is made here"_$C(10)_" for i=1 set p=$$XFORM^%ydboctoXcHy7Bq8ZnfBKTgOVQ8NO3D($piece($ztoldval,""|"",i)),q=$$XFORM^%ydboctoXcHy7Bq8ZnfBKTgOVQ8NO3D($piece($ztvalue,""|"",i)) do"_$C(10)_" . if p'=q zkill ^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(i,p,sub1) set ^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(i,q,sub1)="""""_$C(10)_" . else  set:q=$$XFORM^%ydboctoXcHy7Bq8ZnfBKTgOVQ8NO3D("""") ^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(i,$$XFORM^%ydboctoXcHy7Bq8ZnfBKTgOVQ8NO3D(""""),sub1)="""""_$C(10)
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(7)="+^names(sub1=*) -command=kill -name=%ydbRWjiHQuVFUlPSRTOH1x8L8K -xecute=<<"_$C(10)_" ; KILL: turn the KILL into ZKILLs, so that the ZKILL triggers retire the entries of every node that goes"_$C(10)_" ; a node with no children ($ZTDATA under 10) is ZKILLed outright; a subtree is walked depth first by dft"_$C(10)_"  if '($ztdata\10) set var=$reference zkill:$ztdata @var quit"_$C(10)_" do dft($reference) quit"_$C(10)_" ; never reached: keeps the label below inside the trigger code (YDB#799)"_$C(10)_" if ^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8"_$C(10)_"dft(var)"_$C(10)_" ; depth first: recurse into each child that has children, ZKILL each that has none, then ZKILL the node itself"_$C(10)_" new sub,vard,vars,varsd,vsroot"_$C(10)_" set vard=$data(@var)"_$C(10)_" do:vard\10"_$C(10)_" . if $qlength(var) set vsroot=$zextract(var,1,$zlength(var)-1)_"","""_$C(10)_" . else  set vsroot=var_""("""_$C(10)_" . set vars=vsroot_""sub)"""_$C(10)_" . set sub="""" for  do  set sub=$order(@vars) quit:'$zlength(sub)"_$C(10)_" . . set varsd=$data(@vars)"_$C(10)_" . . if varsd\10 do dft(vsroot_$zwrite(sub)_"")"")"_$C(10)_" . . else  zkill:varsd#10 @(vsroot_$zwrite(sub)_"")"")"_$C(10)_" zkill:vard#10 @var"_$C(10)_" quit"_$C(10)
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(8)="+^names(sub1=*) -command=zkill -name=%ydbRWjiHQuVFUlPSRTOH1x8L8Z -xecute=<<"_$C(10)_" ; value through the transformation function: ZKILL: for each cross referenced piece i, remove the key's entry for the value that is going"_$C(10)_" for i=1 zkill ^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(i,$$XFORM^%ydboctoXcHy7Bq8ZnfBKTgOVQ8NO3D($piece($ztoldval,""|"",i)),sub1)"_$C(10)
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(9)=1
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(10)=0
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(11,1)="xref for table names column %ydboctoXcHy7Bq8ZnfBKTgOVQ8NO3D"
-^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8(12)="+^names -command=kill -name=%ydbRWjiHQuVFUlPSRTOH1x8L80 -xecute=<<"_$C(10)_" ; KILL: turn the KILL into ZKILLs, so that the ZKILL triggers retire the entries of every node that goes"_$C(10)_" ; a node with no children ($ZTDATA under 10) is ZKILLed outright; a subtree is walked depth first by dft"_$C(10)_"  if '($ztdata\10) set var=$reference zkill:$ztdata @var quit"_$C(10)_" do dft($reference) quit"_$C(10)_" ; never reached: keeps the label below inside the trigger code (YDB#799)"_$C(10)_" if ^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8"_$C(10)_"dft(var)"_$C(10)_" ; depth first: recurse into each child that has children, ZKILL each that has none, then ZKILL the node itself"_$C(10)_" new sub,vard,vars,varsd,vsroot"_$C(10)_" set vard=$data(@var)"_$C(10)_" do:vard\10"_$C(10)_" . if $qlength(var) set vsroot=$zextract(var,1,$zlength(var)-1)_"","""_$C(10)_" . else  set vsroot=var_""("""_$C(10)_" . set vars=vsroot_""sub)"""_$C(10)_" . set sub="""" for  do  set sub=$order(@vars) quit:'$zlength(sub)"_$C(10)_" . . set varsd=$data(@vars)"_$C(10)_" . . if varsd\10 do dft(vsroot_$zwrite(sub)_"")"")"_$C(10)_" . . else  zkill:varsd#10 @(vsroot_$zwrite(sub)_"")"")"_$C(10)_" zkill:vard#10 @var"_$C(10)_" quit"_$C(10)
-^%ydbAIMDxref("^names","^%ydbAIMDRWjiHQuVFUlPSRTOH1x8L8")=""
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI="^names"
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(0)="*YottaDB*"
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(1)=1
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(1,"#Acid!",1)=""
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(1,"#Cereal!",2)=""
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(1,"#Joey!",4)=""
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(1,"#Lord!",3)=""
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(1,"#Zero!",0)=""
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(1,"#Zero!",5)=""
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(2)="|"
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(3)="#1"
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(4)="#1"
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(5)=""
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(6)="+^names(sub1=*) -command=set -name=%ydbkXCPYNRs8TFwUJkdwguoAIS -xecute=<<"_$C(10)_" ; value through the transformation function: SET: for each cross referenced piece i, p and q are the old and the new value of that piece"_$C(10)_" ; a changed piece moves the key's entry from p to q; an unchanged EMPTY piece is a node created with that piece empty, so the key's empty-string entry for it is made here"_$C(10)_" for i=1 set p=$$XFORM^%ydboctoTcHy7Bq8ZnfBKTgOVQ8NO3D($piece($ztoldval,""|"",i)),q=$$XFORM^%ydboctoTcHy7Bq8ZnfBKTgOVQ8NO3D($piece($ztvalue,""|"",i)) do"_$C(10)_" . if p'=q zkill ^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(i,p,sub1) set ^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(i,q,sub1)="""""_$C(10)_" . else  set:q=$$XFORM^%ydboctoTcHy7Bq8ZnfBKTgOVQ8NO3D("""") ^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(i,$$XFORM^%ydboctoTcHy7Bq8ZnfBKTgOVQ8NO3D(""""),sub1)="""""_$C(10)
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(7)="+^names(sub1=*) -command=kill -name=%ydbkXCPYNRs8TFwUJkdwguoAIK -xecute=<<"_$C(10)_" ; KILL: turn the KILL into ZKILLs, so that the ZKILL triggers retire the entries of every node that goes"_$C(10)_" ; a node with no children ($ZTDATA under 10) is ZKILLed outright; a subtree is walked depth first by dft"_$C(10)_"  if '($ztdata\10) set var=$reference zkill:$ztdata @var quit"_$C(10)_" do dft($reference) quit"_$C(10)_" ; never reached: keeps the label below inside the trigger code (YDB#799)"_$C(10)_" if ^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI"_$C(10)_"dft(var)"_$C(10)_" ; depth first: recurse into each child that has children, ZKILL each that has none, then ZKILL the node itself"_$C(10)_" new sub,vard,vars,varsd,vsroot"_$C(10)_" set vard=$data(@var)"_$C(10)_" do:vard\10"_$C(10)_" . if $qlength(var) set vsroot=$zextract(var,1,$zlength(var)-1)_"","""_$C(10)_" . else  set vsroot=var_""("""_$C(10)_" . set vars=vsroot_""sub)"""_$C(10)_" . set sub="""" for  do  set sub=$order(@vars) quit:'$zlength(sub)"_$C(10)_" . . set varsd=$data(@vars)"_$C(10)_" . . if varsd\10 do dft(vsroot_$zwrite(sub)_"")"")"_$C(10)_" . . else  zkill:varsd#10 @(vsroot_$zwrite(sub)_"")"")"_$C(10)_" zkill:vard#10 @var"_$C(10)_" quit"_$C(10)
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(8)="+^names(sub1=*) -command=zkill -name=%ydbkXCPYNRs8TFwUJkdwguoAIZ -xecute=<<"_$C(10)_" ; value through the transformation function: ZKILL: for each cross referenced piece i, remove the key's entry for the value that is going"_$C(10)_" for i=1 zkill ^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(i,$$XFORM^%ydboctoTcHy7Bq8ZnfBKTgOVQ8NO3D($piece($ztoldval,""|"",i)),sub1)"_$C(10)
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(9)=1
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(10)=0
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(11,1)="xref for table names column %ydboctoTcHy7Bq8ZnfBKTgOVQ8NO3D"
+^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(12)="+^names -command=kill -name=%ydbkXCPYNRs8TFwUJkdwguoAI0 -xecute=<<"_$C(10)_" ; KILL: turn the KILL into ZKILLs, so that the ZKILL triggers retire the entries of every node that goes"_$C(10)_" ; a node with no children ($ZTDATA under 10) is ZKILLed outright; a subtree is walked depth first by dft"_$C(10)_"  if '($ztdata\10) set var=$reference zkill:$ztdata @var quit"_$C(10)_" do dft($reference) quit"_$C(10)_" ; never reached: keeps the label below inside the trigger code (YDB#799)"_$C(10)_" if ^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI"_$C(10)_"dft(var)"_$C(10)_" ; depth first: recurse into each child that has children, ZKILL each that has none, then ZKILL the node itself"_$C(10)_" new sub,vard,vars,varsd,vsroot"_$C(10)_" set vard=$data(@var)"_$C(10)_" do:vard\10"_$C(10)_" . if $qlength(var) set vsroot=$zextract(var,1,$zlength(var)-1)_"","""_$C(10)_" . else  set vsroot=var_""("""_$C(10)_" . set vars=vsroot_""sub)"""_$C(10)_" . set sub="""" for  do  set sub=$order(@vars) quit:'$zlength(sub)"_$C(10)_" . . set varsd=$data(@vars)"_$C(10)_" . . if varsd\10 do dft(vsroot_$zwrite(sub)_"")"")"_$C(10)_" . . else  zkill:varsd#10 @(vsroot_$zwrite(sub)_"")"")"_$C(10)_" zkill:vard#10 @var"_$C(10)_" quit"_$C(10)
+^%ydbAIMDxref("^names","^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI")=""

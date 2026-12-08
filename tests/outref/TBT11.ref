@@ -134,6 +134,7 @@ LP_SELECT_QUERY:
     - uses_xref_key: false
 
 [ INFO] PATH:LINENUM DATE TIME: INFO_GENERATING_XREF: Generating helper cross reference M file [$PWD/_ydboctoX*.m] for table [names] and column [firstname]
+[ INFO] PATH:LINENUM DATE TIME: INFO_XREF_BUILD: Building cross reference for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)] with routine [%ydboctoXbbukBmYFvqWyiOgMrJ5B3E]
 [ INFO] PATH:LINENUM DATE TIME: INFO_ENTERING_FUNCTION: Entering print_temporary_table
 id|firstname|lastname
 (0 rows)

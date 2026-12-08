@@ -45,7 +45,7 @@ _ydboctoP*.m:    . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHAR(
 _ydboctoP*.m:    . . SET %ydboctoexpr=$$Transform2UnixTime^%ydboctoplanhelpers($GET(^datetimedate(%ydboctocursor(cursorId,"keys",1,"dater","id"))),17,36,"%Y-%m-%d") SET:(""=%ydboctoexpr) %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    . . SET %ydboctoexpr=$$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(%ydboctoexpr,17,%ydboctodatetimeoutputformat,"%Y-%m-%d")
 _ydboctoP*.m:    . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHAR(0),127>$ZLENGTH(%ydboctoexpr):$ZCHAR(1+$ZLENGTH(%ydboctoexpr))_%ydboctoexpr,1:$$str2mval^%ydboctoplanhelpers(%ydboctoexpr))
-_ydboctoX*.m:;; Generated M code maintains cross reference for dob column in dater table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [dob] column in [dater] table
 _ydboctoX*.m:    ; Store state information in case query is canceled in middle of xref building
 _ydboctoX*.m:    ; Actual cleanup happens in _ydboctoCleanup.m using this saved state information
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a

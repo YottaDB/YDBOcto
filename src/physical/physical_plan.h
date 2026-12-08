@@ -123,6 +123,12 @@ typedef struct PhysicalPlan {
 					     * common M code for all DNF plans. Could be used in other scenarios in the future.
 					     */
 	boolean_t is_octo617_optimized;	    /* TRUE if YDBOcto#617 optimization (e.g. SELECT MAX(id) from names;) was done. */
+	/* TRUE if this is the plan of a cross reference that a process start builds again (see "rebuild_listed_indexes()").
+	 * INFO_INDEX_REBUILDING then names the index. So the messages about each cross reference of the index and its
+	 * routine (INFO_GENERATING_XREF, INFO_XREF_BUILD, INFO_INDEX_USE) are not issued: a database can have thousands
+	 * of indexes to build again.
+	 */
+	boolean_t in_global_reindexing;
 #ifndef NDEBUG
 	boolean_t emitting_octoLeftJoin_label; /* TRUE if we are emitting M code under the `octoLeftJoinNN` label. Used only by
 						* an assert currently. Hence kept under a `NDEBUG` flag.
@@ -201,7 +207,9 @@ PhysicalPlan *allocate_physical_plan(LogicalPlan *plan, PhysicalPlanOptions *pla
 // Outputs physical plans to temporary files located in config.plan_src_dir
 //  Names are like ppplanXXXX, where XXXX is a unique number
 // Returns TRUE on success
-int emit_physical_plan(PhysicalPlan *pplan, char *plan_filename);
+// Sets "*xref_plans" to the first of the cross reference plans of the query (NULL if it has none). They are a list of
+// their own, linked through "next", that the caller can go through after this call.
+int emit_physical_plan(PhysicalPlan *pplan, char *plan_filename, PhysicalPlan **xref_plans);
 
 // Emits and reserves (nmonly=1) a single cross-reference physical plan; see definition for details.
 // Reused by "build_index_via_aim.c" (CREATE INDEX) to build a cross reference eagerly.
@@ -221,6 +229,13 @@ PhysicalPlan *get_physical_plan_and_key_for_unique_id(PhysicalPlan *pplan, int u
 PhysicalPlan *emit_sql_statement(SqlStatement *stmt, char *plan_filename);
 int emit_physical_or_xref_plan(char *plan_filename, SqlStatement *stmt, char *tableName, char *columnName, PhysicalPlan *xref_plan);
 int emit_xref_plan(char *plan_filename, char *tableName, char *columnName, PhysicalPlan *xref_plan);
+void	  get_xref_routine_name(char *table_name, char *cache_key, char *routine_name);
+char	 *get_xref_column_text(char *column_text, char *transform_routine, char *text);
+int	  store_plan_xref(char *plan_filename, SqlKey *key);
+int	  report_xref_key(SqlKey *key, boolean_t was_built);
+boolean_t is_index_xref_key(SqlKey *key);
+int	  report_plan_xrefs(char *plan_filename);
+boolean_t table_is_octo_catalog_table(SqlTable *table, SqlColumn *column);
 boolean_t is_octo617_optimization_possible(PhysicalPlan *pplan);
 
 /* YDBOcto#1146 : Context label registry. The list itself is private to "src/physical/ctx_label.c";

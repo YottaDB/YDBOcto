@@ -417,10 +417,10 @@ _ydboctoP*.m:    . ; --------------------------------------
 _ydboctoP*.m:    . ; --------------------------------------
 _ydboctoP*.m:    . IF $INCREMENT(%ydboctocursor(cursorId,"RowCount")) ; Increment count of inserted records
 _ydboctoX*.m:;; ---------------------------------------------------------
-_ydboctoX*.m:;; Generated M code maintains cross reference for lastname column in tut002 table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [lastname] column in [tut002] table
 _ydboctoX*.m:;; ---------------------------------------------------------
 _ydboctoX*.m:;; ---------------------------------------------------------
-_ydboctoX*.m:;; Generated M code maintains cross reference for firstname column in tut002 table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [firstname] column in [tut002] table
 _ydboctoX*.m:;; ---------------------------------------------------------
 # Test [DROP TABLE names] removes all plans using names table for UPDATE queries
 # Below are plans that remain after [DROP TABLE names]
@@ -480,8 +480,8 @@ _ydboctoP*.m:;  update TUT002B set firstname = firstname || '#';
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"RowCount")=0 ; Initialize count of updated records
 _ydboctoP*.m:    . . IF $INCREMENT(%ydboctocursor(cursorId,"RowCount")) ; Increment count of updated records
 _ydboctoP*.m:;  insert into TUT002 VALUES((SAMEVALUE(6)), 'First6', 'Last6');
-_ydboctoX*.m:;; Generated M code maintains cross reference for lastname column in tut002 table
-_ydboctoX*.m:;; Generated M code maintains cross reference for firstname column in tut002 table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [lastname] column in [tut002] table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [firstname] column in [tut002] table
 # Test [DROP FUNCTION SAMEVALUE(VARCHAR)] removes all plans using SAMEVALUE function for UPDATE queries
 # Below are plans that remain after DROP FUNCTION SAMEVALUE(VARCHAR)
 # SAMEVALUE(INTEGER) function plans should show up below since only SAMEVALUE(VARCHAR) function was dropped
@@ -537,8 +537,8 @@ _ydboctoP*.m:;  update TUT002B set firstname = firstname || '#';
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"RowCount")=0 ; Initialize count of updated records
 _ydboctoP*.m:    . . IF $INCREMENT(%ydboctocursor(cursorId,"RowCount")) ; Increment count of updated records
 _ydboctoP*.m:;  insert into TUT002 VALUES((SAMEVALUE(6)), 'First6', 'Last6');
-_ydboctoX*.m:;; Generated M code maintains cross reference for lastname column in tut002 table
-_ydboctoX*.m:;; Generated M code maintains cross reference for firstname column in tut002 table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [lastname] column in [tut002] table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [firstname] column in [tut002] table
 # Test [DROP TABLE TUT002] removes all plans using TUT002 table for UPDATE queries
 # Verify all plans related to TUT002 are gone and only 1 plan related to TUT002B remains now
 ;  update TUT002B set firstname = firstname || '#';

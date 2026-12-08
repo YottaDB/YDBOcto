@@ -1068,11 +1068,13 @@ verify_output() {
 	# Filter M routine name
 	sed -i 's/_ydboctoP[A-Za-z0-9]*\.m/_ydboctoP*.m/g' clean_output.txt
 	sed -i 's/_ydboctoX[A-Za-z0-9]*\.m/_ydboctoX*.m/g' clean_output.txt
+	sed -i 's/_ydboctoT[A-Za-z0-9]*\.m/_ydboctoT*.m/g' clean_output.txt
 	# Filter M routine name with %
 	sed -i 's/\%ydboctoP[a-zA-Z0-9]*,/%ydboctoP*,/' clean_output.txt
 	# Filter OBJ file name
 	sed -i 's/_ydboctoP[A-Za-z0-9]*\.o/_ydboctoP*.o/g' clean_output.txt
 	sed -i 's/_ydboctoX[A-Za-z0-9]*\.o/_ydboctoX*.o/g' clean_output.txt
+	sed -i 's/_ydboctoT[A-Za-z0-9]*\.o/_ydboctoT*.o/g' clean_output.txt
 	# Filter GVSUBOFLOW message text, which changed wording in 2026-07-26, commit #2e7fdfbc - [#1059] [V71003] Merge GT.M V7.1-003
 	sed -i 's/%YDB-E-GVSUBOFLOW, .*Global variable:.*/%YDB-E-GVSUBOFLOW, ...Global variable:.../' clean_output.txt
 	# Filter cursor number

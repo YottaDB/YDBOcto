@@ -222,9 +222,9 @@ show_aim_data() {
 	OCTO
 	echo "# CREATE INDEX must succeed" >> output.txt
 	grep -x "CREATE INDEX" cmd_output.txt >> output.txt
-	echo "# -vv output must show the existing xref M plan being reused, not a fresh one generated" \
-		"(path stripped for determinism)" >> output.txt
-	sed -n 's/.*\(INFO_REUSE_M_PLAN:.*\)/\1/p' cmd_output.txt | sed 's#\[/[^]]*\]#[PLANFILE]#' >> output.txt
+	echo "# -vv output must show INFO_INDEX_USE for the existing cross reference, and no INFO_GENERATING_XREF" \
+		"or INFO_XREF_BUILD" >> output.txt
+	sed -n 's/.*\(INFO_\(INDEX_USE\|GENERATING_XREF\|XREF_BUILD\):.*\)/\1/p' cmd_output.txt >> output.txt
 	echo "# AIM cross reference after CREATE INDEX must be byte-identical -- same location, not rebuilt" >> output.txt
 	yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")' >> output.txt
 	echo "# The pre-existing auto xref is now adopted by the new index, whose record replaces the automatic one" >> output.txt
@@ -877,11 +877,11 @@ store_stale_body_hash() {
 		CREATE INDEX idx_upper ON names (upper(firstName));
 	OCTO
 	echo "# Register an orphan routine, as left by a failed CREATE INDEX, then lose its file" >> output.txt
-	yottadb -run %XCMD "set ^%ydboctoocto(\"indexxformplans\",\"names\",\"%ydboctoXorphan\")=\"$PWD/_ydboctoXorphan.m\""
+	yottadb -run %XCMD "set ^%ydboctoocto(\"indexxformplans\",\"names\",\"%ydboctoTorphan\")=\"$PWD/_ydboctoTorphan.m\""
 	octo <<-OCTO 2>&1 | tee -a output.txt
 		UPDATE names SET firstName = 'Neo' WHERE id = 0;
 	OCTO
-	yottadb -run %XCMD 'write "# Orphan registered: ",$data(^%ydboctoocto("indexxformplans","names","%ydboctoXorphan")),!' \
+	yottadb -run %XCMD 'write "# Orphan registered: ",$data(^%ydboctoocto("indexxformplans","names","%ydboctoTorphan")),!' \
 		>> output.txt
 	echo "# The live index's routine file still exists: $([[ -e $(xform_routine_file) ]] && echo yes || echo no)" >> output.txt
 	verify_output TCI49 output.txt noinfo nodebug
@@ -1276,7 +1276,7 @@ print_plan_aim_use() {
 	echo "# The first two SELECT plans read an index. The other has a different size, so it scans." >> output.txt
 	print_plan_aim_use | grep -v INSERT >> output.txt
 	echo "# The transform routines hold each size inline" >> output.txt
-	grep -h '^ SET rawValue=' _ydboctoX*.m | sort >> output.txt
+	grep -h '^ SET rawValue=' _ydboctoT*.m | sort >> output.txt
 	verify_output TCI77 output.txt noinfo nodebug
 }
 
@@ -1287,14 +1287,16 @@ print_plan_aim_use() {
 		CREATE INDEX idx_bad_column ON names (upper(firstName), nosuchcolumn);
 		CREATE INDEX idx_bad_type ON names (upper(firstName), firstName = 'Zero');
 	OCTO
-	echo "# _ydboctoX*.m files: $(ls _ydboctoX*.m 2>/dev/null | wc -l)" >> output.txt
+	echo "# Transform routines (_ydboctoT*.m files): $(ls _ydboctoT*.m 2>/dev/null | wc -l)" >> output.txt
+	echo "# Cross reference routines (_ydboctoX*.m files): $(ls _ydboctoX*.m 2>/dev/null | wc -l)" >> output.txt
 	echo "# Transform routine registrations (0 means none):" >> output.txt
 	yottadb -run %XCMD 'write $data(^%ydboctoocto("indexxformplans")),!' >> output.txt
 	echo "# The same valid element alone still creates its index" >> output.txt
 	octo <<-OCTO 2>&1 | tee -a output.txt
 		CREATE INDEX idx_upper ON names (upper(firstName));
 	OCTO
-	echo "# _ydboctoX*.m files, the transform routine and the xref plan: $(ls _ydboctoX*.m 2>/dev/null | wc -l)" >> output.txt
+	echo "# Transform routines (_ydboctoT*.m files): $(ls _ydboctoT*.m 2>/dev/null | wc -l)" >> output.txt
+	echo "# Cross reference routines (_ydboctoX*.m files): $(ls _ydboctoX*.m 2>/dev/null | wc -l)" >> output.txt
 	echo "# Transform routine registrations (10 means some):" >> output.txt
 	yottadb -run %XCMD 'write $data(^%ydboctoocto("indexxformplans")),!' >> output.txt
 	verify_output TCI78 output.txt noinfo nodebug
@@ -1318,11 +1320,13 @@ print_pg_class_index_names() {
 	echo "# DISCARD XREFS removed the automatic index record and its pg_class row" >> output.txt
 	yottadb -run %XCMD 'write $data(^%ydboctoschema("names_firstname_autoindex")),!' >> output.txt
 	print_pg_class_index_names >> output.txt
-	echo "# The same query, from its cached plan, rebuilds the cross reference, which records the automatic index again" >> output.txt
+	echo "# The same query rebuilds the cross reference with the routine that DISCARD XREFS kept (INFO_XREF_BUILD)," \
+		"which records the automatic index again" >> output.txt
 	octo -vv <<-OCTO > cmd_output.txt 2>&1
 		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
 	OCTO
-	sed -n 's/.*\(INFO_REUSE_M_PLAN:.*\)/\1/p' cmd_output.txt | sed 's#\[/[^]]*\]#[PLANFILE]#' >> output.txt
+	sed -n 's/.*\(INFO_\(INDEX_USE\|GENERATING_XREF\|XREF_BUILD\):.*\)/\1/p' cmd_output.txt \
+		| sed 's/%ydboctoX[A-Za-z0-9]*/%ydboctoX*/' >> output.txt
 	grep -A3 '^id|firstname|lastname' cmd_output.txt >> output.txt
 	octo <<-OCTO 2>&1 | tee -a output.txt
 		\d names
@@ -1494,7 +1498,7 @@ print_failed_index_leftovers() {
 	echo "# Only t86_ix remains" >> output.txt
 	print_failed_index_leftovers t86 >> output.txt
 	# Mask the name of the transform routine, which is a hash of its text
-	sed -i 's/%ydboctoX[A-Za-z0-9]*/%ydboctoX.../' output.txt
+	sed -i 's/%ydboctoT[A-Za-z0-9]*/%ydboctoT.../' output.txt
 	verify_output TCI86 output.txt noinfo nodebug
 }
 
@@ -1660,7 +1664,8 @@ print_index_rebuilds() {
 	octo -v <<-OCTO > start.txt 2>&1
 	OCTO
 	print_index_rebuilds start.txt >> output.txt
-	echo "# Xref plans regenerated: $(grep -c INFO_GENERATING_XREF start.txt)" >> output.txt
+	# The start names each index and issues no INFO_GENERATING_XREF, so count the files that it generated
+	echo "# Xref plans regenerated: $(ls _ydboctoX*.m 2>/dev/null | wc -l)" >> output.txt
 	yottadb -run %XCMD 'write "# Completed: ",^%ydbAIMOctoCache("names","firstname","completed?"),'`
 	`'" ",^%ydbAIMOctoCache("names",^%ydboctoschema("names_upper","cachekeys",1),"completed?"),!' >> output.txt
 	echo "# Queries read both indexes" >> output.txt
@@ -1780,13 +1785,19 @@ print_index_rebuilds() {
 	recreate_aim_region
 	octo <<-OCTO 2>&1 | tee -a output.txt
 	OCTO
-	echo "# Simulate a stop during the build of lastName, after that of firstName" >> output.txt
+	echo "# Simulate a stop during the build of lastName, after that of firstName. The routines that build the cross" \
+		"references are discarded too, as an index-format upgrade discards them" >> output.txt
 	yottadb -run %XCMD 'kill ^%ydbAIMOctoGen'
 	yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names",^%ydboctoschema("names_both","cachekeys",2),"completed?")=0'
+	yottadb -run %XCMD 'do discardTableXREFPlans^%ydboctoDiscard("names")'
+	echo "# Cross reference routines before the start: $(ls _ydboctoX*.m 2>/dev/null | wc -l)" >> output.txt
 	octo -v <<-OCTO > start.txt 2>&1
 	OCTO
 	print_index_rebuilds start.txt >> output.txt
-	echo "# Cross references built (one plan each): $(grep -c 'INFO_REUSE_M_PLAN.*_ydboctoX' start.txt)" >> output.txt
+	echo "# The start names the index once, and issues no message for each cross reference:" \
+		"$(grep -c 'INFO_GENERATING_XREF\|INFO_XREF_BUILD\|INFO_INDEX_USE' start.txt)" >> output.txt
+	echo "# Cross reference routines after the start (one for each cross reference built):" \
+		"$(ls _ydboctoX*.m 2>/dev/null | wc -l)" >> output.txt
 	echo "# Completed flags of firstName and upper(lastName)" >> output.txt
 	yottadb -run %XCMD 'write ^%ydbAIMOctoCache("names","firstname","completed?")," ",'`
 	`'^%ydbAIMOctoCache("names",^%ydboctoschema("names_both","cachekeys",2),"completed?"),!' >> output.txt
@@ -2194,9 +2205,8 @@ create_string_later_key_table() {
 # key column has an XREFSUB call instead, whose 7th argument is the type. AIM passes the key's subscript to its routine.
 print_index_routines() {
 	local routine expression name call pattern separator piece type passes
-	for routine in _ydboctoX*.m; do
-		grep -q '^XFORM(' "$routine" || continue
-		echo "$(sed -n 's/^;; Generated M code computes the CREATE INDEX expression column value for: //p' "$routine")|$routine"
+	for routine in _ydboctoT*.m; do
+		echo "$(sed -n 's/^;; Generated M code computes the CREATE INDEX expression on .* column in .* table: \[\(.*\)\]$/\1/p' "$routine")|$routine"
 	done | sort_LC_ALL_C > index_routines.txt
 	while IFS='|' read -r expression routine; do
 		name=${routine%.m}
@@ -2930,11 +2940,12 @@ show_file_state() {
 	fi
 }
 
-# Prints how many generated routines of each kind are in the test directory: query plans (_ydboctoP*.m) and the rest
-# (_ydboctoX*.m), which are cross reference plans and expression index routines
+# Prints how many generated routines of each kind are in the test directory: query plans (_ydboctoP*.m), cross
+# reference plans (_ydboctoX*.m) and expression index routines (_ydboctoT*.m)
 show_generated_routine_counts() {
 	echo "query plans (_ydboctoP*.m): $(find . -maxdepth 1 -name '_ydboctoP*.m' | wc -l)"
-	echo "cross reference plans and expression index routines (_ydboctoX*.m): $(find . -maxdepth 1 -name '_ydboctoX*.m' | wc -l)"
+	echo "cross reference plans (_ydboctoX*.m): $(find . -maxdepth 1 -name '_ydboctoX*.m' | wc -l)"
+	echo "expression index routines (_ydboctoT*.m): $(find . -maxdepth 1 -name '_ydboctoT*.m' | wc -l)"
 }
 
 @test "TCI122 : DISCARD XREFS with no table name drops the indexes of every table, and what depends on them" {
@@ -2951,8 +2962,8 @@ show_generated_routine_counts() {
 	routine=$(xform_routine_file names_upper)
 	# A CREATE INDEX that is killed after it wrote its expression routine leaves the routine with no index.
 	# Register such an orphan routine by hand, as the code has no hook to stop a CREATE INDEX at that point.
-	echo " quit" > _ydboctoXorphan.m
-	yottadb -run %XCMD "set ^%ydboctoocto(\"indexxformplans\",\"names\",\"%ydboctoXorphan\")=\"$PWD/_ydboctoXorphan.m\""
+	echo " quit" > _ydboctoTorphan.m
+	yottadb -run %XCMD "set ^%ydboctoocto(\"indexxformplans\",\"names\",\"%ydboctoTorphan\")=\"$PWD/_ydboctoTorphan.m\""
 	# The pg_class query below has lower(relname), not relname, so that it builds no automatic index on pg_class,
 	# which DISCARD XREFS would then discard and count as well.
 	#: Before DISCARD XREFS. Expect \d to list the three indexes, and pg_class to have a row for each.
@@ -2985,7 +2996,7 @@ show_generated_routine_counts() {
 	#: Expect no expression routine to be registered, and both routine files to be gone
 	log_exists '^%ydboctoocto("indexxformplans")'
 	log show_file_state "routine of names_upper" "$routine"
-	log show_file_state "orphan routine" _ydboctoXorphan.m
+	log show_file_state "orphan routine" _ydboctoTorphan.m
 	#: Expect no index to depend on a function any more
 	log_exists '^%ydboctoocto("functionindexdependency")'
 	log_exists '^%ydboctoocto("indexdependency")'
@@ -3398,4 +3409,72 @@ start_and_print_index_rebuilds() {
 		\d names;
 	OCTO
 	verify_output TCI128 output.txt noinfo nodebug
+}
+
+# Runs the query "$1" with "octo -v", and prints the messages that say which routines its plan generates or reuses and
+# which indexes it reads, without their prefix. The directory of a routine file is cut, and so is the hash in its name.
+print_index_messages() {
+	echo "octo -v <<< \"$1\""
+	octo -v <<< "$1" 2>&1 | grep -E "INFO_(M_PLAN|REUSE_M_PLAN|GENERATING_XREF|INDEX_USE|XREF_BUILD)" \
+		| sed 's/^.*\(INFO_[A-Z_]*: \)/\1/; s,\[/[^]]*/,[,; s/ydbocto\([PXT]\)[A-Za-z0-9]*/ydbocto\1*/g'
+}
+
+# Prints the lines of the header of each cross reference routine and each transform routine that name the table and the
+# column, without the hash in a routine name
+print_routine_headers() {
+	grep -h "^;; Generated M code\|^;; Transform routine" _ydboctoX*.m _ydboctoT*.m \
+		| sed 's/ydbocto\([XT]\)[A-Za-z0-9]*/ydbocto\1*/g'
+}
+
+@test "TCI129 : octo -v says which indexes the plan of a query reads, and whether the query builds the cross reference or one exists" {
+	log_source_data ^names
+	#: PART 1 : a query on a column that has no index.
+	#: Expect INFO_GENERATING_XREF for the routine that builds the cross reference, then INFO_XREF_BUILD with the
+	#: table, the column, the AIM global and that routine: the query builds the cross reference when it runs.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	#: The same query again. Expect INFO_REUSE_M_PLAN, then INFO_INDEX_USE with the name of the automatic index and
+	#: the same AIM global.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	# Delete the record of the automatic index, as TCI128 does
+	yottadb -run %XCMD 'do deleteAutoIndex^%ydboctoIndex("names","lastname")'
+	#: The same query, with the record of the automatic index deleted, as an Octo from before automatic indexes had
+	#: records left it. Expect INFO_INDEX_USE with "no index record" in place of a name.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	# Mark the cross reference as not complete, as a build that was stopped (e.g. by a Ctrl-C) leaves it
+	yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names","lastname","completed?")=0'
+	#: The same query, with the cross reference marked as not complete, as a build that was stopped leaves it.
+	#: Expect INFO_REUSE_M_PLAN, then INFO_XREF_BUILD: the reused plan builds the cross reference when it runs.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	#: DISCARD XREFS discards the automatic index and the plan of the query, and keeps the routine that builds the
+	#: cross reference.
+	log octo -p <<-OCTO
+		DISCARD XREFS names;
+	OCTO
+	#: The same query. Expect INFO_M_PLAN, then INFO_XREF_BUILD with the routine that was kept, and no
+	#: INFO_GENERATING_XREF.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	#: PART 2 : an index on an expression, and two indexes that both list lastName.
+	#: Expect INFO_GENERATING_XREF and INFO_XREF_BUILD for the expression to name the column of the expression and
+	#: its transform routine.
+	log print_index_messages "CREATE INDEX names_upper ON names (upper(firstName));"
+	log octo -p <<-OCTO
+		CREATE INDEX names_last ON names (lastName);
+		CREATE INDEX names_both ON names (lastName, firstName);
+		\d names;
+	OCTO
+	#: A query on the expression. Expect INFO_INDEX_USE with names_upper, the expression as the column, the
+	#: transform routine of the expression, and the AIM global that \d shows above for names_upper.
+	log print_index_messages "SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;"
+	#: The query on lastName again. CREATE INDEX discarded its plan, so expect INFO_M_PLAN. The two indexes that
+	#: list lastName share one cross reference, so expect one INFO_INDEX_USE that names both.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	#: A join that reads two indexes. Expect one INFO_INDEX_USE for each.
+	log print_index_messages "SELECT n1.id, n2.id FROM names n1, names n2 WHERE n1.lastName = 'Cool' AND n2.firstName = 'Joey' ORDER BY 1, 2;"
+	#: A query that reads no index. Expect INFO_M_PLAN only.
+	log print_index_messages "SELECT id FROM names WHERE id = 3;"
+	#: PART 3 : the headers of the generated routines. Expect each cross reference routine to name its table and
+	#: column. Expect that of the expression to name the transform routine too, and the transform routine to name
+	#: the table, the column and the expression.
+	log print_routine_headers
+	verify_output TCI129 output.txt
 }

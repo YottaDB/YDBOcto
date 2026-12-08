@@ -1304,6 +1304,8 @@ Indexes
 
   With :code:`autoindex = false` in :code:`octo.conf`, queries build no new index. They use only the indexes that already exist. `CREATE INDEX`_ builds an index ahead of time, and gives it a name. ``\d table_name`` lists the indexes of a table, both automatic and named ones. An automatic index is listed as :code:`<table>_<column>_autoindex`, e.g. :code:`names_firstname_autoindex`. If a table, a view or another index already has that name, a number follows it, e.g. :code:`names_firstname_autoindex1`.
 
+  To see which indexes a query uses, run it with :code:`octo -v`. For each index that the plan of the query reads, Octo issues :code:`INFO_INDEX_USE` with the index, the table, the column or expression and the AIM global, e.g. :code:`Using existing index [names_firstname_autoindex] for table [names] and column [firstname] in global [^%ydbAIMDXTIlxwLhDMDgDyahUM0VL0(1)]`. If the query builds the cross reference of the index when it runs, Octo issues :code:`INFO_XREF_BUILD` instead. A query that issues neither reads no index of a user table. Each generated M routine that builds a cross reference (:code:`_ydboctoX*.m`) names its table and column in its header. So does each routine that computes the expression of an index (:code:`_ydboctoT*.m`), with the expression.
+
 Extracting a nested piece (DELIMS / PIECES)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

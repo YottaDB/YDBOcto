@@ -82,14 +82,14 @@ XFORM(rawValue)
 
 # Expect each entry of both indexes to be a canonical number: 1.5 for rows 1 and 2 of ro, 10 for row 3,
 # -.25 for row 4, and 1.5, 2.25 and 10 for rw
-^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,-.25,4)=""
-^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,1.5,1)=""
-^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,1.5,2)=""
-^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,7,5)=""
-^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,10,3)=""
-^%ydbAIMDXBPYUfo8aSgsvXIxiHBDL4(0,1.5,1)=""
-^%ydbAIMDXBPYUfo8aSgsvXIxiHBDL4(0,2.25,2)=""
-^%ydbAIMDXBPYUfo8aSgsvXIxiHBDL4(0,10,3)=""
+^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,-.25,4)=""
+^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,1.5,1)=""
+^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,1.5,2)=""
+^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,7,5)=""
+^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,10,3)=""
+^%ydbAIMDiJeSZbeq0p8t0hE0o5XO7J(0,1.5,1)=""
+^%ydbAIMDiJeSZbeq0p8t0hE0o5XO7J(0,2.25,2)=""
+^%ydbAIMDiJeSZbeq0p8t0hE0o5XO7J(0,10,3)=""
 
 # PART 3 : the same queries, now by the indexes.
 # Expect the rows of PART 1.
@@ -140,15 +140,15 @@ AIM:  SELECT id, n FROM rw WHERE round(n, 2) = 10 ORDER BY id;
 ^ro(6)="01.500"
 
 # Expect one more entry in the index of ro: 1.5 for row 6
-^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,-.25,4)=""
-^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,1.5,1)=""
-^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,1.5,2)=""
-^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,1.5,6)=""
-^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,7,5)=""
-^%ydbAIMDKFOCiNEES6K22cHJSz5VKH(0,10,3)=""
-^%ydbAIMDXBPYUfo8aSgsvXIxiHBDL4(0,1.5,1)=""
-^%ydbAIMDXBPYUfo8aSgsvXIxiHBDL4(0,2.25,2)=""
-^%ydbAIMDXBPYUfo8aSgsvXIxiHBDL4(0,10,3)=""
+^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,-.25,4)=""
+^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,1.5,1)=""
+^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,1.5,2)=""
+^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,1.5,6)=""
+^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,7,5)=""
+^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,10,3)=""
+^%ydbAIMDiJeSZbeq0p8t0hE0o5XO7J(0,1.5,1)=""
+^%ydbAIMDiJeSZbeq0p8t0hE0o5XO7J(0,2.25,2)=""
+^%ydbAIMDiJeSZbeq0p8t0hE0o5XO7J(0,10,3)=""
 
 # Expect rows 1, 2 and 6
 OCTO> SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;

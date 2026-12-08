@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2021 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2021-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -69,7 +69,17 @@ int emit_physical_or_xref_plan(char *plan_filename, SqlStatement *stmt, char *ta
 		}
 		if (!generate_plan) {
 			/* Plan was found to already exist. So reuse it. */
-			INFO(INFO_REUSE_M_PLAN, plan_filename);
+			if (NULL != stmt) {
+				/* Query plan: say that it is reused, and which indexes it reads */
+				INFO(INFO_REUSE_M_PLAN, plan_filename);
+				status = report_plan_xrefs(plan_filename);
+			} else if (!is_index_xref_key(xref_plan->outputKey)) {
+				/* Cross reference routine of a catalog or local variable table: say that it is reused.
+				 * For that of an index there is no message here: the caller, "emit_and_reserve_xref_plan()",
+				 * issues INFO_INDEX_USE or INFO_XREF_BUILD after this call.
+				 */
+				INFO(INFO_REUSE_M_PLAN, plan_filename);
+			}
 			break;
 		}
 		if (0 == i) {
@@ -105,7 +115,21 @@ int emit_physical_or_xref_plan(char *plan_filename, SqlStatement *stmt, char *ta
 			assert(NULL != tableName);
 			assert(NULL != columnName);
 			assert(NULL != xref_plan);
-			INFO(INFO_GENERATING_XREF, plan_filename, tableName, columnName);
+			if (!xref_plan->in_global_reindexing) {
+				SqlKey	 *xref_key;
+				SqlValue *value;
+				char	  column_text[XREF_COLUMN_TEXT_SIZE];
+
+				/* "columnName" is the name of the transform routine if the cross reference is that of a CREATE
+				 * INDEX expression (see "emit_and_reserve_xref_plan()"), so take the name of the column from
+				 * the key.
+				 */
+				xref_key = xref_plan->outputKey;
+				UNPACK_SQL_STATEMENT(value, xref_key->column->columnName, value);
+				INFO(INFO_GENERATING_XREF, plan_filename, tableName,
+				     get_xref_column_text(value->v.reference, xref_key->index_column_expression_routine,
+							  column_text));
+			}
 			emit_xref_plan(plan_filename, tableName, columnName, xref_plan);
 			pplan = xref_plan;
 		}

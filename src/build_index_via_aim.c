@@ -31,9 +31,14 @@
  * comments on "SqlKey.index_column_expression_routine" (logical_plan.h) for how this doubles as the AIM
  * bookkeeping key that keeps two different expressions on the same underlying column from colliding.
  *
+ * "in_global_reindexing" is TRUE if a process start builds the cross reference of an index record again. The caller
+ * then names the index in INFO_INDEX_REBUILDING, and the messages about the cross reference and its routine are not
+ * issued (see "PhysicalPlan.in_global_reindexing").
+ *
  * Returns 0 on success, 1 on failure (an ERROR will already have been issued).
  */
-int build_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine) {
+int build_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine,
+			boolean_t in_global_reindexing) {
 	char *routine_name;
 	int   status;
 
@@ -59,6 +64,13 @@ int build_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_
 		return 1;
 	}
 	assert((xref_pplan->outputKey != NULL) && xref_pplan->outputKey->is_cross_reference_key);
+
+	/* The messages about a cross reference and its routine are issued two calls below this one, in
+	 * "emit_and_reserve_xref_plan()" and in "emit_physical_or_xref_plan()". Queries and CREATE INDEX go through
+	 * both too, and there the messages are wanted. The plan is all that both functions are passed, so note down
+	 * in the plan that they are not to issue them.
+	 */
+	xref_pplan->in_global_reindexing = in_global_reindexing;
 
 	/* Emit the "_ydboctoX*.m" routine and reserve its AIM global's name (nmonly=1 per AIM docs).
 	 * This is identical to what the lazy WHERE-clause-triggered path does in "emit_physical_plan.c".
@@ -108,7 +120,7 @@ int rebuild_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *inde
 	if (status != YDB_OK)
 		return 1;
 
-	if (build_index_via_aim(table, indexed_column, index_column_expression_routine))
+	if (build_index_via_aim(table, indexed_column, index_column_expression_routine, FALSE))
 		return 1;
 	return 0;
 }

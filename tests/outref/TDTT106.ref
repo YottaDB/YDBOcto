@@ -213,7 +213,7 @@ octoPlan1(cursorId)
     . . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHAR(0),127>$ZLENGTH(%ydboctoexpr):$ZCHAR(1+$ZLENGTH(%ydboctoexpr))_%ydboctoexpr,1:$$str2mval^%ydboctoplanhelpers(%ydboctoexpr))
 ;; This is a generated file; do not modify.
 ;; ---------------------------------------------------------
-;; Generated M code maintains cross reference for fname column in test table
+;; Generated M code maintains cross reference for [fname] column in [test] table
 ;; ---------------------------------------------------------
 
 xrefPlan(cursorId)
@@ -238,7 +238,7 @@ xrefPlan(cursorId)
     ;
 ;; This is a generated file; do not modify.
 ;; ---------------------------------------------------------
-;; Generated M code maintains cross reference for dobf column in dater table
+;; Generated M code maintains cross reference for [dobf] column in [dater] table
 ;; ---------------------------------------------------------
 
 xrefPlan(cursorId)

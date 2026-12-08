@@ -29,7 +29,8 @@ OCTO>
 
 # Expect three query plans
 query plans (_ydboctoP*.m): 3
-cross reference plans and expression index routines (_ydboctoX*.m): 2
+cross reference plans (_ydboctoX*.m): 2
+expression index routines (_ydboctoT*.m): 0
 
 # Add an AIM cache entry with no "location" node for names.lastName: an entry of a cross reference that was never built
 ^%ydbAIMOctoCache("names","lastname","completed?")=0
@@ -48,5 +49,6 @@ DISCARD XREFS
 
 # Expect no query plan and no AIM cache entry to be left
 query plans (_ydboctoP*.m): 0
-cross reference plans and expression index routines (_ydboctoX*.m): 2
+cross reference plans (_ydboctoX*.m): 2
+expression index routines (_ydboctoT*.m): 0
 ^%ydbAIMOctoCache exists: false

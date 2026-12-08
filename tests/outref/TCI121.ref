@@ -95,22 +95,22 @@ XFORM(rawValue)
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # The index entries
-^%ydbAIMD98ThAZBO4Hc7geUFmkblK5(1,"#b",1)=""
-^%ydbAIMD98ThAZBO4Hc7geUFmkblK5(1,"#c",4)=""
-^%ydbAIMD98ThAZBO4Hc7geUFmkblK5(1,"#none",2)=""
-^%ydbAIMD98ThAZBO4Hc7geUFmkblK5(1,"#none",3)=""
-^%ydbAIMDR76bEnSbGadm6W2ppsyG21(2,"",2)=""
-^%ydbAIMDR76bEnSbGadm6W2ppsyG21(2,0,3)=""
-^%ydbAIMDR76bEnSbGadm6W2ppsyG21(2,5,1)=""
-^%ydbAIMDR76bEnSbGadm6W2ppsyG21(2,6,4)=""
-^%ydbAIMDWYoyAY942h4xU4wPrcBKGF(1,"#",2)=""
-^%ydbAIMDWYoyAY942h4xU4wPrcBKGF(1,"#B",1)=""
-^%ydbAIMDWYoyAY942h4xU4wPrcBKGF(1,"#C",4)=""
-^%ydbAIMDWYoyAY942h4xU4wPrcBKGF(1,"#NONE",3)=""
-^%ydbAIMDvk8vWpU1ptlXu4t5DJ359G(2,0,2)=""
-^%ydbAIMDvk8vWpU1ptlXu4t5DJ359G(2,0,3)=""
-^%ydbAIMDvk8vWpU1ptlXu4t5DJ359G(2,5,1)=""
-^%ydbAIMDvk8vWpU1ptlXu4t5DJ359G(2,6,4)=""
+^%ydbAIMD17gST5zo8b7ZvAbmMmQ0A4(1,"#b",1)=""
+^%ydbAIMD17gST5zo8b7ZvAbmMmQ0A4(1,"#c",4)=""
+^%ydbAIMD17gST5zo8b7ZvAbmMmQ0A4(1,"#none",2)=""
+^%ydbAIMD17gST5zo8b7ZvAbmMmQ0A4(1,"#none",3)=""
+^%ydbAIMDA8k07RLJ0s1D14M7aE1035(2,"",2)=""
+^%ydbAIMDA8k07RLJ0s1D14M7aE1035(2,0,3)=""
+^%ydbAIMDA8k07RLJ0s1D14M7aE1035(2,5,1)=""
+^%ydbAIMDA8k07RLJ0s1D14M7aE1035(2,6,4)=""
+^%ydbAIMDF7Q6bQgfcw7M8Q9gavp674(2,0,2)=""
+^%ydbAIMDF7Q6bQgfcw7M8Q9gavp674(2,0,3)=""
+^%ydbAIMDF7Q6bQgfcw7M8Q9gavp674(2,5,1)=""
+^%ydbAIMDF7Q6bQgfcw7M8Q9gavp674(2,6,4)=""
+^%ydbAIMDgYcd4tom9jg4UX9hEEf2DL(1,"#",2)=""
+^%ydbAIMDgYcd4tom9jg4UX9hEEf2DL(1,"#B",1)=""
+^%ydbAIMDgYcd4tom9jg4UX9hEEf2DL(1,"#C",4)=""
+^%ydbAIMDgYcd4tom9jg4UX9hEEf2DL(1,"#NONE",3)=""
 # Same rows by the indexes as by the full scan of step 1: yes
 AIM:  SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
 AIM:  SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;

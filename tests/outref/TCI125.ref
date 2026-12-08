@@ -22,7 +22,8 @@ OCTO>
 
 # Expect a plan for each query, and a cross reference plan for each index
 query plans (_ydboctoP*.m): 2
-cross reference plans and expression index routines (_ydboctoX*.m): 2
+cross reference plans (_ydboctoX*.m): 2
+expression index routines (_ydboctoT*.m): 0
 
 # Point the AIM cache entry of the index on lastName at a global directory that does not exist.
 # A discard of that index then fails with a ZGBLDIRACC error.
@@ -46,7 +47,8 @@ INFO_DISCARD_COUNTS: Discarded 2 generated routines, 1 cross references and 1 AI
 
 # Expect no query plan to be left. A plan of the query on firstName would build the discarded index again.
 query plans (_ydboctoP*.m): 0
-cross reference plans and expression index routines (_ydboctoX*.m): 2
+cross reference plans (_ydboctoX*.m): 2
+expression index routines (_ydboctoT*.m): 0
 
 # Run the query on firstName again. Expect rows 0 and 5, and "AIM:" before the query: its new plan built the
 # automatic index again, as "autoindex" is on.
@@ -72,7 +74,8 @@ INFO_DISCARD_COUNTS: Discarded 3 generated routines, 1 cross references and 1 AI
 
 # Expect no generated routine to be left: DISCARD ALL discards every plan after the failure
 query plans (_ydboctoP*.m): 0
-cross reference plans and expression index routines (_ydboctoX*.m): 0
+cross reference plans (_ydboctoX*.m): 0
+expression index routines (_ydboctoT*.m): 0
 
 # Now with "autoindex = false" in octo.conf. Run the query on firstName again.
 # Expect rows 0 and 5, and "scan:" before the query: no plan was left to build the index again.

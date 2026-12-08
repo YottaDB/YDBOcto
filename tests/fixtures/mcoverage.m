@@ -27,8 +27,9 @@ SAVE(out) ; Write to the file out the line counts of Octo's routines, summed ove
  NEW count,label,offset,pid,routine
  SET pid="" FOR  SET pid=$ORDER(^%ydbcov(pid)) QUIT:""=pid  DO
  . SET routine="%ydbocto" FOR  SET routine=$ORDER(^%ydbcov(pid,routine)) QUIT:"%ydbocto"'=$EXTRACT(routine,1,8)  DO
- . . ; Physical plans (%ydboctoP*) and cross-reference plans (%ydboctoX*) are generated, not part of Octo's source
- . . QUIT:"PX"[$EXTRACT(routine,9)
+ . . ; Physical plans (%ydboctoP*), cross-reference plans (%ydboctoX*) and the transform routines of expression
+ . . ; indexes (%ydboctoT*) are generated, not part of Octo's source
+ . . QUIT:"PTX"[$EXTRACT(routine,9)
  . . SET label="" FOR  SET label=$ORDER(^%ydbcov(pid,routine,label)) QUIT:""=label  DO
  . . . SET offset="" FOR  SET offset=$ORDER(^%ydbcov(pid,routine,label,offset)) QUIT:""=offset  DO
  . . . . QUIT:offset'=+offset

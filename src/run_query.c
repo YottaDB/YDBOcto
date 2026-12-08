@@ -1833,10 +1833,10 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 */
 			for (col_i = 0; col_i < num_columns; col_i++) {
 				/* Run the following regardless of "freshly_built[]" because it does its own already_built
-				 * check and outputs INFO_REUSE_M_PLAN message which test TCI11 uses
+				 * check and outputs INFO_INDEX_USE message which test TCI11 uses
 				 */
 				status = build_index_via_aim(idx_table, columns[col_i],
-							     is_expression[col_i] ? cache_keys[col_i] : NULL);
+							     is_expression[col_i] ? cache_keys[col_i] : NULL, FALSE);
 				if (status) {
 					discard_failed_index_columns(idx_tablename, cache_keys, freshly_built, num_columns);
 					/* A CancelRequest (rocto) or a Ctrl-C (octo) arrived before the build started, and

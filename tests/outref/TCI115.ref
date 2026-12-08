@@ -61,11 +61,11 @@ XFORM(rawValue)
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # The index entries
-^%ydbAIMDdbkXrAziSvy0tchIZzse57(1,"#",4)=""
-^%ydbAIMDdbkXrAziSvy0tchIZzse57(1,"#ABC",3)=""
-^%ydbAIMDdbkXrAziSvy0tchIZzse57(1,"#XÉ日",1)=""
-^%ydbAIMDdbkXrAziSvy0tchIZzse57(1,"#XÉ日",5)=""
-^%ydbAIMDdbkXrAziSvy0tchIZzse57(1,"#日本語",2)=""
+^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#",4)=""
+^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#ABC",3)=""
+^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#XÉ日",1)=""
+^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#XÉ日",5)=""
+^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#日本語",2)=""
 # Same rows by the indexes as by the full scan of step 1: yes
 AIM:  SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
 AIM:  SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;

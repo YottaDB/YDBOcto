@@ -114,21 +114,21 @@ XFORM(rawValue)
  SET rawValue=(rawValue+0)
  QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
 # The index entries
-^%ydbAIMD8CIsCIiTojDNPhtukRHWGA(3,"",3)=""
-^%ydbAIMD8CIsCIiTojDNPhtukRHWGA(3,"",4)=""
-^%ydbAIMD8CIsCIiTojDNPhtukRHWGA(3,2023,2)=""
-^%ydbAIMD8CIsCIiTojDNPhtukRHWGA(3,2024,1)=""
-^%ydbAIMD8CIsCIiTojDNPhtukRHWGA(3,2024,5)=""
-^%ydbAIMDeFoYBRne51GJ6Mdr8jb79F(0,"#",3)=""
-^%ydbAIMDeFoYBRne51GJ6Mdr8jb79F(0,"#",4)=""
-^%ydbAIMDeFoYBRne51GJ6Mdr8jb79F(0,"#3e north",5)=""
-^%ydbAIMDeFoYBRne51GJ6Mdr8jb79F(0,"#7a gen med",1)=""
-^%ydbAIMDeFoYBRne51GJ6Mdr8jb79F(0,"#7a gen med",2)=""
-^%ydbAIMDyYFFsfSGRfi0aRviUC74A8(2,"#",3)=""
-^%ydbAIMDyYFFsfSGRfi0aRviUC74A8(2,"#",4)=""
-^%ydbAIMDyYFFsfSGRfi0aRviUC74A8(2,"#AB1",1)=""
-^%ydbAIMDyYFFsfSGRfi0aRviUC74A8(2,"#AB1",2)=""
-^%ydbAIMDyYFFsfSGRfi0aRviUC74A8(2,"#CD2",5)=""
+^%ydbAIMD87pNu0t89Z7KvSTWhlpXH0(3,"",3)=""
+^%ydbAIMD87pNu0t89Z7KvSTWhlpXH0(3,"",4)=""
+^%ydbAIMD87pNu0t89Z7KvSTWhlpXH0(3,2023,2)=""
+^%ydbAIMD87pNu0t89Z7KvSTWhlpXH0(3,2024,1)=""
+^%ydbAIMD87pNu0t89Z7KvSTWhlpXH0(3,2024,5)=""
+^%ydbAIMDFWMXseClZOWNohFz8eKJA5(0,"#",3)=""
+^%ydbAIMDFWMXseClZOWNohFz8eKJA5(0,"#",4)=""
+^%ydbAIMDFWMXseClZOWNohFz8eKJA5(0,"#3e north",5)=""
+^%ydbAIMDFWMXseClZOWNohFz8eKJA5(0,"#7a gen med",1)=""
+^%ydbAIMDFWMXseClZOWNohFz8eKJA5(0,"#7a gen med",2)=""
+^%ydbAIMDXLbtC7Kffsd9icKibJ9n83(2,"#",3)=""
+^%ydbAIMDXLbtC7Kffsd9icKibJ9n83(2,"#",4)=""
+^%ydbAIMDXLbtC7Kffsd9icKibJ9n83(2,"#AB1",1)=""
+^%ydbAIMDXLbtC7Kffsd9icKibJ9n83(2,"#AB1",2)=""
+^%ydbAIMDXLbtC7Kffsd9icKibJ9n83(2,"#CD2",5)=""
 # Same rows by the indexes as by the full scan of step 1: yes
 AIM:  SELECT id, code FROM pt WHERE upper(code) = 'AB1' ORDER BY id;
 AIM:  SELECT id, code FROM pt WHERE upper(code) IS NULL ORDER BY id;

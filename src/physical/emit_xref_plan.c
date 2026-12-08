@@ -28,6 +28,8 @@ int emit_xref_plan(char *plan_filename, char *tableName, char *columnName, Physi
 	FILE	    *memstream, *output_file;
 	uint64_t     buffer_index, buffer_len;
 	int	     fd, status;
+	SqlKey	    *xref_key;
+	SqlValue    *value;
 	char	    *buffer;
 	char	    *outbuf;
 	size_t	     outsize;
@@ -38,10 +40,25 @@ int emit_xref_plan(char *plan_filename, char *tableName, char *columnName, Physi
 		return 1;
 	}
 
-	fprintf(memstream,
-		";; This is a generated file; do not modify.\n"
-		";; %s\n;; Generated M code maintains cross reference for %s column in %s table\n;; %s\n",
-		HYPHEN_LINE, columnName, tableName, HYPHEN_LINE);
+	xref_key = xref_plan->outputKey;
+	if (NULL == xref_key->index_column_expression_routine) {
+		fprintf(memstream,
+			";; This is a generated file; do not modify.\n"
+			";; %s\n;; Generated M code maintains cross reference for [%s] column in [%s] table\n;; %s\n",
+			HYPHEN_LINE, columnName, tableName, HYPHEN_LINE);
+	} else {
+		/* "columnName" is the name of the transform routine here (see "emit_and_reserve_xref_plan()"), so take
+		 * the name of the column from the key. The header of the transform routine shows the expression.
+		 */
+		UNPACK_SQL_STATEMENT(value, xref_key->column->columnName, value);
+		fprintf(memstream,
+			";; This is a generated file; do not modify.\n"
+			";; %s\n"
+			";; Generated M code maintains cross reference for CREATE INDEX expression on [%s] column in [%s] table\n"
+			";; Transform routine [%s] computes the expression\n"
+			";; %s\n",
+			HYPHEN_LINE, value->v.reference, tableName, columnName, HYPHEN_LINE);
+	}
 
 	buffer_len = INIT_M_ROUTINE_LENGTH;
 	buffer = calloc(buffer_len, sizeof(char));

@@ -22,6 +22,7 @@ Lord
 ^%ydboctoocto("plan_metadata","$PWD/_ydboctoP*.m","output_columns",1,"table_id")=0
 ^%ydboctoocto("plan_metadata","$PWD/_ydboctoP*.m","output_columns",1,"type_modifier")=-1
 ^%ydboctoocto("plan_metadata","$PWD/_ydboctoP*.m","output_key")=3
+^%ydboctoocto("plan_metadata","$PWD/_ydboctoP*.m","xrefs","names","lastname")="lastname"
 ^%ydboctoocto("plan_metadata","$PWD/_ydboctoX*.m","output_key")=1
 ^%ydbAIMOctoCache("names","lastname","completed?")=1
 ^%ydbAIMOctoCache("names","lastname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)"

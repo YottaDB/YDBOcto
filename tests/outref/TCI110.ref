@@ -20,10 +20,10 @@ CREATE INDEX
 OCTO> 
 
 # Before DISCARD XREFS. Expect an index entry for each of the four rows. Its last three subscripts are abs(a), a and b.
-^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,-2,1)=""
-^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,2,1)=""
-^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,2,5)=""
-^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,3,3,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,-2,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,2,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,2,5)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,3,3,1)=""
 
 # Expect only the command tag (the INFO_DISCARDING_INDEX message of kn_abs is shown only with -v)
 OCTO> DISCARD XREFS kn;
@@ -41,10 +41,10 @@ CREATE INDEX
 OCTO> 
 
 # Expect the same four index entries as in part 1
-^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,-2,1)=""
-^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,2,1)=""
-^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,2,5)=""
-^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,3,3,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,-2,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,2,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,2,5)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,3,3,1)=""
 
 # The AIM region was recreated empty, and octo was started once. Expect it to say that it rebuilds kn_abs.
 WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
@@ -63,7 +63,7 @@ OCTO>
 AIM:  SELECT * FROM kn WHERE abs(a) = 2 ORDER BY c;
 
 # Expect the same four index entries again
-^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,-2,1)=""
-^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,2,1)=""
-^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,2,2,5)=""
-^%ydbAIMSMnEQIYaZZ6S1tckbr27G28(1,3,3,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,-2,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,2,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,2,5)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,3,3,1)=""

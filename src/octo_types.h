@@ -166,6 +166,7 @@ typedef enum NameType {
 	FunctionHash,	/* The name for a CREATE FUNCTION definition (_ydboctoF...) */
 	TableGlobal,	/* The global name that stores CREATE TABLE data if GLOBAL keyword is not specified (_ydboctoD...) */
 	UniqueGlobal,	/* The global name that stores UNIQUE constraint enforcement (_ydboctoU...) */
+	IndexTransform, /* The name of the transform routine M file of an expression index (_ydboctoT....m) */
 } NameType;
 
 /* Note: The order of the statement types listed below is the same as the order of fields listed under

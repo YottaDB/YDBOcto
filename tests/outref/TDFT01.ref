@@ -322,16 +322,16 @@ _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",1,"tdft01","id")=""
 _ydboctoP*.m:    FOR  SET %ydboctocursor(cursorId,"keys",1,"tdft01","id")=$ORDER(^%ydboctoD621RsjrZCwJxZsaXEHMLG1(%ydboctocursor(cursorId,"keys",1,"tdft01","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"tdft01","id")="")  DO
 _ydboctoP*.m:    . . IF $INCREMENT(%ydboctocursor(cursorId,"RowCount")) ; Increment count of deleted records
 _ydboctoX*.m:;; ---------------------------------------------------------
-_ydboctoX*.m:;; Generated M code maintains cross reference for firstname column in names table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [firstname] column in [names] table
 _ydboctoX*.m:;; ---------------------------------------------------------
 _ydboctoX*.m:;; ---------------------------------------------------------
-_ydboctoX*.m:;; Generated M code maintains cross reference for lastname column in tdft01 table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [lastname] column in [tdft01] table
 _ydboctoX*.m:;; ---------------------------------------------------------
 _ydboctoX*.m:;; ---------------------------------------------------------
-_ydboctoX*.m:;; Generated M code maintains cross reference for lastname column in names table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [lastname] column in [names] table
 _ydboctoX*.m:;; ---------------------------------------------------------
 _ydboctoX*.m:;; ---------------------------------------------------------
-_ydboctoX*.m:;; Generated M code maintains cross reference for firstname column in tdft01 table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [firstname] column in [tdft01] table
 _ydboctoX*.m:;; ---------------------------------------------------------
 # Test [DROP TABLE names] removes all plans using names table for INSERT INTO and DELETE FROM queries too
 # Below are plans that remain after [DROP TABLE names]
@@ -350,8 +350,8 @@ _ydboctoP*.m:;  delete from TDFT01 where lastname != 'Cool' AND id > 3;
 _ydboctoP*.m:;  delete from TDFT01 where lastname = 'Cool' OR firstname = 'Zero';
 _ydboctoP*.m:;  delete from TDFT01 where lastname is NULL;
 _ydboctoP*.m:;  delete from TDFT01 n1 where n1.lastname != 'Cool';
-_ydboctoX*.m:;; Generated M code maintains cross reference for lastname column in tdft01 table
-_ydboctoX*.m:;; Generated M code maintains cross reference for firstname column in tdft01 table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [lastname] column in [tdft01] table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [firstname] column in [tdft01] table
 # Test [DROP FUNCTION SAMEVALUE(VARCHAR)] removes all plans using SAMEVALUE function for INSERT INTO and DELETE FROM queries too
 # Below are plans that remain after DROP FUNCTION SAMEVALUE(VARCHAR)
 # SAMEVALUE(INTEGER) function plans should show up below since only SAMEVALUE(VARCHAR) function was dropped
@@ -368,7 +368,7 @@ _ydboctoP*.m:;  delete from TDFT01 where lastname != 'Cool' AND id > 3;
 _ydboctoP*.m:;  delete from TDFT01 where lastname = 'Cool' OR firstname = 'Zero';
 _ydboctoP*.m:;  delete from TDFT01 where lastname is NULL;
 _ydboctoP*.m:;  delete from TDFT01 n1 where n1.lastname != 'Cool';
-_ydboctoX*.m:;; Generated M code maintains cross reference for lastname column in tdft01 table
-_ydboctoX*.m:;; Generated M code maintains cross reference for firstname column in tdft01 table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [lastname] column in [tdft01] table
+_ydboctoX*.m:;; Generated M code maintains cross reference for [firstname] column in [tdft01] table
 # Test [DROP TABLE TDFT01] removes all plans using TDFT01 table for INSERT INTO and DELETE FROM queries too
 # Verify NO plans remain now

@@ -37,7 +37,7 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1)
+    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMDZf7oPbpBhQlzCQAkvGPX5E(1)
     "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
     "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
 OCTO> 
@@ -53,7 +53,7 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMD1owmoqt7Iu516NK3YyQU91(1)
+    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMDZf7oPbpBhQlzCQAkvGPX5E(1)
     "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
     "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
 OCTO> 
@@ -62,7 +62,7 @@ OCTO>
 ^%ydboctoschema("names_last") exists: true
 ^%ydbAIMOctoCache("names","lastname") exists: true
 ^%ydboctoschema("idx_upper") exists: true
-^%ydbAIMOctoCache("names","%ydboctoXQDTP3UVYtaseghO7BqfTKL") exists: true
+^%ydbAIMOctoCache("names","%ydboctoTQDTP3UVYtaseghO7BqfTKL") exists: true
 ^%ydboctoschema("names_firstname_autoindex") exists: true
 ^%ydbAIMOctoCache("names","firstname") exists: true
 
@@ -72,7 +72,8 @@ routine of idx_upper: exists
 # Expect the upgrade to have deleted every plan, those that build a cross reference included: only the routine of
 # idx_upper is left
 query plans (_ydboctoP*.m): 0
-cross reference plans and expression index routines (_ydboctoX*.m): 1
+cross reference plans (_ydboctoX*.m): 0
+expression index routines (_ydboctoT*.m): 1
 
 # Expect the three queries to still return rows 0 and 5
 OCTO> SELECT * FROM names WHERE lastName = 'Cool';
@@ -99,7 +100,8 @@ AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
 
 # The generated routines that DISCARD ALL is about to delete
 query plans (_ydboctoP*.m): 3
-cross reference plans and expression index routines (_ydboctoX*.m): 4
+cross reference plans (_ydboctoX*.m): 3
+expression index routines (_ydboctoT*.m): 1
 
 # PART 2 : DISCARD ALL, run with -v, which adds the INFO_DISCARD_COUNTS line.
 # Expect an INFO_DISCARDING_INDEX line for each of the two indexes that CREATE INDEX made, and an

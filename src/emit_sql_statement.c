@@ -72,7 +72,7 @@ PSQL_TypeSize get_type_size_from_psql_type(PSQL_TypeOid type) {
  */
 PhysicalPlan *emit_sql_statement(SqlStatement *stmt, char *plan_filename) {
 	LogicalPlan	   *plan, *cur_plan, *column_alias, *function, *table, *view;
-	PhysicalPlan	   *pplan;
+	PhysicalPlan	   *pplan, *xref_plan;
 	SqlValue	   *value;
 	char		    valbuff[INT32_TO_STRING_MAX];
 	int		    status;
@@ -138,7 +138,7 @@ PhysicalPlan *emit_sql_statement(SqlStatement *stmt, char *plan_filename) {
 		return NULL;
 	}
 	assert(NULL != plan_filename);
-	status = emit_physical_plan(pplan, plan_filename);
+	status = emit_physical_plan(pplan, plan_filename, &xref_plan);
 	if (YDB_OK != status)
 		return NULL;
 	// Prepare metadata buffers
@@ -151,6 +151,19 @@ PhysicalPlan *emit_sql_statement(SqlStatement *stmt, char *plan_filename) {
 	status = ydb_delete_s(&plan_meta[0], 2, &plan_meta[1], YDB_DEL_TREE);
 	/* Ignore any non-zero return value from "ydb_delete_s". Just proceed with "ydb_set_s". */
 	UNUSED(status); /* UNUSED macro needed to avoid unused-variable warning from clang-analyzer */
+
+	/* "xref_plan" points to the start of the linked list of cross reference plans of the entire query.
+	 * Note down each cross reference that the plan reads, so "octo -v" can say which indexes they are
+	 * each time the plan is reused (see "report_plan_xrefs()").
+	 */
+	for (; NULL != xref_plan; xref_plan = xref_plan->next) {
+		status = store_plan_xref(plan_filename, xref_plan->outputKey);
+		if (status) {
+			/* The node could not be set. The error was issued in "store_plan_xref()". */
+			return NULL;
+		}
+	}
+
 	if (NULL != function) {
 		/* "function" points to the start of the linked list of LP_FUNCTION_CALL usages in entire query.
 		 * Store link between plan and all function calls that plan uses so a later CREATE/DROP FUNCTION

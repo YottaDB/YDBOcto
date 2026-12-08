@@ -18,8 +18,8 @@ AIM:  SELECT * FROM kv WHERE upper(b) = 'P' ORDER BY a;
 scan: DELETE FROM kv WHERE a = 1 AND b = 'p';
 scan: INSERT INTO kv VALUES (4, 'P', 6);
 scan: UPDATE kv SET b = 'Pz' WHERE a = 2 AND b = 'P';
-^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#P",4,"P")=""
-^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#PZ",2,"Pz")=""
-^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#Q",1,"Q")=""
-^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#Q",3,"q")=""
-^%ydbAIMS0KSx8nX8bloEvJEkYW9YKB(2,"#R",3,"r")=""
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#P",4,"P")=""
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#PZ",2,"Pz")=""
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#Q",1,"Q")=""
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#Q",3,"q")=""
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#R",3,"r")=""

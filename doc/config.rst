@@ -125,6 +125,8 @@ autoindex
 
   Setting :code:`autoindex` to :code:`false` does not delete cross references already created; use :code:`DISCARD XREFS` for that. :code:`DISCARD XREFS` also drops the indexes made by :code:`CREATE INDEX`, which then need to be created again. This setting has no effect on explicit :code:`CREATE INDEX` / :code:`DROP INDEX` commands, which continue to work regardless of its value.
 
+  Octo reads :code:`autoindex` when it plans a query, and reuses that plan each time the same query runs. So a change of the setting does not affect a query that already has a plan. For example, after a change from :code:`false` to :code:`true`, a query that ran before still scans its table and builds no cross reference, while a new query on the same column builds one. A query gets a new plan once the plans of its table are discarded. :code:`CREATE INDEX`, :code:`DROP INDEX` and :code:`DISCARD XREFS` do that for a table when they build or remove a cross reference of that table. To make every query use the new setting at once, run :code:`DISCARD ALL`, which discards every plan. Note that it also drops every index, as :code:`DISCARD XREFS` does.
+
 ~~~~~~~~~~~~~
 verbosity
 ~~~~~~~~~~~~~

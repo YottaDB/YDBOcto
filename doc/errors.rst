@@ -1940,7 +1940,7 @@ ERR_WRONG_TYPE
 
   Description/Action: This error indicates that the query names an existing object of the wrong type. For example, it names an index where a table is required. The second argument gives the type of object required. PSQL Error Code: 42809
 
-+++++++++++++++++++++++++++
++++++++++++++++
 INFO_XREF_BUILD
 +++++++++++++++
 
@@ -1948,7 +1948,7 @@ INFO_XREF_BUILD
 
   Description/Action: This message is issued in place of :code:`INFO_INDEX_USE` when the plan of a query reads an index whose cross reference does not exist, or is not complete. The query builds the cross reference when it runs, which can take a while for a large table. :code:`CREATE INDEX` issues it too, for a column or expression whose cross reference it builds. The message names the table, the column, the AIM global that is to hold the cross reference, and the M routine that builds it. If that routine does not exist either, :code:`INFO_GENERATING_XREF` comes before this message. For the cross reference of a :code:`CREATE INDEX` expression, the name of the transform routine that computes the expression follows the column. No action is needed. PSQL Error Code: 00000
 
-+++++++++++
++++++++++++++++++++++++
 ERR_YOTTADB
 +++++++++++++++++++++++
 

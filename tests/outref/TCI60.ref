@@ -9,7 +9,7 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "idx1" btree (upper(firstname)), Global ^%ydbAIMDcbigX7CI5mPzYK8i1HF6G6(1)
-    "idx2" btree (upper(firstname)), Global ^%ydbAIMD7ZKJ6PQmgiOqfIlRttCkF9(1)
-    "idx3" btree (upper(firstname)), Global ^%ydbAIMDRRR5xnu1CB5Ry6cAAM3h48(1)
-    "idx4" btree (upper(firstname)), Global ^%ydbAIMD6k6Col8LLnxWiZcIdz2IFC(1)
+    "idx1" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+    "idx2" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+    "idx3" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+    "idx4" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)

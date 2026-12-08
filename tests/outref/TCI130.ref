@@ -75,11 +75,11 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_greatest" btree (GREATEST(id, 3)), Global ^%ydbAIMSuHptmjkQPoVLK6MD0fhs75(1)
-    "names_least" btree (LEAST(id, 2)), Global ^%ydbAIMSU1JxMtTqer5IMYinhPQFAC(1)
-    "names_lower" btree (lower(lastname)), Global ^%ydbAIMDU8ejPHHvwV1nRDYBQRdJ9E(2)
-    "names_minus" btree ((- id)), Global ^%ydbAIMSn45LWm1QUlZ04bxrbA1G4D(1)
-    "names_upper" btree (upper(firstname)), Global ^%ydbAIMDZf7oPbpBhQlzCQAkvGPX5E(1)
+    "names_greatest" btree (GREATEST(id, 3)), Global ^%ydbAIMSEwKeOyRLiUUzq50zZAE27G(1)
+    "names_least" btree (LEAST(id, 2)), Global ^%ydbAIMS0t1VHCrD6L7F8kyjhGUO04(1)
+    "names_lower" btree (lower(lastname)), Global ^%ydbAIMDp59G99jOjtVEcIxPtYXTK2(2)
+    "names_minus" btree ((- id)), Global ^%ydbAIMSiepT28GW950lSxxbwg7G0D(1)
+    "names_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
 OCTO> \d quoted;
 Table "quoted" stored in Global: ^%ydboctoDIWwitcmqWP6y64gETd0T9D(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
@@ -91,22 +91,22 @@ Indexes:
 OCTO> 
 
 # Expect one routine for each of the six expressions, each named by the text of its expression with no line break
-# (-id) : AIM type 2 passes the key's subscript to this routine
+# (- id) : AIM type 2 passes the key's subscript to this routine
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=-rawValue
  QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
-# greatest(id, 3) : AIM type 2 passes the key's subscript to this routine
+# GREATEST(id, 3) : AIM type 2 passes the key's subscript to this routine
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$max^%ydboctoplanhelpers(0,rawValue,3)
  QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
-# least(id, 2) : AIM type 2 passes the key's subscript to this routine
+# LEAST(id, 2) : AIM type 2 passes the key's subscript to this routine
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$min^%ydboctoplanhelpers(0,rawValue,2)
  QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
-# lower(names.lastName) : AIM type 2 passes piece 2 by "|" to this routine
+# lower(lastname) : AIM type 2 passes piece 2 by "|" to this routine
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$LOWER^%ydboctosqlfunctions(rawValue))
@@ -116,7 +116,7 @@ XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
-# upper(firstName) : AIM type 2 passes piece 1 by "|" to this routine
+# upper(firstname) : AIM type 2 passes piece 1 by "|" to this routine
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))

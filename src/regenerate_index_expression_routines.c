@@ -59,10 +59,10 @@ int find_index_using_cache_key(char *table_name, char *cache_key, char *index_na
 /* Rewrites the stored display text of each expression element whose routine is "cache_key", in every index on
  * "table_name", when it differs from "display_text". It is ^%ydboctoschema(index,"columns",n), which
  * setColumnText^%ydboctoIndex writes. Native "\d" and pg_get_indexdef() both read it from there.
- * Indexes that share a routine share its source text, so they share its display text too.
+ * Indexes that share a routine have the same display text, as the name of the routine is a hash of that text (see
+ * "generate_index_column_expression_routine()"). They may be typed differently, e.g. "upper(c)" and "UPPER( c )".
  *
- * A newer Octo may print an expression differently, so this function refreshes the stored text.
- * Avoid such changes: an index whose refresh fails keeps stale text, and queries then stop using it.
+ * So a stored text differs from "display_text" only if it was changed outside Octo, and this function puts it right.
  * Queries that use index expressions will find the index by this text, and "\d" shows it.
  * The text names no routine or AIM global, so no AIM rebuild is needed.
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
@@ -160,7 +160,7 @@ static int reparse_create_index(char *table_name, char *index_name, ParseContext
 		return 1;
 	old_input_index = 0;
 	old_input_line_num = 0;
-	old_input_line_begin = input_buffer_combined; /* "get_source_text_for_loc()" slices source text from here */
+	old_input_line_begin = input_buffer_combined; /* "yyerror()" reads the text of the statement from here */
 	INIT_VIEW_CACHE_FOR_CURRENT_QUERY(config->global_names.loadedschemas, status);
 	YDB_ERROR_CHECK(status);
 	if (status != YDB_OK)

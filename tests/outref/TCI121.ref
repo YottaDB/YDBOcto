@@ -74,39 +74,39 @@ OCTO>
 # extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
 # or 6 (the same with a record specification). For a piece-of-piece or SUBSTR column, the routine's first line
 # extracts the column's value from rawValue.
-# coalesce(n, 0) : AIM type 2 passes piece 2 by "|" to this routine
-XFORM(rawValue)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$SELECT('$ZYISSQLNULL(rawValue):rawValue,'$ZYISSQLNULL(0):0,1:$ZYSQLNULL)
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
-# coalesce(name, 'none') : AIM type 2 passes piece 1 by "|" to this routine
-XFORM(rawValue)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$SELECT('$ZYISSQLNULL(rawValue):rawValue,'$ZYISSQLNULL("none"):"none",1:$ZYSQLNULL)
- QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
-# n + 0 : AIM type 2 passes piece 2 by "|" to this routine
+# (n + 0) : AIM type 2 passes piece 2 by "|" to this routine
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=(rawValue+0)
  QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+# COALESCE(n, 0) : AIM type 2 passes piece 2 by "|" to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$SELECT('$ZYISSQLNULL(rawValue):rawValue,'$ZYISSQLNULL(0):0,1:$ZYSQLNULL)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+# COALESCE(name, 'none') : AIM type 2 passes piece 1 by "|" to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$SELECT('$ZYISSQLNULL(rawValue):rawValue,'$ZYISSQLNULL("none"):"none",1:$ZYSQLNULL)
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # upper(name) : AIM type 2 passes piece 1 by "|" to this routine
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # The index entries
-^%ydbAIMD17gST5zo8b7ZvAbmMmQ0A4(1,"#b",1)=""
-^%ydbAIMD17gST5zo8b7ZvAbmMmQ0A4(1,"#c",4)=""
-^%ydbAIMD17gST5zo8b7ZvAbmMmQ0A4(1,"#none",2)=""
-^%ydbAIMD17gST5zo8b7ZvAbmMmQ0A4(1,"#none",3)=""
-^%ydbAIMDA8k07RLJ0s1D14M7aE1035(2,"",2)=""
-^%ydbAIMDA8k07RLJ0s1D14M7aE1035(2,0,3)=""
-^%ydbAIMDA8k07RLJ0s1D14M7aE1035(2,5,1)=""
-^%ydbAIMDA8k07RLJ0s1D14M7aE1035(2,6,4)=""
-^%ydbAIMDF7Q6bQgfcw7M8Q9gavp674(2,0,2)=""
-^%ydbAIMDF7Q6bQgfcw7M8Q9gavp674(2,0,3)=""
-^%ydbAIMDF7Q6bQgfcw7M8Q9gavp674(2,5,1)=""
-^%ydbAIMDF7Q6bQgfcw7M8Q9gavp674(2,6,4)=""
+^%ydbAIMDRCc4Jat3bgPSDHRWg1J3BC(1,"#b",1)=""
+^%ydbAIMDRCc4Jat3bgPSDHRWg1J3BC(1,"#c",4)=""
+^%ydbAIMDRCc4Jat3bgPSDHRWg1J3BC(1,"#none",2)=""
+^%ydbAIMDRCc4Jat3bgPSDHRWg1J3BC(1,"#none",3)=""
+^%ydbAIMDSqiNwdKCo7GwFlL6lwRe71(2,"",2)=""
+^%ydbAIMDSqiNwdKCo7GwFlL6lwRe71(2,0,3)=""
+^%ydbAIMDSqiNwdKCo7GwFlL6lwRe71(2,5,1)=""
+^%ydbAIMDSqiNwdKCo7GwFlL6lwRe71(2,6,4)=""
+^%ydbAIMDb7joVpPkpBH1TdVrTpS35C(2,0,2)=""
+^%ydbAIMDb7joVpPkpBH1TdVrTpS35C(2,0,3)=""
+^%ydbAIMDb7joVpPkpBH1TdVrTpS35C(2,5,1)=""
+^%ydbAIMDb7joVpPkpBH1TdVrTpS35C(2,6,4)=""
 ^%ydbAIMDgYcd4tom9jg4UX9hEEf2DL(1,"#",2)=""
 ^%ydbAIMDgYcd4tom9jg4UX9hEEf2DL(1,"#B",1)=""
 ^%ydbAIMDgYcd4tom9jg4UX9hEEf2DL(1,"#C",4)=""

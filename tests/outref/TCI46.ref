@@ -8,11 +8,11 @@ INSERT 0 1
 # The AIM data was rebuilt, so the marker is gone
 # AIM marker present: no
 # The AIM global holds the upper-cased values of the updated and inserted rows
-^%ydbAIMDZf7oPbpBhQlzCQAkvGPX5E(1)=1
-^%ydbAIMDZf7oPbpBhQlzCQAkvGPX5E(1,"#ACID",1)=""
-^%ydbAIMDZf7oPbpBhQlzCQAkvGPX5E(1,"#CEREAL",2)=""
-^%ydbAIMDZf7oPbpBhQlzCQAkvGPX5E(1,"#JOEY",4)=""
-^%ydbAIMDZf7oPbpBhQlzCQAkvGPX5E(1,"#LORD",3)=""
-^%ydbAIMDZf7oPbpBhQlzCQAkvGPX5E(1,"#NEO",0)=""
-^%ydbAIMDZf7oPbpBhQlzCQAkvGPX5E(1,"#NEW",99)=""
-^%ydbAIMDZf7oPbpBhQlzCQAkvGPX5E(1,"#ZERO",5)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)=1
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#ACID",1)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#CEREAL",2)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#JOEY",4)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#LORD",3)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#NEO",0)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#NEW",99)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#ZERO",5)=""

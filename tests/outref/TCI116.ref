@@ -95,6 +95,12 @@ OCTO>
 # extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
 # or 6 (the same with a record specification). For a piece-of-piece or SUBSTR column, the routine's first line
 # extracts the column's value from rawValue.
+# (yr + 0) : AIM type 6 passes piece 3 by "^" to this routine
+XFORM(rawValue)
+ SET rawValue=$EXTRACT(rawValue,1,4)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=(rawValue+0)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
 # lower(ward) : AIM type 6 passes the whole node to this routine
 XFORM(rawValue)
  SET rawValue=$EXTRACT(rawValue,1,10)
@@ -107,18 +113,7 @@ XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
-# yr + 0 : AIM type 6 passes piece 3 by "^" to this routine
-XFORM(rawValue)
- SET rawValue=$EXTRACT(rawValue,1,4)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=(rawValue+0)
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
 # The index entries
-^%ydbAIMD87pNu0t89Z7KvSTWhlpXH0(3,"",3)=""
-^%ydbAIMD87pNu0t89Z7KvSTWhlpXH0(3,"",4)=""
-^%ydbAIMD87pNu0t89Z7KvSTWhlpXH0(3,2023,2)=""
-^%ydbAIMD87pNu0t89Z7KvSTWhlpXH0(3,2024,1)=""
-^%ydbAIMD87pNu0t89Z7KvSTWhlpXH0(3,2024,5)=""
 ^%ydbAIMDFWMXseClZOWNohFz8eKJA5(0,"#",3)=""
 ^%ydbAIMDFWMXseClZOWNohFz8eKJA5(0,"#",4)=""
 ^%ydbAIMDFWMXseClZOWNohFz8eKJA5(0,"#3e north",5)=""
@@ -129,6 +124,11 @@ XFORM(rawValue)
 ^%ydbAIMDXLbtC7Kffsd9icKibJ9n83(2,"#AB1",1)=""
 ^%ydbAIMDXLbtC7Kffsd9icKibJ9n83(2,"#AB1",2)=""
 ^%ydbAIMDXLbtC7Kffsd9icKibJ9n83(2,"#CD2",5)=""
+^%ydbAIMDZPd1tCyYMRNuAjomanpJ95(3,"",3)=""
+^%ydbAIMDZPd1tCyYMRNuAjomanpJ95(3,"",4)=""
+^%ydbAIMDZPd1tCyYMRNuAjomanpJ95(3,2023,2)=""
+^%ydbAIMDZPd1tCyYMRNuAjomanpJ95(3,2024,1)=""
+^%ydbAIMDZPd1tCyYMRNuAjomanpJ95(3,2024,5)=""
 # Same rows by the indexes as by the full scan of step 1: yes
 AIM:  SELECT id, code FROM pt WHERE upper(code) = 'AB1' ORDER BY id;
 AIM:  SELECT id, code FROM pt WHERE upper(code) IS NULL ORDER BY id;

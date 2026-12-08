@@ -37,7 +37,7 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMDZf7oPbpBhQlzCQAkvGPX5E(1)
+    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
     "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
     "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
 OCTO> 
@@ -53,7 +53,7 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMDZf7oPbpBhQlzCQAkvGPX5E(1)
+    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
     "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
     "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
 OCTO> 
@@ -62,7 +62,7 @@ OCTO>
 ^%ydboctoschema("names_last") exists: true
 ^%ydbAIMOctoCache("names","lastname") exists: true
 ^%ydboctoschema("idx_upper") exists: true
-^%ydbAIMOctoCache("names","%ydboctoTQDTP3UVYtaseghO7BqfTKL") exists: true
+^%ydbAIMOctoCache("names","%ydboctoThwD3ZiqGA4oWRTdJPelxC4") exists: true
 ^%ydboctoschema("names_firstname_autoindex") exists: true
 ^%ydbAIMOctoCache("names","firstname") exists: true
 

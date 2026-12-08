@@ -232,7 +232,7 @@ static void prepare_routine_leaf(SqlStatement **leaf_ptr, void *column_alias_stm
  *   "*routine_text_out" to the routine's full M source, "malloc"ed; the caller must "free()" it.
  *   "body_hash_out" (INDEX_XFORM_BODY_HASH_LEN + 1 bytes) to the hex hash of the routine body.
  *   The body is every line after the leading ";;" comment header.
- *   The header holds the expression's source text, so a different spelling must not change the hash.
+ *   The header is not hashed, so that a change to its wording does not rebuild the AIM data.
  * Returns 1 on failure (an ERROR will already have been issued).
  */
 int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out,
@@ -242,7 +242,7 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	SqlColumnAlias	   *column_alias;
 	LogicalPlan	   *expr_lp;
 	PhysicalPlan	    dummy_pplan;
-	char		   *buffer, *routine_name, *source_text;
+	char		   *buffer, *routine_name, *display_text;
 	FILE		   *memstream;
 	char		   *outbuf;
 	size_t		    outsize, body_offset;
@@ -333,12 +333,22 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	buffer = calloc(buffer_len, sizeof(char));
 	buffer_index = 0;
 
-	/* Compute a routine name unique per (table, real column, expression source text): the same expression on
-	 * two different tables/columns must not collide, and -- per comments on
-	 * "SqlKey.index_column_expression_routine" -- two different expressions on the SAME column must not
-	 * collide either.
+	/* Compute a routine name unique per (table, real column, expression): the same expression on two different
+	 * tables/columns must not collide, and -- per comments on "SqlKey.index_column_expression_routine" -- two
+	 * different expressions on the SAME column must not collide either.
+	 *
+	 * The expression is hashed as its canonical display text, which is what "\d" shows and what a query is matched
+	 * by, and not as the text that was typed. So "upper(firstname)" and "UPPER( names.firstName )" get the same
+	 * routine name. That name is also the key of the AIM cross reference, so two indexes that spell one expression
+	 * differently share one cross reference, as two indexes on one column do. The header of the routine has the
+	 * same text, so the routine does not depend on which of the indexes was created last.
 	 */
-	source_text = get_source_text_for_loc(&expr->loc);
+	display_text = get_index_expression_display_text(expr, column);
+	if (NULL == display_text) {
+		/* The text could not be built. The error is already issued. */
+		free(buffer);
+		return 1;
+	}
 	char *table_name_str, *column_name_str;
 	{
 		SqlValue *value;
@@ -351,7 +361,7 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 		HASH128_STATE_INIT(state, 0);
 		ydb_mmrhash_128_ingest(&state, (void *)table_name_str, strlen(table_name_str));
 		ydb_mmrhash_128_ingest(&state, (void *)column_name_str, strlen(column_name_str));
-		ydb_mmrhash_128_ingest(&state, (void *)source_text, strlen(source_text));
+		ydb_mmrhash_128_ingest(&state, (void *)display_text, strlen(display_text));
 	}
 	routine_name = octo_cmalloc(memory_chunks, MAX_ROUTINE_LEN + 1);
 	generate_name_type(IndexTransform, &state, 0, routine_name, MAX_ROUTINE_LEN + 1);
@@ -365,7 +375,7 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	fprintf(memstream,
 		";; This is a generated file; do not modify.\n"
 		";; %s\n;; Generated M code computes the CREATE INDEX expression on [%s] column in [%s] table: [%s]\n;; %s\n",
-		HYPHEN_LINE, column_name_str, table_name_str, source_text, HYPHEN_LINE);
+		HYPHEN_LINE, column_name_str, table_name_str, display_text, HYPHEN_LINE);
 	fflush(memstream); /* updates "outsize" to the header length */
 	body_offset = outsize;
 	fprintf(memstream, "%s(%s)\n", INDEX_COL_EXPR_ENTRY_LABEL, INDEX_COL_EXPR_RAW_VALUE_LABEL);

@@ -7,5 +7,5 @@ id|INTEGER||NOT NULL|
 MixedCase|VARCHAR|||
 Indexes:
     "tci61_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci61(id)
-    "idx1" btree (("MixedCase" || '!')), Global ^%ydbAIMDC8ApseUa1Csq7WJEvv8cL8(0)
-    "idx2" btree (("MixedCase" || '!')), Global ^%ydbAIMDKHjwVM3L2nnxYWMADz7R2A(0)
+    "idx1" btree (("MixedCase" || '!')), Global ^%ydbAIMDJSJBaQ8xej5tlUGkfLuTLH(0)
+    "idx2" btree (("MixedCase" || '!')), Global ^%ydbAIMDJSJBaQ8xej5tlUGkfLuTLH(0)

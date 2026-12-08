@@ -75,9 +75,10 @@ static void canonicalize_leaf(SqlStatement **leaf_ptr, void *column) {
  * The grammar builds that only for "ARRAY (subquery)", and index expressions reject subqueries, so it is unreachable.
  *
  * The text is stored per index element, and queries find an expression index by comparing it with their own.
- * So a change to the output of this function or "emit_check_constraint()" needs an FMT_PLAN_DEFINITION bump.
- * The resulting plan-format upgrade then rewrites the stored text (see "refresh_index_display_text()").
- * Avoid such changes: an index whose refresh fails keeps stale text, and queries then stop using it.
+ * The name of the routine of the expression, which is also the key of its AIM cross reference, is a hash of this text
+ * (see "generate_index_column_expression_routine()"). So a change to the output of this function or
+ * "emit_check_constraint()" needs an FMT_INDEX_DEFINITION bump, which rebuilds every index from its stored statement.
+ * Avoid such changes.
  *
  * Returns a NUL-terminated string owned by "memory_chunks", or NULL on error (an ERROR will already have been issued).
  */

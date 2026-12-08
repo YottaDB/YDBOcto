@@ -6,6 +6,6 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "idx1" btree (lastname, concat(firstname, '!')), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2), ^%ydbAIMDkXCPYNRs8TFwUJkdwguoAI(1)
+    "idx1" btree (lastname, concat(firstname, '!')), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2), ^%ydbAIMDtWsXwAz7xj4YMP97NVwRG3(1)
 # lastName's own AIM location is untouched by the expression element sharing the same statement
 ^%ydbAIMOctoCache("names","lastname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)"

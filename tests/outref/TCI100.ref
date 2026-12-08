@@ -34,7 +34,7 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_f" btree (tci100(lastname)), Global ^%ydbAIMD0zGCIabS5IZjexb6CQmHIB(2)
+    "names_f" btree (tci100(lastname)), Global ^%ydbAIMDz2kqe3aPKBQ7XrQl165CB7(2)
     "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
 OCTO> \d tci100t;
 Table "tci100t" stored in Global: ^tci100t(id) : Type = READONLY

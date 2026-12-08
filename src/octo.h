@@ -1620,7 +1620,6 @@ int   generate_index_column_expression_routine(SqlTable *table, SqlColumn *colum
 					       char **routine_text_out, char *body_hash_out);
 int   write_index_column_expression_routine(SqlTable *table, char *routine_name, char *routine_text, char *body_hash);
 int   rebuild_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine);
-char *get_source_text_for_loc(struct YYLTYPE *loc);
 char	       *get_index_expression_display_text(SqlStatement *expr, SqlColumn *column);
 int		match_index_expressions(SqlStatement *stmt);
 boolean_t	is_like_prefix_candidate(SqlStatement *left);

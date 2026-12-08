@@ -69,7 +69,7 @@ CREATE INDEX
 OCTO> 
 
 # Expect the last line of each routine to return +rawValue, the canonical number of the result
-# coalesce(n, 0) : AIM type 2 passes the whole node to this routine
+# COALESCE(n, 0) : AIM type 2 passes the whole node to this routine
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$SELECT('$ZYISSQLNULL(rawValue):rawValue,'$ZYISSQLNULL(0):0,1:$ZYSQLNULL)
@@ -82,11 +82,11 @@ XFORM(rawValue)
 
 # Expect each entry of both indexes to be a canonical number: 1.5 for rows 1 and 2 of ro, 10 for row 3,
 # -.25 for row 4, and 1.5, 2.25 and 10 for rw
-^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,-.25,4)=""
-^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,1.5,1)=""
-^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,1.5,2)=""
-^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,7,5)=""
-^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,10,3)=""
+^%ydbAIMDc7WxtEhzC84fkjHlhuxjE0(0,-.25,4)=""
+^%ydbAIMDc7WxtEhzC84fkjHlhuxjE0(0,1.5,1)=""
+^%ydbAIMDc7WxtEhzC84fkjHlhuxjE0(0,1.5,2)=""
+^%ydbAIMDc7WxtEhzC84fkjHlhuxjE0(0,7,5)=""
+^%ydbAIMDc7WxtEhzC84fkjHlhuxjE0(0,10,3)=""
 ^%ydbAIMDiJeSZbeq0p8t0hE0o5XO7J(0,1.5,1)=""
 ^%ydbAIMDiJeSZbeq0p8t0hE0o5XO7J(0,2.25,2)=""
 ^%ydbAIMDiJeSZbeq0p8t0hE0o5XO7J(0,10,3)=""
@@ -140,12 +140,12 @@ AIM:  SELECT id, n FROM rw WHERE round(n, 2) = 10 ORDER BY id;
 ^ro(6)="01.500"
 
 # Expect one more entry in the index of ro: 1.5 for row 6
-^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,-.25,4)=""
-^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,1.5,1)=""
-^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,1.5,2)=""
-^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,1.5,6)=""
-^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,7,5)=""
-^%ydbAIMDPp1jSzsH2250z76zxXtc1K(0,10,3)=""
+^%ydbAIMDc7WxtEhzC84fkjHlhuxjE0(0,-.25,4)=""
+^%ydbAIMDc7WxtEhzC84fkjHlhuxjE0(0,1.5,1)=""
+^%ydbAIMDc7WxtEhzC84fkjHlhuxjE0(0,1.5,2)=""
+^%ydbAIMDc7WxtEhzC84fkjHlhuxjE0(0,1.5,6)=""
+^%ydbAIMDc7WxtEhzC84fkjHlhuxjE0(0,7,5)=""
+^%ydbAIMDc7WxtEhzC84fkjHlhuxjE0(0,10,3)=""
 ^%ydbAIMDiJeSZbeq0p8t0hE0o5XO7J(0,1.5,1)=""
 ^%ydbAIMDiJeSZbeq0p8t0hE0o5XO7J(0,2.25,2)=""
 ^%ydbAIMDiJeSZbeq0p8t0hE0o5XO7J(0,10,3)=""

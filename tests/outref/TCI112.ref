@@ -136,38 +136,38 @@ OCTO>
 # extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
 # or 6 (the same with a record specification). For a piece-of-piece or SUBSTR column, the routine's first line
 # extracts the column's value from rawValue.
-# (CASE WHEN flag THEN 'yes' ELSE 'no' END) : AIM type 2 passes piece 5 by "^" to this routine
+# (code + 0) : AIM type 2 passes piece 2 by "^" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE(rawValue,"!",3)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=(rawValue+0)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+# CASE WHEN flag THEN 'yes' ELSE 'no' END : AIM type 2 passes piece 5 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"!",2)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$ForceBoolean^%ydboctoplanhelpers(rawValue)
  SET rawValue=$SELECT((rawValue)=(1):("yes"),1:"no")
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
-# cast(flag AS INTEGER) : AIM type 2 passes piece 5 by "^" to this routine
-XFORM(rawValue)
- SET rawValue=$PIECE(rawValue,"!",2)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$ForceBoolean^%ydboctoplanhelpers(rawValue)
- SET rawValue=((rawValue)\1)
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
-# coalesce(units, 'none') : AIM type 2 passes piece 3 by "^" to this routine
+# COALESCE(units, 'none') : AIM type 2 passes piece 3 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"!",7)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$SELECT('$ZYISSQLNULL(rawValue):rawValue,'$ZYISSQLNULL("none"):"none",1:$ZYSQLNULL)
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
-# code + 0 : AIM type 2 passes piece 2 by "^" to this routine
-XFORM(rawValue)
- SET rawValue=$PIECE(rawValue,"!",3)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=(rawValue+0)
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
 # dayofmonth(d) : AIM type 2 passes piece 5 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"!",1)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")))
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+# flag::INTEGER : AIM type 2 passes piece 5 by "^" to this routine
+XFORM(rawValue)
+ SET rawValue=$PIECE(rawValue,"!",2)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$ForceBoolean^%ydboctoplanhelpers(rawValue)
+ SET rawValue=((rawValue)\1)
  QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
 # lower(deep) : AIM type 2 passes piece 2 by "^" to this routine
 XFORM(rawValue)
@@ -188,12 +188,12 @@ XFORM(rawValue)
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
 # The index entries
-^%ydbAIMD1M7orn7DMvWhX4K1yBiBBC(5,"",4)=""
-^%ydbAIMD1M7orn7DMvWhX4K1yBiBBC(5,"",5)=""
-^%ydbAIMD1M7orn7DMvWhX4K1yBiBBC(5,"",6)=""
-^%ydbAIMD1M7orn7DMvWhX4K1yBiBBC(5,0,2)=""
-^%ydbAIMD1M7orn7DMvWhX4K1yBiBBC(5,1,1)=""
-^%ydbAIMD1M7orn7DMvWhX4K1yBiBBC(5,1,3)=""
+^%ydbAIMD3y2SUfc6ZNEuxFx7CGOs4K(5,"",4)=""
+^%ydbAIMD3y2SUfc6ZNEuxFx7CGOs4K(5,"",5)=""
+^%ydbAIMD3y2SUfc6ZNEuxFx7CGOs4K(5,"",6)=""
+^%ydbAIMD3y2SUfc6ZNEuxFx7CGOs4K(5,0,2)=""
+^%ydbAIMD3y2SUfc6ZNEuxFx7CGOs4K(5,1,1)=""
+^%ydbAIMD3y2SUfc6ZNEuxFx7CGOs4K(5,1,3)=""
 ^%ydbAIMD6IRaKhEySznNDCZof2JQAA(2,"#",4)=""
 ^%ydbAIMD6IRaKhEySznNDCZof2JQAA(2,"#",5)=""
 ^%ydbAIMD6IRaKhEySznNDCZof2JQAA(2,"#",6)=""
@@ -206,36 +206,36 @@ XFORM(rawValue)
 ^%ydbAIMDDrrfv2Olp5kUdv4uhATiDA(5,15,1)=""
 ^%ydbAIMDDrrfv2Olp5kUdv4uhATiDA(5,15,3)=""
 ^%ydbAIMDDrrfv2Olp5kUdv4uhATiDA(5,20,2)=""
-^%ydbAIMDRVhqwDv6USHB37tEtvgaLI(2,"",4)=""
-^%ydbAIMDRVhqwDv6USHB37tEtvgaLI(2,"",5)=""
-^%ydbAIMDRVhqwDv6USHB37tEtvgaLI(2,"",6)=""
-^%ydbAIMDRVhqwDv6USHB37tEtvgaLI(2,101,1)=""
-^%ydbAIMDRVhqwDv6USHB37tEtvgaLI(2,101,3)=""
-^%ydbAIMDRVhqwDv6USHB37tEtvgaLI(2,102,2)=""
+^%ydbAIMDJVpxbO9RIY3r8ETbLGiqFG(5,"#no",2)=""
+^%ydbAIMDJVpxbO9RIY3r8ETbLGiqFG(5,"#no",4)=""
+^%ydbAIMDJVpxbO9RIY3r8ETbLGiqFG(5,"#no",5)=""
+^%ydbAIMDJVpxbO9RIY3r8ETbLGiqFG(5,"#no",6)=""
+^%ydbAIMDJVpxbO9RIY3r8ETbLGiqFG(5,"#yes",1)=""
+^%ydbAIMDJVpxbO9RIY3r8ETbLGiqFG(5,"#yes",3)=""
 ^%ydbAIMDaFa7drNL29avNqx7JGGtL0(3,"#",4)=""
 ^%ydbAIMDaFa7drNL29avNqx7JGGtL0(3,"#",5)=""
 ^%ydbAIMDaFa7drNL29avNqx7JGGtL0(3,"#",6)=""
 ^%ydbAIMDaFa7drNL29avNqx7JGGtL0(3,"#MG/DL",1)=""
 ^%ydbAIMDaFa7drNL29avNqx7JGGtL0(3,"#MG/DL",2)=""
 ^%ydbAIMDaFa7drNL29avNqx7JGGtL0(3,"#MG/DL",3)=""
-^%ydbAIMDjRNGil2cdzW45m3ZWlqZF8(3,"#MG/DL",2)=""
-^%ydbAIMDjRNGil2cdzW45m3ZWlqZF8(3,"#mg/dL",1)=""
-^%ydbAIMDjRNGil2cdzW45m3ZWlqZF8(3,"#mg/dl",3)=""
-^%ydbAIMDjRNGil2cdzW45m3ZWlqZF8(3,"#none",4)=""
-^%ydbAIMDjRNGil2cdzW45m3ZWlqZF8(3,"#none",5)=""
-^%ydbAIMDjRNGil2cdzW45m3ZWlqZF8(3,"#none",6)=""
 ^%ydbAIMDnIfr3kLpMGN9VePECKakCL(4,"#",4)=""
 ^%ydbAIMDnIfr3kLpMGN9VePECKakCL(4,"#",5)=""
 ^%ydbAIMDnIfr3kLpMGN9VePECKakCL(4,"#",6)=""
 ^%ydbAIMDnIfr3kLpMGN9VePECKakCL(4,"#TAB1",1)=""
 ^%ydbAIMDnIfr3kLpMGN9VePECKakCL(4,"#TAB1",2)=""
 ^%ydbAIMDnIfr3kLpMGN9VePECKakCL(4,"#TAB2",3)=""
-^%ydbAIMDzN3ANHopcdttf39h7r7THK(5,"#no",2)=""
-^%ydbAIMDzN3ANHopcdttf39h7r7THK(5,"#no",4)=""
-^%ydbAIMDzN3ANHopcdttf39h7r7THK(5,"#no",5)=""
-^%ydbAIMDzN3ANHopcdttf39h7r7THK(5,"#no",6)=""
-^%ydbAIMDzN3ANHopcdttf39h7r7THK(5,"#yes",1)=""
-^%ydbAIMDzN3ANHopcdttf39h7r7THK(5,"#yes",3)=""
+^%ydbAIMDu38fqWbauMOn8WN8vQfZH9(2,"",4)=""
+^%ydbAIMDu38fqWbauMOn8WN8vQfZH9(2,"",5)=""
+^%ydbAIMDu38fqWbauMOn8WN8vQfZH9(2,"",6)=""
+^%ydbAIMDu38fqWbauMOn8WN8vQfZH9(2,101,1)=""
+^%ydbAIMDu38fqWbauMOn8WN8vQfZH9(2,101,3)=""
+^%ydbAIMDu38fqWbauMOn8WN8vQfZH9(2,102,2)=""
+^%ydbAIMDzioJ6zt0oEMgWPLw1vvuEH(3,"#MG/DL",2)=""
+^%ydbAIMDzioJ6zt0oEMgWPLw1vvuEH(3,"#mg/dL",1)=""
+^%ydbAIMDzioJ6zt0oEMgWPLw1vvuEH(3,"#mg/dl",3)=""
+^%ydbAIMDzioJ6zt0oEMgWPLw1vvuEH(3,"#none",4)=""
+^%ydbAIMDzioJ6zt0oEMgWPLw1vvuEH(3,"#none",5)=""
+^%ydbAIMDzioJ6zt0oEMgWPLw1vvuEH(3,"#none",6)=""
 # Same rows by the indexes as by the full scan of step 1: yes
 AIM:  SELECT id, cdel FROM pp WHERE upper(cdel) = 'TAB1' ORDER BY id;
 AIM:  SELECT id, code FROM pp WHERE code + 0 = 101 ORDER BY id;

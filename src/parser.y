@@ -1754,7 +1754,8 @@ create_index_definition
  */
 index_elem_list
   : value_expression index_elem_list_tail {
-	/* Record the element's source span here only, for "get_source_text_for_loc()". Binary, unary and CASE nodes
+	/* Record the element's source span here only, for an error that points at the whole element (see the "yyerror()"
+	 * calls of "generate_index_column_expression_routine()" and "qualify_create_index.c"). Binary, unary and CASE nodes
 	 * get no "loc" elsewhere. Otherwise existing type errors would also report on them, adding a second "LINE n:" block.
 	 */
 	$value_expression->loc = @value_expression;

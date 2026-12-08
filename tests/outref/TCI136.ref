@@ -31,11 +31,11 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_f" btree (tci136(id)), Global ^%ydbAIMS1lmjld0AjsDNQI6oKXVv4J(1)
+    "names_f" btree (tci136(id)), Global ^%ydbAIMSptXEmGHk0osYbjfRwoGVBJ(1)
 OCTO> 
 AIM:  SELECT id, tci136(id) FROM names WHERE tci136(id) = 'n1';
 scan: SELECT id, tci136(id) FROM names WHERE tci136(id) = 'i1' ORDER BY id;
-# (tci136(id)) : AIM type 2 passes the key's subscript to this routine
+# tci136(id) : AIM type 2 passes the key's subscript to this routine
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$numeric^tci136(rawValue))

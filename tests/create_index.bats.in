@@ -955,7 +955,7 @@ store_stale_body_hash() {
 
 @test "TCI60 : \d tablename shows an expression index in canonical form, not as typed" {
 	# All four spellings show as "upper(firstname)": spaces, keyword case, table qualifier and unneeded quotes go.
-	# Each still gets its own AIM global, since the routine name still hashes the source text to stay stable across octo versions.
+	# All four have one AIM global: the routine name is a hash of the canonical text, and not of the text as typed.
 	octo <<-OCTO 2>&1 | tee output.txt
 		CREATE INDEX idx1 ON names (UPPER( firstName ));
 		CREATE INDEX idx2 ON names (upper(names.firstName));
@@ -3585,7 +3585,7 @@ print_routine_headers() {
 		CREATE INDEX names_two ON names (upper(firstName), lower(lastName));
 	OCTO
 	local routine
-	routine=$(grep -l "lower(lastName)" _ydboctoT*.m)
+	routine=$(grep -l "lower(lastname)" _ydboctoT*.m)
 	rm "$routine" "${routine%.m}.o"
 	#: Expect the next process to write the routine again before its query, and the query to return rows 0 and 5.
 	#: Expect the insert to succeed, as the trigger of the index calls the routine. Expect row 6.
@@ -3772,4 +3772,40 @@ print_names_trigger_count() {
 		SELECT id, name, shout FROM tci139 WHERE shout = 'BETA';
 	OCTO
 	verify_output TCI139 output.txt noinfo nodebug
+}
+
+@test "TCI140 : two indexes on one expression that is typed in two ways share one cross reference, and DROP INDEX of one of them keeps it" {
+	#: PART 1 : two indexes on upper(firstname), typed in two ways.
+	#: Expect one AIM global for both in "\d", one routine, and three triggers on ^names, which is one cross reference.
+	log octo -p <<-OCTO
+		CREATE INDEX names_upper1 ON names (upper(firstName));
+		CREATE INDEX names_upper2 ON names (UPPER( names."firstname" ));
+		\d names;
+	OCTO
+	log print_index_routines
+	log print_names_trigger_count
+	#: PART 2 : drop the first index, then insert a row. Expect the cross reference to stay, as the second index has it:
+	#: rows 0, 5 and 6 by "AIM:", the same AIM global in "\d", and three triggers.
+	log octo -p <<-OCTO
+		DROP INDEX names_upper1;
+	OCTO
+	log octo -p <<-OCTO
+		INSERT INTO names VALUES (6, 'zero', 'Six');
+		SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	log octo -p <<-OCTO
+		\d names;
+	OCTO
+	log print_names_trigger_count
+	#: PART 3 : drop the second index. Expect the cross reference to go: no trigger, and rows 0, 5 and 6 by "scan:".
+	log octo -p <<-OCTO
+		DROP INDEX names_upper2;
+	OCTO
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	log print_names_trigger_count
+	verify_output TCI140 output.txt noinfo nodebug
 }

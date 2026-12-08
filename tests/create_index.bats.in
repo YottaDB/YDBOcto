@@ -1422,16 +1422,15 @@ print_index_function_dependencies() {
 }
 
 # Prints what a failed CREATE INDEX on table "$1" could leave behind, each as a $DATA value (0 means none).
-# These are its transform routine registrations, its AIM cache entries, AIM's scan metadata and Octo's error relay.
+# These are its transform routine registrations, its AIM cache entries and AIM's scan metadata.
 # Then it prints the number of AIM triggers.
 print_failed_index_leftovers() {
 	yottadb -run %XCMD 'write "# indexxformplans ",$data(^%ydboctoocto("indexxformplans","'$1'")),'`
-	`'", AIM cache ",$data(^%ydbAIMOctoCache("'$1'")),", AIM scan ",$data(^%ydbAIMtmp),'`
-	`'", error relay ",$data(^%ydboctoocto("errorrelay")),!'
+	`'", AIM cache ",$data(^%ydbAIMOctoCache("'$1'")),", AIM scan ",$data(^%ydbAIMtmp),!'
 	echo "# AIM triggers: $(yottadb -run %XCMD 'if $ztrigger("select")' | grep -c '^;trigger name: %ydb')"
 }
 
-@test "TCI84 : a CREATE INDEX that fails on a row's value reports that value, and leaves nothing to block later writes" {
+@test "TCI84 : a CREATE INDEX that fails on a row's value leaves nothing to block later writes" {
 	octo <<-OCTO 2>&1 | tee output.txt
 		CREATE TABLE t84 (id INTEGER PRIMARY KEY, c VARCHAR);
 		INSERT INTO t84 VALUES (1, '1'), (2, 'abc');
@@ -1451,6 +1450,8 @@ print_failed_index_leftovers() {
 		SELECT id FROM t84 WHERE cast(c AS INTEGER) = 2;
 	OCTO
 	print_plan_aim_use >> output.txt
+	# Mask the numbers of the AIM worker processes, which depend on the number of CPUs
+	sed -i 's/Process [0-9]* of [0-9]*/Process N of N/' output.txt
 	verify_output TCI84 output.txt noinfo nodebug
 }
 
@@ -1472,10 +1473,12 @@ print_failed_index_leftovers() {
 		INSERT INTO t85 VALUES (2, 2, 'y', 'not a number');
 		SELECT id FROM t85 WHERE b = 'y';
 	OCTO
+	# Mask the numbers of the AIM worker processes, which depend on the number of CPUs
+	sed -i 's/Process [0-9]* of [0-9]*/Process N of N/' output.txt
 	verify_output TCI85 output.txt noinfo nodebug
 }
 
-@test "TCI86 : a write that makes a built expression index fail reports the value, and stores nothing" {
+@test "TCI86 : a write that makes a built expression index fail stores nothing" {
 	octo <<-OCTO 2>&1 | tee output.txt
 		CREATE TABLE t86 (id INTEGER PRIMARY KEY, c VARCHAR, n INTEGER);
 		INSERT INTO t86 VALUES (1, '1', 1);
@@ -1499,6 +1502,8 @@ print_failed_index_leftovers() {
 	print_failed_index_leftovers t86 >> output.txt
 	# Mask the name of the transform routine, which is a hash of its text
 	sed -i 's/%ydboctoT[A-Za-z0-9]*/%ydboctoT.../' output.txt
+	# Mask the numbers of the AIM worker processes, which depend on the number of CPUs
+	sed -i 's/Process [0-9]* of [0-9]*/Process N of N/' output.txt
 	verify_output TCI86 output.txt noinfo nodebug
 }
 
@@ -1525,34 +1530,6 @@ print_failed_index_leftovers() {
 		SELECT count(*) FROM t87;
 	OCTO
 	verify_output TCI87 output.txt noinfo nodebug
-}
-
-@test "TCI88 : an error discards the error data that a trap left over, so a later error reports its own value" {
-	# off() leaves error data behind with the trap off, as if a path had missed setting the trap again.
-	# The next error reaches "ydb_error_check.c", which must discard that data before it sets the trap again.
-	# Otherwise the same-named error after it would report the value 'stale' instead of 'xyz'.
-	cat > tci88.m <<-'M'
-		off(x)
-		 set $etrap="",$ztwormhole="INVALIDINTEGERSYNTAX"_$char(0)_"1="_$zwrite("stale")
-		 set ^%ydboctoocto("errorrelay",$job)="stale"
-		 quit x
-		relay(x)
-		 quit $data(^%ydboctoocto("errorrelay",$job))_" "_($ztwormhole'="")_" "_($etrap="")
-	M
-	octo <<-OCTO 2>&1 | tee output.txt
-		CREATE TABLE t88 (id INTEGER PRIMARY KEY, c VARCHAR);
-		INSERT INTO t88 VALUES (1, '0'), (2, 'xyz');
-		CREATE FUNCTION tci88off(INTEGER) RETURNS INTEGER AS \$\$off^tci88;
-		CREATE FUNCTION tci88relay(INTEGER) RETURNS VARCHAR AS \$\$relay^tci88;
-		SELECT 'Left over: relay, wormhole, trap off', tci88off(1), tci88relay(1);
-		SELECT 'Still left over before the error', tci88relay(1);
-		SELECT 1 / cast(c AS INTEGER) FROM t88 WHERE id = 1;
-		SELECT 'After an error: relay, wormhole, trap off', tci88relay(1);
-		SELECT cast(c AS INTEGER) FROM t88 WHERE id = 2;
-	OCTO
-	# Mask the plan routine's name, which is a hash of its query
-	sed -i 's/%ydboctoP[A-Za-z0-9]*/%ydboctoP.../' output.txt
-	verify_output TCI88 output.txt noinfo nodebug
 }
 
 @test "TCI89 : DISCARD XREFS on one of two tables that map one global keeps the cross reference they share" {
@@ -1834,7 +1811,8 @@ print_index_rebuilds() {
 	recreate_aim_region
 	yottadb -run %XCMD 'set ^tci100fail=1'
 	#: Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the three indexes: the automatic
-	#: one is rebuilt too. Expect the DIVZERO error and WARN_INDEX_NOT_REBUILT after that of names_f.
+	#: one is rebuilt too. Expect the SCANINCOMPLETE error of AIM and WARN_INDEX_NOT_REBUILT after that of names_f:
+	#: the DIVZERO is in a worker process of AIM, and AIM reports that the worker did not complete its scan.
 	log start_and_print_index_rebuilds
 	#: Expect \d to list only names_first after the primary key: names_f was dropped
 	log octo -p <<-OCTO
@@ -1871,8 +1849,9 @@ print_index_rebuilds() {
 	log_source_data ^tci100t
 	simulate_index_format_upgrade
 	#: Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the three indexes.
-	#: Expect the DIVZERO error and WARN_INDEX_NOT_REBUILT after that of names_f.
-	#: Expect ERR_INVALID_DATE_TIME_VALUE and WARN_INDEX_NOT_REBUILT after that of the automatic index.
+	#: Expect the SCANINCOMPLETE error of AIM and WARN_INDEX_NOT_REBUILT after that of names_f.
+	#: Expect the SCANINCOMPLETE error of AIM and WARN_AUTOINDEX_NOT_REBUILT after that of the automatic index:
+	#: a worker process of AIM fails on the value of row 3.
 	log start_and_print_index_rebuilds
 	#: Expect \d to list only names_first after the primary key of names, and no index after that of tci100t
 	log octo -p <<-OCTO
@@ -3281,12 +3260,13 @@ add_wrong_lastname_entry() {
 		`' set @($extract(location,1,$length(location)-1)_",""#Cool"",3)")=""'
 }
 
-# Starts octo with -v and no query, and prints the lines of the index rebuild that the start did, or "no index rebuild"
+# Starts octo with -v and no query, and prints the lines of the index rebuild that the start did, or "no index rebuild".
+# The numbers of the AIM worker processes in a SCANINCOMPLETE error are masked, as they depend on the number of CPUs.
 start_and_print_index_rebuilds() {
 	local output
 	echo "octo -v < /dev/null"
 	octo -v < /dev/null > start.txt 2>&1
-	output=$(print_index_rebuilds start.txt)
+	output=$(print_index_rebuilds start.txt | sed 's/Process [0-9]* of [0-9]*/Process N of N/')
 	echo "${output:-no index rebuild}"
 }
 

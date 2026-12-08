@@ -87,8 +87,4 @@
 	; Disable $ZTRIGGER related output using the below VIEW command. But this command only got implemented in YottaDB `r1.32`
 	; (and the development release `r1.31`). Hence the check for r1.31 below.
 	VIEW:("r1.31"']ydbrel) "ZTRIGGER_OUTPUT":0
-	; Now that the checks above are done, set the error traps of _ydboctoErrorTrap.m (see the comment at its top).
-	; Only the AIM worker processes that this process starts use the "ydb_etrap" environment variable.
-	DO arm^%ydboctoErrorTrap
-	VIEW "SETENV":"ydb_etrap":"DO worker^%ydboctoErrorTrap"
 	QUIT quit

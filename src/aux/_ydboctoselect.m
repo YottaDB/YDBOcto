@@ -44,8 +44,6 @@ xrefBuild(routine) ; Octo entry point (CREATE INDEX) to force the real (nmonly=0
   NEW entryref
   SET entryref="xrefPlan^"_routine
   ZLINK "_"_$ZEXTRACT(routine,2,31)
-  ; Clear any error that a worker of an earlier build saved but "trap^%ydboctoErrorTrap" never read
-  KILL ^%ydboctoocto("errorrelay",$JOB)
   ; Tell "run^%ydboctoCleanup" to keep the cross reference's AIM cache entry if this build is canceled by rocto.
   ; The caller then needs it to tear the cross reference down. "build_index_via_aim.c" deletes this afterwards.
   SET %ydboctoForcedIndexBuild=1

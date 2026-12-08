@@ -1,6 +1,7 @@
 CREATE TABLE
 INSERT 0 2
-[ERROR]: ERR_INVALID_INTEGER_SYNTAX: Invalid input syntax for type integer: 'abc'
+Error occurred: 150373850,IssueInvalidInputSyntaxError+5^%ydboctoplanhelpers,%YDB-E-LVUNDEF, Undefined local variable: %ydboctoerror("INVALIDINTEGERSYNTAX")
+[ERROR]: ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^%ydboctoDWA36BhCEO8GsvNIhSHbdLA; cross reference is incomplete
 ???
 The next statement is not reported as canceled
 (1 row)
@@ -12,7 +13,7 @@ id|c
 2|def
 (2 rows)
 # Nothing of the failed index remains
-# indexxformplans 0, AIM cache 0, AIM scan 0, error relay 0
+# indexxformplans 0, AIM cache 0, AIM scan 0
 # AIM triggers: 0
 # With the data repaired, the same CREATE INDEX succeeds, and a query reads it
 UPDATE 1

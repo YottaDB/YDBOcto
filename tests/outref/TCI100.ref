@@ -49,11 +49,12 @@ OCTO>
 # PART 1 : the AIM region is recreated empty, and tci100() now fails.
 
 # Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the three indexes: the automatic
-# one is rebuilt too. Expect the DIVZERO error and WARN_INDEX_NOT_REBUILT after that of names_f.
+# one is rebuilt too. Expect the SCANINCOMPLETE error of AIM and WARN_INDEX_NOT_REBUILT after that of names_f:
+# the DIVZERO is in a worker process of AIM, and AIM reports that the worker did not complete its scan.
 octo -v < /dev/null
 WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
 INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
-ERR_YOTTADB: YottaDB error: 150373210,fail+1^tci100,%YDB-E-DIVZERO, Attempt to divide by zero
+ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^names; cross reference is incomplete
 WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_f on table names; the index was dropped; to create it again run: CREATE INDEX names_f ON names ((tci100(lastName)));
 INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
 INFO_INDEX_REBUILDING: Rebuilding index tci100t_d_autoindex on table tci100t
@@ -111,16 +112,17 @@ OCTO>
 ^tci100t(3)=2931019.00006
 
 # Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the three indexes.
-# Expect the DIVZERO error and WARN_INDEX_NOT_REBUILT after that of names_f.
-# Expect ERR_INVALID_DATE_TIME_VALUE and WARN_INDEX_NOT_REBUILT after that of the automatic index.
+# Expect the SCANINCOMPLETE error of AIM and WARN_INDEX_NOT_REBUILT after that of names_f.
+# Expect the SCANINCOMPLETE error of AIM and WARN_AUTOINDEX_NOT_REBUILT after that of the automatic index:
+# a worker process of AIM fails on the value of row 3.
 octo -v < /dev/null
 WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
 INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
-ERR_YOTTADB: YottaDB error: 150373210,fail+1^tci100,%YDB-E-DIVZERO, Attempt to divide by zero
+ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^names; cross reference is incomplete
 WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_f on table names; the index was dropped; to create it again run: CREATE INDEX names_f ON names ((tci100(lastName)));
 INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
 INFO_INDEX_REBUILDING: Rebuilding index tci100t_d_autoindex on table tci100t
-ERR_INVALID_DATE_TIME_VALUE: "2931019.00006" is invalid for type "DATE", format "FILEMAN" and datestyle "ISO, YMD"
+ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^tci100t; cross reference is incomplete
 WARN_AUTOINDEX_NOT_REBUILT: Cannot rebuild automatic index tci100t_d_autoindex on table tci100t; the index was dropped; a query that needs it builds it again
 
 # Expect \d to list only names_first after the primary key of names, and no index after that of tci100t

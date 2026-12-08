@@ -118,7 +118,7 @@ discardFailedIndexColumn(tableName,column)	;
 	; Also clear the state that the failed build left in this process. Its "aimXref" cancel subscript would otherwise
 	; make the next query report that it was canceled. Because AIM keeps its scan metadata after a scan fails.
 	KILL %ydboctoCancel(tableName,column),%ydboctoForcedIndexBuild
-	KILL ^%ydbAIMtmp("%YDBAIM",$JOB),^%ydboctoocto("errorrelay",$JOB)
+	KILL ^%ydbAIMtmp("%YDBAIM",$JOB)
 	; Keep a cross reference that a CREATE INDEX record names: that index still needs it
 	QUIT:$$indexOnXref^%ydboctoIndex(tableName,column,1)
 	DO discardXREFColumn(tableName,column)

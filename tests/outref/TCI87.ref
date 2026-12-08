@@ -12,7 +12,7 @@ c|VARCHAR|||
 Indexes:
     "t87_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^%ydboctoDComnKE6so05Z3CHdaWoGLA(id)
 # Nothing of the canceled index remains
-# indexxformplans 0, AIM cache 0, AIM scan 0, error relay 0
+# indexxformplans 0, AIM cache 0, AIM scan 0
 # AIM triggers: 0
 INSERT 0 1
 count(*)

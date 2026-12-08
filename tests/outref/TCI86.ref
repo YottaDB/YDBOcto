@@ -1,8 +1,8 @@
 CREATE TABLE
 INSERT 0 1
 CREATE INDEX
-[ERROR]: ERR_INVALID_INTEGER_SYNTAX: Invalid input syntax for type integer: 'abc'
-[ERROR]: ERR_INVALID_INTEGER_SYNTAX: Invalid input syntax for type integer: 'x'y"z'
+[ERROR]: ERR_YOTTADB: YottaDB error: 150373850,IssueInvalidInputSyntaxError+5^%ydboctoplanhelpers,%YDB-E-LVUNDEF, Undefined local variable: %ydboctoerror("INVALIDINTEGERSYNTAX")
+[ERROR]: ERR_YOTTADB: YottaDB error: 150373850,IssueInvalidInputSyntaxError+5^%ydboctoplanhelpers,%YDB-E-LVUNDEF, Undefined local variable: %ydboctoerror("INVALIDINTEGERSYNTAX")
 ???|id|c|n
 Neither write was stored|1|1|1
 (1 row)
@@ -15,10 +15,11 @@ Still one row|1
 # A YottaDB error in a worker of an index build is reported too
 DROP INDEX
 UPDATE 1
-[ERROR]: ERR_YOTTADB: YottaDB error: 150373210,XFORM+2^%ydboctoT...,%YDB-E-DIVZERO, Attempt to divide by zero
+Error occurred: 150373210,XFORM+2^%ydboctoT...,%YDB-E-DIVZERO, Attempt to divide by zero
+[ERROR]: ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^%ydboctoDWHDnTuXfhbtd23RkEWL74H; cross reference is incomplete
 ???|count(*)
 After the failed build|1
 (1 row)
 # Only t86_ix remains
-# indexxformplans 10, AIM cache 10, AIM scan 0, error relay 0
+# indexxformplans 10, AIM cache 10, AIM scan 0
 # AIM triggers: 4

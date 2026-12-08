@@ -1297,6 +1297,7 @@ Indexes
   * :code:`LIKE` uses the index for the literal text at the start of its pattern, which is the text before the first :code:`%` or :code:`_`: :code:`LIKE 'Roo%'` reads only the values that start with :code:`Roo`. A pattern that starts with :code:`%` or :code:`_` checks every row. :code:`NOT LIKE` also checks every row.
   * :code:`ILIKE` ignores case, but an index holds each value in the case it is stored in: :code:`ILIKE 'smi%'` matches :code:`Smith`, :code:`SMITH` and :code:`smith`, which are in three different places of the index. So :code:`ILIKE` uses the index only for the text before the first letter (or non-ASCII character) of its pattern, as that text is the same in either case: :code:`ILIKE '12A%'` reads only the values that start with :code:`12`; :code:`ILIKE 'smi%'` checks every row.
   * A column computed by :code:`EXTRACT`, and a table kept in a local variable, have no index.
+  * An expression has no automatic index, whatever :code:`autoindex` is: :code:`WHERE upper(LastName) = 'ROOSEVELT'` checks every row. A query reads an index on an expression only once `CREATE INDEX`_ has made one.
   * A column with its own :code:`GLOBAL` has no index unless that :code:`GLOBAL` starts with the table's first key columns, in key order. See `CREATE INDEX`_.
   * A table with an :code:`ITERATOR` has no index on any of its columns: the :code:`ITERATOR` function decides which rows the table has, and an index is built without calling it.
 
@@ -1705,6 +1706,8 @@ CREATE INDEX
      SELECT * FROM kb WHERE b = 2;
 
   A column list element may also be an expression rather than a plain column name, as long as the expression reads exactly one column of the table (YottaDB's AIM plugin, which the index is built on, watches a single column's raw value per cross reference). The expression is recomputed automatically on every :code:`INSERT`, :code:`UPDATE`, or :code:`DELETE`, via AIM's own trigger maintenance, so the index stays correct with no separate maintenance step. Aggregate functions and subqueries may not appear in the expression. Errors for these conditions are: :code:`ERR_EXPRESSION_ONE_COLUMN_ONLY`, :code:`ERR_EXPRESSION_NO_AGGREGATE`, and :code:`ERR_EXPRESSION_NO_SUBQUERY`.
+
+  A query never builds an index on an expression, even with :code:`autoindex = true`. Until a CREATE INDEX statement makes one, a query that compares the expression checks every row.
 
   Example:
 

@@ -1,0 +1,63 @@
+# TCI134 : DISCARD XREFS deletes the record of an automatic index whose cross reference is gone, and DROP TABLE discards a cross reference that has no record
+
+# Two queries build an automatic index each. Expect three triggers on ^names: the two cross references share
+# one AIM global, which has a trigger for each of SET, KILL and ZKILL.
+OCTO> SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+    "names_lastname_autoindex" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+OCTO> 
+Triggers on ^names: 3
+
+# PART 1 : delete the AIM cache entry of the index on lastName outside Octo, so that its record names a cross
+# reference that Octo no longer knows. Expect the record to still exist.
+^%ydboctoschema("names_lastname_autoindex") exists: true
+
+# Expect DISCARD XREFS to delete that record too, and \d to list no index but the primary key
+OCTO> DISCARD XREFS names;
+DISCARD XREFS
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> 
+^%ydboctoschema("names_lastname_autoindex") exists: false
+
+# PART 2 : a query builds the automatic index on firstName again. Delete its record, which leaves a cross reference
+# with no index record, as an Octo from before automatic indexes had records left it.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+^%ydboctoschema("names_firstname_autoindex") exists: false
+^%ydbAIMOctoCache("names","firstname") exists: true
+Triggers on ^names: 3
+
+# Expect DROP TABLE to discard that cross reference: no AIM cache entry and no trigger on ^names is left
+OCTO> DROP TABLE names;
+DROP TABLE
+OCTO> 
+^%ydbAIMOctoCache("names") exists: false
+Triggers on ^names: 0

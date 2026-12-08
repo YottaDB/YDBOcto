@@ -1,0 +1,29 @@
+# TCI132 : a comparison that no expression index can serve is done by a full scan and returns the right rows
+
+# A table with an expression index, and three comparisons that Octo does not look up in an expression index:
+# one with NOT as the value, one on a CASE that reads two columns, and one with 33 function calls, one more
+# than the 32 that it checks an index for.
+# Expect rows 0 and 5 from each query.
+OCTO> CREATE INDEX names_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> SELECT id FROM names WHERE (upper(firstName) = 'ZERO') = (NOT false) ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE CASE WHEN firstName = 'Zero' THEN lastName ELSE 'x' END = 'Cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(firstName))))))))))))))))))))))))))))))))) = 'ZERO' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# Expect "scan:" before each query
+scan: SELECT id FROM names WHERE (upper(firstName) = 'ZERO') = (NOT false) ORDER BY id;
+scan: SELECT id FROM names WHERE CASE WHEN firstName = 'Zero' THEN lastName ELSE 'x' END = 'Cool' ORDER BY id;
+scan: SELECT id FROM names WHERE upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(firstName))))))))))))))))))))))))))))))))) = 'ZERO' ORDER BY id;

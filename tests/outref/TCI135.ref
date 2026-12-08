@@ -1,0 +1,22 @@
+# TCI135 : an automatic index name that is trimmed keeps each multi-byte character of the table and column names whole
+
+# A table and a column with a name of ten 3-byte characters each, so 30 bytes each. The name of the automatic index
+# has room for 26 bytes of each, which would end in the middle of the ninth character.
+# Expect row 1, and \d to list an automatic index named by the first eight characters of each name.
+OCTO> CREATE TABLE "€€€€€€€€€€" (id INTEGER PRIMARY KEY, "€€€€€€€€€€" VARCHAR);
+CREATE TABLE
+OCTO> INSERT INTO "€€€€€€€€€€" VALUES (1, 'a'), (2, 'b');
+INSERT 0 2
+OCTO> SELECT id FROM "€€€€€€€€€€" WHERE "€€€€€€€€€€" = 'a';
+id
+1
+(1 row)
+OCTO> \d "€€€€€€€€€€";
+Table "€€€€€€€€€€" stored in Global: ^%ydboctoDBC4rTXxaPQ6J4n6eryk2HK(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+€€€€€€€€€€|VARCHAR|||
+Indexes:
+    "€€€€€€€€€€_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^%ydboctoDBC4rTXxaPQ6J4n6eryk2HK(id)
+    "€€€€€€€€_€€€€€€€€_autoindex" btree (€€€€€€€€€€), Global ^%ydbAIMDxf1CRxSB10fulrUpkXkCI0(0)
+OCTO> 

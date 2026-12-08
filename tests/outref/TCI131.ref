@@ -1,0 +1,61 @@
+# TCI131 : CREATE INDEX rejects an ARRAY, a column qualified by another table, a view, a transaction and more than 256 expressions
+
+# An ARRAY takes a subquery. Expect ERR_EXPRESSION_NO_SUBQUERY.
+# A column qualified by a name that is not the table of the index, with or without a schema.
+# Expect ERR_TABLE_UNKNOWN_COLUMN_NAME for both.
+OCTO> CREATE INDEX names_array ON names ((ARRAY(SELECT id FROM names)));
+[ERROR]: ERR_EXPRESSION_NO_SUBQUERY: Subqueries are not allowed in an index expression
+LINE 1:1: ...EATE INDEX names_array ON names ((ARRAY(SELECT id FROM names)));
+                                                     ^^^^^^
+OCTO> CREATE INDEX names_other ON names (upper(other.lastName));
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "lastname" of table "names" does not exist
+LINE 2:1: CREATE INDEX names_other ON names (upper(other.lastName));
+                                                   ^^^^^^^^^^^^^^
+OCTO> CREATE INDEX names_three ON names (upper(s.names.lastName));
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "lastname" of table "names" does not exist
+LINE 3:1: CREATE INDEX names_three ON names (upper(s.names.lastName));
+                                                   ^^^^^^^^^^^^^^^^
+OCTO> 
+
+# An index on a view. Expect ERR_WRONG_TYPE, as a view is not a table.
+# DROP VIEW of an index. Expect ERR_WRONG_TYPE, with IF EXISTS too, as PostgreSQL does.
+OCTO> CREATE VIEW names_view AS SELECT * FROM names;
+CREATE VIEW
+OCTO> CREATE INDEX view_first ON names_view (firstName);
+[ERROR]: ERR_WRONG_TYPE: "names_view" is not a TABLE
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> DROP VIEW names_first;
+[ERROR]: ERR_WRONG_TYPE: "names_first" is not a VIEW
+OCTO> DROP VIEW IF EXISTS names_first;
+[ERROR]: ERR_WRONG_TYPE: "names_first" is not a VIEW
+OCTO> 
+
+# CREATE INDEX and DROP INDEX in a transaction. Expect ERR_TRANSACTION_NO_UPDATES for both, and \d to list
+# names_first and not names_last.
+OCTO> BEGIN;
+BEGIN
+OCTO> CREATE INDEX names_last ON names (lastName);
+[ERROR]: ERR_TRANSACTION_NO_UPDATES: Updates while in a transaction are not yet implemented
+OCTO> DROP INDEX names_first;
+[ERROR]: ERR_TRANSACTION_NO_UPDATES: Updates while in a transaction are not yet implemented
+OCTO> COMMIT;
+COMMIT
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> 
+
+# An index on 257 expressions, (id + 1) to (id + 257), one more than the 256 that an index can hold.
+# Expect ERR_FEATURE_NOT_IMPLEMENTED, no index names_many and no expression routine. Expect the table to have one
+# cross reference, that of names_first on firstname.
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX with more than MAX_KEY_COUNT columns
+^%ydboctoschema("names_many") exists: false
+^%ydboctoocto("indexxformplans","names") exists: false
+firstname

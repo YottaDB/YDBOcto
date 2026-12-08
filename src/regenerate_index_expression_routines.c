@@ -695,8 +695,11 @@ static int rebuild_listed_indexes(void) {
 			column_name[column_buff.len_used] = '\0';
 			is_automatic = (0 != column_buff.len_used);
 
-			if (is_automatic && aim_xref_already_built(table_name, column_name))
-				continue; /* An index made by CREATE INDEX on this column was listed before it, and built it */
+			/* No index that was listed before this one has built its cross reference. An automatic index never
+			 * shares its column with an index made by CREATE INDEX: "storeAutoIndex^%ydboctoIndex" stores no record
+			 * for a column that an index names, and "storeIndex^%ydboctoIndex" deletes the one that it adopts.
+			 */
+			assert(!is_automatic || !aim_xref_already_built(table_name, column_name));
 
 			if (!warned) {
 				WARNING(WARN_INDEX_REBUILD, "");

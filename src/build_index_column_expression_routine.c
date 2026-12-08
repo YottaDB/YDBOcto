@@ -92,12 +92,6 @@ void walk_index_expression_leaves(SqlStatement **stmt_ptr, void (*visit)(SqlStat
 		UNPACK_SQL_STATEMENT(unary, stmt, unary);
 		walk_index_expression_leaves(&unary->operand, visit, ctx);
 		break;
-	case array_STATEMENT:;
-		SqlArray *array;
-
-		UNPACK_SQL_STATEMENT(array, stmt, array);
-		walk_index_expression_leaves(&array->argument, visit, ctx);
-		break;
 	case function_call_STATEMENT:;
 		SqlFunctionCall *fc;
 
@@ -161,7 +155,9 @@ void walk_index_expression_leaves(SqlStatement **stmt_ptr, void (*visit)(SqlStat
 		break;
 	default:
 		/* Unreachable: "qualify_create_index_expression()" already rejected every other node type
-		 * (aggregates, subqueries) that could appear in an "index_elem_list" expression.
+		 * (aggregates, subqueries) that could appear in an "index_elem_list" expression. That includes an
+		 * array, as the argument of ARRAY() is a subquery. And "is_index_expression_candidate()" lets none of
+		 * them through in the expression of a query.
 		 */
 		assert(FALSE);
 		break;
@@ -176,8 +172,10 @@ void walk_index_expression_leaves(SqlStatement **stmt_ptr, void (*visit)(SqlStat
 static void prepare_routine_leaf(SqlStatement **leaf_ptr, void *column_alias_stmt) {
 	SqlValue *value;
 
-	if ((*leaf_ptr)->type != value_STATEMENT)
-		return;
+	/* The only leaf that is not a value is the qualified column of a query (column_alias_STATEMENT). This expression
+	 * is that of a CREATE INDEX statement, whose column is still a COLUMN_REFERENCE value.
+	 */
+	assert(value_STATEMENT == (*leaf_ptr)->type);
 	UNPACK_SQL_STATEMENT(value, *leaf_ptr, value);
 	if (value->type == COLUMN_REFERENCE) {
 		*leaf_ptr = (SqlStatement *)column_alias_stmt;

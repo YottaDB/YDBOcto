@@ -1369,13 +1369,12 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				break;
 			}
 			if (!node_found) {
-				/* View to be dropped does not exist */
-				if (is_index_name(viewname)) {
-					/* The name is an index. PostgreSQL issues this error even with IF EXISTS. */
-					ERROR(ERR_WRONG_TYPE, viewname, OCTOLIT_A_VIEW);
-					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
-								      &cursor_ydb_buff);
-				}
+				/* View to be dropped does not exist. Nor does an index of that name: the record of an index is a
+				 * node of the same global, which was found missing just above. And DROP VIEW takes no schema before
+				 * the name, which "is_index_name()" would skip. The "!is_view" check below is the one that rejects
+				 * the name of an index, with or without IF EXISTS, as PostgreSQL does.
+				 */
+				assert(!is_index_name(viewname));
 				if (FALSE == drop_view->if_exists_specified) {
 					// ERR_CANNOT_DROP_VIEW if no view exists and IF EXISTS not specified
 					ERROR(ERR_CANNOT_DROP_VIEW, viewname);

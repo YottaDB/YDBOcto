@@ -1,0 +1,167 @@
+# TCI130 : an expression index on a unary minus, GREATEST or LEAST, on a column qualified by its table or named in quotes, or typed after a line break
+
+# A table with a column whose name needs quotes, as it has an upper-case letter
+OCTO> CREATE TABLE quoted (id INTEGER PRIMARY KEY, "lastName" VARCHAR);
+CREATE TABLE
+OCTO> INSERT INTO quoted VALUES (1, 'Cool'), (2, 'Burn');
+INSERT 0 2
+OCTO> 
+
+# PART 1 : the queries with no index, so by a full scan.
+# Expect row 3, rows 0 to 3, rows 2 to 5, rows 0 and 5, and rows 0 and 5 of names. Expect row 1 of quoted.
+OCTO> SELECT id FROM names WHERE -id = -3 ORDER BY id;
+id
+3
+(1 row)
+OCTO> SELECT id FROM names WHERE greatest(id, 3) = 3 ORDER BY id;
+id
+0
+1
+2
+3
+(4 rows)
+OCTO> SELECT id FROM names WHERE least(id, 2) = 2 ORDER BY id;
+id
+2
+3
+4
+5
+(4 rows)
+OCTO> SELECT id FROM names WHERE lower(names.lastName) = 'cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM quoted WHERE upper("lastName") = 'COOL' ORDER BY id;
+id
+1
+(1 row)
+OCTO> 
+
+# Expect "scan:" before each statement
+scan: INSERT INTO quoted VALUES (1, 'Cool'), (2, 'Burn');
+scan: SELECT id FROM names WHERE -id = -3 ORDER BY id;
+scan: SELECT id FROM names WHERE greatest(id, 3) = 3 ORDER BY id;
+scan: SELECT id FROM names WHERE least(id, 2) = 2 ORDER BY id;
+scan: SELECT id FROM names WHERE lower(names.lastName) = 'cool' ORDER BY id;
+scan: SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+scan: SELECT id FROM quoted WHERE upper("lastName") = 'COOL' ORDER BY id;
+
+# PART 2 : an index on each expression. The expression of names_upper is on the line after its table.
+# Expect \d to show each expression, with the column of names_lower not qualified, and that of quoted_upper in quotes.
+OCTO> CREATE INDEX names_minus ON names ((-id));
+CREATE INDEX
+OCTO> CREATE INDEX names_greatest ON names (greatest(id, 3));
+CREATE INDEX
+OCTO> CREATE INDEX names_least ON names (least(id, 2));
+CREATE INDEX
+OCTO> CREATE INDEX names_lower ON names (lower(names.lastName));
+CREATE INDEX
+OCTO> CREATE INDEX names_upper ON names
+(upper(firstName));
+CREATE INDEX
+OCTO> CREATE INDEX quoted_upper ON quoted (upper("lastName"));
+CREATE INDEX
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_greatest" btree (GREATEST(id, 3)), Global ^%ydbAIMSuHptmjkQPoVLK6MD0fhs75(1)
+    "names_least" btree (LEAST(id, 2)), Global ^%ydbAIMSU1JxMtTqer5IMYinhPQFAC(1)
+    "names_lower" btree (lower(lastname)), Global ^%ydbAIMDU8ejPHHvwV1nRDYBQRdJ9E(2)
+    "names_minus" btree ((- id)), Global ^%ydbAIMSn45LWm1QUlZ04bxrbA1G4D(1)
+    "names_upper" btree (upper(firstname)), Global ^%ydbAIMDZf7oPbpBhQlzCQAkvGPX5E(1)
+OCTO> \d quoted;
+Table "quoted" stored in Global: ^%ydboctoDIWwitcmqWP6y64gETd0T9D(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+lastName|VARCHAR|||
+Indexes:
+    "quoted_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^%ydboctoDIWwitcmqWP6y64gETd0T9D(id)
+    "quoted_upper" btree (upper("lastName")), Global ^%ydbAIMDKfHdrIYpeKo18xTcYt1i7B(0)
+OCTO> 
+
+# Expect one routine for each of the six expressions, each named by the text of its expression with no line break
+# (-id) : AIM type 2 passes the key's subscript to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=-rawValue
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+# greatest(id, 3) : AIM type 2 passes the key's subscript to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$max^%ydboctoplanhelpers(0,rawValue,3)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+# least(id, 2) : AIM type 2 passes the key's subscript to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$min^%ydboctoplanhelpers(0,rawValue,2)
+ QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+# lower(names.lastName) : AIM type 2 passes piece 2 by "|" to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$LOWER^%ydboctosqlfunctions(rawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# upper("lastName") : AIM type 2 passes the whole node to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+# upper(firstName) : AIM type 2 passes piece 1 by "|" to this routine
+XFORM(rawValue)
+ SET:rawValue="" rawValue=$ZYSQLNULL
+ SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+
+# PART 3 : the same queries, now by the indexes.
+# Expect the rows of PART 1.
+OCTO> SELECT id FROM names WHERE -id = -3 ORDER BY id;
+id
+3
+(1 row)
+OCTO> SELECT id FROM names WHERE greatest(id, 3) = 3 ORDER BY id;
+id
+0
+1
+2
+3
+(4 rows)
+OCTO> SELECT id FROM names WHERE least(id, 2) = 2 ORDER BY id;
+id
+2
+3
+4
+5
+(4 rows)
+OCTO> SELECT id FROM names WHERE lower(names.lastName) = 'cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM quoted WHERE upper("lastName") = 'COOL' ORDER BY id;
+id
+1
+(1 row)
+OCTO> 
+
+# Expect "AIM:" before each query
+AIM:  SELECT id FROM names WHERE -id = -3 ORDER BY id;
+AIM:  SELECT id FROM names WHERE greatest(id, 3) = 3 ORDER BY id;
+AIM:  SELECT id FROM names WHERE least(id, 2) = 2 ORDER BY id;
+AIM:  SELECT id FROM names WHERE lower(names.lastName) = 'cool' ORDER BY id;
+AIM:  SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+AIM:  SELECT id FROM quoted WHERE upper("lastName") = 'COOL' ORDER BY id;

@@ -40,6 +40,7 @@ SqlStatement *unnest_table_reference(SqlStatement *correlation_specification, in
 	SqlTableAlias *table_alias;
 	SqlTableValue *table_value;
 	SqlRowValue   *row_value;
+	SqlColumnList *column_list;
 
 	SQL_VALUE_STATEMENT(null_stmt, NUL_VALUE, "");
 	column_list_stmt = create_sql_column_list(null_stmt, NULL, NULL);
@@ -64,17 +65,15 @@ SqlStatement *unnest_table_reference(SqlStatement *correlation_specification, in
 	UNPACK_SQL_STATEMENT(join, join_stmt, join);
 	table_alias_stmt = join->value;
 	UNPACK_SQL_STATEMENT(table_alias, table_alias_stmt, table_alias);
-	if (correlation_specification != NULL) {
-		SqlColumnList *column_list;
 
-		/* Override the auto-generated "column1" alias with the real one the query supplied (e.g. "attnum")
-		 * -- same as "derived_table()" (src/parser/derived_table.c) does for a parenthesized subquery.
-		 */
-		UNPACK_SQL_STATEMENT(column_list, correlation_specification, column_list);
-		table_alias->alias = column_list->value;
-		table_alias->correlation_specification = correlation_specification;
-	} else {
-		SQL_VALUE_STATEMENT(table_alias->alias, STRING_LITERAL, "");
-	}
+	/* Override the auto-generated "column1" alias with the real one the query supplied (e.g. "attnum")
+	 * -- same as "derived_table()" (src/parser/derived_table.c) does for a parenthesized subquery.
+	 * The grammar rule for "pg_catalog.unnest()" requires the alias (see "src/parser/select.y"), so it is never NULL.
+	 */
+	assert(NULL != correlation_specification);
+	UNPACK_SQL_STATEMENT(column_list, correlation_specification, column_list);
+	table_alias->alias = column_list->value;
+	table_alias->correlation_specification = correlation_specification;
+
 	return join_stmt;
 }

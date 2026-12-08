@@ -40,7 +40,6 @@ SqlStatement *copy_sql_statement(SqlStatement *stmt) {
 	SqlGreatest	       *greatest_call;
 	SqlLeast	       *least_call;
 	SqlNullIf	       *null_if;
-	SqlArray	       *array;
 	int			len;
 
 	if (NULL == stmt)
@@ -94,14 +93,6 @@ SqlStatement *copy_sql_statement(SqlStatement *stmt) {
 		MALLOC_STATEMENT(ret, drop_table, SqlDropTableStatement);
 		ret->v.drop_table->table_name = copy_sql_statement(drop_table->table_name);
 		ret->v.drop_table->optional_keyword = copy_sql_statement(drop_table->optional_keyword);
-		break;
-	case drop_index_STATEMENT:;
-		SqlDropIndexStatement *drop_index;
-
-		drop_index = stmt->v.drop_index;
-		MALLOC_STATEMENT(ret, drop_index, SqlDropIndexStatement);
-		ret->v.drop_index->indexName = copy_sql_statement(drop_index->indexName);
-		ret->v.drop_index->if_exists_specified = drop_index->if_exists_specified;
 		break;
 	case value_STATEMENT:
 		value = stmt->v.value;
@@ -342,11 +333,6 @@ SqlStatement *copy_sql_statement(SqlStatement *stmt) {
 		MALLOC_STATEMENT(ret, null_if, SqlNullIf);
 		ret->v.null_if->left = copy_sql_statement(null_if->left);
 		ret->v.null_if->right = copy_sql_statement(null_if->right);
-		break;
-	case array_STATEMENT:
-		UNPACK_SQL_STATEMENT(array, stmt, array);
-		MALLOC_STATEMENT(ret, array, SqlArray);
-		ret->v.array->argument = copy_sql_statement(array->argument);
 		break;
 	case aggregate_function_STATEMENT:
 		UNPACK_SQL_STATEMENT(aggregate_function, stmt, aggregate_function);

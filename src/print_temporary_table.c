@@ -93,14 +93,17 @@ int print_temporary_table(SqlStatement *stmt, ydb_long_t cursorId, void *parms, 
 	YDB_STRING_TO_BUFFER(config->global_names.cursor, &cursor_buffers[0]);
 	snprintf(cursorId_str, INT64_TO_STRING_MAX, "%ld", cursorId);
 	YDB_STRING_TO_BUFFER(cursorId_str, &cursor_buffers[1]);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_KEYS, &cursor_buffers[2]);
 
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &plan_meta_buffers[0]);
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_PLAN_METADATA, &plan_meta_buffers[1]);
 	YDB_STRING_TO_BUFFER(plan_name, &plan_meta_buffers[2]);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_OUTPUT_KEY, &plan_meta_buffers[3]);
+	/* Read the output key from the cursor, where "run^%ydboctoselect" put it, not from the plan's metadata, which a
+	 * regeneration of the plan by another process may change meanwhile.
+	 */
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_OUTPUT_KEY, &cursor_buffers[2]);
 	OCTO_MALLOC_NULL_TERMINATED_BUFFER(&cursor_buffers[3], INT64_TO_STRING_MAX);
-	status = ydb_get_s(&plan_meta_buffers[0], 3, &plan_meta_buffers[1], &cursor_buffers[3]);
+	status = ydb_get_s(&cursor_buffers[0], 2, &cursor_buffers[1], &cursor_buffers[3]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_KEYS, &cursor_buffers[2]);
 	YDB_ERROR_CHECK(status);
 	if (YDB_OK != status) {
 		YDB_FREE_BUFFER(&cursor_buffers[3]);

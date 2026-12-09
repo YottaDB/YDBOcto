@@ -1,0 +1,28 @@
+# TCI158 : a plan made from an incomplete index, but listed only after CREATE INDEX ends, is flagged stale
+
+# Hold a CREATE INDEX at lastName 'Burn'. Its first column, firstName, is then built, but not marked complete.
+
+# Start a query on firstName. Expect it to plan a table scan, as the index is not complete. A trigger holds it once
+# its plan is written, as it lists the plan under names. Until the trigger returns, other processes cannot see that
+# listing.
+
+# Then let the build end. Expect CREATE INDEX to succeed. It flags no plan stale, as the query's plan is not listed.
+OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
+CREATE INDEX
+OCTO> 
+Plans flagged stale: 0
+
+# Let the query go on. Expect it to list its plan, to find that the index is now complete, and so to flag its own
+# plan stale. Expect it to return rows 0 and 5, by its table scan.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+Plans flagged stale: 1
+
+# Expect the next run of the query to regenerate its plan, and to read the index
+octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_INDEX_USE: Using existing index [names_both] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]

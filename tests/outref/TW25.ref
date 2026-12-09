@@ -49,7 +49,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
     DO regfreeIfAny^%ydboctoplanhelpers
-    QUIT
+    QUIT 7
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",8,"","")
@@ -252,7 +252,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
     DO regfreeIfAny^%ydboctoplanhelpers
-    QUIT
+    QUIT 7
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",8,"","")
@@ -454,7 +454,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 10
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",10,"","")
@@ -608,7 +608,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 10
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",10,"","")

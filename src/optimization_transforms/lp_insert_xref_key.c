@@ -23,10 +23,20 @@
 #include "logical_plan.h"
 #include "template_helpers.h"
 
-/* Returns whether a table has a cross reference (i.e. "^%ydbAIMOctoCache(table_name,column_name,"completed?")" is 1). */
+/* Returns whether a table has a cross reference (i.e. "^%ydbAIMOctoCache(table_name,column_name,"completed?")" is 1).
+ *
+ * If not, it notes that in %ydboctoUnbuiltXrefs(table_name,column_name). This is the only reader of that node for the
+ * planner. A CREATE INDEX marks its cross references complete with no DDL lock, so it can do that while a plan is
+ * generated. Once the plan is stored, "flagPlanIfXrefsBuilt^%ydboctoDiscard" reads each noted node again, and flags
+ * the plan stale if one is now complete. Only a cross reference found to be incomplete is noted: a plan's own
+ * "xrefMetadata" resets a complete one to 0 until the plan runs, and no DDL lock is missing for the reverse change
+ * (DROP INDEX holds it).
+ * "emit_sql_statement()" clears the list before it plans. Other callers add to it harmlessly.
+ */
 boolean_t aim_xref_already_built(const char *table_name, const char *column_name) {
-	ydb_buffer_t aim_cache_global, subs[3], value_buff;
+	ydb_buffer_t aim_cache_global, subs[3], value_buff, unbuilt_xrefs;
 	char	     value_buff_str[1];
+	boolean_t    built;
 
 	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
 	YDB_STRING_TO_BUFFER((char *)table_name, &subs[0]);
@@ -34,10 +44,14 @@ boolean_t aim_xref_already_built(const char *table_name, const char *column_name
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_COMPLETED, &subs[2]);
 	OCTO_SET_BUFFER(value_buff, value_buff_str);
 	int status = ydb_get_s(&aim_cache_global, 3, &subs[0], &value_buff);
-	if (status != YDB_OK)
-		/* GVUNDEF/LVUNDEF means no cross reference -- the expected case for most columns */
-		return FALSE;
-	return ((value_buff.len_used == 1) && (value_buff_str[0] == '1'));
+	/* GVUNDEF/LVUNDEF means no cross reference -- the expected case for most columns */
+	built = status == YDB_OK && value_buff.len_used == 1 && value_buff_str[0] == '1';
+	if (!built) {
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOUNBUILTXREFS, &unbuilt_xrefs);
+		status = ydb_set_s(&unbuilt_xrefs, 2, &subs[0], NULL);
+		YDB_ERROR_CHECK(status);
+	}
+	return built;
 }
 
 /* Returns TRUE if another process holds the build lock ^%ydboctoocto("indexbuild",table_name), as it builds an index of
@@ -126,7 +140,7 @@ SqlKey *lp_insert_xref_key(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *c
 	 * long as the build does and doubling its load. And a failed build would undo the cross reference mid-scan.
 	 * A CREATE INDEX build marks no column complete until all are built (see "tmpl_physical_plan.ctemplate").
 	 * Plans are cached, so this runs only at plan generation. CREATE INDEX discards the table's plans before it builds,
-	 * and again once its index is complete, so queries then replan and use it.
+	 * and flags them stale once its index is complete, so queries then replan and use it.
 	 */
 	if (!config->autoindex && routine == NULL && !built)
 		return NULL;

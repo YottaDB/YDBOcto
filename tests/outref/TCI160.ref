@@ -1,0 +1,24 @@
+# TCI160 : a statement prepared through rocto before CREATE INDEX returns the same rows after it
+
+# autoindex=false so that the plan made before CREATE INDEX reads no index. The Go program tests/go/src/TCI160
+# prepares a query on firstName through rocto, and executes it. Then CREATE INDEX runs on firstName in another
+# process, and the program executes the same statement again.
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> 
+
+# Expect each execution to return the same rows: 0,5 for 'Zero' and 1 for 'Acid'
+# Before CREATE INDEX
+firstName = $1 bound to 'Zero'
+  -> [0,5]
+# After CREATE INDEX, the statement prepared before it
+firstName = $1 bound to 'Zero'
+  -> [0,5]
+firstName = $1 bound to 'Acid'
+  -> [1]
+# After CREATE INDEX, the same statement prepared again
+firstName = $1 bound to 'Zero'
+  -> [0,5]
+
+# Expect the plan of the statement prepared again to read the index
+AIM:  SELECT id FROM names WHERE firstName = $1 ORDER BY id

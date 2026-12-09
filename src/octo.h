@@ -279,6 +279,10 @@
 #define OCTOLIT_OCTOONEROWTABLE		    "octoonerowtable"
 #define OCTOLIT_OUTPUT_COLUMNS		    "output_columns"
 #define OCTOLIT_OUTPUT_KEY		    "output_key"
+/* ^%ydboctoocto("plan_metadata",plan,"stale") says that the plan is out of date, so the next query regenerates it.
+ * A CREATE INDEX sets it with no DDL lock (see "flagTablePlans^%ydboctoDiscard").
+ */
+#define OCTOLIT_STALE			    "stale"
 #define OCTOLIT_PERMISSIONS		    "permissions"
 #define OCTOLIT_PG_ATTRIBUTE		    "pg_attribute"
 #define OCTOLIT_PG_CATALOG		    "pg_catalog"
@@ -332,6 +336,10 @@
 #define OCTOLIT_YDBOCTOCANCEL		    "%ydboctoCancel"
 #define OCTOLIT_YDBOCTOCANCELLOCALXF	    "localTableXref"
 #define OCTOLIT_YDBOCTODISCARDED	    "%ydboctoDiscarded"
+/* %ydboctoUnbuiltXrefs(table,cache_key) lists each cross reference that the plan being generated found to be incomplete.
+ * See "aim_xref_already_built()" and "flagPlanIfXrefsBuilt^%ydboctoDiscard".
+ */
+#define OCTOLIT_YDBOCTOUNBUILTXREFS	    "%ydboctoUnbuiltXrefs"
 #define OCTOLIT_YDBOCTOSECRETKEYLIST	    "%ydboctoSecretKeyList"
 #define OCTOLIT_YDBOCTOTBLCONSTRAINT	    "%ydboctoTblConstraint"
 #define OCTOLIT_YDBOCTOSCHEMA		    "^%ydboctoschema"
@@ -578,7 +586,7 @@ typedef struct IndexDefinition {
  * The "test-auto-upgrade" pipeline job (that automatically runs) will alert us if it detects the need for the bump.
  * And that is considered good enough for now (i.e. no manual review of code necessary to detect the need for a bump).
  */
-#define FMT_PLAN_DEFINITION 85
+#define FMT_PLAN_DEFINITION 86
 
 /* The below macro needs to be manually bumped if a cross reference or a trigger that an older Octo built would now be wrong.
  *

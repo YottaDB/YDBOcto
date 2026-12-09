@@ -24,6 +24,8 @@ teardown() {
 	[[ -e tcihold.m ]] && stop_held_processes
 	# TCI162 and TCI163 start an M process that loops until killed. It is gone already if the subtest got to its end.
 	[[ -n $prober_pid ]] && { kill "$prober_pid" 2> /dev/null || true; }
+	# TCI160 starts rocto. This does nothing if no rocto runs.
+	stop_rocto
 	corecheck
 }
 
@@ -1063,13 +1065,28 @@ print_indexdef() {
 	verify_output TCI65 output.txt noinfo nodebug
 }
 
-# Prints the SQL query of each query plan, sorted, each after "AIM" if the plan reads an AIM cross reference, else "scan"
+# Prints the number of plans flagged stale. A CREATE INDEX or a startup rebuild flags the plans of a table stale (see
+# flagTablePlans^%ydboctoDiscard), and the next query that uses one regenerates it, which clears its flag.
+print_stale_plan_count() {
+	local loop='set n=0,p="" for  set p=$order(^%ydboctoocto("plan_metadata",p)) write:p="" "Plans flagged stale: ",n,!'
+	yottadb -run %XCMD "$loop quit:p=\"\"  set:\$data(^%ydboctoocto(\"plan_metadata\",p,\"stale\")) n=n+1"
+}
+
+# Prints the SQL query of each query plan, sorted, each after "stale" if the plan is flagged stale, else after "AIM" if
+# the plan reads an AIM cross reference, else "scan"
 print_plan_aim_use() {
-	local plan
+	local plan stale loop
+	# A plan flagged stale (see print_stale_plan_count) stays on disk until a query regenerates it, or DDL deletes it.
+	# A query that now matches an expression index gets a new plan, so its old one stays stale (see TCI141). List the
+	# file name of each.
+	loop='set p="" for  set p=$order(^%ydboctoocto("plan_metadata",p)) quit:p=""'
+	stale=$(yottadb -run %XCMD "$loop  write:\$data(^(p,\"stale\")) \$piece(p,\"/\",\$length(p,\"/\")),!")
 	for plan in _ydboctoP*.m; do
 		[[ -e $plan ]] || continue
 		# A key column's cross reference is a ^%ydbAIMS global (YDBOcto#660), and any other column's is a ^%ydbAIMD global
-		if grep -q 'ydbAIM[DS]' "$plan"; then
+		if grep -qxF "$plan" <<< "$stale"; then
+			echo "stale: $(sed -n '3s/^;  //p' "$plan")"
+		elif grep -q 'ydbAIM[DS]' "$plan"; then
 			echo "AIM:  $(sed -n '3s/^;  //p' "$plan")"
 		else
 			echo "scan: $(sed -n '3s/^;  //p' "$plan")"
@@ -4086,7 +4103,7 @@ start_build() {
 	verify_output TCI146 output.txt noinfo nodebug
 }
 
-@test "TCI147 : a CREATE INDEX whose build ends during a long query times out, and its undo leaves nothing" {
+@test "TCI147 : a CREATE INDEX enables the index immediately even if its build ends during a long query on another table" {
 	setup_holds
 	octo <<-OCTO > setup.txt 2>&1
 		CREATE TABLE other (id INTEGER PRIMARY KEY, v VARCHAR);
@@ -4100,23 +4117,24 @@ start_build() {
 	octo -p <<< "SELECT tciwait(v) FROM other;" > query.txt 2>&1 &
 	query_pid=$!
 	log wait_until_held Long
-	#: Then let the build end. To store the index, CREATE INDEX retakes the exclusive DDL lock, which the query blocks.
+	#: Then let the build end. Expect CREATE INDEX to store the index while the query still holds, as it takes no DDL
+	#: lock to store it. So it does not wait the 10 s of a DDL lock timeout.
+	start=$SECONDS
 	release Burn
-	wait $build_pid || true
+	wait $build_pid
+	log echo "Took 9 s or more: $( ((SECONDS - start >= 9)) && echo yes || echo no)"
+	log echo "Query still running: $(kill -0 $query_pid 2> /dev/null && echo yes || echo no)"
 	release Long
 	wait $query_pid
-	#: Expect CREATE INDEX to fail with the generic lock timeout, and then the query to return its row
+	#: Expect CREATE INDEX to succeed, and then the query to return its row
 	log cat build.txt query.txt
-	#: Expect nothing of the index to remain: no transform routine, AIM cache entry or AIM trigger, no build marker,
-	#: and no index in \d
-	log print_failed_index_leftovers names
+	#: Expect the build marker to be gone, and \d to list the index
 	log_exists '^%ydboctoocto("indexbuild")'
 	log octo -p <<-OCTO
 		\d names;
 	OCTO
-	#: Expect the same CREATE INDEX to succeed when run again, and a query to read it: rows 0 and 5 by "AIM:"
+	#: Expect a query to read the index: rows 0 and 5 by "AIM:"
 	log octo -p <<-OCTO
-		CREATE INDEX names_hold ON names ((tcibuild(lastName)));
 		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
 	OCTO
 	log print_plan_aim_use
@@ -4464,6 +4482,170 @@ start_repair() {
 	log print_plan_aim_use
 	sed -i "s/pid $build_pid\b/pid <builder>/" output.txt
 	verify_output TCI156 output.txt noinfo nodebug
+}
+
+# Prints the "QUIT <key>" line that ends the "octoPlan0" label of the plan file "$1". The key holds the rows of the query.
+print_plan_output_key() {
+	awk '/^octoPlan0/ { in_label = 1 } in_label && /^    QUIT/ { print; exit }' "$1"
+}
+
+# Waits up to 10 s until no plan is flagged stale. On a timeout, prints a line that the reference lacks.
+wait_until_no_stale_plan() {
+	local i
+	for ((i = 0; i < 100; i++)); do
+		[[ $(print_stale_plan_count) == "Plans flagged stale: 0" ]] && return 0
+		sleep 0.1
+	done
+	echo "TIMED OUT waiting for no plan to be flagged stale"
+}
+
+@test "TCI157 : a UNION over a view, running while CREATE INDEX ends and its plan is regenerated, returns its rows" {
+	setup_holds
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE VIEW names_view AS SELECT * FROM names WHERE firstName = 'Zero';
+	OCTO
+	query="SELECT tciwait(firstName) FROM names_view UNION SELECT lastName FROM names WHERE id = 3;"
+	#: Hold a CREATE INDEX at lastName 'Burn'. Its first column, firstName, is then built, but not marked complete.
+	hold_at Burn
+	start_build "names_both ON names (firstName, (tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: Start a UNION over a view on names. Expect it to plan a table scan, as the index is not complete. Hold it at the
+	#: value 'Zero' of firstName.
+	hold_at Zero
+	octo -p <<< "$query" > query.txt 2>&1 &
+	query_pid=$!
+	log wait_until_held Zero
+	plan=$(grep -l "names_view" _ydboctoP*.m)
+	print_plan_output_key "$plan" > old_key.txt
+	#: Then let the build end. Expect CREATE INDEX to succeed, and to flag the plan of the query stale.
+	release Burn
+	wait $build_pid
+	log cat build.txt
+	log print_stale_plan_count
+	#: Run the same query in another process. Expect it to regenerate the plan under the same name, which then reads the
+	#: index of firstName. It holds at 'Zero' too.
+	octo -v <<< "$query" > second.txt 2>&1 &
+	second_pid=$!
+	log wait_until_no_stale_plan
+	log echo "Regenerated plan reads the index: $(grep -q 'ydbAIMD' "$plan" && echo yes || echo no)"
+	#: Expect the output key of the regenerated plan to differ from that of the plan that the first query still runs
+	log echo "Output key changed: $([[ $(print_plan_output_key "$plan") != $(cat old_key.txt) ]] && echo yes || echo no)"
+	#: Let both queries end. Expect each to return Zero and Nikon. The first reads its rows from the output key that its
+	#: own plan returned, not from the metadata of the regenerated plan.
+	release Zero
+	wait $query_pid
+	wait $second_pid
+	log cat query.txt
+	log grep -E "^[A-Z][a-z]+$|^\(|ERR" second.txt
+	verify_output TCI157 output.txt noinfo nodebug
+}
+
+@test "TCI158 : a plan made from an incomplete index, but listed only after CREATE INDEX ends, is flagged stale" {
+	setup_holds
+	# A trigger on the listing of a plan under names holds the process that lists it, while ^tcihold("listing") exists.
+	# YottaDB runs a trigger and its update in one transaction, so no other process sees the listing until it returns.
+	cat > tcilisting.trg <<-'TRG'
+		+^%ydboctoocto("tableplans","names",*) -commands=S -xecute="if $$wait^tcihold(""listing"")" -name=tcilisting
+	TRG
+	mupip trigger -triggerfile=tcilisting.trg > trigger.txt 2>&1
+	#: Hold a CREATE INDEX at lastName 'Burn'. Its first column, firstName, is then built, but not marked complete.
+	hold_at Burn
+	start_build "names_both ON names (firstName, (tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: Start a query on firstName. Expect it to plan a table scan, as the index is not complete. A trigger holds it once
+	#: its plan is written, as it lists the plan under names. Until the trigger returns, other processes cannot see that
+	#: listing.
+	hold_at listing
+	octo -p <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" > query.txt 2>&1 &
+	query_pid=$!
+	log wait_until_held listing
+	#: Then let the build end. Expect CREATE INDEX to succeed. It flags no plan stale, as the query's plan is not listed.
+	release Burn
+	wait $build_pid
+	log cat build.txt
+	log print_stale_plan_count
+	#: Let the query go on. Expect it to list its plan, to find that the index is now complete, and so to flag its own
+	#: plan stale. Expect it to return rows 0 and 5, by its table scan.
+	release listing
+	wait $query_pid
+	log cat query.txt
+	log print_stale_plan_count
+	#: Expect the next run of the query to regenerate its plan, and to read the index
+	log print_index_messages "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+	verify_output TCI158 output.txt noinfo nodebug
+}
+
+@test "TCI159 : a startup rebuild that ends during a long query on another table finishes at once" {
+	setup_holds
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+		CREATE TABLE other (id INTEGER PRIMARY KEY, v VARCHAR);
+		INSERT INTO other VALUES (1, 'Long');
+	OCTO
+	#: Recreate the AIM region, so that the next start rebuilds names_hold. Hold that rebuild at 'Burn'.
+	recreate_aim_region
+	hold_at Burn
+	start_repair
+	log wait_until_held Burn
+	#: Start a query on another table that holds at its value 'Long', and so holds the shared DDL lock. It skips the
+	#: repair, as the first start is doing it.
+	hold_at Long
+	octo -p <<< "SELECT tciwait(v) FROM other;" > query.txt 2>&1 &
+	query_pid=$!
+	log wait_until_held Long
+	#: Then let the rebuild end. Expect the start to finish while the query still holds, as it takes no DDL lock to
+	#: finish. So it does not wait the 10 s of a DDL lock timeout.
+	start=$SECONDS
+	release Burn
+	wait $start_pid
+	log echo "Took 9 s or more: $( ((SECONDS - start >= 9)) && echo yes || echo no)"
+	log echo "Query still running: $(kill -0 $query_pid 2> /dev/null && echo yes || echo no)"
+	release Long
+	wait $query_pid
+	#: Expect the start to rebuild names_hold, with no error, and to mark the repair done. Expect the query to return
+	#: its row.
+	log print_index_rebuilds start.txt
+	log_exists '^%ydbAIMOctoGen'
+	log cat query.txt
+	#: Expect a query to read the index: rows 0 and 5 by "AIM:"
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI159 output.txt noinfo nodebug
+}
+
+@test "TCI160 : a statement prepared through rocto before CREATE INDEX returns the same rows after it" {
+	if ! command -v go > /dev/null; then
+		skip
+	fi
+	#: autoindex=false so that the plan made before CREATE INDEX reads no index. The Go program tests/go/src/TCI160
+	#: prepares a query on firstName through rocto, and executes it. Then CREATE INDEX runs on firstName in another
+	#: process, and the program executes the same statement again.
+	echo 'autoindex = false' > octo.conf
+	create_default_user
+	test_port=$(start_rocto 1337 --readwrite)
+	setup_go
+	build_go TCI160
+	$GOPATH/bin/TCI160 $test_port > go.txt 2>&1 &
+	go_pid=$!
+	for ((i = 0; i < 600; i++)); do
+		[[ -e prepared ]] && break
+		sleep 0.1
+	done
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+	OCTO
+	touch indexed
+	wait $go_pid
+	rm -f $GOPATH/bin/TCI160
+	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
+	#: Expect each execution to return the same rows: 0,5 for 'Zero' and 1 for 'Acid'
+	log cat go.txt
+	#: Expect the plan of the statement prepared again to read the index
+	stop_rocto
+	log print_plan_aim_use
+	verify_output TCI160 output.txt noinfo nodebug
 }
 
 @test "TCI161 : DROP TABLE of a table named with its schema drops its definition, as without the schema" {

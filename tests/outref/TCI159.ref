@@ -1,0 +1,34 @@
+# TCI159 : a startup rebuild that ends during a long query on another table finishes at once
+
+# Recreate the AIM region, so that the next start rebuilds names_hold. Hold that rebuild at 'Burn'.
+
+# Start a query on another table that holds at its value 'Long', and so holds the shared DDL lock. It skips the
+# repair, as the first start is doing it.
+
+# Then let the rebuild end. Expect the start to finish while the query still holds, as it takes no DDL lock to
+# finish. So it does not wait the 10 s of a DDL lock timeout.
+Took 9 s or more: no
+Query still running: yes
+
+# Expect the start to rebuild names_hold, with no error, and to mark the repair done. Expect the query to return
+# its row.
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_hold on table names
+^%ydbAIMOctoGen exists: true
+OCTO> SELECT tciwait(v) FROM other;
+tciwait
+Long
+(1 row)
+OCTO> 
+
+# Expect a query to read the index: rows 0 and 5 by "AIM:"
+OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+scan: INSERT INTO other VALUES (1, 'Long');
+scan: SELECT 'started';
+scan: SELECT tciwait(v) FROM other;

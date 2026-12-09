@@ -1975,21 +1975,23 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 					any_column_needs_build = TRUE;
 			}
 
-			/* CREATE INDEX holds the exclusive DDL lock only briefly. So queries on any table, and DDL on other tables,
-			 * keep running while AIM builds. It runs in these steps:
+			/* CREATE INDEX holds the exclusive DDL lock only at its start. So queries on any table, and DDL on other
+			 * tables, keep running while AIM builds. It runs in these steps:
 			 *   1. Under the exclusive DDL lock, validate the statement (done above).
 			 *   2. Still under it, take the table's build lock and set its marker (see "_ydboctoLock.m"). Write the
 			 *      transform routines, set each column's cross reference metadata, and discard the table's plans.
 			 *   3. Release the exclusive DDL lock, and build each cross reference. Meanwhile the build lock keeps
 			 *      DDL that the build depends on waiting, and the planner off the unfinished cross references.
-			 *   4. Retake the exclusive DDL lock. Nothing the build depends on can have changed, as the build lock
-			 *      kept that DDL out. This can time out behind a long query, wasting the build. The user reruns it.
-			 *   5. Store the index's record, mark its cross references complete, and kill the marker, in one
-			 *      transaction. Discard the table's plans, so queries replan to use the index. Release both locks.
-			 *   6. On a failure or cancel from step 2 on, undo with no DDL lock (see "discard_failed_index_columns()").
+			 *   4. With no DDL lock, store the index's record, mark its cross references complete, kill the marker,
+			 *      and flag the table's plans stale, in one transaction. Nothing the build depends on can have changed,
+			 *      as the build lock kept that DDL out. The stored record reserves the index's name. Queries then
+			 *      replan to use the index. A query that runs an old plan meanwhile still works, as its plan file and
+			 *      metadata stay (see "flagTablePlans^%ydboctoDiscard"). So this step never waits for a query.
+			 *      Release the build lock.
+			 *   5. On a failure or cancel from step 2 on, undo with no DDL lock (see "discard_failed_index_columns()").
 			 *      That releases the build lock only once the undo ends. So no other CREATE INDEX on the table can
 			 *      start before then, even after a rocto cancel (see "run^%ydboctoCleanup").
-			 * Steps 2 to 5 are not one transaction: that would not stop another process from starting a build, and AIM
+			 * Steps 2 to 4 are not one transaction: that would not stop another process from starting a build, and AIM
 			 * builds commit outside a transaction.
 			 */
 			status = start_index_build(idx_tablename, indexname);
@@ -2052,8 +2054,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				}
 			}
 
-			/* Step 3: release the exclusive DDL lock, and build. From here until step 4 retakes that lock, return paths
-			 * pass "null_query_lock", as there is no DDL lock to release.
+			/* Step 3: release the exclusive DDL lock, and build. From here on, return paths pass "null_query_lock", as
+			 * there is no DDL lock to release.
 			 */
 			status = ydb_lock_decr_s(&query_lock[0], 1, &query_lock[1]);
 			YDB_ERROR_CHECK(status);
@@ -2090,23 +2092,14 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				}
 			}
 
-			/* Step 4: retake the exclusive DDL lock. This process holds the table's build lock, so other DDL on the
-			 * table cannot hold the exclusive lock now, and this waits for no build.
-			 */
-			status = lock_ddl_after_builds_of(NO_TABLES);
-			if (status != YDB_OK) {
-				discard_failed_index_columns(idx_tablename, cache_keys, needs_build, num_columns);
-				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, null_query_lock,
-							      &cursor_ydb_buff);
-			}
-
-			/* Step 5: store the index's record, including its pg_class and pg_index rows, the functions it uses and
+			/* Step 4: store the index's record, including its pg_class and pg_index rows, the functions it uses and
 			 * the text of this CREATE INDEX statement. Recording the functions makes DROP FUNCTION fail while the index
 			 * exists. The text is stored rather than a compressed statement, since text survives binary-format
 			 * changes. It adopts any automatic index on these cross references. There is no combined AIM location
 			 * for a multi-column index: each column's own independent AIM location already lives in
 			 * ^%ydbAIMOctoCache(table,key,"location").
-			 * The same transaction marks each cross reference complete, and kills the build marker.
+			 * The same transaction marks each cross reference complete, kills the build marker, and flags the table's
+			 * plans stale. A plan made during the build would otherwise never use the new cross reference.
 			 */
 			status = store_index_in_pg_catalog(indexname, idx_table, columns, display_texts, cache_keys, is_expression,
 							   num_columns, input_buffer_combined + old_input_index,
@@ -2114,33 +2107,24 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			if (status) {
 				/* No record names the cross references built above, so nothing would ever discard them */
 				discard_failed_index_columns(idx_tablename, cache_keys, needs_build, num_columns);
-				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-			}
-
-			/* Discard the table's cached M plans again, but only if a column's AIM xref was built above.
-			 * Without this, a plan made during the build would never use the new cross reference.
-			 */
-			if (any_column_needs_build) {
-				status = ydb_ci("_ydboctoDiscardTablePlans", &discard_plans_ci_table);
-				YDB_ERROR_CHECK(status);
+				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, null_query_lock,
+							      &cursor_ydb_buff);
 			}
 			release_index_build_lock(idx_tablename);
-			if (status != YDB_OK)
-				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 		}
-		status = ydb_lock_decr_s(&query_lock[0], 1, &query_lock[1]); /* Release exclusive query lock */
-		if (YDB_OK != status) {
-			assert(NULL == buffer);
-			assert(NULL == spcfc_buffer);
-			assert(NULL == null_query_lock);
-			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, null_query_lock,
-							 &cursor_ydb_buff);
-		}
-		if (drop_index_STATEMENT == result_type) {
+		/* CREATE INDEX released the exclusive DDL lock in its step 3 */
+		if (result_type == drop_index_STATEMENT) {
+			status = ydb_lock_decr_s(&query_lock[0], 1, &query_lock[1]); /* Release exclusive query lock */
+			if (status != YDB_OK) {
+				assert(buffer == NULL);
+				assert(spcfc_buffer == NULL);
+				assert(null_query_lock == NULL);
+				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, null_query_lock,
+								 &cursor_ydb_buff);
+			}
 			PRINT_COMMAND_TAG(DROP_INDEX_COMMAND_TAG);
-		} else {
+		} else
 			PRINT_COMMAND_TAG(CREATE_INDEX_COMMAND_TAG);
-		}
 		release_query_lock = FALSE; /* Set variable to FALSE so we do not try releasing same lock later */
 		break;			    /* OCTO_CFREE(memory_chunks) will be done after the "break" */
 	case drop_function_STATEMENT:	    /* DROP FUNCTION */

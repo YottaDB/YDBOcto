@@ -405,7 +405,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -458,7 +458,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 6
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog KILL %ydboctocursor(cursorId,"keys",5,"","")

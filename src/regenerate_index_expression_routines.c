@@ -17,12 +17,13 @@
 #include "octo.h"
 #include "octo_types.h"
 
-/* The repairs below hold the exclusive DDL lock only to plan and finish their work. They rebuild AIM data with no DDL lock,
+/* The repairs below hold the exclusive DDL lock only to plan their work, and the routine repairs also to finish it. The
+ * repair of cross references finishes with no DDL lock (see "repair_index_xrefs()"). They rebuild AIM data with no DDL lock,
  * so other processes keep running during a long rebuild. Instead, each holds the build lock of every table it repairs
  * (see "lockTableForRepair^%ydboctoLock"), which DDL on that table waits for, and which keeps queries off its unfinished
  * cross references. A table whose build lock is held, e.g. by a CREATE INDEX in progress in another process, is skipped,
- * not waited for. Waiting would deadlock, since that CREATE INDEX retakes the exclusive DDL lock, which this repair holds,
- * to finish. The skipped table counts as failed, so the next process startup retries it.
+ * not waited for. Waiting would hold the exclusive DDL lock, and so stall every query and DDL statement, until that build
+ * ends, which can take hours. The skipped table counts as failed, so the next process startup retries it.
  *
  * Each repair also holds the M lock ^%ydboctoocto("rebuilding") throughout. Their completion markers, ^%ydbAIMOctoGen and
  * ^%ydboctoocto(OCTOLIT_INDEXXFORMCHECK), are set or killed only once all is done. So without this lock, a second
@@ -796,7 +797,8 @@ static int rebuild_automatic_index(char *table_name, char *column_name, char *in
  * the cost of a scan of the table at every start. The warning names it. For an index made by CREATE INDEX it has the
  * statement too, as the drop deletes that statement and the user may not have kept it.
  * The caller holds no DDL lock, only the build lock of each listed table. So the drop retakes the DDL lock, as it
- * changes the catalog, and releases it right after.
+ * changes the catalog, and releases it right after. The drop cannot currently do without it: each column of a
+ * multi-column index is marked complete as it rebuilds, so a query may be reading one column when a later column fails.
  * Returns YDB_OK on success, or a non-zero (YDB_ERR_* status code or 1) on failure (already reported).
  */
 static int rebuild_listed_indexes(void) {
@@ -905,7 +907,8 @@ static int rebuild_listed_indexes(void) {
  * indexes to rebuild, and takes the build locks of their tables.
  * This function rebuilds those with no DDL lock, as only C can re-parse a stored CREATE INDEX text (see
  * "rebuild_listed_indexes()"), and drops one that cannot be rebuilt.
- * Then, under the DDL lock again, "finishRebuilds^%ydboctoIndex" discards the plans of each table with an index record.
+ * Then, still with no DDL lock, "finishRebuilds^%ydboctoIndex" flags stale the plans of each table with an index record.
+ * So the end of the repair never waits for a query.
  * It sets ^%ydbAIMOctoGen only after the last listed index, and only if no table was skipped. So a repair that a YottaDB
  * error or the end of the process stops partway runs again at the next start, and skips the cross references already
  * complete.
@@ -951,19 +954,14 @@ static int repair_index_xrefs(void) {
 			status = rebuild_listed_indexes();
 		else
 			status = 1; /* An error was already issued */
-		if (!lock_ddl() && status == YDB_OK)
-			status = 1; /* An error was already issued */
-		/* Discard plans even after an error, as some cross references may have been rebuilt.
-		 * That needs the DDL lock, so without it, leave the AIM region sentinel unset: the next start then reruns this.
-		 * That rerun skips the cross references already complete.
+		/* Flag plans stale even after an error, as some cross references may have been rebuilt. That needs no DDL lock.
+		 * After an error, this leaves the AIM region sentinel unset, so the next start reruns the repair. That rerun skips
+		 * the cross references already complete. This also releases the tables' build locks.
 		 */
-		if (ddl_lock_held) {
-			/* This also releases the tables' build locks */
-			finish_status = ydb_ci("_ydboctoFinishIndexRebuilds", (ydb_int_t)(status != YDB_OK));
-			YDB_ERROR_CHECK(finish_status);
-			if (status == YDB_OK)
-				status = finish_status;
-		}
+		finish_status = ydb_ci("_ydboctoFinishIndexRebuilds", (ydb_int_t)(status != YDB_OK));
+		YDB_ERROR_CHECK(finish_status);
+		if (status == YDB_OK)
+			status = finish_status;
 	}
 	/* Release any build locks left, e.g. after an error */
 	lock_status = unlock_tables_for_repair();

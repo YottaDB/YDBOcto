@@ -732,7 +732,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",1,"","")
@@ -800,7 +800,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan3(cursorId)
     DO UNION^%ydboctoplanhelpers(9,10,11)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 11
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",7,"","")
@@ -853,7 +853,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -892,7 +892,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",1,"","")
@@ -926,7 +926,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 5
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr SET %ydboctozlimit(6)=0 KILL %ydboctocursor(cursorId,"keys",6,"","")
@@ -964,7 +964,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
@@ -1013,7 +1013,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -1044,7 +1044,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
@@ -1072,7 +1072,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",1,"","")
@@ -1137,7 +1137,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",1,"","")
@@ -1175,7 +1175,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -1218,7 +1218,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNIONALL^%ydboctoplanhelpers(12,13,14)
     DO UNIONALL^%ydboctoplanhelpers(11,14,15)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 15
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",9,"","")
@@ -1285,7 +1285,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -1312,7 +1312,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -1340,7 +1340,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 5
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",6,"","")
@@ -1396,7 +1396,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -1431,7 +1431,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(12,13,14)
     DO INTERSECT^%ydboctoplanhelpers(11,14,15)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 15
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",9,"","")
@@ -1498,7 +1498,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -1533,7 +1533,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -1581,7 +1581,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -1621,7 +1621,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(7,8,9)
     DO octoPlan3(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 6
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",7,"","")
@@ -1678,7 +1678,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNIONALL^%ydboctoplanhelpers(12,13,14)
     DO UNIONALL^%ydboctoplanhelpers(11,14,15)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 15
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",9,"","")
@@ -1746,7 +1746,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 5
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",6,"","")
@@ -1806,7 +1806,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan3(cursorId)
     DO UNIONALL^%ydboctoplanhelpers(9,10,11)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 11
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",7,"","")
@@ -1860,7 +1860,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
@@ -1894,7 +1894,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 4
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",4,"","")
@@ -1929,7 +1929,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",1,"","")
@@ -1966,7 +1966,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan3(cursorId)
     DO UNION^%ydboctoplanhelpers(9,10,11)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 11
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",7,"","")
@@ -2019,7 +2019,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 1
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",1,"","")
@@ -2040,7 +2040,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 5
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr SET %ydboctozlimit(6)=0 KILL %ydboctocursor(cursorId,"keys",6,"","")
@@ -2079,7 +2079,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
@@ -2107,7 +2107,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",1,"","")
@@ -2171,7 +2171,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -2216,7 +2216,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNIONALL^%ydboctoplanhelpers(12,13,14)
     DO UNIONALL^%ydboctoplanhelpers(11,14,15)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 15
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",9,"","")
@@ -2286,7 +2286,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(7,8,9)
     DO octoPlan3(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 6
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",7,"","")
@@ -2347,7 +2347,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(16,17,18)
     DO EXCEPT^%ydboctoplanhelpers(15,18,19)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 19
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",11,"","")
@@ -2428,7 +2428,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
@@ -2457,7 +2457,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -2505,7 +2505,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -2561,7 +2561,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(16,17,18)
     DO EXCEPT^%ydboctoplanhelpers(15,18,19)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 19
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",11,"","")
@@ -2642,7 +2642,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -2672,7 +2672,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
@@ -2721,7 +2721,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -2750,7 +2750,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -2779,7 +2779,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -2833,7 +2833,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(12,13,14)
     DO UNION^%ydboctoplanhelpers(11,14,15)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 15
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",9,"","")
@@ -2906,7 +2906,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(12,13,14)
     DO INTERSECT^%ydboctoplanhelpers(11,14,15)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 15
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",9,"","")
@@ -2973,7 +2973,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -3004,7 +3004,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 4
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",4,"","")
@@ -3039,7 +3039,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 5
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",6,"","")
@@ -3095,7 +3095,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -3149,7 +3149,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(12,13,14)
     DO INTERSECT^%ydboctoplanhelpers(11,14,15)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 15
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",9,"","")
@@ -3219,7 +3219,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(7,8,9)
     DO octoPlan3(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 6
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",7,"","")
@@ -3272,7 +3272,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -3303,7 +3303,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -3352,7 +3352,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",1,"","")
@@ -3393,7 +3393,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(7,8,9)
     DO octoPlan3(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 6
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",7,"","")
@@ -3446,7 +3446,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -3481,7 +3481,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
@@ -3530,7 +3530,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -3571,7 +3571,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(7,8,9)
     DO octoPlan3(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 6
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",7,"","")
@@ -3622,7 +3622,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 4
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",4,"","")
@@ -3660,7 +3660,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan3(cursorId)
     DO UNIONALL^%ydboctoplanhelpers(9,10,11)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 11
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",7,"","")
@@ -3713,7 +3713,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -3740,7 +3740,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -3780,7 +3780,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(7,8,9)
     DO octoPlan3(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 6
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",7,"","")
@@ -3833,7 +3833,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan2(cursorId)
     DO UNION^%ydboctoplanhelpers(5,6,7)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 7
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",5,"","")
@@ -3873,7 +3873,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
@@ -3901,7 +3901,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 5
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr SET %ydboctozlimit(6)=0 KILL %ydboctocursor(cursorId,"keys",6,"","")
@@ -3941,7 +3941,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan2(cursorId)
     DO UNION^%ydboctoplanhelpers(5,6,7)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 7
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",5,"","")
@@ -3980,7 +3980,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -4010,7 +4010,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 1
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",1,"","")
@@ -4036,7 +4036,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(12,13,14)
     DO UNION^%ydboctoplanhelpers(11,14,15)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 15
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",9,"","")
@@ -4103,7 +4103,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -4141,7 +4141,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -4176,7 +4176,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
@@ -4205,7 +4205,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr SET %ydboctozlimit(3)=0 KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -4242,7 +4242,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(12,13,14)
     DO UNION^%ydboctoplanhelpers(11,14,15)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 15
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",9,"","")
@@ -4309,7 +4309,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -4349,7 +4349,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
@@ -4384,7 +4384,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -4417,7 +4417,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan3(cursorId)
     DO UNION^%ydboctoplanhelpers(9,10,11)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 11
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",7,"","")
@@ -4470,7 +4470,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
@@ -4500,7 +4500,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",1,"","")
@@ -4537,7 +4537,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan3(cursorId)
     DO UNIONALL^%ydboctoplanhelpers(9,10,11)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 11
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",7,"","")
@@ -4591,7 +4591,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
@@ -4626,7 +4626,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -4656,7 +4656,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -4693,7 +4693,7 @@ octoPlan0(cursorId,wrapInTp)
     DO UNION^%ydboctoplanhelpers(16,17,18)
     DO EXCEPT^%ydboctoplanhelpers(15,18,19)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 19
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",11,"","")
@@ -4776,7 +4776,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan2(cursorId)
     DO UNION^%ydboctoplanhelpers(5,6,7)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 7
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",5,"","")
@@ -4816,7 +4816,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 0
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",1,"","")
@@ -4854,7 +4854,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 3
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctog KILL %ydboctocursor(cursorId,"keys",3,"","")
@@ -4893,7 +4893,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT
+    QUIT 1
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",1,"","")

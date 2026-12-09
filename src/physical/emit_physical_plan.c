@@ -398,7 +398,10 @@ int emit_physical_plan(PhysicalPlan *pplan, char *plan_filename, PhysicalPlan **
 				   */
 		fprintf(memstream, "    DO regfreeIfAny^%%ydboctoplanhelpers\n");
 	}
-	fprintf(memstream, "    QUIT\n");
+	/* Return the output key, which "run^%ydboctoselect" stores in the cursor. The rows are read from that key, not from
+	 * the plan's metadata, as a plan that is regenerated while this one runs may change the metadata.
+	 */
+	fprintf(memstream, "    QUIT %d\n", get_plan_output_key_id(pplan));
 	// Emit Non-Deferred and Deferred plans in that order
 	for (cur_plan = first_plan; NULL != cur_plan; cur_plan = cur_plan->next) {
 		assert(cur_plan == cur_plan->lp_select_query->extra_detail.lp_select_query.physical_plan);

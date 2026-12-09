@@ -27,5 +27,5 @@ octoPlan1+13^%ydboctoPRoNQccJIcyp4cZOM37uj69
 octoPlan1+6^%ydboctoPRoNQccJIcyp4cZOM37uj69
 octoPlan1+3^%ydboctoPRoNQccJIcyp4cZOM37uj69
 octoPlan0+3^%ydboctoPRoNQccJIcyp4cZOM37uj69
-run+8^%ydboctoselect
+run+12^%ydboctoselect
 # Verify M variable ZINTRSET got set IF ydb_zinterrupt env var (randomly) drove the zinterrupt

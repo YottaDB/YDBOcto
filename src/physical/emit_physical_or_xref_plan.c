@@ -16,16 +16,54 @@
 #include "octo.h"
 #include "physical_plan.h"
 
-#define GET_PLAN_METADATA_DB_NODE(PLAN_FILENAME, DB_NODE_FOUND, STATUS)       \
-	{                                                                     \
-		ydb_buffer_t varname, subs_array[3];                          \
-                                                                              \
-		YDB_STRING_TO_BUFFER(config->global_names.octo, &varname);    \
-		YDB_LITERAL_TO_BUFFER(OCTOLIT_PLAN_METADATA, &subs_array[0]); \
-		subs_array[1] = PLAN_FILENAME;                                \
-		YDB_LITERAL_TO_BUFFER(OCTOLIT_OUTPUT_KEY, &subs_array[2]);    \
-		STATUS = ydb_data_s(&varname, 3, subs_array, &DB_NODE_FOUND); \
+/* Sets DB_NODE_FOUND to 1 if the plan can be reused: its "output_key" node exists, and its "stale" node does not.
+ * A CREATE INDEX sets "stale" on the plans of its table, so that they are regenerated and use the index.
+ * Reads "stale" first. A regeneration kills "output_key" before "stale" (see "emit_sql_statement()"). So once "stale"
+ * reads as gone, "output_key" exists only if no regeneration is under way.
+ */
+#define GET_PLAN_METADATA_DB_NODE(PLAN_FILENAME, DB_NODE_FOUND, STATUS)               \
+	{                                                                             \
+		ydb_buffer_t varname, subs_array[3];                                  \
+		unsigned int stale_found;                                             \
+                                                                                      \
+		YDB_STRING_TO_BUFFER(config->global_names.octo, &varname);            \
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_PLAN_METADATA, &subs_array[0]);         \
+		subs_array[1] = PLAN_FILENAME;                                        \
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_STALE, &subs_array[2]);                 \
+		DB_NODE_FOUND = 0;                                                    \
+		STATUS = ydb_data_s(&varname, 3, subs_array, &stale_found);           \
+		if (STATUS == YDB_OK && stale_found == 0) {                           \
+			YDB_LITERAL_TO_BUFFER(OCTOLIT_OUTPUT_KEY, &subs_array[2]);    \
+			STATUS = ydb_data_s(&varname, 3, subs_array, &DB_NODE_FOUND); \
+		}                                                                     \
 	}
+
+/* Returns the id of the key that holds the output rows of "pplan".
+ * A set operation's rows are in its own output key. A LP_INSERT_INTO/LP_DELETE_FROM/LP_UPDATE plan has no output key,
+ * so it uses ZERO_OUTPUT_KEY_ID.
+ * The plan's "octoPlan0" label returns this id (see "emit_physical_plan()"), and its metadata stores it too.
+ */
+int get_plan_output_key_id(PhysicalPlan *pplan) {
+	SetOperType *set_oper;
+
+	set_oper = pplan->set_oper_list;
+	if (set_oper != NULL) {
+		DEBUG_ONLY(LPActionType set_oper_type);
+
+		DEBUG_ONLY(set_oper_type = set_oper->set_oper_type);
+		DEBUG_ONLY(assert(set_oper_type == LP_SET_UNION || set_oper_type == LP_SET_UNION_ALL || set_oper_type == LP_SET_DNF
+				  || set_oper_type == LP_SET_EXCEPT || set_oper_type == LP_SET_EXCEPT_ALL
+				  || set_oper_type == LP_SET_INTERSECT || set_oper_type == LP_SET_INTERSECT_ALL));
+		return set_oper->output_id;
+	}
+	if (pplan->outputKey == NULL) {
+		/* The only cases we know of are an INSERT INTO/DELETE FROM/UPDATE plan */
+		assert(IS_INSERT_INTO_PHYSICAL_PLAN(pplan) || IS_DELETE_FROM_PHYSICAL_PLAN(pplan)
+		       || IS_UPDATE_PHYSICAL_PLAN(pplan));
+		return ZERO_OUTPUT_KEY_ID;
+	}
+	return pplan->outputKey->unique_id;
+}
 
 /* Emits M code onto a file (either _ydboctoP*.m or _ydboctoX*.m).
  * Returns
@@ -140,28 +178,9 @@ int emit_physical_or_xref_plan(char *plan_filename, SqlStatement *stmt, char *ta
 		 * this store as the last step in this function as this global node is checked in "emit_physical_or_xref_plan.c"
 		 * as part of the GET_PLAN_METADATA_DB_NODE and if it exists, it is assumed that all other setup of global
 		 * nodes related to the plan is done.
+		 * Queries do not read the output key from this node: "octoPlan0" returns it (see "emit_physical_plan()").
 		 */
-		SetOperType *set_oper;
-		set_oper = pplan->set_oper_list;
-		if (NULL != set_oper) {
-			DEBUG_ONLY(LPActionType set_oper_type);
-
-			DEBUG_ONLY(set_oper_type = set_oper->set_oper_type);
-			DEBUG_ONLY(assert((LP_SET_UNION == set_oper_type) || (LP_SET_UNION_ALL == set_oper_type)
-					  || (LP_SET_DNF == set_oper_type) || (LP_SET_EXCEPT == set_oper_type)
-					  || (LP_SET_EXCEPT_ALL == set_oper_type) || (LP_SET_INTERSECT == set_oper_type)
-					  || (LP_SET_INTERSECT_ALL == set_oper_type)));
-			output_key_id = set_oper->output_id;
-		} else if (NULL == pplan->outputKey) {
-			/* The only cases we know of are an XREF/INSERT INTO/DELETE FROM/UPDATE plan. They are asserted below.
-			 * In this case, there is no output key so use key id of 0.
-			 */
-			assert((NULL != xref_plan) || IS_INSERT_INTO_PHYSICAL_PLAN(pplan) || IS_DELETE_FROM_PHYSICAL_PLAN(pplan)
-			       || IS_UPDATE_PHYSICAL_PLAN(pplan));
-			output_key_id = ZERO_OUTPUT_KEY_ID;
-		} else {
-			output_key_id = pplan->outputKey->unique_id;
-		}
+		output_key_id = get_plan_output_key_id(pplan);
 		OCTO_MALLOC_NULL_TERMINATED_BUFFER(&value_buffer, INT32_TO_STRING_MAX);
 		OCTO_INT32_TO_BUFFER(output_key_id, &value_buffer);
 		// Prepare metadata buffers
@@ -173,6 +192,20 @@ int emit_physical_or_xref_plan(char *plan_filename, SqlStatement *stmt, char *ta
 		status = ydb_set_s(&plan_meta[0], 3, &plan_meta[1], &value_buffer);
 		YDB_FREE_BUFFER(&value_buffer);
 		YDB_ERROR_CHECK(status);
+		if (status != YDB_OK)
+			break;
+		if (stmt != NULL) {
+			/* A CREATE INDEX may have marked a cross reference complete since this plan found it to be incomplete.
+			 * If that happened before the plan was listed under its tables, the CREATE INDEX did not flag this plan
+			 * stale. So flag it here, and the next query regenerates it to use the index. This query still runs it.
+			 */
+			ydb_string_t ci_plan_filename;
+
+			ci_plan_filename.address = plan_filename;
+			ci_plan_filename.length = strlen(plan_filename);
+			status = ydb_ci("_ydboctoFlagPlanIfXrefsBuilt", &ci_plan_filename);
+			YDB_ERROR_CHECK(status);
+		}
 		break;
 	}
 	/* If this is the second iteration, release the lock obtained in first iteration. */

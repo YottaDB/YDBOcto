@@ -18,12 +18,16 @@
 run(cursorId,routine,wrapInTp)
   ; * "routine" variable is of the form "%ydboctoPOyAkV0dwqVINYJD702SbAA"
   ;   where the generated M file name is "_ydboctoPOyAkV0dwqVINYJD702SbAA.m".
-  ;   We need to prefix a "^" to it before invoking the M program using "DO" with entryref indirection.
+  ;   Its "octoPlan0" label runs the query, and returns the key that holds its rows.
   ; * "wrapInTp" is 0 or 1. If 1, the query execution (excluding building any cross references) is wrapped in a TP transaction.
-  NEW rtn,zcmpl,%ydboctopgRowNumber KILL %ydboctoCancel	; see the note on %ydboctoCancel above "run"
-  SET rtn="^"_routine,zcmpl=$ZCOMPILE DO:$DATA(%ydboctocursor(cursorId,"nullparameters")) nullparameters(cursorId)
+  ; The output key goes in the cursor, where print_temporary_table() and send_result_rows() C functions read it. They do not
+  ; read it from the plan's metadata, as a CREATE INDEX may flag the plan stale meanwhile, and another process then
+  ; regenerates it, maybe with another output key (see flagTablePlans^%ydboctoDiscard).
+  ; YottaDB has no "$$@x@(args)" form, so the routine name, not the whole entryref, is indirect.
+  NEW zcmpl,%ydboctopgRowNumber KILL %ydboctoCancel	; see the note on %ydboctoCancel above "run"
+  SET zcmpl=$ZCOMPILE DO:$DATA(%ydboctocursor(cursorId,"nullparameters")) nullparameters(cursorId)
   SET:'$ZFIND($ZCONVERT($zcompile,"l"),"-noline_entry") $ZCOMPILE=$ZCOMPILE_" -noline_entry"
-  DO @rtn@(cursorId,wrapInTp)
+  SET %ydboctocursor(cursorId,"output_key")=$$octoPlan0^@(routine)(cursorId,wrapInTp)
   SET $ZCOMPILE=zcmpl
   QUIT
   ;

@@ -51,6 +51,9 @@ storeIndex(indexName,tableName,indkey,text)	;
 	; The same transaction marks each column's cross reference complete, which its build did not (see the
 	; "%ydboctoForcedIndexBuild" check in "tmpl_physical_plan.ctemplate"). So the planner ignores an xref until it's built.
 	; It also kills the build marker (see "_ydboctoLock.m"), whose index name the stored record now reserves.
+	; And it flags the table's plans stale, so queries replan and use the index. The caller holds no DDL lock, so plans
+	; are not discarded: a query may run one meanwhile. A crash then leaves either no index and valid plans, or the
+	; index and every plan stale.
 	NEW num,fn,hash,len,i,key
 	TSTART ()
 	SET num="" FOR  SET num=$ORDER(%ydboctoIndexDef("cachekeys",num))  QUIT:""=num  DO
@@ -58,6 +61,7 @@ storeIndex(indexName,tableName,indkey,text)	;
 	. DO deleteAutoIndex(tableName,key)
 	. SET:$DATA(^%ydbAIMOctoCache(tableName,key)) ^%ydbAIMOctoCache(tableName,key,"completed?")=1
 	KILL ^%ydboctoocto("indexbuild",tableName)
+	DO flagTablePlans^%ydboctoDiscard(tableName)
 	DO storeRecord(indexName,tableName,"INDEX",indkey)
 	; Store the CREATE INDEX text
 	SET len=$ZLENGTH(text)
@@ -247,7 +251,7 @@ listRebuilds()	;
 	; Called at process start under the DDL lock, once ^%ydbAIMOctoGen was found missing (repair_index_xrefs() C function).
 	; Returns 0 if ^%ydbAIMOctoGen now exists, as a concurrent process start then already repaired. Else returns 1.
 	; In that case, it first lists in %ydboctoIndexRebuild the work for that C function and for finishRebuilds():
-	;   %ydboctoIndexRebuild(table)="" for each table that has an index record, so finishRebuilds() discards its plans
+	;   %ydboctoIndexRebuild(table)="" for each table that has an index record, so finishRebuilds() flags its plans stale
 	;   %ydboctoIndexRebuild(table,name)="" for each CREATE INDEX index with an incomplete cross reference
 	;   %ydboctoIndexRebuild(table,name)=column for each automatic index whose cross reference is not complete
 	; The C function rebuilds each listed index, as only it can re-parse the stored CREATE INDEX text. It drops one that
@@ -298,14 +302,17 @@ dropFailedRebuild(indexName)	;
 
 finishRebuilds(incomplete)	;
 	; Called by repair_index_xrefs() C function after it rebuilt, or dropped, each index that listRebuilds() listed.
-	; Discards the cached plans of each listed table, so each query replans against the cross references that now exist.
+	; Flags the cached plans of each listed table stale, so each query replans against the cross references that now exist.
+	; The caller holds no DDL lock, so plans are not discarded: a query may run one during the repair.
+	; A plan generated during the repair, from an incomplete cross reference, is flagged here if it is listed by now.
+	; Else flagPlanIfXrefsBuilt^%ydboctoDiscard flags it when it is stored.
 	; Sets ^%ydbAIMOctoGen unless "incomplete" is 1, which says that an error stopped the repair before the last listed
 	; index, or unless listRebuilds() skipped a table. The next process start then does what is left. So does it after a
 	; process that was stopped during the repair, as that process did not get here.
 	; Then releases the build locks that listRebuilds() took.
 	NEW table
 	SET table=""
-	FOR  SET table=$ORDER(%ydboctoIndexRebuild(table))  QUIT:table=""  DO discardTablePlans^%ydboctoDiscard(table)
+	FOR  SET table=$ORDER(%ydboctoIndexRebuild(table))  QUIT:table=""  DO flagTablePlans^%ydboctoDiscard(table)
 	SET:'incomplete&'$DATA(%ydboctoIndexRebuildSkipped) ^%ydbAIMOctoGen=1
 	KILL %ydboctoIndexRebuild,%ydboctoIndexRebuildSkipped
 	DO unlockTablesForRepair^%ydboctoLock

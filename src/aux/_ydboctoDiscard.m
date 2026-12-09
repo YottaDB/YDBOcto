@@ -341,6 +341,36 @@ discardTablePlans(tableName)	;
 	KILL ^%ydboctoocto("tableplans",tableName)
 	QUIT
 
+flagTablePlans(tableName)	;
+	; Flag each _ydboctoP*.m plan of "tableName" stale, so that the next query that uses it regenerates it.
+	; Used by CREATE INDEX, inside the transaction that stores the index (see storeIndex^%ydboctoIndex), with no DDL lock.
+	; Also used at the end of the startup rebuild of indexes (see finishRebuilds^%ydboctoIndex), with no DDL lock.
+	; Unlike discardTablePlans(), it deletes no file or metadata, so a query that runs the old plan meanwhile still works:
+	; it reads its output key from its cursor (see run^%ydboctoselect), and "output_columns" stays.
+	; A regenerated plan overwrites its file, and kills "stale" (see emit_sql_statement() C function).
+	; A join's plan is listed under each of its tables, so it is flagged too.
+	; A query that now matches an expression index hashes to a new plan name (see hash_canonical_query() C function).
+	; So its old plan is never regenerated, and stays flagged stale and unused. Later DDL on the table, or DISCARD ALL,
+	; deletes it.
+	NEW planName
+	SET planName="" FOR  SET planName=$ORDER(^%ydboctoocto("tableplans",tableName,planName))  QUIT:planName=""  DO
+	.  SET:$DATA(^%ydboctoocto("plan_metadata",planName,"output_key")) ^%ydboctoocto("plan_metadata",planName,"stale")=""
+	QUIT
+
+flagPlanIfXrefsBuilt(planName)	;
+	; Called once a new plan is stored (emit_physical_or_xref_plan() C function).
+	; %ydboctoUnbuiltXrefs(table,key) lists each cross reference that the plan found to be incomplete (see
+	; aim_xref_already_built() C function). If a CREATE INDEX marked one complete since, the plan is flagged stale.
+	; This flags the plan if a CREATE INDEX's storeIndex() ended before flagTablePlans() could see the plan in "tableplans".
+	NEW table,key,built
+	SET built=0,table=""
+	FOR  SET table=$ORDER(%ydboctoUnbuiltXrefs(table))  QUIT:(table="")!built  DO
+	.  SET key="" FOR  SET key=$ORDER(%ydboctoUnbuiltXrefs(table,key))  QUIT:(key="")!built  DO
+	.  .  SET built=($GET(^%ydbAIMOctoCache(table,key,"completed?"))=1)
+	SET:built ^%ydboctoocto("plan_metadata",planName,"stale")=""
+	KILL %ydboctoUnbuiltXrefs
+	QUIT
+
 discardTableXREFPlans(tableName)	;
 	; Delete all _ydboctoX*.m cross-reference build/metadata routines (one per column with a cross
 	; reference) and their metadata associated with "tableName" -- the routine files themselves, as opposed
@@ -498,7 +528,7 @@ discardPlan(srcPlan)
 	; Given a plan name (corresponding to an M file), it
 	;   1) Deletes the .m file.
 	;   2) Deletes the corresponding .o file.
-	;   3) Deletes the M nodes corresponding to the plan.
+	;   3) Deletes the M nodes corresponding to the plan, except "output_columns".
 	; Thereby ensuring all plan artifacts are erased and recreated the next time a need arises.
 	; ---------------------------------------------------------------------------------------------------------------
 	;
@@ -517,8 +547,12 @@ discardPlan(srcPlan)
 	. DO deleteFile(objPlan)
 	KILL ^%ydboctoocto("plandirs",srcPlan)
 	;
-	; 3) Delete the M nodes corresponding to the plan
-	KILL ^%ydboctoocto("plan_metadata",srcPlan)
+	; 3) Delete the M nodes corresponding to the plan, except "output_columns". A rocto server that prepared a statement
+	; before the discard still has the routine linked, and its Execute runs it. send_result_rows() C function then reads
+	; "output_columns" to send the rows. A regenerated plan sets it again (see emit_sql_statement() C function).
+	NEW sub
+	SET sub="" FOR  SET sub=$ORDER(^%ydboctoocto("plan_metadata",srcPlan,sub)) QUIT:sub=""  DO
+	. KILL:sub'="output_columns" ^%ydboctoocto("plan_metadata",srcPlan,sub)
 	; The routine is gone. Count it for the INFO_DISCARD_COUNTS message (see report_discard_counts() in run_query.c),
 	; unless an earlier call for the same plan deleted its file and counted it.
 	IF fileExisted,$INCREMENT(%ydboctoDiscarded("routines"))

@@ -90,11 +90,15 @@ int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name) {
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &plan_meta[0]);
 	YDB_STRING_TO_BUFFER(OCTOLIT_PLAN_METADATA, &plan_meta[1]);
 	YDB_STRING_TO_BUFFER(plan_name, &plan_meta[2]);
-	YDB_STRING_TO_BUFFER(OCTOLIT_OUTPUT_KEY, &plan_meta[3]);
 
-	// Retrieve output key ID for result rows
+	/* Retrieve output key ID for result rows. Read it from the cursor, where "run^%ydboctoselect" put it, not from the
+	 * plan's metadata, which a regeneration of the plan by another process may change meanwhile. A suspended portal
+	 * calls this again later, so the cursor, not the call-in, carries it.
+	 */
 	OCTO_SET_BUFFER(cursor_subs[3], output_key_str); // Output key ID
-	status = ydb_get_s(&plan_meta[0], 3, &plan_meta[1], &cursor_subs[3]);
+	YDB_STRING_TO_BUFFER(OCTOLIT_OUTPUT_KEY, &cursor_subs[2]);
+	status = ydb_get_s(&cursor_subs[0], 2, &cursor_subs[1], &cursor_subs[3]);
+	YDB_STRING_TO_BUFFER(OCTOLIT_KEYS, &cursor_subs[2]);
 	assert(YDB_ERR_INVSTRLEN != status);
 	YDB_ERROR_CHECK(status);
 	if (YDB_OK != status) {

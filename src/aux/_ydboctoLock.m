@@ -101,8 +101,8 @@ lockTableForRepair(table)	;
 	; Called at process start, before a repair of the indexes of "table" (listRebuilds^%ydboctoIndex and
 	; lock_table_for_repair() C function). The caller holds the exclusive DDL lock.
 	; Takes the build lock of "table" with zero timeout. So a table whose build lock is held, e.g. by a CREATE INDEX
-	; in progress in another process, is skipped, not waited for. Waiting would deadlock, since that CREATE INDEX
-	; retakes the exclusive DDL lock, which this repair holds, to finish.
+	; in progress in another process, is skipped, not waited for. Waiting would hold the exclusive DDL lock, and so stall
+	; every query and DDL statement, until that build ends, which can take hours.
 	; Sets the marker "repair <pid>", so that DDL that times out on this lock names the repair.
 	; %ydboctoRepairTables(table) lists the locked tables for unlockTablesForRepair(), which releases them all at the end.
 	; Returns 1 if this process holds the build lock, else 0.

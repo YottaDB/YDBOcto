@@ -1,16 +1,31 @@
+# TPC036 : DROP INDEX removes the corresponding row from pg_index/pg_class
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Index one column and list the indexes of names. Then drop the index and list them again.
+# Expect names_firstname in the first list, and no rows in the second.
+CREATE INDEX names_firstName ON names (firstName);
 CREATE INDEX
+SELECT c2.relname, i.indisunique, i.indisprimary, pg_catalog.pg_get_indexdef(i.indexrelid, 0, true)
 FROM pg_catalog.pg_class c, pg_catalog.pg_class c2, pg_catalog.pg_index i
 WHERE c.relname = 'names' AND c.oid = i.indrelid AND i.indexrelid = c2.oid
-ORDER BY c2.relname;]
+ORDER BY c2.relname;
      relname     | indisunique | indisprimary |                  pg_catalog.pg_get_indexdef                   
 -----------------+-------------+--------------+---------------------------------------------------------------
  names_firstname | f           | f            | CREATE INDEX names_firstname ON names USING btree (firstname)
 (1 row)
 
+DROP INDEX names_firstName;
 DROP INDEX
+SELECT c2.relname, i.indisunique, i.indisprimary, pg_catalog.pg_get_indexdef(i.indexrelid, 0, true)
 FROM pg_catalog.pg_class c, pg_catalog.pg_class c2, pg_catalog.pg_index i
 WHERE c.relname = 'names' AND c.oid = i.indrelid AND i.indexrelid = c2.oid
-ORDER BY c2.relname;]
+ORDER BY c2.relname;
  relname | indisunique | indisprimary | pg_catalog.pg_get_indexdef 
 ---------+-------------+--------------+----------------------------
 (0 rows)

@@ -31,7 +31,7 @@ pgHasDatabasePrivilege(user,database,privilege) QUIT 1	; No privileges, so the t
 pgIsInRecovery() QUIT 0	; No recovery from backups
 pgIsXlogReplayPaused() QUIT 0	; No recovery from backups
 pgObjDescription(a,b) QUIT "No description"	; stub: PostgreSQL returns NULL when an object has no description
-pgRelationIsPublishable(oid) QUIT 0	; No publications
+pgRelationIsPublishable(oid) QUIT 0	; No publications. Also registered for VARCHAR, as psql's \d passes the oid as a quoted string
 pgRelationSize(tableoid) QUIT ""	; stub
 pgStatGetNumScans(tableoid) QUIT 0	; No statistics collection
 pgTableIsVisible(a) QUIT 1	; Until schemas are supported, every table is on the search path

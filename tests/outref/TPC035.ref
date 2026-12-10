@@ -1,0 +1,26 @@
+# TPC035 : a qualifying SELECT that lazily auto-builds a cross reference shows up in pg_index/pg_get_indexdef()
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# A SELECT with a WHERE clause on lastName builds an automatic cross reference, even though no row matches.
+# Then list the indexes of names with the query real psql's \d sends for its "Indexes:" section.
+# Expect one row: names_lastname_autoindex, the name Octo gives that cross reference.
+SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+ id | firstname | lastname 
+----+-----------+----------
+(0 rows)
+
+SELECT c2.relname, i.indisunique, i.indisprimary, pg_catalog.pg_get_indexdef(i.indexrelid, 0, true)
+FROM pg_catalog.pg_class c, pg_catalog.pg_class c2, pg_catalog.pg_index i
+WHERE c.relname = 'names' AND c.oid = i.indrelid AND i.indexrelid = c2.oid
+ORDER BY c2.relname;
+         relname          | indisunique | indisprimary |                      pg_catalog.pg_get_indexdef                       
+--------------------------+-------------+--------------+-----------------------------------------------------------------------
+ names_lastname_autoindex | f           | f            | CREATE INDEX names_lastname_autoindex ON names USING btree (lastname)
+(1 row)
+

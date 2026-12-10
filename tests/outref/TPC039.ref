@@ -1,0 +1,27 @@
+# TPC039 : literal "\d names" gets past the OPERATOR(pg_catalog.~) and c.oid type mismatch errors
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Index one column, then run psql's literal \d names, which sends nine hidden queries to rocto.
+# Expect the "Table" section with the three columns, and an "Indexes:" section with names_firstname.
+# Before, the hidden queries failed on OPERATOR(pg_catalog.~), and on a type mismatch at c.oid = '<oid>'.
+CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX
+\d names
+                   Table "public.names"
+  Column   |    Type     | Collation | Nullable | Default 
+-----------+-------------+-----------+----------+---------
+ id        | integer     |           | not null | 
+ firstname | varchar(30) |           |          | 
+ lastname  | varchar(30) |           |          | 
+Indexes:
+    "names_firstname" btree (firstname)
+
+
+# Expect no ERROR-severity lines in rocto's own log
+(none found)

@@ -1,0 +1,18 @@
+# TPC037 : DROP TABLE leaves no orphaned pg_class/pg_index rows for a dependent CREATE INDEX-created index
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Index one column, then drop the whole table
+CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX
+DROP TABLE names;
+DROP TABLE
+
+# Expect no pg_class or pg_index rows to remain for names_firstname.
+# Search a mupip extract for them, since a query can't resolve the oid of a dropped table.
+(none found)

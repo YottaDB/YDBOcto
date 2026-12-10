@@ -1,5 +1,0 @@
-CREATE INDEX
-DROP TABLE
-# No pg_class/pg_index rows should remain for the dropped index.
-# Using mupip extract, since the table is gone and the query can't resolve its oid.
-# (none found, as expected)

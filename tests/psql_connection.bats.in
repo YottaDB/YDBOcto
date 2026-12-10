@@ -653,3 +653,169 @@ OCTO
 	sed -i 's/%ydboctoX[A-Za-z0-9]*/%ydboctoX*/' output.txt
 	verify_output TPC032 output.txt nodebug psql
 }
+
+# TPC033-TPC043 check that ROcto's pg_catalog shows indexes the way real psql's "\d tablename" queries them.
+# They cover both CREATE INDEX-created indexes and automatically created (unowned) AIM cross references.
+#
+# Real psql (PG 10+) issues nine hidden queries for a plain "\d tablename", as "psql -E" shows.
+# Most return no rows for a plain table, so the visible "\d" output hides how many queries run:
+#   1. SELECT ... WHERE c.relname OPERATOR(pg_catalog.~) '^(names)$' ...  -- resolves the table name to an oid
+#   2. SELECT c.relchecks, c.relkind, ..., c.reloftype::pg_catalog.regtype::pg_catalog.text, ...
+#      WHERE c.oid = <oid from (1)> ...  -- table-kind flags; casts to a schema-qualified type name
+#   3. SELECT a.attname, ... FROM pg_catalog.pg_attribute a WHERE a.attrelid = <oid from (1)> ...
+#      -- the column list, joined against pg_catalog.pg_collation for a non-default collation
+#   4. SELECT c2.relname ... FROM pg_catalog.pg_class c ... WHERE c.oid = <oid from (1)> ...  -- the "Indexes:" body
+#   5. SELECT pol.polname, ... FROM pg_catalog.pg_policy pol WHERE pol.polrelid = <oid from (1)> ...
+#      -- row-security policies ("Policies:")
+#   6. SELECT oid, stxrelid::pg_catalog.regclass, ... FROM pg_catalog.pg_statistic_ext
+#      WHERE stxrelid = <oid from (1)> ...  -- extended statistics objects
+#   7. SELECT pubname, ... FROM pg_catalog.pg_publication p JOIN pg_catalog.pg_publication_namespace pn ...
+#      -- publications this table belongs to ("Publications:")
+#   8. SELECT c.oid::pg_catalog.regclass FROM pg_catalog.pg_class c, pg_catalog.pg_inherits i
+#      WHERE c.oid = i.inhparent AND i.inhrelid = <oid from (1)> ...  -- parent tables ("Inherits:")
+#   9. SELECT c.oid::pg_catalog.regclass, c.relkind, inhdetachpending, ... FROM pg_catalog.pg_class c,
+#      pg_catalog.pg_inherits i WHERE c.oid = i.inhrelid AND i.inhparent = <oid from (1)> ...
+#      -- child/partition tables
+#
+# Most of these tests run query (4) alone, as the last query of their fixture.
+# It is the query real psql sends for the "Indexes:" section, without its pg_constraint LEFT JOIN.
+# PRIMARY KEY and UNIQUE constraints are not implemented yet, so that join would find nothing.
+# The fixture names the table "names", where real psql would use the oid that query (1) found.
+# Running query (4) alone separates catalog correctness from psql's output formatting, which varies between versions.
+# TPC039 and TPC040 run a literal "\d names" through real psql, so they run all nine queries.
+# They cover only a plain table. Partitioned tables, foreign tables and the like send other queries.
+
+# setup() starts rocto without --allowschemachanges, which CREATE INDEX, DROP INDEX and DROP TABLE need.
+# TPC035 and TPC040 make only automatic cross references, so they keep the rocto that setup() started.
+restart_rocto_allowing_schema_changes() {
+	stop_rocto
+	test_port=$(start_rocto $test_port --allowschemachanges)
+}
+
+# Runs the fixture "$1" through psql, which shows each statement above its result.
+# psql writes rocto's INFO notices to stderr, so they go to psql_stderr.txt, not to output.txt.
+# Each notice quotes its whole query, and the "noinfo" filter of verify_output removes only its first line.
+# Errors go to stderr too, so it then prints any ERROR lines, to show in the diff why a result is missing.
+run_psql_echo_fixture() {
+	run_psql $test_port "$1" --echo-all 2> psql_stderr.txt
+	grep "ERROR:" psql_stderr.txt || true
+}
+
+@test "TPC033 : CREATE INDEX on one column shows up in pg_index/pg_get_indexdef() the way real psql's \d queries them" {
+	restart_rocto_allowing_schema_changes
+	log_source_data ^names
+	#: Index one column, then list the indexes of names with the query real psql's \d sends for its "Indexes:" section.
+	#: Expect one row: names_firstname, neither unique nor primary, with its CREATE INDEX text on firstname.
+	log run_psql_echo_fixture TPC033.sql
+	verify_output TPC033 output.txt noinfo nodebug
+}
+
+@test "TPC034 : CREATE INDEX on multiple columns shows up in pg_index/pg_get_indexdef() the way real psql's \d queries them" {
+	restart_rocto_allowing_schema_changes
+	log_source_data ^names
+	#: Index two columns, then list the indexes of names with the query real psql's \d sends for its "Indexes:" section.
+	#: Expect one row: names_fullname, with both columns in its CREATE INDEX text.
+	log run_psql_echo_fixture TPC034.sql
+	verify_output TPC034 output.txt noinfo nodebug
+}
+
+@test "TPC035 : a qualifying SELECT that lazily auto-builds a cross reference shows up in pg_index/pg_get_indexdef()" {
+	log_source_data ^names
+	#: A SELECT with a WHERE clause on lastName builds an automatic cross reference, even though no row matches.
+	#: Then list the indexes of names with the query real psql's \d sends for its "Indexes:" section.
+	#: Expect one row: names_lastname_autoindex, the name Octo gives that cross reference.
+	log run_psql_echo_fixture TPC035.sql
+	verify_output TPC035 output.txt noinfo nodebug
+}
+
+@test "TPC036 : DROP INDEX removes the corresponding row from pg_index/pg_class" {
+	restart_rocto_allowing_schema_changes
+	log_source_data ^names
+	#: Index one column and list the indexes of names. Then drop the index and list them again.
+	#: Expect names_firstname in the first list, and no rows in the second.
+	log run_psql_echo_fixture TPC036.sql
+	verify_output TPC036 output.txt noinfo nodebug
+}
+
+@test "TPC037 : DROP TABLE leaves no orphaned pg_class/pg_index rows for a dependent CREATE INDEX-created index" {
+	restart_rocto_allowing_schema_changes
+	log_source_data ^names
+	#: Index one column, then drop the whole table
+	log run_psql_echo_fixture TPC037.sql
+	#: Expect no pg_class or pg_index rows to remain for names_firstname.
+	#: Search a mupip extract for them, since a query can't resolve the oid of a dropped table.
+	$ydb_dist/mupip extract post_drop.ext
+	log eval 'grep -i "names_firstname" post_drop.ext || echo "(none found)"'
+	verify_output TPC037 output.txt noinfo nodebug
+}
+
+@test "TPC038 : pg_get_indexdef() called directly returns the expected string, and NULL for a nonexistent oid or a NULL oid" {
+	restart_rocto_allowing_schema_changes
+	log_source_data ^names
+	#: Index one column, then call pg_get_indexdef() on the oid of the index, on a nonexistent oid, and in a LEFT JOIN.
+	#: Expect the CREATE INDEX text for the index, and NULL (an empty cell) for the nonexistent oid.
+	#: In the join, the table names has no pg_index row, so its oid is NULL there. Expect NULL for it.
+	log run_psql_echo_fixture TPC038.sql
+	verify_output TPC038 output.txt noinfo nodebug
+}
+
+@test "TPC039 : literal \"\\d names\" gets past the OPERATOR(pg_catalog.~) and c.oid type mismatch errors" {
+	# psql's hidden name-resolution query sends a literal "... COLLATE pg_catalog.default" clause.
+	# Octo has no real per-column collation, so "collate_clause" in src/parser.y errors on any other collation.
+	# But it accepts the default collation silently, as a no-op.
+	restart_rocto_allowing_schema_changes
+	log_source_data ^names
+	#: Index one column, then run psql's literal \d names, which sends nine hidden queries to rocto.
+	#: Expect the "Table" section with the three columns, and an "Indexes:" section with names_firstname.
+	#: Before, the hidden queries failed on OPERATOR(pg_catalog.~), and on a type mismatch at c.oid = '<oid>'.
+	log run_psql_echo_fixture TPC039.sql
+	#: Expect no ERROR-severity lines in rocto's own log
+	log eval 'grep ERROR rocto.log || echo "(none found)"'
+	verify_output TPC039 output.txt noinfo nodebug
+}
+
+@test "TPC040 : literal \"\\d names\" for an auto-created cross reference" {
+	log_source_data ^names
+	#: A SELECT with a WHERE clause on lastName builds an automatic cross reference, as in TPC035.
+	#: Then run psql's literal \d names, which sends nine hidden queries to rocto.
+	#: Expect an "Indexes:" section with names_lastname_autoindex.
+	log run_psql_echo_fixture TPC040.sql
+	verify_output TPC040 output.txt noinfo nodebug
+}
+
+@test "TPC041 : CREATE INDEX on an expression shows its canonical text, not a real column, in pg_get_indexdef()" {
+	# indkey's entry is 0 for an expression element, which is Postgres's convention for "not a plain column"
+	restart_rocto_allowing_schema_changes
+	log_source_data ^names
+	#: Index an expression, then list the indexes of names with the query real psql's \d sends for its "Indexes:" section.
+	#: Expect one row: idx1, with the expression in its CREATE INDEX text where a column name would be.
+	log run_psql_echo_fixture TPC041.sql
+	verify_output TPC041 output.txt noinfo nodebug
+}
+
+@test "TPC042 : pg_get_indexdef() shows an expression index in canonical form, not as typed" {
+	restart_rocto_allowing_schema_changes
+	log_source_data ^names
+	#: Index the expression "UPPER( firstName )", typed with capitals and extra spaces.
+	#: Then list the indexes of names with the query real psql's \d sends for its "Indexes:" section.
+	#: Expect one row: idx1, with the expression in canonical form, upper(firstname).
+	log run_psql_echo_fixture TPC042.sql
+	verify_output TPC042 output.txt noinfo nodebug
+}
+
+@test "TPC043 : native \d and ROcto's pg_catalog list the same indexes, since both read the same index records" {
+	restart_rocto_allowing_schema_changes
+	log_source_data ^names
+	#: Make two automatic indexes, with a SELECT on lastName and one on firstName.
+	#: Then make a CREATE INDEX that adopts the one on firstName, and an expression index.
+	log run_psql_echo_fixture TPC043_create.sql
+	#: Index names that ROcto's pg_catalog lists, in name order
+	run_psql $test_port TPC043_list.sql "--no-align --tuples-only" 2>&1 > rocto_names.txt
+	log cat rocto_names.txt
+	#: Index names that native \d lists, in the order it lists them
+	octo <<< '\d names' 2>&1 | sed -n 's/^    "\([^"]*\)" btree .*/\1/p' > octo_names.txt
+	log cat octo_names.txt
+	#: Expect both lists to have the same three names, in the same order
+	log eval 'cmp -s rocto_names.txt octo_names.txt && echo "Same: yes" || echo "Same: no"'
+	verify_output TPC043 output.txt noinfo nodebug
+}

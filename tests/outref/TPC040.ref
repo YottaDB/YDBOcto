@@ -1,0 +1,27 @@
+# TPC040 : literal "\d names" for an auto-created cross reference
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# A SELECT with a WHERE clause on lastName builds an automatic cross reference, as in TPC035.
+# Then run psql's literal \d names, which sends nine hidden queries to rocto.
+# Expect an "Indexes:" section with names_lastname_autoindex.
+SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+ id | firstname | lastname 
+----+-----------+----------
+(0 rows)
+
+\d names
+                   Table "public.names"
+  Column   |    Type     | Collation | Nullable | Default 
+-----------+-------------+-----------+----------+---------
+ id        | integer     |           | not null | 
+ firstname | varchar(30) |           |          | 
+ lastname  | varchar(30) |           |          | 
+Indexes:
+    "names_lastname_autoindex" btree (lastname)
+

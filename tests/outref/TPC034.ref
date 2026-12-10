@@ -1,0 +1,22 @@
+# TPC034 : CREATE INDEX on multiple columns shows up in pg_index/pg_get_indexdef() the way real psql's \d queries them
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Index two columns, then list the indexes of names with the query real psql's \d sends for its "Indexes:" section.
+# Expect one row: names_fullname, with both columns in its CREATE INDEX text.
+CREATE INDEX names_fullName ON names (firstName, lastName);
+CREATE INDEX
+SELECT c2.relname, i.indisunique, i.indisprimary, pg_catalog.pg_get_indexdef(i.indexrelid, 0, true)
+FROM pg_catalog.pg_class c, pg_catalog.pg_class c2, pg_catalog.pg_index i
+WHERE c.relname = 'names' AND c.oid = i.indrelid AND i.indexrelid = c2.oid
+ORDER BY c2.relname;
+    relname     | indisunique | indisprimary |                       pg_catalog.pg_get_indexdef                       
+----------------+-------------+--------------+------------------------------------------------------------------------
+ names_fullname | f           | f            | CREATE INDEX names_fullname ON names USING btree (firstname, lastname)
+(1 row)
+

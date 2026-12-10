@@ -1,9 +1,0 @@
-CREATE INDEX
-FROM pg_catalog.pg_class c, pg_catalog.pg_class c2, pg_catalog.pg_index i
-WHERE c.relname = 'names' AND c.oid = i.indrelid AND i.indexrelid = c2.oid
-ORDER BY c2.relname;]
- relname | indisunique | indisprimary |                pg_catalog.pg_get_indexdef                 
----------+-------------+--------------+-----------------------------------------------------------
- idx1    | f           | f            | CREATE INDEX idx1 ON names USING btree (upper(firstname))
-(1 row)
-

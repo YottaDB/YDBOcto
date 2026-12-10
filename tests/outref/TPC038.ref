@@ -1,0 +1,35 @@
+# TPC038 : pg_get_indexdef() called directly returns the expected string, and NULL for a nonexistent oid or a NULL oid
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Index one column, then call pg_get_indexdef() on the oid of the index, on a nonexistent oid, and in a LEFT JOIN.
+# Expect the CREATE INDEX text for the index, and NULL (an empty cell) for the nonexistent oid.
+# In the join, the table names has no pg_index row, so its oid is NULL there. Expect NULL for it.
+CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX
+SELECT pg_get_indexdef(oid, 0, true) FROM pg_catalog.pg_class WHERE relname = 'names_firstname';
+                        pg_get_indexdef                        
+---------------------------------------------------------------
+ CREATE INDEX names_firstname ON names USING btree (firstname)
+(1 row)
+
+SELECT pg_get_indexdef(999999, 0, true);
+ pg_get_indexdef 
+-----------------
+ 
+(1 row)
+
+SELECT c.relname, pg_get_indexdef(i.indexrelid, 0, true)
+FROM pg_catalog.pg_class c LEFT JOIN pg_catalog.pg_index i ON i.indexrelid = c.oid
+WHERE c.relname IN ('names', 'names_firstname') ORDER BY 1;
+     relname     |                        pg_get_indexdef                        
+-----------------+---------------------------------------------------------------
+ names           | 
+ names_firstname | CREATE INDEX names_firstname ON names USING btree (firstname)
+(2 rows)
+

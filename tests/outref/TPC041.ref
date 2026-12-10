@@ -1,0 +1,22 @@
+# TPC041 : CREATE INDEX on an expression shows its canonical text, not a real column, in pg_get_indexdef()
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Index an expression, then list the indexes of names with the query real psql's \d sends for its "Indexes:" section.
+# Expect one row: idx1, with the expression in its CREATE INDEX text where a column name would be.
+CREATE INDEX idx1 ON names (concat(firstName, '!'));
+CREATE INDEX
+SELECT c2.relname, i.indisunique, i.indisprimary, pg_catalog.pg_get_indexdef(i.indexrelid, 0, true)
+FROM pg_catalog.pg_class c, pg_catalog.pg_class c2, pg_catalog.pg_index i
+WHERE c.relname = 'names' AND c.oid = i.indrelid AND i.indexrelid = c2.oid
+ORDER BY c2.relname;
+ relname | indisunique | indisprimary |                   pg_catalog.pg_get_indexdef                    
+---------+-------------+--------------+-----------------------------------------------------------------
+ idx1    | f           | f            | CREATE INDEX idx1 ON names USING btree (concat(firstname, '!'))
+(1 row)
+

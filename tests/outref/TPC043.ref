@@ -1,0 +1,42 @@
+# TPC043 : native \d and ROcto's pg_catalog list the same indexes, since both read the same index records
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make two automatic indexes, with a SELECT on lastName and one on firstName.
+# Then make a CREATE INDEX that adopts the one on firstName, and an expression index.
+SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+ id | firstname | lastname 
+----+-----------+----------
+  0 | Zero      | Cool
+  5 | Zero      | Cool
+(2 rows)
+
+SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+ id | firstname | lastname 
+----+-----------+----------
+  0 | Zero      | Cool
+  5 | Zero      | Cool
+(2 rows)
+
+CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX
+CREATE INDEX idx_upper ON names (upper(lastName));
+CREATE INDEX
+
+# Index names that ROcto's pg_catalog lists, in name order
+idx_upper
+names_firstname
+names_lastname_autoindex
+
+# Index names that native \d lists, in the order it lists them
+idx_upper
+names_firstname
+names_lastname_autoindex
+
+# Expect both lists to have the same three names, in the same order
+Same: yes

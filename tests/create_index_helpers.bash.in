@@ -1,0 +1,318 @@
+#################################################################
+#								#
+# Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	#
+# All rights reserved.						#
+#								#
+#	This source code contains the intellectual property	#
+#	of its copyright holder(s), and is made available	#
+#	under a license.  If you do not know the terms of	#
+#	the license, please stop and do not read further.	#
+#								#
+#################################################################
+
+# Helper functions for the subtests of CREATE INDEX that more than one of the create_index_*.bats.in files use.
+# Each of those files loads this one. A helper that only one file uses is in that file.
+
+# Prints all AIM data, as "yottadb -run zwriteAIMData^aimutils" does, or the line "no AIM data" if there is none.
+# With "$1" set to "index", prints only the index entries, as zwriteAIMIndex^aimutils does, or "no index entries".
+# So a reference file shows a line where a reader expects one, not an empty space.
+show_aim_data() {
+	local entry_point="zwriteAIMData" none="no AIM data" output
+	if [[ $1 == "index" ]]; then
+		entry_point="zwriteAIMIndex"
+		none="no index entries"
+	fi
+	output=$(yottadb -run "$entry_point^aimutils")
+	echo "${output:-$none}"
+}
+
+# Helpers for the expression-index routine tests below. Each works on index "idx_upper" of table "names",
+# unless a helper that reads $1 is given another index name.
+
+# Prints the full path of the index's transform routine (".m" file)
+xform_routine_file() {
+	yottadb -run %XCMD "write ^%ydboctoocto(\"indexxformplans\",\"names\",^%ydboctoschema(\"${1:-idx_upper}\",\"cachekeys\",1)),!"
+}
+
+# Prints the name of the index's AIM global
+aim_global() {
+	local key
+	key=$(yottadb -run %XCMD "write ^%ydboctoschema(\"${1:-idx_upper}\",\"cachekeys\",1),!")
+	yottadb -run %XCMD "write \$qsubscript(^%ydbAIMOctoCache(\"names\",\"$key\",\"location\"),0),!"
+}
+
+# Prints the indexed values in the index's AIM global, i.e. its (piece,value,id) nodes
+print_aim_values() {
+	local key location
+	key=$(yottadb -run %XCMD "write ^%ydboctoschema(\"${1:-idx_upper}\",\"cachekeys\",1),!")
+	location=$(yottadb -run %XCMD "write ^%ydbAIMOctoCache(\"names\",\"$key\",\"location\"),!")
+	yottadb -run %XCMD "zwrite ${location%)},*)"
+}
+
+# Sets ("marker") to 1 in the index's AIM global. A rebuild of the AIM data deletes it.
+mark_aim_global() {
+	yottadb -run %XCMD "set $(aim_global)(\"marker\")=1"
+}
+
+# Prints whether the marker set by mark_aim_global() still exists
+print_aim_marker() {
+	yottadb -run %XCMD "write \"AIM marker present: \",\$select(\$data($(aim_global)(\"marker\")):\"yes\",1:\"no\"),!"
+}
+
+# Simulates an Octo upgrade that changed FMT_PLAN_DEFINITION. The next octo process then runs DISCARD ALL.
+simulate_plan_format_upgrade() {
+	yottadb -run %XCMD 'set ^%ydboctoocto("planfmt")=^%ydboctoocto("planfmt")-1'
+}
+
+# Prints the number of plans flagged stale. A CREATE INDEX or a startup rebuild flags the plans of a table stale (see
+# flagTablePlans^%ydboctoDiscard), and the next query that uses one regenerates it, which clears its flag.
+print_stale_plan_count() {
+	local loop='set n=0,p="" for  set p=$order(^%ydboctoocto("plan_metadata",p)) write:p="" "Plans flagged stale: ",n,!'
+	yottadb -run %XCMD "$loop quit:p=\"\"  set:\$data(^%ydboctoocto(\"plan_metadata\",p,\"stale\")) n=n+1"
+}
+
+# Prints the SQL query of each query plan, sorted, each after "stale" if the plan is flagged stale, else after "AIM" if
+# the plan reads an AIM cross reference, else "scan"
+print_plan_aim_use() {
+	local plan stale loop
+	# A plan flagged stale (see print_stale_plan_count) stays on disk until a query regenerates it, or DDL deletes it.
+	# A query that now matches an expression index gets a new plan, so its old one stays stale (see TCI141). List the
+	# file name of each.
+	loop='set p="" for  set p=$order(^%ydboctoocto("plan_metadata",p)) quit:p=""'
+	stale=$(yottadb -run %XCMD "$loop  write:\$data(^(p,\"stale\")) \$piece(p,\"/\",\$length(p,\"/\")),!")
+	for plan in _ydboctoP*.m; do
+		[[ -e $plan ]] || continue
+		# A key column's cross reference is a ^%ydbAIMS global (YDBOcto#660), and any other column's is a ^%ydbAIMD global
+		if grep -qxF "$plan" <<< "$stale"; then
+			echo "stale: $(sed -n '3s/^;  //p' "$plan")"
+		elif grep -q 'ydbAIM[DS]' "$plan"; then
+			echo "AIM:  $(sed -n '3s/^;  //p' "$plan")"
+		else
+			echo "scan: $(sed -n '3s/^;  //p' "$plan")"
+		fi
+	done | sort_LC_ALL_C
+}
+
+# Prints what a failed CREATE INDEX on table "$1" could leave behind, each as a $DATA value (0 means none).
+# These are its transform routine registrations, its AIM cache entries and AIM's scan metadata.
+# Then it prints the number of AIM triggers.
+print_failed_index_leftovers() {
+	yottadb -run %XCMD 'write "indexxformplans ",$data(^%ydboctoocto("indexxformplans","'$1'")),'`
+	`'", AIM cache ",$data(^%ydbAIMOctoCache("'$1'")),", AIM scan ",$data(^%ydbAIMtmp),!'
+	echo "AIM triggers: $(yottadb -run %XCMD 'if $ztrigger("select")' | grep -c '^;trigger name: %ydb')"
+}
+
+# Recreates the AIM region's database file empty, as crash recovery of the unjournaled AIM region or a restore can.
+# The index records in Octo's regions survive, but their cross references and ^%ydbAIMOctoCache do not.
+recreate_aim_region() {
+	rm "$test_temp/aim.dat"
+	$ydb_dist/mupip create -region=AIMREG > /dev/null 2>&1
+}
+
+# Prints the "Rebuilding index" lines and any warnings of an "octo -v" run, from the file "$1", without their prefix.
+print_index_rebuilds() {
+	grep -E "INFO_INDEX_REBUILDING|WARN_|ERR_" "$1" | sed 's/^.*\(INFO_\|WARN_\|ERR_\)/\1/' || true
+}
+
+# Prints each expression index routine in the current directory, in the order of their expressions. Above each routine
+# is a line with the expression, the AIM type of its cross reference and what AIM passes to the routine as "rawValue".
+# For a piece-of-piece or SUBSTR column, the routine's first line extracts the column's value from "rawValue".
+# The type and what AIM passes are read from the XREFDATA call of the xref plan that names the routine: its 3rd and 4th
+# arguments are the separator and the piece number that AIM extracts by itself, and its 9th is the type. An index on a
+# key column has an XREFSUB call instead, whose 7th argument is the type. AIM passes the key's subscript to its routine.
+print_index_routines() {
+	local routine expression name call pattern separator piece type passes
+	for routine in _ydboctoT*.m; do
+		echo "$(sed -n 's/^;; Generated M code computes the CREATE INDEX expression on .* column in .* table: \[\(.*\)\]$/\1/p' "$routine")|$routine"
+	done | sort_LC_ALL_C > index_routines.txt
+	while IFS='|' read -r expression routine; do
+		name=${routine%.m}
+		name=${name#_}
+		call=$(grep -h "XREFSUB^%YDBAIM(base,.subs,.*XFORM^%${name}()" _ydboctoX*.m | head -1)
+		if [[ -n $call ]]; then
+			type=$(sed 's/.*XREFSUB^%YDBAIM(base,\.subs,snum,[01],[01],[01],\([0-9]\),"\$\$XFORM.*/\1/' <<< "$call")
+			echo "# $expression : AIM type $type passes the key's subscript to this routine"
+			sed -n '/^XFORM(/,$p' "$routine"
+			continue
+		fi
+		call=$(grep -h "XREFDATA^%YDBAIM(base,.subs,.*XFORM^%${name}()" _ydboctoX*.m | head -1)
+		pattern='.*XREFDATA^%YDBAIM(base,\.subs,\(.*\),\([0-9]*\),[01],[01],[01],[0-9],\([0-9]\),"\$\$XFORM.*'
+		separator=$(sed "s/$pattern/\\1/" <<< "$call")
+		piece=$(sed "s/$pattern/\\2/" <<< "$call")
+		type=$(sed "s/$pattern/\\3/" <<< "$call")
+		if [[ -z $piece ]]; then
+			passes="the whole node"
+		else
+			passes="piece $piece by $separator"
+		fi
+		echo "# $expression : AIM type $type passes $passes to this routine"
+		sed -n '/^XFORM(/,$p' "$routine"
+	done < index_routines.txt
+}
+
+# Prints the entries of every AIM cross reference. If "name_aim_globals_by_index" is "yes", the name of the AIM global of
+# each index in "$@" is replaced by "<AIM global of INDEXNAME>", and the entries are sorted again. A test sets it when
+# the name of an AIM global differs between M mode and UTF-8 mode, so that one reference file serves both modes. AIM
+# makes the name from a hash of its arguments, and a multi-byte separator makes that hash differ between the modes.
+print_index_entries() {
+	local index global
+	if [[ $name_aim_globals_by_index != "yes" ]]; then
+		yottadb -run zwriteAIMIndex^aimutils
+		return
+	fi
+	yottadb -run zwriteAIMIndex^aimutils > index_entries.txt
+	for index in "$@"; do
+		global=$(yottadb -run %XCMD "set i=\"$index\",t=^%ydboctoschema(i,\"table\"),k=^%ydboctoschema(i,\"cachekeys\",1)"`
+			`" write \$qsubscript(^%ydbAIMOctoCache(t,k,\"location\"),0)")
+		sed -i "s/^\\${global}(/<AIM global of $index>(/" index_entries.txt
+	done
+	sort_LC_ALL_C < index_entries.txt
+}
+
+# Prints "$1: exists" if the file "$2" exists, else "$1: gone". "$1" names the file in the reference file, as the
+# name of a generated routine has a hash in it.
+show_file_state() {
+	if [[ -e $2 ]]; then
+		echo "$1: exists"
+	else
+		echo "$1: gone"
+	fi
+}
+
+# Simulates an Octo upgrade that changed FMT_INDEX_DEFINITION. The next octo process then discards every cross reference.
+simulate_index_format_upgrade() {
+	yottadb -run %XCMD 'set ^%ydboctoocto("indexfmt")=^%ydboctoocto("indexfmt")-1'
+}
+
+# Starts octo with -v and no query, and prints the lines of the index rebuild that the start did, or "no index rebuild".
+# The numbers of the AIM worker processes in a SCANINCOMPLETE error are masked, as they depend on the number of CPUs.
+start_and_print_index_rebuilds() {
+	local output
+	echo "octo -v < /dev/null"
+	octo -v < /dev/null > start.txt 2>&1
+	output=$(print_index_rebuilds start.txt | sed 's/Process [0-9]* of [0-9]*/Process N of N/')
+	echo "${output:-no index rebuild}"
+}
+
+# Runs the query "$1" with "octo -v", and prints the messages that say which routines its plan generates or reuses and
+# which indexes it reads, without their prefix. The directory of a routine file is cut, and so is the hash in its name.
+print_index_messages() {
+	echo "octo -v <<< \"$1\""
+	octo -v <<< "$1" 2>&1 | grep -E "INFO_(M_PLAN|REUSE_M_PLAN|GENERATING_XREF|INDEX_USE|XREF_BUILD)" \
+		| sed 's/^.*\(INFO_[A-Z_]*: \)/\1/; s,\[/[^]]*/,[,; s/ydbocto\([PXT]\)[A-Za-z0-9]*/ydbocto\1*/g'
+}
+
+# Helpers for the subtests of a CREATE INDEX build or a startup rebuild that runs alongside other processes.
+# They make each process wait at a point that the subtest chooses, so that no subtest depends on how long a step takes.
+#
+# setup_holds writes the routine tcihold.m, and creates two SQL functions that call it. Each returns its argument:
+#   tcibuild(x) holds the AIM worker that indexes a row whose value is x, in an index on tcibuild().
+#     It holds only in an AIM worker, so that a trigger or a query that calls it in an octo process never waits.
+#   tciwait(x) holds any process that calls it with x, e.g. a query.
+# hold_at "x" makes the value x hold, wait_until_held "x" waits until a process holds there, and release "x" lets it
+# continue. "do lock^tcihold(gbl)" takes the M lock of a global, as M code outside Octo can, and holds it at "lock".
+setup_holds() {
+	cat > tcihold.m <<-'M'
+		build(x)	; Holds only in an AIM worker. AIM names the pid of the process that started the worker "ppid".
+		 quit:'$data(ppid) x
+		 quit $$wait(x)
+		wait(x)	; While ^tcihold(x) exists, creates the file it names, and waits
+		 ; In an AIM worker this runs inside the transaction of the row. So it signals by a file, which a rollback
+		 ; does not undo, and it polls a global, as an M LOCK there would be TPNOTACID.
+		 ; A worker halts once the process that started it is gone. That rolls back its row, so the row is not indexed.
+		 new signaled
+		 quit:$zyissqlnull(x) x
+		 set signaled=0
+		 for  quit:'$data(^tcihold(x))  do
+		 . if 'signaled set signaled=1 open ^tcihold(x):newversion close ^tcihold(x)
+		 . hang 0.05
+		 . if $data(ppid),'$zgetjpi(ppid,"isprocalive") halt
+		 ; ^tcifail(x) makes it fail at x, as an expression fails on a value that it rejects
+		 if $data(^tcifail(x)) set x=1/0
+		 quit x
+		lock(gbl)	; Takes the M lock of the global "gbl", and holds it at "lock"
+		 lock +@gbl
+		 if $$wait("lock")
+		 quit
+		workersgone(ppid)	; Waits until each AIM worker of the process "ppid" is gone
+		 new alive,pid
+		 for  do  quit:'alive  hang 0.05
+		 . set alive=0,pid=""
+		 . for  set pid=$order(^%ydbAIMtmp("%YDBAIM",ppid,0,pid))  quit:pid=""  set:$zgetjpi(pid,"isprocalive") alive=1
+		 quit
+	M
+	octo <<-OCTO > setup_holds.txt 2>&1
+		CREATE FUNCTION tcibuild(VARCHAR) RETURNS VARCHAR AS \$\$build^tcihold;
+		CREATE FUNCTION tciwait(VARCHAR) RETURNS VARCHAR AS \$\$wait^tcihold;
+	OCTO
+}
+
+# Makes each process that reaches the value "$1" of tcibuild() or tciwait() hold there, until release "$1".
+# The held process creates the file "$1.held", which wait_until_held waits for.
+hold_at() {
+	rm -f "$1.held"
+	yottadb -run %XCMD "set ^tcihold(\"$1\")=\"$PWD/$1.held\""
+}
+
+# Waits up to 10 s until a process holds at the value "$1". On a timeout, prints a line that the reference lacks.
+wait_until_held() {
+	local i
+	for ((i = 0; i < 100; i++)); do
+		[[ -e $1.held ]] && return 0
+		sleep 0.1
+	done
+	echo "TIMED OUT waiting for a process to hold at $1"
+}
+
+# Lets the processes held at the value "$1" continue
+release() {
+	yottadb -run %XCMD "kill ^tcihold(\"$1\")"
+}
+
+# Lets the processes held at the value "$1" continue, and makes tcibuild() and tciwait() then fail on that value
+release_to_fail() {
+	yottadb -run %XCMD "set ^tcifail(\"$1\")=\"\" kill ^tcihold(\"$1\")"
+}
+
+# Waits up to 10 s until the process "$1" waits for an M lock, as LKE shows. On a timeout, prints a line that the
+# reference lacks.
+wait_until_lock_waiter() {
+	local i
+	for ((i = 0; i < 100; i++)); do
+		"$ydb_dist/lke" show -all -wait 2>&1 | grep -q "Request  PID= $1 " && return 0
+		sleep 0.1
+	done
+	echo "TIMED OUT waiting for process $1 to wait for an M lock"
+}
+
+# Releases every hold, and stops any process that the subtest left running. A subtest that passes has none left.
+stop_held_processes() {
+	local pids
+	yottadb -run %XCMD 'kill ^tcihold'
+	pids=$(jobs -p)
+	[[ -n $pids ]] && kill $pids 2> /dev/null
+	# Wait for those processes only. A bare "wait" can also wait for the "tee" that init_test started for the output
+	# of the test, which ends only when the test does. The teardown of a subtest that failed then never returns.
+	[[ -n $pids ]] && wait $pids
+	return 0
+}
+
+# Runs the SQL "$1" with "octo -p", into the file "$2". Then appends whether it took 9 s or more, as a wait for the DDL
+# lock does when it times out after 10 s (TIMEOUT_DDL_EXCLUSIVELOCK).
+run_timed() {
+	local start=$SECONDS
+	# A failure is expected, and the reference shows it
+	octo -p <<< "$1" > "$2" 2>&1 || true
+	echo "# Took 9 s or more: $( ((SECONDS - start >= 9)) && echo yes || echo no)" >> "$2"
+}
+
+# Starts "CREATE INDEX $1" in the background, with its output in build.txt, and sets build_pid to its process
+start_build() {
+	octo -p <<< "CREATE INDEX $1;" > build.txt 2>&1 &
+	build_pid=$!
+}
+
+# Prints the name of the AIM global of the cross reference on column "$2" of table "$1"
+aim_global_of() {
+	yottadb -run %XCMD "write \$qsubscript(^%ydbAIMOctoCache(\"$1\",\"$2\",\"location\"),0),!"
+}

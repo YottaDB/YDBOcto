@@ -1,0 +1,235 @@
+#################################################################
+#								#
+# Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	#
+# All rights reserved.						#
+#								#
+#	This source code contains the intellectual property	#
+#	of its copyright holder(s), and is made available	#
+#	under a license.  If you do not know the terms of	#
+#	the license, please stop and do not read further.	#
+#								#
+#################################################################
+
+# Subtests of CREATE INDEX (TCI*): a startup rebuild beside a build, a query or another start.
+# The subtests of CREATE INDEX are split over the create_index_*.bats.in files, so that they run in parallel.
+# The helper functions that more than one of these files use are in create_index_helpers.bash.in.
+
+load test_helpers
+load create_index_helpers
+
+setup() {
+	init_test
+	createdb
+	load_fixture names.sql
+	load_fixture names.zwr
+}
+
+teardown() {
+	# A subtest of concurrent builds that failed midway may leave processes held, so release and stop them
+	[[ -e tcihold.m ]] && stop_held_processes
+	corecheck
+}
+
+# Starts "octo -v" in the background, with its output in start.txt, and sets start_pid to its process.
+# An "octo" that starts after the AIM region was recreated, or after ^%ydbAIMOctoGen was killed, repairs the indexes.
+start_repair() {
+	octo -v <<< "SELECT 'started';" > start.txt 2>&1 &
+	start_pid=$!
+}
+
+@test "TCI153 : during a startup repair, a second start skips it and runs queries, and DISCARD ALL fails naming the repair" {
+	setup_holds
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE INDEX names_first ON names (firstName);
+		CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+		CREATE TABLE other (id INTEGER PRIMARY KEY, v VARCHAR);
+	OCTO
+	#: Recreate the AIM region, so that the next start rebuilds both indexes. Hold its build of names_hold at 'Burn'.
+	recreate_aim_region
+	hold_at Burn
+	start_repair
+	log wait_until_held Burn
+	#: A second start sees the repair under way, so expect it not to repair: 0 INFO_INDEX_REBUILDING messages.
+	#: Expect its query on names to give rows 0 and 5. Expect it to read names_first, whose rebuild is complete, as
+	#: names_hold holds after it. Expect DDL on another table to run at once.
+	octo -v <<-OCTO > second.txt 2>&1
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+		INSERT INTO other VALUES (1, 'one');
+		CREATE TABLE t153 (id INTEGER PRIMARY KEY);
+	OCTO
+	log grep -c "INFO_INDEX_REBUILDING" second.txt || true
+	# -o drops the source path and the time before an INFO message
+	log grep -oE "^[0-9]+$|INFO_(INDEX_USE|XREF_BUILD): .*|ERROR.*|^CREATE TABLE|^INSERT.*" second.txt
+	#: Expect DISCARD ALL to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS, which names the repair and its process
+	run_timed "DISCARD ALL;" discard_all.txt
+	log cat discard_all.txt
+	release Burn
+	wait $start_pid
+	#: Expect the first start to rebuild both indexes, and to mark the repair done
+	log print_index_rebuilds start.txt
+	log_exists '^%ydbAIMOctoGen'
+	#: Expect queries to read both indexes: rows 0 and 5 by "AIM:" each
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	sed -i "s/pid $start_pid\b/pid <repair>/" output.txt
+	verify_output TCI153 output.txt noinfo nodebug
+}
+
+@test "TCI154 : a startup repair skips a table while a CREATE INDEX builds on it, and the next start repairs it" {
+	setup_holds
+	#: names has an index made by CREATE INDEX and an automatic index on lastName. t154 has an index too.
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE INDEX names_first ON names (firstName);
+		SELECT id FROM names WHERE lastName = 'Cool';
+		CREATE TABLE t154 (id INTEGER PRIMARY KEY, v VARCHAR);
+		INSERT INTO t154 VALUES (1, 'one');
+		CREATE INDEX t154_v ON t154 (v);
+	OCTO
+	hold_at Burn
+	start_build "names_hold ON names ((tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: During the build, make the indexes of both tables need a repair: unmark their cross references complete, and
+	#: kill ^%ydbAIMOctoGen, which says that the repair is done
+	yottadb -run %XCMD 'kill ^%ydbAIMOctoGen'
+	yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names","firstname","completed?")=0'
+	yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names","lastname","completed?")=0'
+	yottadb -run %XCMD 'set ^%ydbAIMOctoCache("t154","v","completed?")=0'
+	#: Expect a start to rebuild only t154_v, as the build lock of names is held, and to leave the repair not done
+	log start_and_print_index_rebuilds
+	log_exists '^%ydbAIMOctoGen'
+	release Burn
+	wait $build_pid
+	#: Expect the CREATE INDEX to succeed once released
+	log cat build.txt
+	#: Expect the next start to rebuild the two indexes of names, though not names_hold, which is complete. Then expect
+	#: the repair to be done.
+	log start_and_print_index_rebuilds
+	log_exists '^%ydbAIMOctoGen'
+	#: Expect queries to read each index: rows 0 and 5, rows 0 and 5, and row 1, each by "AIM:"
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+		SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;
+		SELECT id FROM t154 WHERE v = 'one';
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI154 output.txt noinfo nodebug
+}
+
+@test "TCI155 : a start that gets SIGINT during its startup rebuild keeps the indexes, and the next start finishes the rebuild" {
+	setup_holds
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE INDEX names_first ON names (firstName);
+		CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+	OCTO
+	#: Recreate the AIM region, so that the next start rebuilds both indexes. Hold its build of names_hold at row 2,
+	#: 'Killer'. With one AIM worker, which scans the rows in order, rows 0 and 1 are then indexed, and no later one.
+	recreate_aim_region
+	hold_at Killer
+	export ydb_aim_nproc=1
+	start_repair
+	unset ydb_aim_nproc
+	log wait_until_held Killer
+	#: Send SIGINT, as a Ctrl-C does. The rebuild runs before octo installs its Ctrl-C handler.
+	kill -INT $start_pid
+	for ((i = 0; i < 100; i++)); do
+		kill -0 $start_pid 2> /dev/null || break
+		sleep 0.1
+	done
+	#: Expect the start to stop
+	log echo "Stopped: $(kill -0 $start_pid 2> /dev/null && echo no || echo yes)"
+	release Killer
+	wait $start_pid || true
+	yottadb -run %XCMD "do workersgone^tcihold($start_pid)"
+	#: Expect it to have started the rebuild, and not to have dropped an index: no WARN_INDEX_NOT_REBUILT
+	log print_index_rebuilds start.txt
+	#: Expect both index records to remain, and the repair not to be done
+	log_exists '^%ydboctoschema("names_first")'
+	log_exists '^%ydboctoschema("names_hold")'
+	log_exists '^%ydbAIMOctoGen'
+	#: Expect the cross reference of names_hold to have only rows 0 and 1, which its worker indexed before the hold
+	log print_aim_values names_hold
+	#: Expect the next start to rebuild only names_hold, with WARN_INDEX_REBUILD, as the stopped start finished
+	#: names_first. Then expect it to mark the repair done.
+	log start_and_print_index_rebuilds
+	log_exists '^%ydbAIMOctoGen'
+	#: Expect queries to read each index: rows 0 and 5 by "AIM:" each
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI155 output.txt noinfo nodebug
+}
+
+@test "TCI156 : a start that needs an index-format upgrade during a CREATE INDEX build fails after 10 s, naming the build" {
+	setup_holds
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE INDEX names_first ON names (firstName);
+	OCTO
+	hold_at Burn
+	start_build "names_hold ON names ((tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: The upgrade discards every cross reference, the one being built too. So it waits for every build, and does not
+	#: skip a table as the repair does. Expect the start to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS.
+	simulate_index_format_upgrade
+	run_timed "SELECT 'started';" start.txt
+	log cat start.txt
+	release Burn
+	wait $build_pid
+	#: Expect the CREATE INDEX to succeed once released
+	log cat build.txt
+	#: Expect the next start to upgrade (WARN_INDEX_FORMAT_UPGRADE), and so to rebuild both indexes.
+	#: Then expect queries to read each index: rows 0
+	#: and 5 by "AIM:" each
+	log start_and_print_index_rebuilds
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	sed -i "s/pid $build_pid\b/pid <builder>/" output.txt
+	verify_output TCI156 output.txt noinfo nodebug
+}
+
+@test "TCI159 : a startup rebuild that ends during a long query on another table finishes at once" {
+	setup_holds
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+		CREATE TABLE other (id INTEGER PRIMARY KEY, v VARCHAR);
+		INSERT INTO other VALUES (1, 'Long');
+	OCTO
+	#: Recreate the AIM region, so that the next start rebuilds names_hold. Hold that rebuild at 'Burn'.
+	recreate_aim_region
+	hold_at Burn
+	start_repair
+	log wait_until_held Burn
+	#: Start a query on another table that holds at its value 'Long', and so holds the shared DDL lock. It skips the
+	#: repair, as the first start is doing it.
+	hold_at Long
+	octo -p <<< "SELECT tciwait(v) FROM other;" > query.txt 2>&1 &
+	query_pid=$!
+	log wait_until_held Long
+	#: Then let the rebuild end. Expect the start to finish while the query still holds, as it takes no DDL lock to
+	#: finish. So it does not wait the 10 s of a DDL lock timeout.
+	start=$SECONDS
+	release Burn
+	wait $start_pid
+	log echo "Took 9 s or more: $( ((SECONDS - start >= 9)) && echo yes || echo no)"
+	log echo "Query still running: $(kill -0 $query_pid 2> /dev/null && echo yes || echo no)"
+	release Long
+	wait $query_pid
+	#: Expect the start to rebuild names_hold, with no error, and to mark the repair done. Expect the query to return
+	#: its row.
+	log print_index_rebuilds start.txt
+	log_exists '^%ydbAIMOctoGen'
+	log cat query.txt
+	#: Expect a query to read the index: rows 0 and 5 by "AIM:"
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI159 output.txt noinfo nodebug
+}

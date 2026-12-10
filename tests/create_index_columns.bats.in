@@ -1,0 +1,1034 @@
+#################################################################
+#								#
+# Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	#
+# All rights reserved.						#
+#								#
+#	This source code contains the intellectual property	#
+#	of its copyright holder(s), and is made available	#
+#	under a license.  If you do not know the terms of	#
+#	the license, please stop and do not read further.	#
+#								#
+#################################################################
+
+# Subtests of CREATE INDEX (TCI*): indexes on key columns, and expression indexes on key, piece-of-piece and SUBSTR columns.
+# The subtests of CREATE INDEX are split over the create_index_*.bats.in files, so that they run in parallel.
+# The helper functions that more than one of these files use are in create_index_helpers.bash.in.
+
+load test_helpers
+load create_index_helpers
+
+setup() {
+	init_test
+	createdb
+	load_fixture names.sql
+	load_fixture names.zwr
+}
+
+teardown() {
+	corecheck
+}
+
+# Creates table "kb" with a two-column primary key (a, b), and four rows.
+# Not every "a" has every "b", so an index on "b" finds rows that the loop over "a" would have to search for.
+create_key_table() {
+	octo <<-OCTO 2>&1 | tee -a output.txt
+		CREATE TABLE kb (a INTEGER, b INTEGER, c VARCHAR, PRIMARY KEY (a, b)) GLOBAL "^kb";
+		INSERT INTO kb VALUES (1, 1, 'x'), (1, 2, 'y'), (2, 2, 'z'), (3, 1, 'w');
+	OCTO
+}
+
+@test "TCI101 : CREATE INDEX on a later primary key column builds its subscript cross reference, and queries read it" {
+	echo 'autoindex = false' > octo.conf
+	#: Turn autoindex off in octo.conf, so only the CREATE INDEX can build the index.
+	#: Make table kb, with key columns (a, b).
+	log
+	create_key_table
+	log_source_data ^kb
+	#: Make an index on the later key column b
+	log octo -p <<-OCTO
+		CREATE INDEX kb_b ON kb (b);
+	OCTO
+	#: Expect the index to be a subscript cross reference, in a ^%ydbAIMS global.
+	#: Expect it to hold each row under subscript 2 (b), then its b, then its a.
+	log yottadb -run %XCMD 'write "AIM global: ",$qsubscript(^%ydbAIMOctoCache("kb","b","location"),0),!'
+	log yottadb -run zwriteAIMIndex^aimutils
+	#: Expect its record to be a CREATE INDEX one, and \d to list it
+	log yottadb -run %XCMD 'write "Record type: ",^%ydboctoschema("kb_b"),!'
+	log octo -p <<-OCTO
+		\d kb
+	OCTO
+	#: Expect the queries on b to return the rows of b = 2 and b > 1, and its minimum and maximum
+	log octo -p <<-OCTO
+		SELECT * FROM kb WHERE b = 2 ORDER BY a;
+		SELECT * FROM kb WHERE b > 1 ORDER BY a;
+		SELECT MIN(b), MAX(b) FROM kb;
+	OCTO
+	#: Expect each query plan to read the index
+	log print_plan_aim_use
+	#: Insert row (4, 2) and delete row (1, 2). Expect the query to find rows 2 and 4, and the index to hold them.
+	log octo -p <<-OCTO
+		INSERT INTO kb VALUES (4, 2, 'v');
+		DELETE FROM kb WHERE a = 1 AND b = 2;
+		SELECT * FROM kb WHERE b = 2 ORDER BY a;
+	OCTO
+	log yottadb -run zwriteAIMIndex^aimutils
+	verify_output TCI101 output.txt noinfo nodebug
+}
+
+@test "TCI102 : CREATE INDEX on a first VARCHAR primary key column serves LIKE prefixes and ORDER BY" {
+	echo 'autoindex = false' > octo.conf
+	#: Autoindex is off, so only CREATE INDEX makes an index.
+	#: The global holds the canonical numbers '12' and '120' before every other string, '12a' among them.
+	#: So only the index keeps the values that start with '12' together, in order.
+	#: Expect LIKE '12%' to find 12, 120 and 12a, and ORDER BY s to list all five rows in string order.
+	log octo -p <<-OCTO
+		CREATE TABLE ks (s VARCHAR PRIMARY KEY, v INTEGER) GLOBAL "^ks";
+		INSERT INTO ks VALUES ('12', 1), ('120', 2), ('12a', 3), ('2', 4), ('abc', 5);
+		CREATE INDEX ks_s ON ks (s);
+		SELECT * FROM ks WHERE s LIKE '12%' ORDER BY s;
+		SELECT * FROM ks ORDER BY s;
+	OCTO
+	#: Expect the plans of both queries to read the index (AIM:)
+	log print_plan_aim_use
+	verify_output TCI102 output.txt noinfo nodebug
+}
+
+@test "TCI103 : two key column indexes share one ^%ydbAIMS global, and it stays until the last of them is dropped" {
+	#: Make table kb, with key columns (a, b)
+	log
+	create_key_table
+	log_source_data ^kb
+	#: Make an index on each key column
+	log octo -p <<-OCTO
+		CREATE INDEX kb_a ON kb (a);
+		CREATE INDEX kb_b ON kb (b);
+	OCTO
+	#: Expect both cache entries to name the same AIM global
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("kb","a","location")'
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("kb","b","location")'
+	#: Drop the index on a
+	log octo -p <<-OCTO
+		DROP INDEX kb_a;
+	OCTO
+	#: Expect only the cache entry of a to be gone
+	log_exists '^%ydbAIMOctoCache("kb","a")'
+	log_exists '^%ydbAIMOctoCache("kb","b")'
+	#: Insert row (4, 2). Expect the query on b to find it.
+	log octo -p <<-OCTO
+		INSERT INTO kb VALUES (4, 2, 'v');
+		SELECT * FROM kb WHERE b = 2 ORDER BY a;
+	OCTO
+	#: The AIM global holds the entries of both key columns, under subscripts 1 (a) and 2 (b).
+	#: UNXREFSUB^%YDBAIM removes the whole global, so the entries of a stay until both indexes are dropped.
+	#: Expect the trigger to have added row 4 under both.
+	log yottadb -run zwriteAIMIndex^aimutils
+	#: Expect DROP INDEX of the last one to remove its cache entry and the AIM global
+	log octo -p <<-OCTO
+		DROP INDEX kb_b;
+	OCTO
+	log_exists '^%ydbAIMOctoCache("kb")'
+	log show_aim_data index
+	verify_output TCI103 output.txt noinfo nodebug
+}
+
+@test "TCI104 : DISCARD XREFS drops a CREATE INDEX key column index, as it discards an automatic one" {
+	#: Table kb has a two-column primary key (a, b). Not every "a" has every "b".
+	log octo -p <<-OCTO
+		CREATE TABLE kb (a INTEGER, b INTEGER, c VARCHAR, PRIMARY KEY (a, b)) GLOBAL "^kb";
+		INSERT INTO kb VALUES (1, 1, 'x'), (1, 2, 'y'), (2, 2, 'z'), (3, 1, 'w');
+	OCTO
+	#: The four rows, as the INSERT stored them
+	log_source_data ^kb
+	#: PART 1 : an index on the key column b, made by CREATE INDEX
+	log octo -p <<-OCTO
+		CREATE INDEX kb_b ON kb (b);
+	OCTO
+	#: Before DISCARD XREFS. Expect an index entry for each of the four rows. Its last two subscripts are b and a.
+	log yottadb -run zwriteAIMIndex^aimutils
+	#: Expect only the command tag (the INFO_DISCARDING_INDEX message of kb_b is shown only with -v)
+	log octo -p <<-OCTO
+		DISCARD XREFS kb;
+	OCTO
+	#: Expect the index record, the AIM cache entry and the index entries to be gone
+	log_exists '^%ydboctoschema("kb_b")'
+	log_exists '^%ydbAIMOctoCache("kb")'
+	log show_aim_data index
+	#: PART 2 : an automatic index on the same column. With kb_b gone, the query builds one.
+	#: Expect the two rows with b = 2.
+	log octo -p <<-OCTO
+		SELECT * FROM kb WHERE b = 2 ORDER BY a;
+	OCTO
+	#: Expect the record of the automatic index, and the same four index entries as in part 1
+	log_exists '^%ydboctoschema("kb_b_autoindex")'
+	log yottadb -run zwriteAIMIndex^aimutils
+	#: Expect only the command tag (the INFO_DISCARDING_AUTOINDEX message of column b is shown only with -v)
+	log octo -p <<-OCTO
+		DISCARD XREFS kb;
+	OCTO
+	#: Expect the record, the AIM cache entry and the index entries to be gone
+	log_exists '^%ydboctoschema("kb_b_autoindex")'
+	log_exists '^%ydbAIMOctoCache("kb")'
+	log show_aim_data index
+	verify_output TCI104 output.txt noinfo nodebug
+}
+
+@test "TCI105 : after the AIM region is recreated, the next start rebuilds a key column index" {
+	echo 'autoindex = false' > octo.conf
+	#: Turn autoindex off in octo.conf, so only the start can rebuild the index.
+	#: Make table kb, with key columns (a, b).
+	log
+	create_key_table
+	log_source_data ^kb
+	#: Make an index on the later key column b
+	log octo -p <<-OCTO
+		CREATE INDEX kb_b ON kb (b);
+	OCTO
+	recreate_aim_region
+	#: Recreate the AIM region empty. Expect the next start to rebuild the index, and set its completed flag.
+	log start_and_print_index_rebuilds
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("kb","b","completed?")'
+	#: Expect the query to find rows 1 and 2 by the index, and the index to hold every row
+	log octo -p <<-OCTO
+		SELECT * FROM kb WHERE b = 2 ORDER BY a;
+	OCTO
+	log print_plan_aim_use
+	log yottadb -run zwriteAIMIndex^aimutils
+	verify_output TCI105 output.txt noinfo nodebug
+}
+
+@test "TCI106 : an index on a key column gives the right rows when every value of the column before it has a match" {
+	#: Every value of the key column "a" has a row with "b" = 3.
+	#: Expect the query to find the same three rows without the index on "b" and with it.
+	log octo -p <<-OCTO
+		CREATE TABLE kd (a INTEGER, b INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kd";
+		INSERT INTO kd VALUES (1, 1), (1, 3), (2, 3), (3, 2), (3, 3);
+		SELECT * FROM kd WHERE b = 3 ORDER BY a;
+		CREATE INDEX kd_b ON kd (b);
+		SELECT * FROM kd WHERE b = 3 ORDER BY a;
+	OCTO
+	verify_output TCI106 output.txt noinfo nodebug
+}
+
+# Creates table "ks" with the only key column "s", and rows whose keys differ only in case
+create_string_key_table() {
+	octo <<-OCTO 2>&1 | tee -a output.txt
+		CREATE TABLE ks (s VARCHAR PRIMARY KEY, v INTEGER) GLOBAL "^ks";
+		INSERT INTO ks VALUES ('abc', 1), ('ABC', 2), ('Abd', 3), ('x', 4);
+	OCTO
+}
+
+# Creates table "kv" with key columns (a, b), where "b" holds strings that differ only in case
+create_string_later_key_table() {
+	octo <<-OCTO 2>&1 | tee -a output.txt
+		CREATE TABLE kv (a INTEGER, b VARCHAR, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kv";
+		INSERT INTO kv VALUES (1, 'p', 1), (1, 'Q', 2), (2, 'P', 3), (3, 'q', 4), (3, 'r', 5);
+	OCTO
+}
+
+@test "TCI107 : an expression index on the only key column serves =, IN and IS NULL, with the rows of a full scan" {
+	echo 'autoindex = false' > octo.conf
+	#: Turn autoindex off in octo.conf. Make table ks, whose only key column s has values that differ only in case.
+	log
+	create_string_key_table
+	log_source_data ^ks
+	cat > queries.sql <<-SQL
+		SELECT * FROM ks WHERE upper(s) = 'ABC' ORDER BY v;
+		SELECT * FROM ks WHERE upper(s) IN ('ABD', 'X') ORDER BY v;
+		SELECT * FROM ks WHERE nullif(s, 'Abd') IS NULL ORDER BY v;
+	SQL
+	octo -p < queries.sql > scan.txt 2>&1
+	#: Run three queries by a full scan, as there is no index yet, and keep their rows.
+	#: Then make an index on each expression.
+	log octo -p <<-OCTO
+		CREATE INDEX ks_upper ON ks (upper(s));
+		CREATE INDEX ks_nullif ON ks (nullif(s, 'Abd'));
+	OCTO
+	#: Expect each expression to have its own AIM global.
+	#: Expect each entry to hold the expression's value, then the key's own value.
+	log yottadb -run zwriteAIMIndex^aimutils
+	octo -p < queries.sql > indexed.txt 2>&1
+	#: CREATE INDEX discarded the plans of the full scan, so the queries now get plans that read the indexes.
+	#: Expect the same rows as the full scan.
+	log cat indexed.txt
+	log echo "Same rows as a full scan: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
+	#: Expect each query plan to read an index
+	log print_plan_aim_use
+	verify_output TCI107 output.txt noinfo nodebug
+}
+
+@test "TCI108 : writes keep an expression index on a later key column current" {
+	echo 'autoindex = false' > octo.conf
+	#: Make table kv, with key columns (a, b), where b holds strings that differ only in case
+	log
+	create_string_later_key_table
+	log_source_data ^kv
+	#: Index upper(b). Expect the query to find rows (1, p) and (2, P).
+	#: Then insert (4, P), delete (1, p), and change (2, P) to (2, Pz).
+	#: Expect upper(b) = 'P' to find only the new row 4, and upper(b) = 'PZ' to find row 2.
+	log octo -p <<-OCTO
+		CREATE INDEX kv_upper ON kv (upper(b));
+		SELECT * FROM kv WHERE upper(b) = 'P' ORDER BY a;
+		INSERT INTO kv VALUES (4, 'P', 6);
+		DELETE FROM kv WHERE a = 1 AND b = 'p';
+		UPDATE kv SET b = 'Pz' WHERE a = 2 AND b = 'P';
+		SELECT * FROM kv WHERE upper(b) = 'P' ORDER BY a;
+		SELECT * FROM kv WHERE upper(b) = 'PZ' ORDER BY a;
+	OCTO
+	#: Expect the one plan of the two queries on upper(b) to read the index (AIM:), and the writes to scan
+	log print_plan_aim_use
+	#: Expect the index to hold each row under its upper(b), behind a "#" that marks a string
+	log yottadb -run zwriteAIMIndex^aimutils
+	verify_output TCI108 output.txt noinfo nodebug
+}
+
+@test "TCI109 : a plain and an expression index on one key column have separate AIM globals" {
+	#: Make table kv, with key columns (a, b), where b holds strings that differ only in case
+	log
+	create_string_later_key_table
+	log_source_data ^kv
+	#: Make a plain index and an expression index on b
+	log octo -p <<-OCTO
+		CREATE INDEX kv_b ON kv (b);
+		CREATE INDEX kv_upper ON kv (upper(b));
+	OCTO
+	#: Expect the two cache entries to name different AIM globals
+	log yottadb -run %XCMD 'set k=^%ydboctoschema("kv_upper","cachekeys",1) '`
+	`'write "kv_b: ",^%ydbAIMOctoCache("kv","b","location"),!,"kv_upper: ",^%ydbAIMOctoCache("kv",k,"location"),!'
+	#: Expect DROP INDEX of the plain index to keep the AIM global of the expression index
+	log octo -p <<-OCTO
+		DROP INDEX kv_b;
+	OCTO
+	log yottadb -run zwriteAIMIndex^aimutils
+	#: Expect DROP INDEX of the expression index to remove its cache entry and its AIM global
+	log octo -p <<-OCTO
+		DROP INDEX kv_upper;
+	OCTO
+	log_exists '^%ydbAIMOctoCache("kv")'
+	log show_aim_data index
+	verify_output TCI109 output.txt noinfo nodebug
+}
+
+@test "TCI110 : DISCARD XREFS drops a numeric expression index on a first key column; made again, the startup rebuild restores it" {
+	# With "autoindex" off, only CREATE INDEX and the rebuild at startup can build the cross reference
+	echo 'autoindex = false' > octo.conf
+	#: Table kn has a two-column primary key (a, b). The keys -2 and 2 of the first key column have the same abs(a).
+	log octo -p <<-OCTO
+		CREATE TABLE kn (a INTEGER, b INTEGER, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kn";
+		INSERT INTO kn VALUES (-2, 1, 1), (2, 1, 2), (2, 5, 3), (3, 1, 4);
+	OCTO
+	#: The four rows, as the INSERT stored them
+	log_source_data ^kn
+	#: PART 1 : DISCARD XREFS drops an index on a numeric expression of the first key column
+	log octo -p <<-OCTO
+		CREATE INDEX kn_abs ON kn (abs(a));
+	OCTO
+	#: Before DISCARD XREFS. Expect an index entry for each of the four rows. Its last three subscripts are abs(a), a and b.
+	log yottadb -run zwriteAIMIndex^aimutils
+	#: Expect only the command tag (the INFO_DISCARDING_INDEX message of kn_abs is shown only with -v)
+	log octo -p <<-OCTO
+		DISCARD XREFS kn;
+	OCTO
+	#: Expect the index record, the AIM cache entry and the index entries to be gone
+	log_exists '^%ydboctoschema("kn_abs")'
+	log_exists '^%ydbAIMOctoCache("kn")'
+	log show_aim_data index
+	#: PART 2 : the index is made again, and is rebuilt at startup after the AIM region is lost
+	log octo -p <<-OCTO
+		CREATE INDEX kn_abs ON kn (abs(a));
+	OCTO
+	#: Expect the same four index entries as in part 1
+	log yottadb -run zwriteAIMIndex^aimutils
+	# Recreate the AIM region empty, as a restore can, and start octo once with no query
+	recreate_aim_region
+	octo -v <<-OCTO > start.txt 2>&1
+	OCTO
+	#: The AIM region was recreated empty, and octo was started once. Expect it to say that it rebuilds kn_abs.
+	log print_index_rebuilds start.txt
+	#: Expect the three rows with abs(a) = 2
+	log octo -p <<-OCTO
+		SELECT * FROM kn WHERE abs(a) = 2 ORDER BY c;
+	OCTO
+	#: Expect "AIM:" before the query: its plan reads the rebuilt index
+	log print_plan_aim_use
+	#: Expect the same four index entries again
+	log yottadb -run zwriteAIMIndex^aimutils
+	verify_output TCI110 output.txt noinfo nodebug
+}
+
+@test "TCI111 : a plan-format upgrade rebuilds a changed expression index on a key column" {
+	#: Make table kv, with key columns (a, b), where b holds strings that differ only in case
+	log
+	create_string_later_key_table
+	log_source_data ^kv
+	#: Make an index on upper(b)
+	log octo -p <<-OCTO
+		CREATE INDEX kv_upper ON kv (upper(b));
+	OCTO
+	yottadb -run %XCMD 'set k=^%ydboctoschema("kv_upper","cachekeys",1),g=$qsubscript(^%ydbAIMOctoCache("kv",k,"location"),0) '`
+	`'set n=g_"(""marker"")" set @n=1'
+	yottadb -run %XCMD 'set ^%ydboctoocto("indexxformplans","kv",^%ydboctoschema("kv_upper","cachekeys",1),"bodyhash")="stale"'
+	simulate_plan_format_upgrade
+	#: Mark the AIM global: a rebuild of its AIM data deletes the mark.
+	#: Simulate a code generator change: store a wrong body hash. Then simulate a plan-format upgrade.
+	#: Expect the next octo process to rebuild the index, so the INSERT succeeds and the mark is gone.
+	log octo -p <<-OCTO
+		INSERT INTO kv VALUES (4, 'R', 6);
+	OCTO
+	log yottadb -run %XCMD 'set k=^%ydboctoschema("kv_upper","cachekeys",1),g=$qsubscript(^%ydbAIMOctoCache("kv",k,"location"),0) '`
+	`'set n=g_"(""marker"")" write "AIM marker present: ",$select($data(@n):"yes",1:"no"),!'
+	#: Expect the rebuilt index to hold every row, the new one too
+	log yottadb -run zwriteAIMIndex^aimutils
+	verify_output TCI111 output.txt noinfo nodebug
+}
+
+# Checks the expression indexes that "indexes.sql" creates against the queries of "queries.sql", and appends the result
+# to "output.txt". $1 is the list of globals that hold the data, e.g. '^a,^b'. $2 is what changes the data: an M entryref, or
+# a file of SQL statements, whose name ends in ".sql". The rest are the names of the indexes. The steps:
+#   1. Run the queries with no index, so by a full scan.
+#   2. Create the indexes and run the queries again. The rows must be the same, and every plan must read an index.
+#   3. Change the data: in M, outside Octo, or with the SQL statements. The triggers of AIM must keep the indexes current.
+#   4. Run the queries by the indexes, drop the indexes, and run the queries by a full scan. The rows must be the same.
+check_expression_indexes_against_scan() {
+	local globals=$1 change_entryref=$2 index
+	shift 2
+	#: Step 1: run each query by a full scan, as there is no index yet
+	octo -p -f queries.sql > scan.txt 2>&1
+	log cat scan.txt
+	#: Expect no plan so far to read an AIM cross reference
+	log print_plan_aim_use
+	#: Step 2: create the indexes
+	log octo -p -f indexes.sql
+	#: Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
+	#: says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
+	#: transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
+	#: column, the routine's first line extracts the column's value from rawValue.
+	log print_index_routines
+	#: Expect each index to hold each row under the value of its expression
+	log print_index_entries "$@"
+	# CREATE INDEX discarded the plans of the full scan, so the queries now get plans that read the indexes
+	octo -p -f queries.sql > indexed.txt 2>&1
+	#: Expect the same rows by the indexes as by the full scan of step 1, and every query plan to read an index
+	log echo "Same rows by the indexes as by the full scan of step 1: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
+	log print_plan_aim_use
+	# Each way of changing the data is a helper of its own, as a "#:" line here would be logged even in a branch that
+	# does not run
+	if [[ $change_entryref == *.sql ]]; then
+		change_data_with_sql "$change_entryref"
+	else
+		change_data_in_m "$change_entryref"
+	fi
+	#: The data now
+	log zwrite_in_utf8_mode "$globals"
+	#: Step 4: run each query by the indexes. Expect the triggers of AIM to have kept them current.
+	octo -p -f queries.sql > indexed.txt 2>&1
+	log cat indexed.txt
+	for index in "$@"; do
+		echo "DROP INDEX $index;"
+	done > drops.sql
+	#: Drop the indexes. Expect a full scan to give the same rows, and no query plan to read an index.
+	log octo -f drops.sql
+	octo -p -f queries.sql > scan.txt 2>&1
+	log echo "Same rows by a full scan, now that the indexes are dropped: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
+	log print_plan_aim_use
+}
+
+# Step 3 of check_expression_indexes_against_scan: changes the data with the SQL statements of the file "$1"
+change_data_with_sql() {
+	#: Step 3: change the data with SQL
+	log octo -p -f "$1"
+}
+
+# Step 3 of check_expression_indexes_against_scan: changes the data in M, by the entryref "$1", e.g. change^tci112.
+# It logs the M code from that label to the end of its routine.
+change_data_in_m() {
+	#: Step 3: change the data in M, outside Octo, with this code
+	log sed -n "/^${1%%^*}/,\$p" "${1##*^}.m"
+	yottadb -run "$1"
+}
+
+@test "TCI112 : an expression index on a piece-of-piece column serves =, IN and IS NULL, with the rows of a full scan" {
+	#: A piece-of-piece column has DELIMS (..) PIECES (..). AIM extracts its inner (first) piece, and the routine of
+	#: the expression index extracts the other levels from that piece, before it computes the expression.
+	#: Columns: 2 levels (VARCHAR, INTEGER, DATE, BOOLEAN), 3 levels, and a $CHAR delimiter at level 2.
+	#: Rows 4, 5 and 6 have NULL columns: an inner piece with data but an empty value in it, missing pieces, an empty node.
+	#: Step 3 creates row 8 with every column NULL, and row 9 with the values that coalesce() and CASE give for a NULL:
+	#: 'none' and false. Expect each new row to be in the index under the value of its expression (YDBAIM#107).
+	log
+	echo 'autoindex = false' > octo.conf
+	cat > tci112.m <<-'M'
+		tci112	;
+		 kill ^pp
+		 set ^pp(1)="66^A1!b~Alpha~g!101^73!28!!!!!mg/dL^k"_$char(9)_"Tab1^2024-01-15!true"
+		 set ^pp(2)="70^A2!b~beta~g!102^73!28!!!!!MG/DL^k"_$char(9)_"tab1^2023-02-20!false"
+		 set ^pp(3)="71^A3!b~ALPHA~g!101^73!28!!!!!mg/dl^k"_$char(9)_"TAB2^2024-03-15!TRUE"
+		 set ^pp(4)="72^A4!!^73!28^k^"
+		 set ^pp(5)="73"
+		 set ^pp(6)=""
+		 quit
+		change	;
+		 set ^pp(7)="80^A7!b~alpha~g!101^73!28!!!!!Mg/dL^k"_$char(9)_"tAb1^2024-09-15!true"	; a new row
+		 kill ^pp(2)										; a row removed
+		 set $piece(^pp(3),"^",3)="73!28!!!!!IU/L"						; units changed
+		 set $piece(^pp(4),"^",3)="73!28!!!!!mg/dL"						; units NULL, now a value
+		 set ^pp(8)="81^A8!!^73!28^k^"								; a new row with every column NULL
+		 set ^pp(9)="82^A9!b~x~g!103^73!28!!!!!none^k"_$char(9)_"tab9^2024-10-20!false"		; a new row: units 'none', flag false
+		 quit
+	M
+	yottadb -run tci112
+	#: The data, and the table
+	log zwrite_in_utf8_mode '^pp'
+	cat > table.sql <<-SQL
+		CREATE TABLE pp (id INTEGER PRIMARY KEY, units VARCHAR DELIMS ("^","!") PIECES (3,7), code INTEGER DELIMS ("^","!") PIECES (2,3),
+		  deep VARCHAR DELIMS ("^","!","~") PIECES (2,2,2), cdel VARCHAR DELIMS ("^",\$CHAR(9)) PIECES (4,2),
+		  d DATE DELIMS ("^","!") PIECES (5,1), flag BOOLEAN DELIMS ("^","!") PIECES (5,2))
+		  GLOBAL "^pp(keys(""id""))" DELIM "^" READONLY;
+		SELECT * FROM pp;
+	SQL
+	log octo -p -f table.sql
+	cat > queries.sql <<-SQL
+		SELECT id, units FROM pp WHERE upper(units) = 'MG/DL' ORDER BY id;
+		SELECT id, units FROM pp WHERE upper(units) IN ('MG/DL', 'IU/L') ORDER BY id;
+		SELECT id, units FROM pp WHERE upper(units) IS NULL ORDER BY id;
+		SELECT id, units FROM pp WHERE coalesce(units, 'none') = 'none' ORDER BY id;
+		SELECT id, code FROM pp WHERE code + 0 = 101 ORDER BY id;
+		SELECT id, code FROM pp WHERE code + 0 IS NULL ORDER BY id;
+		SELECT id, deep FROM pp WHERE lower(deep) = 'alpha' ORDER BY id;
+		SELECT id, cdel FROM pp WHERE upper(cdel) = 'TAB1' ORDER BY id;
+		SELECT id, d FROM pp WHERE dayofmonth(d) = 15 ORDER BY id;
+		SELECT id, flag FROM pp WHERE cast(flag AS INTEGER) = 1 ORDER BY id;
+		SELECT id, flag FROM pp WHERE cast(flag AS INTEGER) IS NULL ORDER BY id;
+		SELECT id, flag FROM pp WHERE (CASE WHEN flag THEN 'yes' ELSE 'no' END) = 'no' ORDER BY id;
+	SQL
+	cat > indexes.sql <<-SQL
+		CREATE INDEX pp_units ON pp (upper(units));
+		CREATE INDEX pp_units_none ON pp (coalesce(units, 'none'));
+		CREATE INDEX pp_code ON pp (code + 0);
+		CREATE INDEX pp_deep ON pp (lower(deep));
+		CREATE INDEX pp_cdel ON pp (upper(cdel));
+		CREATE INDEX pp_day ON pp (dayofmonth(d));
+		CREATE INDEX pp_flag_int ON pp (cast(flag AS INTEGER));
+		CREATE INDEX pp_flag_case ON pp ((CASE WHEN flag THEN 'yes' ELSE 'no' END));
+	SQL
+	check_expression_indexes_against_scan '^pp' 'change^tci112' pp_units pp_units_none pp_code pp_deep pp_cdel pp_day \
+		pp_flag_int pp_flag_case
+	verify_output TCI112 output.txt nodatetimefilter noinfo nodebug
+}
+
+@test "TCI113 : an expression index on a SUBSTR column serves =, IN and IS NULL, with the rows of a full scan" {
+	#: A SUBSTR column is a character range of a piece, of a piece-of-piece, or of the whole node. AIM extracts the
+	#: piece or the node, and the routine of the expression index extracts the range, before it computes the expression.
+	#: Table sb: PIECE + SUBSTR (a range, a single position, a BOOLEAN, a DATE), and DELIMS/PIECES + SUBSTR. Table sbw:
+	#: the whole node. Column d is the first 10 characters of a date and time: the routine extracts them, then converts
+	#: the date. A range beyond the end of its piece, a missing piece and an empty node all give a NULL column.
+	#: Step 3 creates rows 8 and 9 with NULL columns. Expect each to be in the index under the value of its expression
+	#: (YDBAIM#107).
+	log
+	echo 'autoindex = false' > octo.conf
+	cat > tci113.m <<-'M'
+		tci113	;
+		 kill ^sb
+		 set ^sb(1)="Smith^20240115ABC^x!mg/dL^Xtrue^2024-01-15T10:30"
+		 set ^sb(2)="smith^20230220abc^x!MG/DL^Xfalse^2023-02-20T08:00"
+		 set ^sb(3)="Jones^20240301Abc^x!mgx^XTRUE^2024-03-15T23:59"
+		 set ^sb(4)="^2022^x!"
+		 set ^sb(5)="Adams"
+		 set ^sb(6)=""
+		 quit
+		change	;
+		 set ^sb(7)="SMYTHE^20240909ABC^x!Mg/dL^Xfalse^2024-09-15T01:00"	; a new row
+		 kill ^sb(2)								; a row removed
+		 set $piece(^sb(1),"^",2)="2021"					; year changed, and tag is now NULL
+		 set $piece(^sb(3),"^",5)="2024-03-16T00:00"				; the date is now a day later
+		 set $piece(^sb(4),"^",1)="adams"					; initial NULL, now a value
+		 set ^sb(8)="^2023"							; a new row: yr has a value, the other columns of sb are NULL
+		 set ^sb(9)=""								; a new row with an empty node: every column is NULL
+		 quit
+	M
+	yottadb -run tci113
+	#: The data, and the tables
+	log zwrite_in_utf8_mode '^sb'
+	cat > table.sql <<-SQL
+		CREATE TABLE sb (id INTEGER PRIMARY KEY, yr INTEGER PIECE 2 SUBSTR 1-4, tag VARCHAR PIECE 2 SUBSTR 9-11,
+		  initial VARCHAR PIECE 1 SUBSTR 1, unit2 VARCHAR DELIMS ("^","!") PIECES (3,2) SUBSTR 1-2, ok BOOLEAN PIECE 4 SUBSTR 2-6,
+		  d DATE PIECE 5 SUBSTR 1-10)
+		  GLOBAL "^sb(keys(""id""))" DELIM "^" READONLY;
+		SELECT * FROM sb;
+		CREATE TABLE sbw (id INTEGER PRIMARY KEY, head VARCHAR SUBSTR 1-2) GLOBAL "^sb(keys(""id""))" READONLY;
+		SELECT * FROM sbw;
+	SQL
+	log octo -p -f table.sql
+	cat > queries.sql <<-SQL
+		SELECT id, yr FROM sb WHERE yr + 0 = 2024 ORDER BY id;
+		SELECT id, yr FROM sb WHERE yr + 0 IS NULL ORDER BY id;
+		SELECT id, tag FROM sb WHERE upper(tag) = 'ABC' ORDER BY id;
+		SELECT id, tag FROM sb WHERE upper(tag) IS NULL ORDER BY id;
+		SELECT id, initial FROM sb WHERE lower(initial) IN ('s', 'a') ORDER BY id;
+		SELECT id, unit2 FROM sb WHERE upper(unit2) = 'MG' ORDER BY id;
+		SELECT id, ok FROM sb WHERE cast(ok AS INTEGER) = 1 ORDER BY id;
+		SELECT id, ok FROM sb WHERE cast(ok AS INTEGER) IS NULL ORDER BY id;
+		SELECT id, d FROM sb WHERE dayofmonth(d) = 15 ORDER BY id;
+		SELECT id, d FROM sb WHERE dayofmonth(d) IS NULL ORDER BY id;
+		SELECT id, head FROM sbw WHERE upper(head) = 'SM' ORDER BY id;
+		SELECT id, head FROM sbw WHERE upper(head) IS NULL ORDER BY id;
+	SQL
+	cat > indexes.sql <<-SQL
+		CREATE INDEX sb_yr ON sb (yr + 0);
+		CREATE INDEX sb_tag ON sb (upper(tag));
+		CREATE INDEX sb_initial ON sb (lower(initial));
+		CREATE INDEX sb_unit2 ON sb (upper(unit2));
+		CREATE INDEX sb_ok ON sb (cast(ok AS INTEGER));
+		CREATE INDEX sb_day ON sb (dayofmonth(d));
+		CREATE INDEX sbw_head ON sbw (upper(head));
+	SQL
+	check_expression_indexes_against_scan '^sb' 'change^tci113' sb_yr sb_tag sb_initial sb_unit2 sb_ok sb_day sbw_head
+	verify_output TCI113 output.txt nodatetimefilter noinfo nodebug
+}
+
+@test "TCI114 : an expression index on a piece-of-piece column with a multi-byte UTF-8 delimiter has the rows of a full scan" {
+	#: The routine of an expression index has the outer delimiters as literals, as a query plan has. So expect a
+	#: delimiter of several bytes to give the same pieces in M mode and in UTF-8 mode. This test runs in either mode, at
+	#: random. The name of the AIM global of table mbinner differs between the modes, so each AIM global is shown by
+	#: its index. The tables are in tests/fixtures/TCI114.sql, as only a fixture may hold multi-byte characters.
+	log
+	echo 'autoindex = false' > octo.conf
+	load_fixture TX15-G.zwr
+	# A row with a NULL column, added to the data of TX15-G.zwr, and the changes of step 3. The delimiters are built with
+	# $ZCHAR, as this file must stay ASCII.
+	cat > tci114.m <<-'M'
+		tci114	;
+		 set ^ppu3(4)="k|l"												; no outer delimiter in piece 1: n is NULL
+		 quit
+		change	;
+		 set ^ppu1(3)="a"_$zchar(228,128,128)_"b|c"_$zchar(228,128,128)_"D"						; a new row
+		 kill ^ppu1(1)													; a row removed
+		 set ^ppu2(3)="p"_$zchar(228,184,138,228,184,139)_"q|r"_$zchar(228,184,138,228,184,139)_"s"			; a new row
+		 set ^ppu3(1)="mY"_$zchar(228,184,138)										; n had a value, and is now NULL
+		 set ^ppu3(5)="q|r"												; a new row with n NULL
+		 quit
+	M
+	yottadb -run tci114
+	#: The data, and the tables
+	log zwrite_in_utf8_mode '^ppu1,^ppu2,^ppu3'
+	grep -v '^#' @PROJECT_SOURCE_DIR@/tests/fixtures/TCI114.sql > table.sql
+	log octo -p -f table.sql
+	cat > queries.sql <<-SQL
+		SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
+		SELECT id, v4 FROM mbchar WHERE lower(v4) IN ('d', 'x') ORDER BY id;
+		SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;
+		SELECT id, d FROM mbstr WHERE upper(d) = 'S' ORDER BY id;
+		SELECT id, n FROM mbmix WHERE upper(n) = 'N' ORDER BY id;
+		SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;
+	SQL
+	cat > indexes.sql <<-SQL
+		CREATE INDEX mbchar_v2 ON mbchar (upper(v2));
+		CREATE INDEX mbchar_v4 ON mbchar (lower(v4));
+		CREATE INDEX mbinner_w2 ON mbinner (upper(w2));
+		CREATE INDEX mbstr_d ON mbstr (upper(d));
+		CREATE INDEX mbmix_n ON mbmix (upper(n));
+	SQL
+	# Table "mbinner" has the multi-byte character as its INNER delimiter, which AIM gets as an argument. So the name of
+	# the AIM global of its index differs between the two modes. Show each AIM global by the name of its index instead.
+	name_aim_globals_by_index=yes
+	check_expression_indexes_against_scan '^ppu1,^ppu2,^ppu3' 'change^tci114' mbchar_v2 mbchar_v4 mbinner_w2 mbstr_d mbmix_n
+	verify_output TCI114 output.txt noinfo nodebug
+}
+
+@test "TCI115 : an expression index on a SUBSTR column extracts characters, not bytes, from multi-byte UTF-8 values" {
+	# Characters and bytes differ only in UTF-8 mode, and "init_test" picks the mode at random
+	if [[ $ydb_chset != "UTF-8" ]]; then
+		skip "this test needs UTF-8 mode"
+	fi
+	#: The routine of the expression index runs $EXTRACT in the mode of the process, as a query plan does. In UTF-8
+	#: mode, expect both to take 3 characters. An index entry of 3 bytes would hold part of a character, and match no
+	#: query. The queries are in tests/fixtures/TCI115.sql, as only a fixture may hold multi-byte characters.
+	#: Rows 1 and 5 have characters of 1, 2 and 3 bytes, and the same first 3. Row 2 has characters of 3 bytes, and
+	#: row 3 is ASCII.
+	log
+	echo 'autoindex = false' > octo.conf
+	# The values are built with $ZCHAR, as this file must stay ASCII.
+	#   X=88  e-acute=195,169  CJK day=230,151,165  CJK book=230,156,172  CJK language=232,170,158  Y=89  Z=90
+	# The value of the change is three 3-byte characters: 230,157,177  228,186,172  233,131,189
+	cat > tci115.m <<-'M'
+		tci115	;
+		 kill ^ux
+		 set ^ux(1)=$zchar(88,195,169,230,151,165,89)_"|mixed"
+		 set ^ux(2)=$zchar(230,151,165,230,156,172,232,170,158)_"|cjk"
+		 set ^ux(3)="abcdef|ascii"
+		 set ^ux(4)="|empty"
+		 set ^ux(5)=$zchar(88,195,169,230,151,165,90)_"|mixed2"
+		 quit
+		change	;
+		 set ^ux(1)=$zchar(230,157,177,228,186,172,233,131,189)_"|mixed"	; a value of other characters
+		 zkill ^ux(2)								; a row removed
+		 set ^ux(6)="|empty2"							; a new row with head3 NULL
+		 quit
+	M
+	yottadb -run tci115
+	#: The data, and the table
+	log zwrite_in_utf8_mode '^ux'
+	cat > table.sql <<-SQL
+		CREATE TABLE ux (id INTEGER PRIMARY KEY, label VARCHAR PIECE 2, head3 VARCHAR PIECE 1 SUBSTR 1-3)
+		  GLOBAL "^ux(keys(""id""))" READONLY;
+		SELECT * FROM ux;
+	SQL
+	log octo -p -f table.sql
+	# Without the comments of the fixture, as "print_plan_aim_use" prints the first line of each query
+	grep -vE '^#|^-- |^$' @PROJECT_SOURCE_DIR@/tests/fixtures/TCI115.sql > queries.sql
+	cat > indexes.sql <<-SQL
+		CREATE INDEX ux_head3 ON ux (upper(head3));
+	SQL
+	check_expression_indexes_against_scan '^ux' 'change^tci115' ux_head3
+	verify_output TCI115 output.txt noinfo nodebug
+}
+
+@test "TCI116 : an expression index on a SUBSTR or piece-of-piece column of a node below the row's has the rows of a full scan" {
+	#: The columns have their own GLOBAL, a node under the row's node, as the fields of a VistA file have. A row can
+	#: then exist without that node. Its column is NULL, and expect the cross reference to still have the row: AIM
+	#: type 6, where TCI112 to TCI115 have type 2. Column ward is a whole node, as a VistA field stored as E1,10.
+	#: Column code is a piece-of-piece, and column yr a PIECE + SUBSTR, of another node.
+	#: Rows 3 and 4 have NULL columns: row 3 has neither node, and row 4 has both nodes empty.
+	log
+	echo 'autoindex = false' > octo.conf
+	cat > tci116.m <<-'M'
+		tci116	;
+		 kill ^pt
+		 set ^pt(1,0)="Smith",^pt(1,.1)="7A GEN MED",^pt(1,2)="x^a!Ab1^20240115"
+		 set ^pt(2,0)="Jones",^pt(2,.1)="7a gen medicine",^pt(2,2)="x^a!aB1^20230220"
+		 set ^pt(3,0)="Adams"
+		 set ^pt(4,0)="Baker",^pt(4,.1)="",^pt(4,2)=""
+		 set ^pt(5,0)="Clark",^pt(5,.1)="3E NORTH",^pt(5,2)="x^a!cd2^20240301"
+		 quit
+		change	;
+		 set ^pt(6,0)="Davis",^pt(6,.1)="7A gen med",^pt(6,2)="x^a!AB1^20240909"	; a new row with both nodes
+		 set ^pt(7,0)="Evans"								; a new row with neither node: NULL columns
+		 kill ^pt(1,.1)									; ward had a value, and is now NULL
+		 kill ^pt(2)									; a row removed
+		 set ^pt(3,2)="x^a!ab1^2024"							; code and yr NULL, now values
+		 set ^pt(5,.1)="7a Gen Med"							; ward changed
+		 quit
+	M
+	yottadb -run tci116
+	#: The data, and the table
+	log zwrite_in_utf8_mode '^pt'
+	cat > table.sql <<-SQL
+		CREATE TABLE pt (id INTEGER PRIMARY KEY, name VARCHAR GLOBAL "^pt(keys(""id""),0)" PIECE 1,
+		  ward VARCHAR SUBSTR 1-10 GLOBAL "^pt(keys(""id""),.1)",
+		  code VARCHAR DELIMS ("^","!") PIECES (2,2) GLOBAL "^pt(keys(""id""),2)",
+		  yr INTEGER PIECE 3 SUBSTR 1-4 GLOBAL "^pt(keys(""id""),2)")
+		  GLOBAL "^pt(keys(""id""))" DELIM "^" READONLY;
+		SELECT * FROM pt;
+	SQL
+	log octo -p -f table.sql
+	cat > queries.sql <<-SQL
+		SELECT id, ward FROM pt WHERE lower(ward) = '7a gen med' ORDER BY id;
+		SELECT id, ward FROM pt WHERE lower(ward) IN ('7a gen med', '3e north') ORDER BY id;
+		SELECT id, ward FROM pt WHERE lower(ward) IS NULL ORDER BY id;
+		SELECT id, code FROM pt WHERE upper(code) = 'AB1' ORDER BY id;
+		SELECT id, code FROM pt WHERE upper(code) IS NULL ORDER BY id;
+		SELECT id, yr FROM pt WHERE yr + 0 = 2024 ORDER BY id;
+		SELECT id, yr FROM pt WHERE yr + 0 IS NULL ORDER BY id;
+	SQL
+	cat > indexes.sql <<-SQL
+		CREATE INDEX pt_ward ON pt (lower(ward));
+		CREATE INDEX pt_code ON pt (upper(code));
+		CREATE INDEX pt_yr ON pt (yr + 0);
+	SQL
+	check_expression_indexes_against_scan '^pt' 'change^tci116' pt_ward pt_code pt_yr
+	verify_output TCI116 output.txt noinfo nodebug
+}
+
+# Prints, for each query of the file $1, the plan it runs. Plans are named A, B, C ... in the order they are first used.
+# The first time, it names the indexes whose AIM cross reference the plan reads, then how it checks the LIKE:
+# [likeprefix] and [$ZEXTRACT] for a walk over the prefix, [regexmatch] for a regex on each row, and
+# [%ydboctozlikeprefix] for a prefix worked out once and compared with the start of each value (YDBOcto#1189).
+# An AIM global name is a hash, so it is mapped to the index it belongs to: ^%ydboctoschema(index,"cachekeys",n) holds
+# the AIM cache key of each element of the index, and ^%ydbAIMOctoCache(table,key,"location") the global of that key.
+print_like_query_plans() {
+	local query plan like_checks indexes global index next_label=0 labels=(A B C D E F G H I J K L M N O P Q R S T U V W X Y Z)
+	local -A plan_label index_of_global
+	cat > likeidx.m <<-'M'
+		likeidx	; Writes "<AIM global> <index>" for each element of each CREATE INDEX
+		 new i,n,t,k,loc
+		 set i=""
+		 for  set i=$order(^%ydboctoschema(i)) quit:i=""  do:$data(^%ydboctoschema(i,"cachekeys"))
+		 . set t=$get(^%ydboctoschema(i,"table")),n=""
+		 . for  set n=$order(^%ydboctoschema(i,"cachekeys",n)) quit:n=""  do
+		 . . set k=^%ydboctoschema(i,"cachekeys",n),loc=$get(^%ydbAIMOctoCache(t,k,"location"))
+		 . . write $piece($extract(loc,2,$length(loc)),"(",1)," ",i,!
+		 quit
+	M
+	while read -r global index; do
+		index_of_global[$global]=$index
+	done < <(yottadb -run likeidx)
+	like_checks='\$\$likeprefix\^%ydboctoplanhelpers\(%ydboctoexpr(,1)?\)'
+	like_checks+='|SET %ydboctozlikeprefix\([0-9]+\)=[^ ]*'
+	like_checks+='|QUIT:.*\$ZEXTRACT\(%ydboctozkeyfix[^ ]*'
+	like_checks+='|\$\$regexmatch\^%ydboctoplanhelpers\(%ydboctoexpr\([0-9]*\),%ydboctoexpr,[0-9],[0-9]\)'
+	like_checks+='|\$ZEXTRACT\((\$ZCONVERT\()?%ydboctoexpr(,"L"\))?,1,\$ZLENGTH\(%ydboctozlikeprefix\([0-9]+\)\)\)'
+	like_checks+='=%ydboctozlikeprefix\([0-9]+\)'
+	while IFS= read -r query; do
+		echo "$query"
+		plan=$(echo "$query" | octo -vv 2>&1 | grep -oE '_ydboctoP[A-Za-z0-9]+\.m' | tail -1)
+		if [[ -n ${plan_label[$plan]} ]]; then
+			echo "  Plan ${plan_label[$plan]} (same plan as above)"
+			continue
+		fi
+		plan_label[$plan]=${labels[$next_label]}
+		next_label=$((next_label + 1))
+		indexes=""
+		for global in $(grep -oE '%ydbAIM[DS][A-Za-z0-9]+' "$plan" | sort -u); do
+			indexes+="${indexes:+, }${index_of_global[$global]:-a cross reference of no index}"
+		done
+		if [[ -n $indexes ]]; then
+			echo "  Plan ${plan_label[$plan]}: walks index $indexes"
+		else
+			echo "  Plan ${plan_label[$plan]}: no AIM cross reference"
+		fi
+		grep -hoE "$like_checks" "$plan" | sed 's/^/    /'
+	done < "$1"
+}
+
+# Creates table "lk": values that start with SMI in a mix of cases, numeric-looking values, values that hold "%" and "_",
+# a NULL, an empty string, and multi-byte values (ids 20 to 23, built with printf as this file must stay ASCII)
+create_like_table() {
+	{
+		echo 'CREATE TABLE lk (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^lk";'
+		echo "INSERT INTO lk VALUES (1,'Smith'),(2,'SMITH'),(3,'smithson'),(4,'Smyth'),(5,'Smi'),(6,'sMi_th'),(7,'Smi%th');"
+		echo "INSERT INTO lk VALUES (8,'12'),(9,'120'),(10,'12a'),(11,'12A'),(12,'2'),(13,NULL),(14,''),(15,'Asmith');"
+		# The CJK characters for "day" (230,151,165) and "book" (230,156,172), which have no case
+		printf "INSERT INTO lk VALUES (20,'\346\227\245\346\234\254'),(21,'\346\227\245'),(22,'\346\227\245x'),"
+		printf "(23,'\346\234\254');\n"
+	} > table.sql
+	octo -f table.sql >> output.txt 2>&1
+}
+
+@test "TCI117 : an expression index serves LIKE and ILIKE with a literal prefix, with the rows of a full scan" {
+	#: upper(c) LIKE 'SMI%' walks the index on upper(c) over SMI, as c LIKE 'SMI%' walks the
+	#: cross reference of c (YDBOcto#1158). The index stores each value as "#"_value, which keeps
+	#: the values that share a prefix together. Each query is run before CREATE INDEX (a full scan
+	#: that compares the start of each value with the prefix) and after it. Expect its rows to also match
+	#: those of a regex on every row: the same query with its pattern in concat(..., ''), which is
+	#: not a literal, so it is never looked at for a prefix. Rows 20 to 22 start with a multi-byte
+	#: character, and row 23 with another one. So the queries show only ids.
+	#: Make table lk
+	log
+	echo 'autoindex = false' > octo.conf
+	create_like_table
+	#: The rows without multi-byte characters
+	log octo -p <<< 'SELECT * FROM lk WHERE id < 20 ORDER BY id;'
+	cat > queries.sql <<-'SQL'
+		SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) LIKE '12%' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) LIKE 'SMITH%' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) LIKE 'SMI\%%' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) LIKE 'SMI\_%' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) ILIKE '12%' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) LIKE 'SMI%TH' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) ILIKE '12A%' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) LIKE '%SMI' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) LIKE '_MI%' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) NOT LIKE 'SMI%' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) ILIKE 'smi%' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY c;
+		SELECT id FROM lk WHERE lower(c) LIKE 'smi%' ORDER BY id;
+	SQL
+	# The multi-byte prefix: the CJK character for "day"
+	printf "SELECT id FROM lk WHERE upper(c) LIKE '\346\227\245%%' ORDER BY id;\n" > queries_mb.sql
+	cat queries.sql queries_mb.sql > all_queries.sql
+	octo -f all_queries.sql > scan.txt 2>&1
+	# The same queries with each pattern in concat(), e.g. LIKE concat('SMI%', ''), as in TWO20
+	sed -E "s/(I?LIKE) ('[^']*')/\1 concat(\2, '')/" all_queries.sql > regex_queries.sql
+	octo -f regex_queries.sql > regex.txt 2>&1
+	#: Run each query by a full scan, and by a regex on every row. Then make an index on upper(c) and one on lower(c).
+	log octo -p <<-OCTO
+		CREATE INDEX lk_upper ON lk (upper(c));
+		CREATE INDEX lk_lower ON lk (lower(c));
+	OCTO
+	# CREATE INDEX discarded the plans of the full scan, so the queries now get plans that read the indexes
+	octo -f all_queries.sql > indexed.txt 2>&1
+	#: Expect the same rows by the indexes as by the full scan, and as by the regex
+	log echo "Same rows by the indexes as by the full scan: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
+	log echo "Same rows by the indexes as by a regex on every row: $(cmp -s regex.txt indexed.txt && echo yes || echo no)"
+	#: The rows of each query, in the order of the plans below, then the query with a multi-byte prefix
+	log cat indexed.txt
+	#: The plan of each query. Expect a pattern that is only a prefix followed by % (e.g. 'SMI%', '12%',
+	#: 'SMI\%%', and the ILIKE '12%', whose prefix has no letter) to walk the index and need no other
+	#: check. Queries that differ only in such a prefix share a plan, as the pattern is a plan
+	#: parameter. 'SMI%TH' walks the index and matches the regex on each row found. ILIKE '12A%'
+	#: walks over 12, and compares the start of each value found, in lower case, with 12a.
+	#: '%SMI' and '_MI%' have no prefix, a NOT LIKE cannot walk over its prefix, and ILIKE 'smi%'
+	#: has no prefix as its first character has case: they read every row. ORDER BY c gets its own
+	#: plan, which sorts the rows, as the index is in upper(c) order. lower(c) LIKE 'smi%' walks
+	#: the other index, so it gets another plan too.
+	log print_like_query_plans queries.sql
+	#: Expect the query with a multi-byte prefix to walk the index too, with the plan of 'SMI%'
+	log eval 'print_like_query_plans all_queries.sql | tail -1'
+	verify_output TCI117 output.txt noinfo nodebug
+}
+
+@test "TCI118 : an expression index on a key column serves LIKE with a literal prefix and =, with the rows of a full scan" {
+	#: ks has the only key column s. kv has the key columns (a, b), and the index is on upper(b).
+	#: Whether a = 1 comes before or after the LIKE, it fixes the first key, and the LIKE is checked
+	#: on each row of that key. Expect the index not to be walked, as fixing a is the cheaper plan.
+	#: Expect both orders to give the same rows. The same goes for upper(b) = 'P' in either order. A range
+	#: a > 0 also keeps the index from being walked, as it may constrain the first key.
+	#: Make tables ks and kv
+	log
+	echo 'autoindex = false' > octo.conf
+	create_string_key_table
+	create_string_later_key_table
+	log_source_data ^ks,^kv
+	cat > queries.sql <<-'SQL'
+		SELECT * FROM ks WHERE upper(s) LIKE 'AB%' ORDER BY v;
+		SELECT * FROM ks WHERE upper(s) LIKE 'AB%D' ORDER BY v;
+		SELECT * FROM kv WHERE upper(b) LIKE 'Q%' ORDER BY c;
+		SELECT * FROM kv WHERE a = 1 AND upper(b) LIKE 'P%' ORDER BY c;
+		SELECT * FROM kv WHERE upper(b) LIKE 'P%' AND a = 1 ORDER BY c;
+		SELECT * FROM kv WHERE a = 3 AND upper(b) LIKE 'Q%' ORDER BY c;
+		SELECT * FROM kv WHERE a = 1 AND upper(b) = 'P' ORDER BY c;
+		SELECT * FROM kv WHERE upper(b) = 'P' AND a = 1 ORDER BY c;
+		SELECT * FROM kv WHERE a > 0 AND upper(b) = 'P' ORDER BY c;
+	SQL
+	octo -f queries.sql > scan.txt 2>&1
+	#: Run each query by a full scan. Then make an index on upper(s) and one on upper(b).
+	log octo -p <<-OCTO
+		CREATE INDEX ks_upper ON ks (upper(s));
+		CREATE INDEX kv_upper ON kv (upper(b));
+	OCTO
+	octo -f queries.sql > indexed.txt 2>&1
+	#: Expect the same rows by the indexes as by the full scan
+	log echo "Same rows by the indexes as by the full scan: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
+	log cat indexed.txt
+	#: The plan of each query
+	log print_like_query_plans queries.sql
+	verify_output TCI118 output.txt noinfo nodebug
+}
+
+@test "TCI119 : a view that stores a LIKE prefix on an expression gives the rows of the same query without a view" {
+	#: Now that upper(c) LIKE 'SMI%' becomes a prefix operation at type check, CREATE VIEW stores it
+	#: in that form, as it does c LIKE 'SMI%' (YDBOcto#1158). This checks two things a view could break.
+	#: 1. The pattern of a stored view is a literal, not a plan parameter. So expect the plan to work out
+	#:    the prefix from the literal itself ([likeprefix("SMI%")]), not from a missing parameter.
+	#: 2. A scalar subquery in a view's select list is type checked again when the view is selected
+	#:    from, with its LIKE already a prefix operation. Expect it to keep its rows (the query that
+	#:    reopened YDBOcto#1158).
+	#: Make table lk
+	log
+	echo 'autoindex = false' > octo.conf
+	create_like_table
+	#: Make an index on upper(c), and two views on it
+	log octo -p <<-'OCTO'
+		CREATE INDEX lk_upper ON lk (upper(c));
+		CREATE VIEW lkv AS SELECT id FROM lk WHERE upper(c) LIKE 'SMI%';
+		CREATE VIEW lkvsub AS SELECT id, (SELECT t.id FROM lk t WHERE upper(t.c) LIKE 'SMI%' ORDER BY t.id DESC LIMIT 1) AS x
+		  FROM lk WHERE id < 3;
+	OCTO
+	cat > queries.sql <<-'SQL'
+		SELECT id FROM lkv ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id;
+		SELECT id, x FROM lkvsub ORDER BY id;
+		SELECT id, (SELECT t.id FROM lk t WHERE upper(t.c) LIKE 'SMI%' ORDER BY t.id DESC LIMIT 1) AS x FROM lk WHERE id < 3 ORDER BY id;
+	SQL
+	#: Expect each view query and the same query after it without a view to give the same rows
+	log octo -p -f queries.sql
+	#: The plan of each query. Expect only the queries without a view to read the index, as a query through a view
+	#: reads none.
+	log print_like_query_plans queries.sql
+	verify_output TCI119 output.txt noinfo nodebug
+}
+
+@test "TCI120 : an expression index on a READONLY date/time key column serves =, IN and IS NULL, with the rows of a full scan" {
+	#: A READONLY table's global holds a date/time key as text, e.g. 2024-01-05. A plain index of
+	#: that key holds it converted, so a condition on the key itself can only use that index. An
+	#: expression index converts the text in its own routine, so expect its index to serve the expression
+	#: instead. And unlike its key, the expression can be NULL.
+	#: dk has the only key column k, a DATE. dk2 has the key columns (id, k), with the DATE k second.
+	#: ts has a TIMESTAMP key.
+	log
+	echo 'autoindex = false' > octo.conf
+	cat > tci120.m <<-'M'
+		tci120	;
+		 kill ^dk,^dk2,^ts
+		 set ^dk("2024-01-05")="a",^dk("2024-02-05")="b",^dk("2024-02-17")="c",^dk("2023-12-31")="d"
+		 set ^dk2(1,"2024-01-05")="a",^dk2(1,"2024-03-17")="b",^dk2(2,"2024-01-05")="c",^dk2(2,"2025-07-31")="d"
+		 set ^ts("2024-01-05 10:20:30")="a",^ts("2024-02-05 23:59:59")="b",^ts("2024-02-17 00:00:00")="c"
+		 quit
+		change	;
+		 set ^dk("2024-03-31")="e" kill ^dk("2024-01-05")	; a new row on day 31, and a row removed
+		 set ^dk2(3,"2026-11-05")="e" kill ^dk2(1,"2024-01-05")
+		 set ^ts("2026-11-05 01:02:03")="d" kill ^ts("2024-01-05 10:20:30")
+		 quit
+	M
+	yottadb -run tci120
+	#: The data, and the tables
+	log zwrite_in_utf8_mode '^dk,^dk2,^ts'
+	cat > table.sql <<-'SQL'
+		CREATE TABLE dk (k DATE PRIMARY KEY, v VARCHAR) GLOBAL "^dk(keys(""k""))" READONLY;
+		CREATE TABLE dk2 (id INTEGER, k DATE, v VARCHAR, PRIMARY KEY (id, k)) GLOBAL "^dk2(keys(""id""),keys(""k""))" READONLY;
+		CREATE TABLE ts (k TIMESTAMP PRIMARY KEY, v VARCHAR) GLOBAL "^ts(keys(""k""))" READONLY;
+	SQL
+	log octo -p -f table.sql
+	cat > queries.sql <<-'SQL'
+		SELECT k, v FROM dk WHERE dayofmonth(k) = 5 ORDER BY k;
+		SELECT k, v FROM dk WHERE dayofmonth(k) IN (17, 31) ORDER BY k;
+		SELECT k, v FROM dk WHERE nullif(dayofmonth(k), 31) IS NULL ORDER BY k;
+		SELECT id, k, v FROM dk2 WHERE dayofmonth(k) = 5 ORDER BY id, k;
+		SELECT id, k, v FROM dk2 WHERE dayofmonth(k) IN (17, 31) ORDER BY id, k;
+		SELECT id, k, v FROM dk2 WHERE nullif(dayofmonth(k), 31) IS NULL ORDER BY id, k;
+		SELECT k, v FROM ts WHERE dayofmonth(cast(k AS DATE)) = 5 ORDER BY k;
+	SQL
+	cat > indexes.sql <<-'SQL'
+		CREATE INDEX dk_day ON dk (dayofmonth(k));
+		CREATE INDEX dk_nn ON dk (nullif(dayofmonth(k), 31));
+		CREATE INDEX dk2_day ON dk2 (dayofmonth(k));
+		CREATE INDEX dk2_nn ON dk2 (nullif(dayofmonth(k), 31));
+		CREATE INDEX ts_day ON ts (dayofmonth(cast(k AS DATE)));
+	SQL
+	check_expression_indexes_against_scan '^dk,^dk2,^ts' 'change^tci120' dk_day dk_nn dk2_day dk2_nn ts_day
+	verify_output TCI120 output.txt nodatetimefilter noinfo nodebug
+}
+
+@test "TCI121 : a row inserted or updated to the value that its expression has for NULL is in the expression index" {
+	#: Table rw has two columns that are not keys, so AIM cross references a piece of the node, and not the whole node.
+	#: Before YDBAIM#107, the trigger of such a cross reference made no entry for a row created with a value that the
+	#: expression maps to its value for NULL, unless that value is stored as an empty string:
+	#:   upper(name)             a NULL name                  stored as "#"
+	#:   coalesce(name, 'none')  a NULL name, or 'none'       stored as "#none"
+	#:   coalesce(n, 0)          a NULL n, or 0               stored as 0
+	#:   n + 0                   a NULL n                     stored as "", so this one always had its entry
+	#: Queries on the first three expressions then missed the row. Step 3 inserts such rows (5 and 6), and updates row 1
+	#: to NULL and row 2 from NULL. Expect each to be in the indexes.
+	log
+	echo 'autoindex = false' > octo.conf
+	cat > table.sql <<-'SQL'
+		CREATE TABLE rw (id INTEGER PRIMARY KEY, name VARCHAR, n INTEGER) GLOBAL "^rw(keys(""id""))" READWRITE;
+		INSERT INTO rw VALUES (1, 'b', 5), (2, NULL, NULL), (3, 'none', 0), (4, 'c', 6);
+		SELECT * FROM rw;
+	SQL
+	#: The table, and the data
+	log octo -p -f table.sql
+	log zwrite_in_utf8_mode '^rw'
+	cat > queries.sql <<-'SQL'
+		SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
+		SELECT id, name FROM rw WHERE upper(name) IS NULL ORDER BY id;
+		SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;
+		SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
+		SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;
+	SQL
+	cat > indexes.sql <<-'SQL'
+		CREATE INDEX rw_upper ON rw (upper(name));
+		CREATE INDEX rw_none ON rw (coalesce(name, 'none'));
+		CREATE INDEX rw_zero ON rw (coalesce(n, 0));
+		CREATE INDEX rw_plus ON rw (n + 0);
+	SQL
+	cat > change.sql <<-'SQL'
+		INSERT INTO rw VALUES (5, NULL, NULL);
+		INSERT INTO rw VALUES (6, 'none', 0);
+		INSERT INTO rw VALUES (7, 'B', 7);
+		UPDATE rw SET name = NULL, n = NULL WHERE id = 1;
+		UPDATE rw SET name = 'b', n = 0 WHERE id = 2;
+		DELETE FROM rw WHERE id = 4;
+	SQL
+	check_expression_indexes_against_scan '^rw' change.sql rw_upper rw_none rw_zero rw_plus
+	verify_output TCI121 output.txt noinfo nodebug
+}

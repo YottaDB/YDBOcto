@@ -54,6 +54,13 @@ configure_file(
   @ONLY
 )
 
+# Copy over the helper functions that the create_index*.bats files share
+configure_file(
+  "${PROJECT_SOURCE_DIR}/tests/create_index_helpers.bash.in"
+  "${PROJECT_BINARY_DIR}/bats_tests/create_index_helpers.bash"
+  @ONLY
+)
+
 configure_file(
   "${PROJECT_SOURCE_DIR}/tests/fixtures/QueryGenerator.m.in"
   "${PROJECT_BINARY_DIR}/configured_fixtures/QueryGenerator.m"
@@ -133,7 +140,12 @@ if("${FULL_TEST_SUITE}")
 	ADD_BATS_TEST(subquery_invalid_table)
 	ADD_BATS_TEST(select_subquery_union)
 	ADD_BATS_TEST(drop_table)
-	ADD_BATS_TEST(create_index)
+	ADD_BATS_TEST(create_index_basics)
+	ADD_BATS_TEST(create_index_expressions)
+	ADD_BATS_TEST(create_index_columns)
+	ADD_BATS_TEST(create_index_maintenance)
+	ADD_BATS_TEST(create_index_concurrency)
+	ADD_BATS_TEST(create_index_collisions)
 	ADD_BATS_TEST(drop_index)
 	ADD_BATS_TEST(index_access_count)
 	ADD_BATS_TEST(autoindex_setting)

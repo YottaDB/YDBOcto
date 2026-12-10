@@ -40,6 +40,7 @@ SqlStatement *copy_sql_statement(SqlStatement *stmt) {
 	SqlGreatest	       *greatest_call;
 	SqlLeast	       *least_call;
 	SqlNullIf	       *null_if;
+	SqlArray	       *array;
 	int			len;
 
 	if (NULL == stmt)
@@ -333,6 +334,14 @@ SqlStatement *copy_sql_statement(SqlStatement *stmt) {
 		MALLOC_STATEMENT(ret, null_if, SqlNullIf);
 		ret->v.null_if->left = copy_sql_statement(null_if->left);
 		ret->v.null_if->right = copy_sql_statement(null_if->right);
+		break;
+	case array_STATEMENT:
+		/* An ARRAY that is the left operand of BETWEEN gets here: the parser copies that operand for the second
+		 * of the two comparisons that it makes of a BETWEEN (see "between_predicate" in "parser.y").
+		 */
+		UNPACK_SQL_STATEMENT(array, stmt, array);
+		MALLOC_STATEMENT(ret, array, SqlArray);
+		ret->v.array->argument = copy_sql_statement(array->argument);
 		break;
 	case aggregate_function_STATEMENT:
 		UNPACK_SQL_STATEMENT(aggregate_function, stmt, aggregate_function);

@@ -49,3 +49,7 @@ teardown() {
 @test "TAS05 : OCTO522 : Derived column replacement in a query with ARRAY should not generate an assert failure" {
   run_query_in_octo_and_postgres_and_crosscheck_multiple_queries names TAS05.sql
 }
+
+@test "TAS06 : OCTO141 : ARRAY as the left operand of BETWEEN, which Octo copies when it parses the query" {
+  run_query_in_octo_and_postgres_and_crosscheck_multiple_queries names TAS06.sql
+}

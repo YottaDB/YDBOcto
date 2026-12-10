@@ -442,11 +442,15 @@ typedef struct IndexDefinition {
 #define XREF_EXPRESSION_COLUMN_FORMAT "%s (transform routine %s)"
 #define XREF_COLUMN_TEXT_SIZE	      (OCTO_MAX_INDEX_COLUMN_TEXT + sizeof(XREF_EXPRESSION_COLUMN_FORMAT) + MAX_ROUTINE_LEN)
 
-/* Room for the index names that INFO_INDEX_USE lists. More names than fit are cut off. */
+/* Room for the index names that INFO_INDEX_USE lists. If there are more names than fit, INDEX_NAMES_MORE ends the list. */
 #define INDEX_NAMES_TEXT_SIZE 1024
+#define INDEX_NAMES_MORE      ", ..."
 
-/* What a message has in place of the AIM global of a cross reference that has none yet (see "get_xref_global_name()") */
+/* What a message has in place of the AIM global of a cross reference that has none yet, and of one whose AIM global
+ * could not be read (see "get_xref_global_name()")
+ */
 #define XREF_GLOBAL_NOT_SET "(not set)"
+#define XREF_GLOBAL_UNKNOWN "(unknown)"
 
 /* Below macro defines the name of the hidden primary key column that is added by Octo in a READWRITE table
  * which has no primary key columns specified by the user in the CREATE TABLE command. For a READONLY table

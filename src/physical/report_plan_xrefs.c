@@ -57,9 +57,12 @@ char *get_xref_column_text(char *column_text, char *transform_routine, char *tex
  * what "\d" shows for an index, e.g. "^%ydbAIMDXTIlxwLhDMDgDyahUM0VL0(2)". The "xrefMetadata" entry point of the
  * routine that builds the cross reference sets that node when a plan that reads the cross reference is generated.
  * If the node is not set, "global_name" gets XREF_GLOBAL_NOT_SET: e.g. a plan or an index record was kept and the AIM
- * region recreated. Its callers are the messages of "octo -v" and "\d" ("print_index_entry()").
+ * region recreated. That is not a failure. Its callers are the messages of "octo -v" and "\d" ("print_index_entry()").
+ *
+ * Returns YDB_OK, or the status of the read if it failed in any other way. The error is then issued here, and
+ * "global_name" gets XREF_GLOBAL_UNKNOWN.
  */
-void get_xref_global_name(char *table_name, char *cache_key, char *global_name) {
+int get_xref_global_name(char *table_name, char *cache_key, char *global_name) {
 	ydb_buffer_t aim_cache_global, subs[3], global_name_buffer;
 	int	     status;
 
@@ -72,15 +75,21 @@ void get_xref_global_name(char *table_name, char *cache_key, char *global_name) 
 	global_name_buffer.len_used = 0;
 
 	status = ydb_get_s(&aim_cache_global, 3, &subs[0], &global_name_buffer);
-	if (YDB_OK != status) {
-		/* No node (GVUNDEF): the cross reference has no global yet. The message is only informational, so say
-		 * that in place of a name for any other error too.
-		 */
+	if (YDB_ERR_GVUNDEF == status) {
+		/* No node: the cross reference has no global yet. Say that in place of a name. */
 		strcpy(global_name, XREF_GLOBAL_NOT_SET);
-		return;
+		return YDB_OK;
+	}
+
+	YDB_ERROR_CHECK(status);
+	if (YDB_OK != status) {
+		/* The node could not be read. The error is issued just above, so that this text does not hide it. */
+		strcpy(global_name, XREF_GLOBAL_UNKNOWN);
+		return status;
 	}
 	global_name[global_name_buffer.len_used] = '\0';
-	return;
+
+	return YDB_OK;
 }
 
 /* Report one cross reference that a plan reads (see "report_plan_xrefs()" for the messages)
@@ -96,10 +105,10 @@ void get_xref_global_name(char *table_name, char *cache_key, char *global_name) 
  */
 static int report_plan_xref(char *table_name, char *cache_key, char *column_name, boolean_t is_built) {
 	IndexDefinition *index_defn;
-	boolean_t	 found, is_expression;
+	boolean_t	 found, is_expression, names_cut_off;
 	char		 index_name[OCTO_MAX_IDENT + 1], index_names[INDEX_NAMES_TEXT_SIZE], text[XREF_COLUMN_TEXT_SIZE];
 	char		*transform_routine, routine_name[MAX_ROUTINE_LEN + 1], global_name[OCTO_AIM_LOCATION_MAX_LEN + 1];
-	int		 status, column_number, length;
+	int		 status, column_number, length, name_length;
 
 	if (INFO < config->verbosity_level) {
 		/* Nobody sees the messages (no "-v"), so do not read the database for them */
@@ -108,7 +117,10 @@ static int report_plan_xref(char *table_name, char *cache_key, char *column_name
 
 	is_expression = (0 != strcmp(cache_key, column_name));
 	transform_routine = (is_expression ? cache_key : NULL);
-	get_xref_global_name(table_name, cache_key, global_name);
+	if (YDB_OK != get_xref_global_name(table_name, cache_key, global_name)) {
+		/* The name of the AIM global could not be read. The error is already issued. */
+		return 1;
+	}
 
 	if (!is_built) {
 		/* The plan builds the cross reference when it runs. An automatic index gets its name only then (see
@@ -128,6 +140,7 @@ static int report_plan_xref(char *table_name, char *cache_key, char *column_name
 	index_names[0] = '\0';
 	index_name[0] = '\0';
 	length = 0;
+	names_cut_off = FALSE;
 	for (;;) {
 		status = find_index_using_cache_key(table_name, cache_key, index_name, index_defn, &found);
 		if ((YDB_OK != status) || !found) {
@@ -140,9 +153,20 @@ static int report_plan_xref(char *table_name, char *cache_key, char *column_name
 				break;
 			}
 		}
-		if ((int)sizeof(index_names) > length) {
+		if (names_cut_off) {
+			continue; /* The list is full. The walk goes on, as it ends only at the last index. */
+		}
+
+		/* Add the name only if INDEX_NAMES_MORE still fits after it, so that a list that is cut off can say so.
+		 * "sizeof(INDEX_NAMES_MORE)" counts the null terminator of the list.
+		 */
+		name_length = strlen(index_name) + ((0 == length) ? 0 : strlen(", "));
+		if ((int)sizeof(index_names) >= (length + name_length + (int)sizeof(INDEX_NAMES_MORE))) {
 			length += snprintf(&index_names[length], sizeof(index_names) - length, "%s%s", (0 == length) ? "" : ", ",
 					   index_name);
+		} else {
+			strcpy(&index_names[length], INDEX_NAMES_MORE);
+			names_cut_off = TRUE;
 		}
 	}
 	free(index_defn);

@@ -13,7 +13,15 @@ CREATE INDEX
 OCTO> 
 
 # Mark the AIM global. Simulate a code generator change: store a wrong body hash, and mark the routine file.
-# Then simulate a plan-format upgrade. Expect the writes after it to succeed.
+# Then simulate a plan-format upgrade. The first start after it rewrites the routine and rebuilds the index.
+# Run that start with -v. Expect an INFO_INDEX_REBUILDING line that names idx_upper.
+INFO_INDEX_REBUILDING: Rebuilding index idx_upper on table names
+
+# Expect 0, the count of INFO_GENERATING_XREF and INFO_XREF_BUILD lines: a start that rebuilds an index names
+# the index, and not its cross reference
+0
+
+# Expect the writes after it to succeed
 OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
 UPDATE 1
 OCTO> INSERT INTO names VALUES (99, 'New', 'Row');

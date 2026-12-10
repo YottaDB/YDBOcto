@@ -894,7 +894,14 @@ simulate_plan_format_upgrade() {
 	echo " ; tci46marker" >> $routine
 	simulate_plan_format_upgrade
 	#: Mark the AIM global. Simulate a code generator change: store a wrong body hash, and mark the routine file.
-	#: Then simulate a plan-format upgrade. Expect the writes after it to succeed.
+	#: Then simulate a plan-format upgrade. The first start after it rewrites the routine and rebuilds the index.
+	#: Run that start with -v. Expect an INFO_INDEX_REBUILDING line that names idx_upper.
+	octo -v <<< 'SELECT 1;' > upgrade_start.txt 2>&1
+	log print_index_rebuilds upgrade_start.txt
+	#: Expect 0, the count of INFO_GENERATING_XREF and INFO_XREF_BUILD lines: a start that rebuilds an index names
+	#: the index, and not its cross reference
+	log grep -cE "INFO_GENERATING_XREF|INFO_XREF_BUILD" upgrade_start.txt || true
+	#: Expect the writes after it to succeed
 	log octo -p <<-OCTO
 		UPDATE names SET firstName = 'Neo' WHERE id = 0;
 		INSERT INTO names VALUES (99, 'New', 'Row');
@@ -4980,4 +4987,20 @@ wait_until_no_stale_plan() {
 	log echo "Failed CREATE INDEX: $fails of 30"
 	log echo "Plans that read the cross reference: $aims of 10"
 	verify_output TCI163 output.txt noinfo nodebug
+}
+
+@test "TCI164 : INFO_INDEX_USE ends its list of index names with \", ...\" if the names of the indexes on one cross reference do not all fit" {
+	log_source_data ^names
+	#: Make 17 indexes on names.firstName, each with a name of 63 characters, the longest name that Octo takes.
+	#: All 17 share one cross reference.
+	for number in $(seq -w 1 17); do
+		echo "CREATE INDEX idx_${number}_$(printf 'x%.0s' {1..56}) ON names (firstName);"
+	done > create_indexes.sql
+	octo -f create_indexes.sql > create_indexes.out 2>&1
+	#: Expect 17, the count of CREATE INDEX statements that succeeded
+	log grep -c "^CREATE INDEX" create_indexes.out
+	#: A query that reads the cross reference, run with -v. INFO_INDEX_USE has room for 1024 bytes of index names.
+	#: Expect it to list idx_01 to idx_15 in full, and then ", ..." in place of idx_16 and idx_17, which do not fit.
+	log print_index_messages "SELECT id FROM names WHERE firstName = 'Zero';"
+	verify_output TCI164 output.txt noinfo nodebug
 }

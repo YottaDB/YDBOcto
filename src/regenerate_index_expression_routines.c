@@ -422,6 +422,10 @@ static int reparse_and_regenerate(char *table_name, char *cache_key, char *index
 	 * Retake the DDL lock even if the rebuild fails. If that retake fails, "ddl_lock_held" is FALSE, and the caller
 	 * must stop its repair.
 	 */
+	/* Say which index is rebuilt before the build, since it can take a while on a large table. This is the message of
+	 * every process start that rebuilds an index (see "rebuild_listed_indexes()").
+	 */
+	INFO(INFO_INDEX_REBUILDING, index_name, table_name);
 	if (mark_index_xref_incomplete(table_name, cache_key) || !release_ddl())
 		return 1;
 	status = rebuild_index_via_aim(table, column, cache_key);

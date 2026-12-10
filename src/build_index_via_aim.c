@@ -128,6 +128,7 @@ int run_index_xref_build(char *routine_name) {
  * (see "regenerate_index_expression_routines()"). The old routine computed the old AIM subscripts, so those are stale.
  *
  * Tears down the trigger and AIM data but keeps the routine, then builds them again with "build_index_via_aim()".
+ * The caller issues INFO_INDEX_REBUILDING, which names the index, before it calls this.
  * If the build fails, the index's record remains. So the next plan-format upgrade still sees the index as live and
  * keeps its routine.
  *
@@ -148,7 +149,10 @@ int rebuild_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *inde
 	if (status != YDB_OK)
 		return 1;
 
-	if (build_index_via_aim(table, indexed_column, index_column_expression_routine, FALSE))
+	/* TRUE: this is a process start that builds the cross reference of an index again. The caller named the index in
+	 * INFO_INDEX_REBUILDING, so the messages about the cross reference and its routine are not issued.
+	 */
+	if (build_index_via_aim(table, indexed_column, index_column_expression_routine, TRUE))
 		return 1;
 	return mark_index_xref_complete(value->v.reference, index_column_expression_routine);
 }

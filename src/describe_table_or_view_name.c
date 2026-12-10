@@ -71,8 +71,10 @@ static void print_index_entry(FILE *memstream, const char *table_name, const cha
 
 		/* The name is "(not set)" if the cross reference has no AIM cache entry, e.g. the AIM region was recreated
 		 * and no process start has rebuilt the index yet. That is not an error of "\d".
+		 * If the name cannot be read, the call issues the error and the name is "(unknown)". "\d" still lists the
+		 * rest, as it does after a failure to read the next index (see the caller).
 		 */
-		get_xref_global_name((char *)table_name, cache_keys[i], global_name);
+		(void)get_xref_global_name((char *)table_name, cache_keys[i], global_name);
 		fprintf(memstream, "%s%s", (i == 0) ? "" : ", ", global_name);
 	}
 	fprintf(memstream, "\n");

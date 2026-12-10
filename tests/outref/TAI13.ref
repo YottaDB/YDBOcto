@@ -1,0 +1,53 @@
+# TAI13 : a change of autoindex from false to true does not affect a query that already has a plan, even after a new query builds the cross reference
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# This is the example doc/config.rst gives for a change of "autoindex".
+# octo.conf has "autoindex = false". Expect rows 0 and 5.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero';
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# Expect "[scan]": the plan of the query reads no cross reference
+[scan] : SELECT id FROM names WHERE firstName = 'Zero'
+
+# Now octo.conf has "autoindex = true". Run the same query, and a new query on the same column.
+# Expect rows 0 and 5 from the first, and the same rows with "Cool" from the second.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero';
+id
+0
+5
+(2 rows)
+OCTO> SELECT id, lastName FROM names WHERE firstName = 'Zero';
+id|lastname
+0|Cool
+5|Cool
+(2 rows)
+OCTO> 
+
+# Expect "[scan]" for the query that ran before, and "[xref]" for the new query
+[scan] : SELECT id FROM names WHERE firstName = 'Zero'
+[xref] : SELECT id, lastName FROM names WHERE firstName = 'Zero'
+
+# Expect the new query to have built the cross reference of names.firstName: an AIM cache entry that is complete
+1
+
+# Run the query that ran before once more, now that the cross reference is built. Expect rows 0 and 5.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero';
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# Expect "[scan]" for it even then: it still runs the plan that it had
+[scan] : SELECT id FROM names WHERE firstName = 'Zero'
+[xref] : SELECT id, lastName FROM names WHERE firstName = 'Zero'

@@ -252,3 +252,33 @@ show_min_max_xref() {
 	log show_min_max_xref
 	verify_output TAI12 output.txt noinfo nodebug
 }
+
+@test "TAI13 : a change of autoindex from false to true does not affect a query that already has a plan, even after a new query builds the cross reference" {
+	log_source_data ^names
+	#: This is the example doc/config.rst gives for a change of "autoindex".
+	#: octo.conf has "autoindex = false". Expect rows 0 and 5.
+	echo 'autoindex = false' > octo.conf
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero';
+	OCTO
+	#: Expect "[scan]": the plan of the query reads no cross reference
+	log show_min_max_xref
+	#: Now octo.conf has "autoindex = true". Run the same query, and a new query on the same column.
+	#: Expect rows 0 and 5 from the first, and the same rows with "Cool" from the second.
+	echo 'autoindex = true' > octo.conf
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero';
+		SELECT id, lastName FROM names WHERE firstName = 'Zero';
+	OCTO
+	#: Expect "[scan]" for the query that ran before, and "[xref]" for the new query
+	log show_min_max_xref
+	#: Expect the new query to have built the cross reference of names.firstName: an AIM cache entry that is complete
+	log yottadb -run %XCMD 'write ^%ydbAIMOctoCache("names","firstname","completed?"),!'
+	#: Run the query that ran before once more, now that the cross reference is built. Expect rows 0 and 5.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero';
+	OCTO
+	#: Expect "[scan]" for it even then: it still runs the plan that it had
+	log show_min_max_xref
+	verify_output TAI13 output.txt noinfo nodebug
+}

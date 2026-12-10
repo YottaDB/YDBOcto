@@ -147,6 +147,29 @@ static int qualify_create_index_expression_helper(SqlStatement *stmt, SqlTable *
 		SqlBinaryOperation *binary;
 
 		UNPACK_SQL_STATEMENT(binary, stmt, binary);
+		switch (binary->operation) {
+		case BOOLEAN_REGEX_SENSITIVE:
+		case BOOLEAN_REGEX_INSENSITIVE:
+		case BOOLEAN_REGEX_SENSITIVE_LIKE:
+		case BOOLEAN_REGEX_INSENSITIVE_LIKE:
+		case BOOLEAN_REGEX_SENSITIVE_SIMILARTO:
+		case BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX_ONLY:
+		case BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX:
+		case BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX:
+		case BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_ONLY:
+		case BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK:
+			/* A pattern match (LIKE, ILIKE, SIMILAR TO, ~, ~*) is not allowed in an index expression. Issue error.
+			 * Its M code calls the regular expression routines of YDBPosix, which are external calls. YDBAIM
+			 * computes an index expression inside a transaction, and YottaDB fails an external call there with
+			 * TPNOTACID once the transaction has restarted too often. A query also frees the regular expressions
+			 * that it compiled when it ends (YDBOcto#873), and the routine of an index expression has no such end.
+			 */
+			ERROR(ERR_EXPRESSION_NO_PATTERN_MATCH, NULL);
+			yyerror(&binary->operands[1]->loc, NULL, NULL, NULL, NULL, NULL);
+			return 1;
+		default:
+			break;
+		}
 		result = qualify_create_index_expression_helper(binary->operands[0], table, state);
 		if (!result)
 			result = qualify_create_index_expression_helper(binary->operands[1], table, state);

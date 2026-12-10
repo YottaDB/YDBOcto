@@ -698,6 +698,14 @@ ERR_EXPRESSION_NO_AGGREGATE
 
   Description/Action: This error is generated when a :code:`CREATE INDEX` list element expression uses an aggregate function to access more than one row. Aggregate functions are not valid in an index expression. PSQL Error Code: 42704
 
++++++++++++++++++++++++++++++++
+ERR_EXPRESSION_NO_PATTERN_MATCH
++++++++++++++++++++++++++++++++
+
+  Text: LIKE, ILIKE, SIMILAR TO and regular expression matches are not allowed in an index expression
+
+  Description/Action: This error is generated when a :code:`CREATE INDEX` list element expression contains a pattern match: :code:`LIKE`, :code:`ILIKE`, :code:`SIMILAR TO`, :code:`~` or :code:`~*`, with or without :code:`NOT`. Pattern matches are not valid in an index expression. A query can still use them on an indexed column or expression, e.g. :code:`upper(firstName) LIKE 'ZE%'` with an index on :code:`upper(firstName)`. PSQL Error Code: 0A000
+
 ++++++++++++++++++++++++++
 ERR_EXPRESSION_NO_SUBQUERY
 ++++++++++++++++++++++++++

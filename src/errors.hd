@@ -106,6 +106,7 @@ ERROR_DEF(ERR_GROUP_BY_SUB_QUERY, "Subqueries are not supported in GROUP BY", PS
 ERROR_DEF(ERR_IDENT_LENGTH, "%s length %d exceeds max (%d)", PSQL_Code_Syntax_Error)
 ERROR_DEF(ERR_EXPRESSION_ONE_COLUMN_ONLY, "An index expression must reference exactly one column", PSQL_Code_Undefined_Object)
 ERROR_DEF(ERR_EXPRESSION_NO_AGGREGATE, "Aggregate functions are not allowed in an index expression", PSQL_Code_Undefined_Object)
+ERROR_DEF(ERR_EXPRESSION_NO_PATTERN_MATCH, "LIKE, ILIKE, SIMILAR TO and regular expression matches are not allowed in an index expression", PSQL_Code_Feature_Not_Supported)
 ERROR_DEF(ERR_EXPRESSION_NO_SUBQUERY, "Subqueries are not allowed in an index expression", PSQL_Code_Undefined_Object)
 ERROR_DEF(ERR_INDEX_BUILD_IN_PROGRESS, "Timed out waiting for the DDL lock, as %s", PSQL_Code_Lock_Not_Available)
 ERROR_DEF(ERR_INDEX_EXPRESSION_TOO_LONG, "Index expression length %d exceeds max (%d)", PSQL_Code_Syntax_Error)

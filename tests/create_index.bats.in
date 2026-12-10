@@ -5197,3 +5197,51 @@ wait_until_no_stale_plan() {
 	log print_plan_aim_use
 	verify_output TCI168 output.txt noinfo nodebug
 }
+
+@test "TCI169 : CREATE INDEX on an expression with LIKE, ILIKE, SIMILAR TO, ~ or ~* fails, and a query can still match a pattern on an indexed expression" {
+	log_source_data ^names
+	#: Make an index on upper(firstName), for the query at the end
+	log octo -p <<-OCTO
+		CREATE INDEX idx_upper ON names (upper(firstName));
+	OCTO
+	#: Expect ERR_EXPRESSION_NO_PATTERN_MATCH from each CREATE INDEX below: a pattern match calls the regular
+	#: expression routines of YDBPosix, and YottaDB can fail such a call with TPNOTACID in the transaction in which
+	#: YDBAIM computes an index expression.
+	#: LIKE as the whole expression
+	log octo -p <<-OCTO
+		CREATE INDEX idx_like ON names ((firstName LIKE 'Z%'));
+	OCTO
+	#: NOT LIKE, in a CASE
+	log octo -p <<-OCTO
+		CREATE INDEX idx_notlike ON names ((CASE WHEN firstName NOT LIKE 'Z%' THEN 'other' ELSE 'z' END));
+	OCTO
+	#: ILIKE, as an argument of a function
+	log octo -p <<-OCTO
+		CREATE INDEX idx_ilike ON names (concat((firstName ILIKE 'z%')::VARCHAR, '!'));
+	OCTO
+	#: SIMILAR TO
+	log octo -p <<-OCTO
+		CREATE INDEX idx_similar ON names ((CASE WHEN firstName SIMILAR TO 'Z%' THEN 'z' ELSE 'other' END));
+	OCTO
+	#: ~ and ~*
+	log octo -p <<-OCTO
+		CREATE INDEX idx_regex ON names ((CASE WHEN firstName ~ '^Z' THEN 'z' ELSE 'other' END));
+	OCTO
+	log octo -p <<-OCTO
+		CREATE INDEX idx_iregex ON names ((CASE WHEN firstName ~* '^z' THEN 'z' ELSE 'other' END));
+	OCTO
+	#: A LIKE whose pattern has no wildcard. Expect the error too: LIKE is not allowed, whatever its pattern.
+	log octo -p <<-OCTO
+		CREATE INDEX idx_nowildcard ON names ((CASE WHEN firstName LIKE 'Zero' THEN 'z' ELSE 'other' END));
+	OCTO
+	#: Expect only idx_upper in the list of indexes
+	log octo -p <<-OCTO
+		\d names;
+	OCTO
+	#: A query matches a pattern on the indexed expression. Expect rows 0 and 5, and "AIM": it reads idx_upper.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE upper(firstName) LIKE 'ZE%';
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI169 output.txt noinfo nodebug
+}

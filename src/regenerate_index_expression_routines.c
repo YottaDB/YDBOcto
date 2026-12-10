@@ -935,7 +935,7 @@ static int rebuild_listed_indexes(boolean_t *incomplete) {
  * discarded them ("upgrade_index_format_if_needed()"). Runs at every process start.
  *
  * Index records live in Octo's regions, but their cross references and ^%ydbAIMOctoCache live in the AIM region.
- * If the AIM region is recreated empty, e.g. on crash recovery (it is not journaled) or a restore, the records survive.
+ * If the AIM region is recreated empty, e.g. on crash recovery if it is not journaled, or on a restore, the records survive.
  * Then "\d" lists indexes that hold no data, and queries never read an expression index again, as only CREATE INDEX
  * builds one. Each index record write also sets ^%ydbAIMOctoGen in the AIM region (see "storeRecord^%ydboctoIndex").
  * So if it is missing while any index record exists, the AIM region was recreated. An index-format upgrade kills it

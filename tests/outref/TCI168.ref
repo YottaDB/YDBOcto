@@ -1,0 +1,59 @@
+# TCI168 : an index-format upgrade gives an expression index the cross reference key and the text of this Octo, so queries still read it
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make two indexes on one expression, typed in two ways. They share one cross reference, whose key is the name
+# of the routine that computes the expression.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> CREATE INDEX idx_upper2 ON names (UPPER( firstName ));
+CREATE INDEX
+OCTO> 
+
+# Expect this key for upper(firstname) on names. It is a hash of the table, the column and that text.
+# If the key in this reference file has to change, the change to Octo needs a bump of FMT_INDEX_DEFINITION in
+# src/octo.h: without it, an Octo upgrade leaves each index on an expression with a key that no query looks for.
+%ydboctoThwD3ZiqGA4oWRTdJPelxC4
+
+# Make both records look as an older Octo stored them, one that printed the expression as UPPER(firstname):
+# the key %ydboctoTolderOctoKey0000000000, that text, and the routine file under the name of that key.
+
+# A query on the expression. Expect rows 0 and 5, and then "scan": the text of the query is not the stored
+# text, so the query does not find the indexes.
+OCTO> SELECT id FROM names WHERE upper(firstName) = 'ZERO';
+id
+0
+5
+(2 rows)
+OCTO> 
+scan: SELECT id FROM names WHERE upper(firstName) = 'ZERO';
+
+# Simulate the Octo upgrade that changes the index format.
+# Expect WARN_INDEX_FORMAT_UPGRADE, WARN_INDEX_REBUILD and one INFO_INDEX_REBUILDING line, for idx_upper.
+# There is none for idx_upper2: its cross reference is the one that the rebuild of idx_upper built.
+octo -v < /dev/null
+WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index idx_upper on table names
+
+# Expect both records to have the key of this Octo again, the one above, and the text upper(firstname)
+idx_upper : %ydboctoThwD3ZiqGA4oWRTdJPelxC4 : upper(firstname)
+idx_upper2 : %ydboctoThwD3ZiqGA4oWRTdJPelxC4 : upper(firstname)
+
+# Expect the routine file of the older key to be gone, with its registration
+routine of the older key: gone
+^%ydboctoocto("indexxformplans","names","%ydboctoTolderOctoKey0000000000") exists: false
+
+# The same query. Expect rows 0 and 5, and then "AIM": the query reads the index.
+OCTO> SELECT id FROM names WHERE upper(firstName) = 'ZERO';
+id
+0
+5
+(2 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE upper(firstName) = 'ZERO';

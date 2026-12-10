@@ -209,8 +209,7 @@ discardXREFColumnData(tableName,column)	;
 	QUIT
 
 upgradeIndexFormat(format)	;
-	; Discard the AIM data of every cross reference if the index format of the database is not "format", then store
-	; "format".
+	; Discard the AIM data of every cross reference if the index format of the database is not "format".
 	;
 	; Called at process start under the DDL lock, with the FMT_INDEX_DEFINITION of this Octo, when the stored index
 	; format was found to differ (upgrade_index_format_if_needed() C function). Does nothing if it is now the same, as
@@ -224,8 +223,9 @@ upgradeIndexFormat(format)	;
 	; discarded. The queries that need it build it again.
 	; The plans of each table go too, and the routines that build its cross references: a plan that is left would
 	; build a discarded cross reference again, even with "autoindex" off.
-	; This is not one transaction, as AIM cannot remove many cross references in one. The format is stored once every
-	; cross reference is gone. So if the process stops before that, the next process does what is left.
+	; This is not one transaction, as AIM cannot remove many cross references in one. The caller stores the format once
+	; every cross reference is gone and every index has the cross reference keys of this Octo (see the C function). So
+	; if the process stops before that, the next process does what is left.
 	NEW tableName,column,aimGblRefs,%ydboctoDiscarded
 	QUIT:format=$GET(^%ydboctoocto("indexfmt"))
 	KILL ^%ydbAIMOctoGen
@@ -234,7 +234,6 @@ upgradeIndexFormat(format)	;
 	.  SET column="" FOR  SET column=$ORDER(^%ydbAIMOctoCache(tableName,column))  QUIT:""=column  DO
 	.  .  DO discardXREFAIMData(tableName,column)
 	.  DO discardTablePlans(tableName),discardTableXREFPlans(tableName)
-	SET ^%ydboctoocto("indexfmt")=format
 	QUIT
 
 discardIndexXformPlan(tableName,cacheKey)	;

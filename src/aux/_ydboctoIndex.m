@@ -158,6 +158,19 @@ setColumnText(indexName,num,text)	;
 	SET ^%ydboctoschema(indexName,"columns",num)=text
 	QUIT
 
+rekeyIndexColumn(indexName,num,cacheKey,text)	;
+	; Set the cross reference key and the display text of column "num" of an index record.
+	;
+	; Called by an index-format upgrade (rekey_index_columns() C function), for an index expression whose cross reference
+	; this Octo keys differently from the Octo that stored the record. The key is the name of the routine that computes
+	; the expression, which is a hash of the display text.
+	; Both are set in one transaction: a query finds the index by the text, and reads the cross reference by the key.
+	TSTART ()
+	SET ^%ydboctoschema(indexName,"cachekeys",num)=cacheKey
+	SET ^%ydboctoschema(indexName,"columns",num)=text
+	TCOMMIT
+	QUIT
+
 deleteIndex(indexName)	;
 	; Deletes an index record and all its derived entries, but not its cross references (see dropIndex() for those).
 	; Also deletes the entries for the functions the index uses (see the top of this file).

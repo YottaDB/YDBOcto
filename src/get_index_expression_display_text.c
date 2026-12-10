@@ -77,8 +77,10 @@ static void canonicalize_leaf(SqlStatement **leaf_ptr, void *column) {
  * The text is stored per index element, and queries find an expression index by comparing it with their own.
  * The name of the routine of the expression, which is also the key of its AIM cross reference, is a hash of this text
  * (see "generate_index_column_expression_routine()"). So a change to the output of this function or
- * "emit_check_constraint()" needs an FMT_INDEX_DEFINITION bump, which rebuilds every index from its stored statement.
- * Avoid such changes.
+ * "emit_check_constraint()" needs an FMT_INDEX_DEFINITION bump. The index-format upgrade then gives each index the key
+ * and the text of this Octo (see "rekey_index_columns()"), and builds its cross reference again. Without the bump, an
+ * index keeps the key and the text of the older Octo, and no query reads it. The TCI168 subtest fails if the key of an
+ * expression changes, as a reminder of the bump. Avoid such changes.
  *
  * Returns a NUL-terminated string owned by "memory_chunks", or NULL on error (an ERROR will already have been issued).
  */

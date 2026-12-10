@@ -788,6 +788,25 @@ static int rebuild_automatic_index(char *table_name, char *column_name, char *in
 	return mark_index_xref_complete(table_name, column_name);
 }
 
+/* Test if every cross reference of the index "index_name" on "table_name" is built
+ *
+ * Returns TRUE if "index_name" is an index made by CREATE INDEX and each of its cross references is complete, else FALSE.
+ */
+static boolean_t index_xrefs_all_built(char *table_name, char *index_name) {
+	IndexDefinition *index_defn;
+	boolean_t	 all_built;
+	int		 col;
+
+	/* "IndexDefinition" is large (see comments in "run_query.c"), so allocate it on the heap */
+	index_defn = malloc(sizeof(IndexDefinition));
+	all_built = find_index(index_name, index_defn);
+	for (col = 0; all_built && (col < index_defn->num_columns); col++)
+		all_built = aim_xref_already_built(table_name, index_defn->cache_keys[col]);
+	free(index_defn);
+
+	return all_built;
+}
+
 /* Rebuilds each index listed in %ydboctoIndexRebuild(table,name) (see "listRebuilds^%ydboctoIndex").
  *
  * The node of an automatic index holds its column, and that of an index made by CREATE INDEX is empty. The two differ
@@ -857,6 +876,12 @@ static int rebuild_listed_indexes(boolean_t *incomplete) {
 			 * for a column that an index names, and "storeIndex^%ydboctoIndex" deletes the one that it adopts.
 			 */
 			assert(!is_automatic || !aim_xref_already_built(table_name, column_name));
+
+			/* Two indexes made by CREATE INDEX can share a cross reference, e.g. two on one expression. The rebuild
+			 * of the first one builds it, and the second one then has nothing left to rebuild, and gets no message.
+			 */
+			if (!is_automatic && index_xrefs_all_built(table_name, index_name))
+				continue;
 
 			if (!warned) {
 				WARNING(WARN_INDEX_REBUILD, "");
@@ -993,6 +1018,164 @@ static int repair_index_xrefs(void) {
 	return status;
 }
 
+/* Give one index made by CREATE INDEX the cross reference keys of this Octo, for an index-format upgrade
+ *
+ * The key of the cross reference of an index expression is the name of the routine that computes the expression, and
+ * that name is a hash of the text that Octo prints for the expression (see "generate_index_column_expression_routine()").
+ * So an Octo that prints an expression differently has another key for it. A query finds an index by that text, so it
+ * would never read an index that keeps the key and the text of the older Octo, though "\d" would list it.
+ *
+ * This re-parses the stored CREATE INDEX of index "index_name" on "table_name". For each expression whose key is not
+ * the stored one, it writes the routine of this Octo, stores the new key and text in the index record (see
+ * "rekeyIndexColumn^%ydboctoIndex"), and deletes the routine of the old key unless another index still has that key.
+ * The caller already discarded the cross reference of the old key, and "repair_index_xrefs()" builds that of the new one.
+ * An index whose keys are those of this Octo is left as it is, so this can run again after a process that stopped midway.
+ * "cache_key" is unused: it is there to match "reparse_fn_t".
+ *
+ * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
+ */
+static int rekey_index_columns(char *table_name, char *cache_key, char *index_name, IndexDefinition *index_defn,
+			       ParseContext *parse_context) {
+	SqlCreateIndexStatement *create_index;
+	SqlColumnList		*start_cl, *cur_cl;
+	SqlTable		*table;
+	SqlColumn		*column;
+	IndexDefinition		*other_index_defn;
+	ydb_string_t		 ci_index, ci_cache_key, ci_text;
+	char			 body_hash[INDEX_XFORM_BODY_HASH_LEN + 1], other_index_name[OCTO_MAX_IDENT + 1];
+	char			*routine_name, *routine_text, *display_text, *old_cache_key;
+	boolean_t		 is_expression, found;
+	int			 col, status;
+
+	UNUSED(cache_key);
+
+	if (!find_index(index_name, index_defn))
+		return 0; /* An automatic index. Its key is the name of its column, which no Octo upgrade changes. */
+
+	if (reparse_create_index(table_name, index_name, parse_context, &create_index, &table))
+		return 1;
+
+	ci_index.address = index_name;
+	ci_index.length = strlen(index_name);
+	/* "IndexDefinition" is large (see comments in "run_query.c"), so allocate it on the heap */
+	other_index_defn = malloc(sizeof(IndexDefinition));
+	status = 0;
+
+	/* The record was stored from this same text, so its list elements match the record's columns, in order */
+	UNPACK_SQL_STATEMENT(start_cl, create_index->columns, column_list);
+	cur_cl = start_cl;
+	col = 0;
+	do {
+		assert(col < index_defn->num_columns);
+		if (qualify_create_index_expression(cur_cl->value, table, &column)) {
+			status = 1;
+			break;
+		}
+
+		is_expression = ((value_STATEMENT != cur_cl->value->type) || (COLUMN_REFERENCE != cur_cl->value->v.value->type));
+		old_cache_key = index_defn->cache_keys[col];
+		if (is_expression) {
+			if (generate_index_column_expression_routine(table, column, cur_cl->value, &routine_name, &routine_text,
+								     body_hash)) {
+				status = 1;
+				break;
+			}
+		}
+
+		if (is_expression && (0 != strcmp(routine_name, old_cache_key))) {
+			display_text = get_index_expression_display_text(cur_cl->value, column);
+			if (NULL == display_text) {
+				status = 1; /* The text could not be built. The error is already issued. */
+			} else if (OCTO_MAX_INDEX_COLUMN_TEXT < strlen(display_text)) {
+				ERROR(ERR_INDEX_EXPRESSION_TOO_LONG, (int)strlen(display_text), OCTO_MAX_INDEX_COLUMN_TEXT);
+				status = 1;
+			} else {
+				/* Write the routine before the record names it, so that the record never names a routine that
+				 * does not exist.
+				 */
+				status = write_index_column_expression_routine(table, routine_name, routine_text, body_hash);
+			}
+
+			if (0 == status) {
+				ci_cache_key.address = routine_name;
+				ci_cache_key.length = strlen(routine_name);
+				ci_text.address = display_text;
+				ci_text.length = strlen(display_text);
+				status
+				    = ydb_ci("_ydboctoRekeyIndexColumn", &ci_index, (ydb_int_t)(col + 1), &ci_cache_key, &ci_text);
+				YDB_ERROR_CHECK(status);
+			}
+
+			if (0 == status) {
+				/* Two indexes on one expression share its routine. Delete the routine of the old key only once
+				 * no index record has that key any more.
+				 */
+				other_index_name[0] = '\0'; /* Start the walk at the first index of the table */
+				status = find_index_using_cache_key(table_name, old_cache_key, other_index_name, other_index_defn,
+								    &found);
+				if ((YDB_OK == status) && !found)
+					status = discard_routine(table_name, old_cache_key);
+			}
+		}
+		if (is_expression)
+			free(routine_text);
+		if (0 != status)
+			break;
+
+		col++;
+		cur_cl = cur_cl->next;
+	} while ((cur_cl != start_cl) && (col < index_defn->num_columns));
+	free(other_index_defn);
+
+	return (0 != status);
+}
+
+/* Give every index made by CREATE INDEX the cross reference keys of this Octo, for an index-format upgrade
+ *
+ * Runs "rekey_index_columns()" for each index record, ^%ydboctoocto("tableindexdependency",table_name,index_name).
+ * An index that cannot be given its keys only gets WARN_INDEX_NOT_REGENERATED, as one bad index must not stop Octo
+ * from starting. The caller holds the DDL lock.
+ *
+ * Returns YDB_OK on success, or the status of the YottaDB call that failed (already reported).
+ */
+static int rekey_indexes(void) {
+	ydb_buffer_t octo_global, subs[3];
+	char	     table_name[OCTO_MAX_IDENT + 1], index_name[OCTO_MAX_IDENT + 1];
+	int	     status;
+
+	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &subs[0]);
+	subs[1].buf_addr = table_name;
+	subs[1].len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
+	subs[1].len_used = 0;
+	subs[2].buf_addr = index_name;
+	subs[2].len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
+
+	for (;;) {
+		status = ydb_subscript_next_s(&octo_global, 2, &subs[0], &subs[1]);
+		if (YDB_ERR_NODEEND == status)
+			return YDB_OK; /* Every table is done */
+		YDB_ERROR_CHECK(status);
+		if (YDB_OK != status)
+			return status;
+		table_name[subs[1].len_used] = '\0';
+		subs[2].len_used = 0;
+
+		for (;;) {
+			status = ydb_subscript_next_s(&octo_global, 3, &subs[0], &subs[2]);
+			if (YDB_ERR_NODEEND == status)
+				break; /* No more indexes on this table */
+			YDB_ERROR_CHECK(status);
+			if (YDB_OK != status)
+				return status;
+			index_name[subs[2].len_used] = '\0';
+
+			if (run_with_parse_state(rekey_index_columns, table_name, NULL, index_name))
+				WARNING(WARN_INDEX_NOT_REGENERATED, index_name, table_name);
+		}
+	}
+}
+
 /* Test if the index format that the database stores is that of this Octo
  *
  * Sets "*is_current" to TRUE if ^%ydboctoocto(OCTOLIT_INDEXFMT) is FMT_INDEX_DEFINITION, else to FALSE. A database with
@@ -1029,8 +1212,10 @@ static int index_format_is_current(boolean_t *is_current) {
  * That is the case if ^%ydboctoocto(OCTOLIT_INDEXFMT) is not FMT_INDEX_DEFINITION (see its comment in "octo.h" for when
  * it is bumped). A database with no such node counts too: it may hold cross references from before the node existed.
  * Almost every process start finds the stored format current, so it is read here with no lock. If it is not current,
- * "upgradeIndexFormat^%ydboctoDiscard" does the upgrade under the DDL lock (see there for what it does, and why). The
+ * "upgradeIndexFormat^%ydboctoDiscard" discards them under the DDL lock (see there for what it does, and why). The
  * format is read again under that lock, in case a concurrent process start did the upgrade meanwhile.
+ * "rekey_indexes()" then gives each index the cross reference keys of this Octo, and only then is the format stored.
+ * So a process that stops before that leaves the upgrade for the next start, which does what is left.
  * WARN_INDEX_FORMAT_UPGRADE comes before the discard if there is a cross reference to discard, as removing the cross
  * references of a large database can take a while, and other process starts wait for the DDL lock meanwhile.
  * "repair_index_xrefs()" then builds the cross references of every index again, in this same process.
@@ -1039,7 +1224,8 @@ static int index_format_is_current(boolean_t *is_current) {
  * Returns YDB_OK on success and a non-zero (YDB_ERR_* status code or 1) on errors (already reported).
  */
 static int upgrade_index_format_if_needed(void) {
-	ydb_buffer_t octo_global, locksub, aim_gen_global, aim_cache_global;
+	ydb_buffer_t octo_global, locksub, aim_gen_global, aim_cache_global, format_subs, format;
+	char	     format_buff[INT32_TO_STRING_MAX];
 	unsigned int data_ret;
 	boolean_t    is_current;
 	int	     status, lock_status;
@@ -1087,9 +1273,21 @@ static int upgrade_index_format_if_needed(void) {
 			status = ydb_ci("_ydboctoUpgradeIndexFormat", (ydb_int_t)FMT_INDEX_DEFINITION);
 			YDB_ERROR_CHECK(status);
 		}
+		if (YDB_OK == status)
+			status = rekey_indexes();
 	}
 
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
+	if ((YDB_OK == status) && !is_current) {
+		/* Every cross reference is discarded and every index has its keys, so the upgrade is done: store the format */
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXFMT, &format_subs);
+		format.buf_addr = format_buff;
+		format.len_alloc = sizeof(format_buff);
+		format.len_used = snprintf(format_buff, sizeof(format_buff), "%d", FMT_INDEX_DEFINITION);
+		status = ydb_set_s(&octo_global, 1, &format_subs, &format);
+		YDB_ERROR_CHECK(status);
+	}
+
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_DDL, &locksub);
 	lock_status = ydb_lock_decr_s(&octo_global, 1, &locksub);
 	YDB_ERROR_CHECK(lock_status);

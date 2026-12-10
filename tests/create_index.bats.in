@@ -5144,3 +5144,56 @@ wait_until_no_stale_plan() {
 	log print_plan_aim_use
 	verify_output TCI167 output.txt noinfo nodebug
 }
+
+@test "TCI168 : an index-format upgrade gives an expression index the cross reference key and the text of this Octo, so queries still read it" {
+	log_source_data ^names
+	#: Make two indexes on one expression, typed in two ways. They share one cross reference, whose key is the name
+	#: of the routine that computes the expression.
+	log octo -p <<-OCTO
+		CREATE INDEX idx_upper ON names (upper(firstName));
+		CREATE INDEX idx_upper2 ON names (UPPER( firstName ));
+	OCTO
+	#: Expect this key for upper(firstname) on names. It is a hash of the table, the column and that text.
+	#: If the key in this reference file has to change, the change to Octo needs a bump of FMT_INDEX_DEFINITION in
+	#: src/octo.h: without it, an Octo upgrade leaves each index on an expression with a key that no query looks for.
+	log yottadb -run %XCMD 'write ^%ydboctoschema("idx_upper","cachekeys",1),!'
+	cat > tci168.m <<-'M'
+		tci168	;
+		 new index,key,old,file,oldfile
+		 set key=^%ydboctoschema("idx_upper","cachekeys",1),old="%ydboctoTolderOctoKey0000000000"
+		 set file=^%ydboctoocto("indexxformplans","names",key)
+		 set oldfile=$piece(file,"_ydboctoT",1)_"_"_$extract(old,2,$length(old))_".m"
+		 zsystem "mv "_file_" "_oldfile
+		 merge ^%ydboctoocto("indexxformplans","names",old)=^%ydboctoocto("indexxformplans","names",key)
+		 set ^%ydboctoocto("indexxformplans","names",old)=oldfile
+		 kill ^%ydboctoocto("indexxformplans","names",key)
+		 for index="idx_upper","idx_upper2" do
+		 . set ^%ydboctoschema(index,"cachekeys",1)=old,^%ydboctoschema(index,"columns",1)="UPPER(firstname)"
+		 quit
+	M
+	#: Make both records look as an older Octo stored them, one that printed the expression as UPPER(firstname):
+	#: the key %ydboctoTolderOctoKey0000000000, that text, and the routine file under the name of that key.
+	yottadb -run tci168
+	#: A query on the expression. Expect rows 0 and 5, and then "scan": the text of the query is not the stored
+	#: text, so the query does not find the indexes.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE upper(firstName) = 'ZERO';
+	OCTO
+	log print_plan_aim_use
+	#: Simulate the Octo upgrade that changes the index format.
+	#: Expect WARN_INDEX_FORMAT_UPGRADE, WARN_INDEX_REBUILD and one INFO_INDEX_REBUILDING line, for idx_upper.
+	#: There is none for idx_upper2: its cross reference is the one that the rebuild of idx_upper built.
+	simulate_index_format_upgrade
+	log start_and_print_index_rebuilds
+	#: Expect both records to have the key of this Octo again, the one above, and the text upper(firstname)
+	log yottadb -run %XCMD 'for i="idx_upper","idx_upper2" write i," : ",^%ydboctoschema(i,"cachekeys",1)," : ",^%ydboctoschema(i,"columns",1),!'
+	#: Expect the routine file of the older key to be gone, with its registration
+	log show_file_state "routine of the older key" "_ydboctoTolderOctoKey0000000000.m"
+	log_exists '^%ydboctoocto("indexxformplans","names","%ydboctoTolderOctoKey0000000000")'
+	#: The same query. Expect rows 0 and 5, and then "AIM": the query reads the index.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE upper(firstName) = 'ZERO';
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI168 output.txt noinfo nodebug
+}

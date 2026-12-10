@@ -21,6 +21,7 @@ _ydboctoDiscardTablePlans     :void        discardTablePlans^%ydboctoDiscard(I:y
 _ydboctoFlagPlanIfXrefsBuilt  :void        flagPlanIfXrefsBuilt^%ydboctoDiscard(I:ydb_string_t*)
 _ydboctoStoreIndex            :void        storeIndex^%ydboctoIndex(I:ydb_string_t*,I:ydb_string_t*,I:ydb_string_t*,I:ydb_string_t*)
 _ydboctoSetIndexColumnText    :void        setColumnText^%ydboctoIndex(I:ydb_string_t*,I:ydb_int_t,I:ydb_string_t*)
+_ydboctoRekeyIndexColumn      :void        rekeyIndexColumn^%ydboctoIndex(I:ydb_string_t*,I:ydb_int_t,I:ydb_string_t*,I:ydb_string_t*)
 _ydboctoDropIndex             :ydb_int_t*  dropIndex^%ydboctoIndex(I:ydb_string_t*,I:ydb_int_t)
 _ydboctoBuildAimGblRefs       :void        buildAimGblRefs^%ydboctoDiscard()
 _ydboctoListIndexRebuilds     :ydb_int_t*  listRebuilds^%ydboctoIndex()

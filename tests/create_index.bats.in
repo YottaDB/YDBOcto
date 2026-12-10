@@ -3158,8 +3158,8 @@ create_like_table() {
 	verify_output TCI121 output.txt noinfo nodebug
 }
 
-# Runs the DISCARD command "$1" with "octo -v", and prints the command and then what it reported, without the "[ WARN]"
-# or "[ INFO]" prefix: the line that names each index it discarded (INFO_DISCARDING_INDEX, INFO_DISCARDING_AUTOINDEX),
+# Runs the DISCARD command "$1" with "octo -v", and prints the command and then what it reported, without the
+# "[ INFO]" prefix: the line that names each index it discarded (INFO_DISCARDING_INDEX, INFO_DISCARDING_AUTOINDEX),
 # the INFO_DISCARD_COUNTS line, and the command tag.
 # "octo -v" prints many other INFO lines, with paths and times in them, which are left out.
 # If the command fails with a YottaDB error, prints "ERR_YOTTADB: " and the name of that error. The rest of the error
@@ -3169,7 +3169,7 @@ discard_verbose() {
 	# "|| true": bats ends a test function at a command that fails, and a DISCARD that fails still has lines to print
 	octo -v <<< "$1" > discard_verbose.txt 2>&1 || true
 	grep -E "INFO_DISCARDING_|INFO_DISCARD_COUNTS|ERR_YOTTADB|^DISCARD" discard_verbose.txt \
-		| sed 's/^.*\(INFO_\|WARN_\)/\1/;s/^.*\(ERR_YOTTADB\).*\(%YDB-E-[A-Z0-9]*\).*/\1: \2/'
+		| sed 's/^.*\(INFO_\)/\1/;s/^.*\(ERR_YOTTADB\).*\(%YDB-E-[A-Z0-9]*\).*/\1: \2/'
 }
 
 # Prints "$1: exists" if the file "$2" exists, else "$1: gone". "$1" names the file in the reference file, as the
@@ -3423,7 +3423,7 @@ show_generated_routine_counts() {
 	verify_output TCI125 output.txt noinfo nodebug
 }
 
-@test "TCI126 : INFO_DISCARD_COUNTS counts the plan of a join once, and counts no cross reference for an AIM cache entry that has none" {
+@test "TCI126 : INFO_DISCARD_COUNTS counts the plan of a join once and a plan whose .m file is gone, and DISCARD names no index for an AIM cache entry that has no cross reference" {
 	log_source_data ^names
 	#: The first two queries build an automatic index each: on names.firstName and on namesWithAges.lastName.
 	#: The third query joins the two tables, so its plan is a plan of both.
@@ -3435,14 +3435,20 @@ show_generated_routine_counts() {
 	OCTO
 	#: Expect three query plans
 	log show_generated_routine_counts
+	rm "$(grep -l 'FROM namesWithAges WHERE' _ydboctoP*.m)"
+	#: The .m file of the plan of the second query is now deleted by hand. Its object file and its nodes stay.
+	#: Expect two query plans
+	log show_generated_routine_counts
 	# A CREATE INDEX that is interrupted can leave an AIM cache entry with no "location" node: a cross reference that
 	# was never built. Make such an entry by hand, as the code has no hook to stop a CREATE INDEX at that point.
 	#: Add an AIM cache entry with no "location" node for names.lastName: an entry of a cross reference that was never built
 	log yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names","lastname","completed?")=0 zwrite ^%ydbAIMOctoCache("names","lastname",*)'
 	#: DISCARD XREFS, run with -v, which shows the INFO lines.
-	#: Expect an INFO_DISCARDING_AUTOINDEX line for each of the three AIM cache entries.
-	#: Expect a count of 3 routines: the plan of the join is a plan of both tables, and is counted once.
-	#: Expect a count of 2 cross references: the entry with no "location" node had none.
+	#: Expect an INFO_DISCARDING_AUTOINDEX line for each of the two cross references, and none for the entry with no
+	#: "location" node, which had no cross reference.
+	#: Expect a count of 3 routines: the plan of the join is a plan of both tables, and is counted once. The plan whose
+	#: .m file was deleted by hand is counted too, as its object file and its nodes are discarded.
+	#: Expect a count of 2 cross references, as many as the INFO_DISCARDING_AUTOINDEX lines.
 	#: Expect a count of 1 AIM global: both cross references are of pieces of ^names(id), so AIM keeps them in one.
 	log discard_verbose 'DISCARD XREFS;'
 	#: Expect no query plan and no AIM cache entry to be left

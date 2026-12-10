@@ -349,7 +349,8 @@ static int get_discard_count(char *count_name) {
 /* Issue the INFO_DISCARD_COUNTS message of a DISCARD XREFS or a DISCARD ALL.
  *
  * The M code in "_ydboctoDiscard.m" counts what it discards in the local variable "%ydboctoDiscarded":
- *   %ydboctoDiscarded("routines")    number of generated M routines it deleted
+ *   %ydboctoDiscarded("routines")    number of generated M routines it discarded
+ *   %ydboctoDiscarded("seen",plan)   the routines that are counted, so that each one is counted once
  *   %ydboctoDiscarded("xrefs")       number of cross references it discarded
  *   %ydboctoDiscarded("aimglobals")  number of AIM globals it removed, with their triggers
  * That M code runs for other commands too (e.g. DROP TABLE), which do not read the variable. So the DISCARD commands
@@ -383,10 +384,11 @@ static void report_discard_counts(void) {
  * Returns YDB_OK, or the status of the first YottaDB call that failed. The error message of each failure is issued here.
  */
 static int discard_table_indexes_and_xrefs(char *table_name, boolean_t discard_plans) {
-	ydb_buffer_t octo_global, schema_global, aim_cache_global, dependency_subs[3], cache_subs[2], index_type;
+	ydb_buffer_t octo_global, schema_global, aim_cache_global, dependency_subs[3], cache_subs[3], index_type;
 	ydb_string_t ci_table, ci_column;
 	char	     index_name_buff[OCTO_MAX_IDENT + 1], column_buff[OCTO_MAX_IDENT + 1], index_type_buff[OCTO_MAX_IDENT + 1];
 	boolean_t    any_discarded, unused_discarded;
+	unsigned int location_exists;
 	int	     status, plans_status;
 
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
@@ -435,6 +437,7 @@ static int discard_table_indexes_and_xrefs(char *table_name, boolean_t discard_p
 	cache_subs[1].buf_addr = column_buff;
 	cache_subs[1].len_alloc = sizeof(column_buff) - 1; /* reserve 1 byte for null terminator */
 	cache_subs[1].len_used = 0;
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_LOCATION, &cache_subs[2]);
 	while (YDB_OK == status) {
 		status = ydb_subscript_next_s(&aim_cache_global, 2, &cache_subs[0], &cache_subs[1]);
 		if (YDB_ERR_NODEEND == status) {
@@ -445,7 +448,16 @@ static int discard_table_indexes_and_xrefs(char *table_name, boolean_t discard_p
 			break; /* A failure. It is handled just below. */
 		cache_subs[1].buf_addr[cache_subs[1].len_used] = '\0';
 
-		INFO(INFO_DISCARDING_AUTOINDEX, cache_subs[1].buf_addr, table_name);
+		/* An entry with no "location" node has no cross reference: a build that stopped before AIM named its global
+		 * left it. So there is no index to name in a message, and INFO_DISCARD_COUNTS does not count one. The call
+		 * below still removes the entry.
+		 */
+		status = ydb_data_s(&aim_cache_global, 3, &cache_subs[0], &location_exists);
+		if (YDB_OK != status)
+			break; /* A failure. It is handled just below. */
+		if (0 != location_exists)
+			INFO(INFO_DISCARDING_AUTOINDEX, cache_subs[1].buf_addr, table_name);
+
 		ci_column.address = cache_subs[1].buf_addr;
 		ci_column.length = cache_subs[1].len_used;
 		status = ydb_ci("_ydboctoDiscardXREFColumn", &ci_table, &ci_column);

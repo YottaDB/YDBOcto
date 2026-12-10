@@ -1,0 +1,25 @@
+# TCI097 : with autoindex off, a new plan reads a repaired plain CREATE INDEX column
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Turn autoindex off in octo.conf, and make an index on firstName
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> 
+
+# Recreate the AIM region empty. Expect the next start to warn that it rebuilds the index.
+# Expect a new plan to find rows 0 and 5 by the rebuilt index.
+# Without the repair, the plan would not read the index, as its cross reference would not be built.
+[ WARN]: WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;

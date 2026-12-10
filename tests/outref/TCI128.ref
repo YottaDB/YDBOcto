@@ -66,7 +66,7 @@ Indexes:
 OCTO> 
 
 # Expect the marker in the AIM global of idx_upper to be gone: the upgrade removed that global and built it again
-# AIM marker present: no
+AIM marker present: no
 
 # Expect rows 0 and 5 from each query: row 3 is no longer under "Cool"
 OCTO> SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
@@ -113,7 +113,7 @@ OCTO>
 # PART 2 : a start with the index format of this Octo. Expect no rebuild, and the marker set before it to stay.
 octo -v < /dev/null
 no index rebuild
-# AIM marker present: yes
+AIM marker present: yes
 
 # PART 3 : a database with no stored index format, as one that an Octo without FMT_INDEX_DEFINITION left.
 # Expect the same rebuild as in PART 1, and the marker to be gone.
@@ -122,7 +122,7 @@ WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM re
 INFO_INDEX_REBUILDING: Rebuilding index idx_upper on table names
 INFO_INDEX_REBUILDING: Rebuilding index names_firstname_autoindex on table names
 INFO_INDEX_REBUILDING: Rebuilding index names_last on table names
-# AIM marker present: no
+AIM marker present: no
 
 # PART 4 : an index-format upgrade that a process started and did not finish, as one stopped by a Ctrl-C while
 # it discarded the cross references. To simulate it: the stored index format is an older one, ^%ydbAIMOctoGen is
@@ -142,7 +142,7 @@ INFO_INDEX_REBUILDING: Rebuilding index names_last on table names
 
 # Expect the marker to be gone, and rows 0, 5 and 6 from the query. Row 3 is not under "Cool": the start
 # discarded the cross reference on lastName too, which was left, and built it again.
-# AIM marker present: no
+AIM marker present: no
 OCTO> SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
 id|firstname|lastname
 0|Zero|Cool

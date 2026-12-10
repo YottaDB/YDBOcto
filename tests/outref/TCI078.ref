@@ -1,0 +1,29 @@
+# TCI078 : a rejected CREATE INDEX leaves no transform routine of its valid elements behind
+
+# Two CREATE INDEX statements, each with a valid first element and a bad second one.
+# The first statement's second element fails while it is qualified.
+# The second statement's second element fails while its transform routine is generated.
+OCTO> CREATE INDEX idx_bad_column ON names (upper(firstName), nosuchcolumn);
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcolumn" of table "names" does not exist
+LINE 1:1: ... INDEX idx_bad_column ON names (upper(firstName), nosuchcolumn);
+                                                               ^^^^^^^^^^^^
+OCTO> CREATE INDEX idx_bad_type ON names (upper(firstName), firstName = 'Zero');
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on an expression of type BOOLEAN
+LINE 2:1: ...EX idx_bad_type ON names (upper(firstName), firstName = 'Zero');
+                                                         ^^^^^^^^^^^^^^^^^^
+OCTO> 
+
+# Expect no transform routine or cross reference routine files, and no transform routine registrations
+Transform routines (_ydboctoT*.m files): 0
+Cross reference routines (_ydboctoX*.m files): 0
+^%ydboctoocto("indexxformplans") exists: false
+
+# Expect the same valid element alone to still create its index
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> 
+
+# Expect one file of each, and a registration
+Transform routines (_ydboctoT*.m files): 1
+Cross reference routines (_ydboctoX*.m files): 1
+^%ydboctoocto("indexxformplans") exists: true

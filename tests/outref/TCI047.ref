@@ -1,0 +1,34 @@
+# TCI047 : a plan-format upgrade recreates a deleted expression index routine
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make an index on an expression. Octo generates a routine for it.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> 
+
+# Delete the routine's .m and .o files outside Octo, then simulate a plan-format upgrade.
+# Expect the writes after it to succeed.
+OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
+UPDATE 1
+OCTO> INSERT INTO names VALUES (99, 'New', 'Row');
+INSERT 0 1
+OCTO> 
+
+# Expect the routine file to exist again
+routine of idx_upper: exists
+
+# Expect the AIM global to hold the upper-cased values of the updated and inserted rows
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)=1
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#ACID",1)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#CEREAL",2)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#JOEY",4)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#LORD",3)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#NEO",0)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#NEW",99)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#ZERO",5)=""

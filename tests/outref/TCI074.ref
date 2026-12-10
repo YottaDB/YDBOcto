@@ -1,0 +1,46 @@
+# TCI074 : an expression index key never stands in for its column
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make indexes on upper(firstName) and on firstName, and add a row 'zero'.
+# With both indexes, each comparison reads its own cross reference.
+# Expect the column's value to still come from the table, e.g. in the select list and ORDER BY.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> CREATE INDEX idx_first ON names (firstName);
+CREATE INDEX
+OCTO> INSERT INTO names VALUES (6, 'zero', 'Low');
+INSERT 0 1
+OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY firstName, id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+6|zero|Low
+(3 rows)
+OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' AND firstName = 'zero';
+id|firstname|lastname
+6|zero|Low
+(1 row)
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' AND upper(firstName) = 'ZERO';
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT firstName, count(*) FROM names WHERE upper(firstName) = 'ZERO' GROUP BY firstName ORDER BY firstName;
+firstname|count(*)
+Zero|2
+zero|1
+(2 rows)
+OCTO> 
+
+# Expect every query plan to read an index, and the INSERT plan to read none
+AIM:  SELECT * FROM names WHERE firstName = 'Zero' AND upper(firstName) = 'ZERO';
+AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZERO' AND firstName = 'zero';
+AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY firstName, id;
+AIM:  SELECT firstName, count(*) FROM names WHERE upper(firstName) = 'ZERO' GROUP BY firstName ORDER BY firstName;
+scan: INSERT INTO names VALUES (6, 'zero', 'Low');

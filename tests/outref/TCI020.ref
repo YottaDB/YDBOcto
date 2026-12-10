@@ -1,0 +1,26 @@
+# TCI020 : DROP INDEX removes the corresponding line from a subsequent \d tablename
+
+# Make an index. Expect \d to list it.
+OCTO> CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+
+# Drop the index, in a new octo process. Expect \d to list only the primary key under "Indexes:".
+OCTO> DROP INDEX names_firstName;
+DROP INDEX
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)

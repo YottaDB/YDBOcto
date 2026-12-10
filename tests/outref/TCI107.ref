@@ -1,8 +1,24 @@
+# TCI107 : an expression index on the only key column serves =, IN and IS NULL, with the rows of a full scan
+
+# Turn autoindex off in octo.conf. Make table ks, whose only key column s has values that differ only in case.
 CREATE TABLE
 INSERT 0 4
+# Source data: ^ks
+^ks("ABC")=2
+^ks("Abd")=3
+^ks("abc")=1
+^ks("x")=4
+
+# Run three queries by a full scan, as there is no index yet, and keep their rows.
+# Then make an index on each expression.
+OCTO> CREATE INDEX ks_upper ON ks (upper(s));
 CREATE INDEX
+OCTO> CREATE INDEX ks_nullif ON ks (nullif(s, 'Abd'));
 CREATE INDEX
-# The index entries
+OCTO> 
+
+# Expect each expression to have its own AIM global.
+# Expect each entry to hold the expression's value, then the key's own value.
 ^%ydbAIMS3zWlyfDjluBvIrUxM2Zm79(1,"#","Abd")=""
 ^%ydbAIMS3zWlyfDjluBvIrUxM2Zm79(1,"#ABC","ABC")=""
 ^%ydbAIMS3zWlyfDjluBvIrUxM2Zm79(1,"#abc","abc")=""
@@ -11,18 +27,27 @@ CREATE INDEX
 ^%ydbAIMSl8BmoCVNzdLMblf0bqTaD2(1,"#ABC","abc")=""
 ^%ydbAIMSl8BmoCVNzdLMblf0bqTaD2(1,"#ABD","Abd")=""
 ^%ydbAIMSl8BmoCVNzdLMblf0bqTaD2(1,"#X","x")=""
+
+# CREATE INDEX discarded the plans of the full scan, so the queries now get plans that read the indexes.
+# Expect the same rows as the full scan.
+OCTO> SELECT * FROM ks WHERE upper(s) = 'ABC' ORDER BY v;
 s|v
 abc|1
 ABC|2
 (2 rows)
+OCTO> SELECT * FROM ks WHERE upper(s) IN ('ABD', 'X') ORDER BY v;
 s|v
 Abd|3
 x|4
 (2 rows)
+OCTO> SELECT * FROM ks WHERE nullif(s, 'Abd') IS NULL ORDER BY v;
 s|v
 Abd|3
 (1 row)
-# Same rows as a full scan: yes
+OCTO> 
+Same rows as a full scan: yes
+
+# Expect each query plan to read an index
 AIM:  SELECT * FROM ks WHERE nullif(s, 'Abd') IS NULL ORDER BY v;
 AIM:  SELECT * FROM ks WHERE upper(s) = 'ABC' ORDER BY v;
 AIM:  SELECT * FROM ks WHERE upper(s) IN ('ABD', 'X') ORDER BY v;

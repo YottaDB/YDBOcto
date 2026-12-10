@@ -1,40 +1,42 @@
+# TCT023 : coerce a quoted numeric-string literal against an INTEGER column, without an explicit CAST
 
--- TCT023_errors : quoted strings that must stay a type mismatch even with the new coercion
+# Run the queries of TCT023.sql in Octo and PostgreSQL. The test fails unless each returns the same rows in both.
 
--- Not an integer at all -- stays a mismatch.
-select * from names where id = 'notanumber';
+# Expect these quoted strings to stay a type mismatch, even with the new coercion
 
--- Digits with a '.' against an INTEGER column -- int4in() itself rejects a decimal point in real
--- Postgres, so this stays a mismatch too rather than being coerced.
-select * from names where id = '1.0';
-
--- Signed quoted literal -- out of scope (the lexer's own INTEGER_LITERAL/NUMERIC_LITERAL grammar never includes a
--- leading sign), stays a mismatch.
-select * from names where id = '-1';
-
--- A '.' with no digit is not a number, so it stays a mismatch against a NUMERIC expression too. If it were taken as a
--- number, it would compare as 0 and this query would return row 0.
-select * from names where id * 1.0 = '.';
+# Not an integer at all -- stays a mismatch.
 [ERROR]: ERR_TYPE_MISMATCH: Type mismatch: left INTEGER, right VARCHAR
-LINE 3:1: select * from names where id = 'notanumber';
+LINE 1:1: select * from names where id = 'notanumber';
                                     ^^
-LINE 3:1: select * from names where id = 'notanumber';
+LINE 1:1: select * from names where id = 'notanumber';
                                          ^^^^^^^^^^^^
 OCTO> select * from names where id = 'notanumber';
+OCTO> 
+
+# Digits with a '.' against an INTEGER column -- int4in() itself rejects a decimal point in real
+# Postgres, so this stays a mismatch too rather than being coerced.
 [ERROR]: ERR_TYPE_MISMATCH: Type mismatch: left INTEGER, right VARCHAR
-LINE 5:1: select * from names where id = '1.0';
+LINE 1:1: select * from names where id = '1.0';
                                     ^^
-LINE 5:1: select * from names where id = '1.0';
+LINE 1:1: select * from names where id = '1.0';
                                          ^^^^^
 OCTO> select * from names where id = '1.0';
+OCTO> 
+
+# Signed quoted literal -- out of scope (the lexer's own INTEGER_LITERAL/NUMERIC_LITERAL grammar never includes a
+# leading sign), stays a mismatch.
 [ERROR]: ERR_TYPE_MISMATCH: Type mismatch: left INTEGER, right VARCHAR
-LINE 7:1: select * from names where id = '-1';
+LINE 1:1: select * from names where id = '-1';
                                     ^^
-LINE 7:1: select * from names where id = '-1';
+LINE 1:1: select * from names where id = '-1';
                                          ^^^^
 OCTO> select * from names where id = '-1';
+OCTO> 
+
+# A '.' with no digit is not a number, so it stays a mismatch against a NUMERIC expression too. If it were taken as a
+# number, it would compare as 0 and this query would return row 0.
 [ERROR]: ERR_TYPE_MISMATCH: Type mismatch: left NUMERIC, right VARCHAR
-LINE 9:1: select * from names where id * 1.0 = '.';
+LINE 1:1: select * from names where id * 1.0 = '.';
                                                ^^^
 OCTO> select * from names where id * 1.0 = '.';
 OCTO> 

@@ -1,0 +1,19 @@
+# TCI082 : a two-column index using one function twice stores one pair of dependency nodes
+
+# Make an index on two columns, each through function ACNPAD()
+OCTO> CREATE INDEX names_twice ON names (ACNPAD(firstName), ACNPAD(lastName));
+CREATE INDEX
+OCTO> 
+
+# Expect one pair of dependency nodes, for the one function, with its hash masked
+^%ydboctoocto("functionindexdependency","acnpad","%ydboctoF...","names_twice")="names"
+^%ydboctoocto("indexdependency","names_twice","functions","acnpad","%ydboctoF...")=""
+
+# Drop the index
+OCTO> DROP INDEX names_twice;
+DROP INDEX
+OCTO> 
+
+# Expect no index dependency nodes to be left
+^%ydboctoocto("functionindexdependency") exists: false
+^%ydboctoocto("indexdependency") exists: false

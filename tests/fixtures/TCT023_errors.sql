@@ -10,8 +10,6 @@
 #								#
 #################################################################
 
--- TCT023_errors : quoted strings that must stay a type mismatch even with the new coercion
-
 -- Not an integer at all -- stays a mismatch.
 select * from names where id = 'notanumber';
 

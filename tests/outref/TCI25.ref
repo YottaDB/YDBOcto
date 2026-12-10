@@ -1,3 +1,0 @@
-[ERROR]: ERR_EXPRESSION_NO_AGGREGATE: Aggregate functions are not allowed in an index expression
-LINE 1:1: CREATE INDEX idx1 ON names (COUNT(firstName));
-                                      ^^^^^

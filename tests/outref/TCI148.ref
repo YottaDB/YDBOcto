@@ -16,8 +16,8 @@ Error occurred: 150373210,wait+12^tcihold,%YDB-E-DIVZERO, Attempt to divide by z
 OCTO> 
 
 # Expect nothing to remain: no transform routine, AIM cache entry or AIM trigger, and no automatic index in \d
-# indexxformplans 0, AIM cache 0, AIM scan 0
-# AIM triggers: 0
+indexxformplans 0, AIM cache 0, AIM scan 0
+AIM triggers: 0
 OCTO> \d names;
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default

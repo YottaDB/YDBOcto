@@ -1,15 +1,39 @@
+# TCI109 : a plain and an expression index on one key column have separate AIM globals
+
+# Make table kv, with key columns (a, b), where b holds strings that differ only in case
 CREATE TABLE
 INSERT 0 5
+# Source data: ^kv
+^kv(1,"Q")=2
+^kv(1,"p")=1
+^kv(2,"P")=3
+^kv(3,"q")=4
+^kv(3,"r")=5
+
+# Make a plain index and an expression index on b
+OCTO> CREATE INDEX kv_b ON kv (b);
 CREATE INDEX
+OCTO> CREATE INDEX kv_upper ON kv (upper(b));
 CREATE INDEX
-# The two AIM globals differ: 1
-# DROP INDEX of the plain index keeps the expression index
+OCTO> 
+
+# Expect the two cache entries to name different AIM globals
+kv_b: ^%ydbAIMSvf4NVby3mrmlHd8G8HgbKG(2)
+kv_upper: ^%ydbAIMS1047fOBWxM6rLgOkifebDD(2)
+
+# Expect DROP INDEX of the plain index to keep the AIM global of the expression index
+OCTO> DROP INDEX kv_b;
 DROP INDEX
+OCTO> 
 ^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#P",1,"p")=""
 ^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#P",2,"P")=""
 ^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#Q",1,"Q")=""
 ^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#Q",3,"q")=""
 ^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#R",3,"r")=""
-# DROP INDEX of the expression index removes its AIM global
+
+# Expect DROP INDEX of the expression index to remove its cache entry and its AIM global
+OCTO> DROP INDEX kv_upper;
 DROP INDEX
-0
+OCTO> 
+^%ydbAIMOctoCache("kv") exists: false
+no index entries

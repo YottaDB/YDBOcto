@@ -1,0 +1,46 @@
+# TCI084 : a CREATE INDEX that fails on a row's value leaves nothing to block later writes
+
+# Make an index on cast(c AS INTEGER), where row 2 has 'abc'. Expect the build to fail on that row.
+# Expect the next statement not to be reported as canceled, and the writes after it to succeed.
+OCTO> CREATE TABLE t84 (id INTEGER PRIMARY KEY, c VARCHAR);
+CREATE TABLE
+OCTO> INSERT INTO t84 VALUES (1, '1'), (2, 'abc');
+INSERT 0 2
+OCTO> CREATE INDEX t84_ix ON t84 ((cast(c AS INTEGER)));
+Error occurred: 150373850,IssueInvalidInputSyntaxError+5^%ydboctoplanhelpers,%YDB-E-LVUNDEF, Undefined local variable: %ydboctoerror("INVALIDINTEGERSYNTAX")
+[ERROR]: ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^%ydboctoDWA36BhCEO8GsvNIhSHbdLA; cross reference is incomplete
+OCTO> SELECT 'The next statement is not reported as canceled';
+???
+The next statement is not reported as canceled
+(1 row)
+OCTO> INSERT INTO t84 VALUES (3, 'xyz');
+INSERT 0 1
+OCTO> UPDATE t84 SET c = 'def' WHERE id = 2;
+UPDATE 1
+OCTO> DELETE FROM t84 WHERE id = 3;
+DELETE 1
+OCTO> SELECT * FROM t84 ORDER BY id;
+id|c
+1|1
+2|def
+(2 rows)
+OCTO> 
+
+# Expect nothing of the failed index to remain
+indexxformplans 0, AIM cache 0, AIM scan 0
+AIM triggers: 0
+
+# Repair the data. Expect the same CREATE INDEX to succeed, and the query to find row 2.
+OCTO> UPDATE t84 SET c = '2' WHERE id = 2;
+UPDATE 1
+OCTO> CREATE INDEX t84_ix ON t84 ((cast(c AS INTEGER)));
+CREATE INDEX
+OCTO> SELECT id FROM t84 WHERE cast(c AS INTEGER) = 2;
+id
+2
+(1 row)
+OCTO> 
+
+# Expect the query plan to read the index
+AIM:  SELECT id FROM t84 WHERE cast(c AS INTEGER) = 2;
+scan: SELECT 'The next statement is not reported as canceled';

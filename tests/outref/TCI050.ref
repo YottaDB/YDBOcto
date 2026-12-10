@@ -1,0 +1,58 @@
+# TCI050 : an expression index whose routine cannot be regenerated gets a warning, and octo still starts
+
+# Make an index on an expression. Octo generates a routine for it.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> 
+
+# Break the stored CREATE INDEX text, so it no longer qualifies. Then simulate a plan-format upgrade.
+# Expect octo to show the error of the stored text, and warn that it cannot regenerate the routine.
+# Expect it to still run the query, and count the 6 rows.
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcol" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+                                                 ^^^^^^^^^
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+OCTO> SELECT COUNT(*) FROM names;
+count(*)
+6
+(1 row)
+OCTO> 
+
+# Expect the check to stay pending, so the next start warns again
+Staleness check pending: yes
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcol" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+                                                 ^^^^^^^^^
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+OCTO> SELECT COUNT(*) FROM names;
+count(*)
+6
+(1 row)
+OCTO> 
+
+# Clear the pending check, and delete the routine file. Expect the missing file to also get the warning.
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcol" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+                                                 ^^^^^^^^^
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+OCTO> SELECT COUNT(*) FROM names;
+count(*)
+6
+(1 row)
+OCTO> 
+
+# Expect DROP INDEX to still work, though the start warns once more
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcol" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+                                                 ^^^^^^^^^
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+OCTO> DROP INDEX idx_upper;
+DROP INDEX
+OCTO> 
+
+# Expect no warning, now that the index is gone
+OCTO> SELECT COUNT(*) FROM names;
+count(*)
+6
+(1 row)
+OCTO> 

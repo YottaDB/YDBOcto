@@ -1,0 +1,37 @@
+# TCI092 : after the rebuild, writes update an expression index again
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make an index on an expression
+OCTO> CREATE INDEX names_upper ON names (upper(lastName));
+CREATE INDEX
+OCTO> 
+
+# Recreate the AIM region empty, as crash recovery can. Expect the next octo to warn that it rebuilds the index.
+# Then insert a row with lastName 'Cool', change row 1 to 'Cool', and delete row 0, which is 'Cool'.
+# Expect the query to find rows 1, 5 and 6, so each write updated the rebuilt index.
+[ WARN]: WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+OCTO> INSERT INTO names VALUES (6, 'Six', 'Cool');
+INSERT 0 1
+OCTO> UPDATE names SET lastName = 'Cool' WHERE id = 1;
+UPDATE 1
+OCTO> DELETE FROM names WHERE id = 0;
+DELETE 1
+OCTO> SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+id
+1
+5
+6
+(3 rows)
+OCTO> 
+
+# Expect the plan of the query to read the index (AIM:), and the writes to scan
+AIM:  SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+scan: DELETE FROM names WHERE id = 0;
+scan: INSERT INTO names VALUES (6, 'Six', 'Cool');
+scan: UPDATE names SET lastName = 'Cool' WHERE id = 1;

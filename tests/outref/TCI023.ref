@@ -1,0 +1,8 @@
+# TCI023 : CREATE INDEX on an expression referencing two columns in one list element fails
+
+# Expect ERR_EXPRESSION_ONE_COLUMN_ONLY, as each cross reference is built from one column
+OCTO> CREATE INDEX idx1 ON names (firstName || lastName);
+[ERROR]: ERR_EXPRESSION_ONE_COLUMN_ONLY: An index expression must reference exactly one column
+LINE 1:1: CREATE INDEX idx1 ON names (firstName || lastName);
+                                      ^^^^^^^^^^^^^^^^^^^^^
+OCTO> 

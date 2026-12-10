@@ -1,0 +1,18 @@
+# TCI031 : DROP INDEX on an expression index releases its AIM cross reference
+
+# Make an index on an expression, then drop it. Expect \d to list only the primary key.
+OCTO> CREATE INDEX idx1 ON names (concat(firstName, '!'));
+CREATE INDEX
+OCTO> DROP INDEX idx1;
+DROP INDEX
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+
+# Expect the AIM cache entry, keyed by the transform routine name, to be gone: DROP INDEX discarded it
+^%ydbAIMOctoCache("names") exists: false

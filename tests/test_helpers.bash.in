@@ -911,8 +911,10 @@ verify_aim_rebuild() {
 #	log octo -p <<OCTO
 #	SELECT * FROM names WHERE firstName = 'Zero';
 #	OCTO
-# Call these directly from the test body, not from inside a $(...) or a pipeline, which would lose their place.
-# A "#:" line is copied even if it is in an if branch that does not run.
+# A helper defined in the same .bats file may have "#:" lines too. A log call in the helper copies them, after the
+# "#:" lines of the test body before the helper call.
+# Call these directly from the test body or such a helper, not from inside a $(...) or a pipeline, which would lose
+# their place. A "#:" line is copied even if it is in an if branch that does not run.
 
 # ZWRITEs the globals "$1", e.g. '^a,^b'. It runs in UTF-8 mode whatever the mode of the test is, so that multi-byte
 # data prints the same in both. An M mode ZWRITE would print each byte of such a character as a $C() code.
@@ -948,38 +950,57 @@ log_title() {
 	mv log_title.tmp output.txt
 }
 
-# Copies the "#:" lines of the test body, from after the previous call up to the line that called log, log_source_data,
-# log_exists or verify_output, into output.txt as "# " lines. Each block of consecutive "#:" lines gets a blank line above it.
+# Copies "#:" lines into output.txt as "# " lines, up to the line that called log, log_source_data, log_exists or
+# verify_output. Each block of consecutive "#:" lines gets a blank line above it.
+# The lines come from the test body, and from any helper on the call stack that is defined in the same .bats file.
+# Each such function is read from after its previous log call up to the line that made this call, outer function first.
+# So a test body's "#:" lines before a helper call are logged before the helper's own "#:" lines.
+# Each call of a helper reads it from its start again, as a RETURN trap forgets where a helper was read to.
+# A helper's "#:" lines after its last log call are never logged, so put a log call after them.
+# The helpers of test_helpers.bash, e.g. log itself, are not read.
 log_flush_comments() {
-	local i src line
-	# The first call of a test scans from its @test line. Each test runs in its own process, so this starts empty.
-	if [[ -z $log_last_line ]]; then
-		shopt -s extdebug
-		# With extdebug, "declare -F" prints "<function> <line> <file>", so awk picks out the line of the @test
-		log_last_line=$(declare -F "$BATS_TEST_NAME" | awk '{print $2}')
-		shopt -u extdebug
-	fi
+	local i t src line func
 	# Walk up the call stack to the test body, since the call may come through other helpers, e.g. log
-	for ((i = 1; i < ${#FUNCNAME[@]}; i++)); do
+	for ((t = 1; t < ${#FUNCNAME[@]}; t++)); do
 		# Stop at the function that bats made from the @test
-		[[ ${FUNCNAME[i]} == "$BATS_TEST_NAME" ]] && break
+		[[ ${FUNCNAME[t]} == "$BATS_TEST_NAME" ]] && break
 	done
-	src=${BASH_SOURCE[i]}
+	src=${BASH_SOURCE[t]}
 	[[ -z $src ]] && return 0	# Not called from a test body, e.g. from setup()
-	# The line of the test body that made the call
-	line=${BASH_LINENO[i - 1]}
-	# Print the "#:" lines of the test source that lie between the previous call and this one
-	awk -v from="$log_last_line" -v to="$line" \
-		'NR > from && NR < to && /^[[:space:]]*#:/ {
-			# Put a blank line above a "#:" line, unless the source line above it was a "#:" line too
-			if (NR != prev + 1)
-				print ""
-			prev = NR
-			# Swap the indent, the "#:" and one space after it for "# "
-			sub(/^[[:space:]]*#: ?/, "# ")
-			print
-		}' "$src" >> output.txt
-	log_last_line=$line
+	# Each test runs in its own process, so this starts empty. It holds the last line read of each function on the
+	# stack that has been read so far.
+	declare -gA log_last_line
+	# Forget the last line read of a function when it returns, so that its next call reads it from its start. The trap
+	# runs as the function returns, so FUNCNAME[0] is that function. A test runs without "set -T", so bash clears a
+	# RETURN trap at the start of each function, and puts it back at its end. A trap set here is kept up the stack only
+	# by the functions that started without one. So set it on each call, for the functions that started with one.
+	trap 'unset "log_last_line[${FUNCNAME[0]}]"' RETURN
+	# Read each function of the .bats file on the stack, from the test body inward
+	for ((i = t; i >= 1; i--)); do
+		[[ ${BASH_SOURCE[i]} == "$src" ]] || continue
+		func=${FUNCNAME[i]}
+		# On the first read of this call of the function, start from the function's first line
+		if [[ -z ${log_last_line[$func]} ]]; then
+			shopt -s extdebug
+			# With extdebug, "declare -F" prints "<function> <line> <file>", so awk picks out the line of the function
+			log_last_line[$func]=$(declare -F "$func" | awk '{print $2}')
+			shopt -u extdebug
+		fi
+		# The line of this function that made the call
+		line=${BASH_LINENO[i - 1]}
+		# Print the "#:" lines of the function that lie between its previous call and this one
+		awk -v from="${log_last_line[$func]}" -v to="$line" \
+			'NR > from && NR < to && /^[[:space:]]*#:/ {
+				# Put a blank line above a "#:" line, unless the source line above it was a "#:" line too
+				if (NR != prev + 1)
+					print ""
+				prev = NR
+				# Swap the indent, the "#:" and one space after it for "# "
+				sub(/^[[:space:]]*#: ?/, "# ")
+				print
+			}' "$src" >> output.txt
+		log_last_line[$func]=$line
+	done
 }
 
 # Logs the source data of a test, cut to 10 lines by log_truncate. "$1" is either a SQL query, e.g.
@@ -1018,6 +1039,46 @@ log() {
 # called with log, which would log its line twice.
 log_exists() {
 	log yottadb -run %XCMD "write \"${1//\"/\"\"} exists: \",\$select(\$data($1):\"true\",1:\"false\"),!"
+}
+
+# Runs the SQL fixture "$1" through "octo -p" and logs its output, after the "#:" comments before it.
+# It runs one group at a time: a block of "-- " comment lines, then the statements after it.
+# A blank line or a comment line after a statement ends the group. The copyright lines, which start with "#", are skipped.
+# Each group's comments are logged as "# " lines, with a blank line above them, like the "#:" lines of log.
+# So a reference file shows what each group of statements is for, just above its output.
+log_octo_fixture() {
+	local line comments="" sql=""
+	log
+	while IFS= read -r line; do
+		if [[ $line == "#"* ]]; then
+			continue
+		elif [[ $line == "--"* || -z $line ]]; then
+			# The end of a group's statements, so run them
+			[[ -n $sql ]] && log_octo_fixture_group "$comments" "$sql" && comments="" && sql=""
+			# Keep a blank line between two blocks of comments of one group
+			if [[ $line == "--"* ]]; then
+				comments+="# ${line#-- }"$'\n'
+			elif [[ -n $comments ]]; then
+				comments+=$'\n'
+			fi
+		else
+			sql+="$line"$'\n'
+		fi
+	done < "@PROJECT_SOURCE_DIR@/tests/fixtures/$1"
+	log_octo_fixture_group "$comments" "$sql"
+}
+
+# Logs the comments "$1" of a group of log_octo_fixture, then runs its statements "$2" through "octo -p"
+log_octo_fixture_group() {
+	local comments=$1
+	# Drop the newlines at the end, including any blank line after the last block of comments
+	while [[ $comments == *$'\n' ]]; do
+		comments=${comments%$'\n'}
+	done
+	[[ -n $comments ]] && printf '\n%s\n' "$comments" >> output.txt
+	[[ -z $2 ]] && return 0
+	octo -p <<< "$2" 2>&1 | tee -a output.txt
+	return 0
 }
 
 verify_output() {

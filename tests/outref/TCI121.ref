@@ -1,4 +1,5 @@
 # TCI121 : a row inserted or updated to the value that its expression has for NULL is in the expression index
+
 # Table rw has two columns that are not keys, so AIM cross references a piece of the node, and not the whole node.
 # Before YDBAIM#107, the trigger of such a cross reference made no entry for a row created with a value that the
 # expression maps to its value for NULL, unless that value is stored as an empty string:
@@ -7,9 +8,9 @@
 #   coalesce(n, 0)          a NULL n, or 0               stored as 0
 #   n + 0                   a NULL n                     stored as "", so this one always had its entry
 # Queries on the first three expressions then missed the row. Step 3 inserts such rows (5 and 6), and updates row 1
-# to NULL and row 2 from NULL.
+# to NULL and row 2 from NULL. Expect each to be in the indexes.
 
-# === The table, and the data ===
+# The table, and the data
 OCTO> CREATE TABLE rw (id INTEGER PRIMARY KEY, name VARCHAR, n INTEGER) GLOBAL "^rw(keys(""id""))" READWRITE;
 CREATE TABLE
 OCTO> INSERT INTO rw VALUES (1, 'b', 5), (2, NULL, NULL), (3, 'none', 0), (4, 'c', 6);
@@ -27,7 +28,7 @@ OCTO>
 ^rw(3)="none|0"
 ^rw(4)="c|6"
 
-# === Step 1 : the rows of each query by a full scan, as there is no index yet ===
+# Step 1: run each query by a full scan, as there is no index yet
 OCTO> SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
 id|name
 1|b
@@ -51,7 +52,8 @@ id|n
 2|
 (1 row)
 OCTO> 
-# No plan so far reads an AIM cross reference
+
+# Expect no plan so far to read an AIM cross reference
 scan: INSERT INTO rw VALUES (1, 'b', 5), (2, NULL, NULL), (3, 'none', 0), (4, 'c', 6);
 scan: SELECT * FROM rw;
 scan: SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
@@ -60,7 +62,7 @@ scan: SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;
 scan: SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
 scan: SELECT id, name FROM rw WHERE upper(name) IS NULL ORDER BY id;
 
-# === Step 2 : CREATE INDEX ===
+# Step 2: create the indexes
 OCTO> CREATE INDEX rw_upper ON rw (upper(name));
 CREATE INDEX
 OCTO> CREATE INDEX rw_none ON rw (coalesce(name, 'none'));
@@ -70,10 +72,11 @@ CREATE INDEX
 OCTO> CREATE INDEX rw_plus ON rw (n + 0);
 CREATE INDEX
 OCTO> 
-# The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM
-# extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
-# or 6 (the same with a record specification). For a piece-of-piece or SUBSTR column, the routine's first line
-# extracts the column's value from rawValue.
+
+# Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
+# says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
+# transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
+# column, the routine's first line extracts the column's value from rawValue.
 # (n + 0) : AIM type 2 passes piece 2 by "|" to this routine
 XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
@@ -94,7 +97,8 @@ XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
-# The index entries
+
+# Expect each index to hold each row under the value of its expression
 ^%ydbAIMDRCc4Jat3bgPSDHRWg1J3BC(1,"#b",1)=""
 ^%ydbAIMDRCc4Jat3bgPSDHRWg1J3BC(1,"#c",4)=""
 ^%ydbAIMDRCc4Jat3bgPSDHRWg1J3BC(1,"#none",2)=""
@@ -111,14 +115,16 @@ XFORM(rawValue)
 ^%ydbAIMDgYcd4tom9jg4UX9hEEf2DL(1,"#B",1)=""
 ^%ydbAIMDgYcd4tom9jg4UX9hEEf2DL(1,"#C",4)=""
 ^%ydbAIMDgYcd4tom9jg4UX9hEEf2DL(1,"#NONE",3)=""
-# Same rows by the indexes as by the full scan of step 1: yes
+
+# Expect the same rows by the indexes as by the full scan of step 1, and every query plan to read an index
+Same rows by the indexes as by the full scan of step 1: yes
 AIM:  SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
 AIM:  SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;
 AIM:  SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;
 AIM:  SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
 AIM:  SELECT id, name FROM rw WHERE upper(name) IS NULL ORDER BY id;
 
-# === Step 3 : change the data with SQL ===
+# Step 3: change the data with SQL
 OCTO> INSERT INTO rw VALUES (5, NULL, NULL);
 INSERT 0 1
 OCTO> INSERT INTO rw VALUES (6, 'none', 0);
@@ -132,6 +138,7 @@ UPDATE 1
 OCTO> DELETE FROM rw WHERE id = 4;
 DELETE 1
 OCTO> 
+
 # The data now
 ^rw(1)="|"
 ^rw(2)="b|0"
@@ -140,7 +147,7 @@ OCTO>
 ^rw(6)="none|0"
 ^rw(7)="B|7"
 
-# === Step 4 : the rows of each query by the indexes, which the triggers of AIM kept current ===
+# Step 4: run each query by the indexes. Expect the triggers of AIM to have kept them current.
 OCTO> SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
 id|name
 2|b
@@ -172,11 +179,13 @@ id|n
 5|
 (2 rows)
 OCTO> 
+
+# Drop the indexes. Expect a full scan to give the same rows, and no query plan to read an index.
 DROP INDEX
 DROP INDEX
 DROP INDEX
 DROP INDEX
-# Same rows by a full scan, now that the indexes are dropped: yes
+Same rows by a full scan, now that the indexes are dropped: yes
 scan: SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
 scan: SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;
 scan: SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;

@@ -1,0 +1,71 @@
+# TCI089 : DISCARD XREFS on one of two tables that map one global keeps the cross reference they share
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# The fixture's names and namesWithAges both map firstName to piece 1 of ^names(id).
+# So AIM gives their two cache entries one AIM global. A query on firstName of each builds it.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero';
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM namesWithAges WHERE firstName = 'Zero';
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# Expect both cache entries to name the same AIM global
+^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
+^%ydbAIMOctoCache("nameswithages","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
+
+# Discard the cross references of names
+OCTO> DISCARD XREFS names;
+DISCARD XREFS
+OCTO> 
+
+# Expect only the cache entry of names to be gone
+^%ydbAIMOctoCache("names") exists: false
+^%ydbAIMOctoCache("nameswithages") exists: true
+
+# Expect the AIM global to keep its index entries
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Acid",1)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Cereal",2)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Joey",4)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Lord",3)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",0)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
+
+# Insert a row of names. Expect the trigger to still keep the AIM global current, and namesWithAges to find the row.
+OCTO> INSERT INTO names VALUES (6, 'Zero', 'New');
+INSERT 0 1
+OCTO> SELECT id FROM namesWithAges WHERE firstName = 'Zero';
+id
+0
+5
+6
+(3 rows)
+OCTO> 
+
+# Expect the query plan to read the index, and the AIM global to hold the new row
+AIM:  SELECT id FROM namesWithAges WHERE firstName = 'Zero';
+scan: INSERT INTO names VALUES (6, 'Zero', 'New');
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Acid",1)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Cereal",2)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Joey",4)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Lord",3)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",0)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",6)=""
+
+# Expect DISCARD XREFS on namesWithAges to remove the last cache entry, and with it the AIM global
+OCTO> DISCARD XREFS namesWithAges;
+DISCARD XREFS
+OCTO> 
+no AIM data

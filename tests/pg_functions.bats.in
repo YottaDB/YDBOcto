@@ -37,16 +37,16 @@ teardown() {
 }
 
 @test "TPF03 : #141 : regclass(INTEGER) overload, and \"::pg_catalog.regclass\" CAST, alongside the existing regclass(VARCHAR)" {
-	load_fixture TPF03.sql subtest novv
+	log_octo_fixture TPF03.sql
 	verify_output TPF03 output.txt noinfo nodebug
 }
 
 @test "TPF04 : #141 : regnamespace(INTEGER), and \"::pg_catalog.regnamespace\" CAST" {
-	load_fixture TPF04.sql subtest novv
+	log_octo_fixture TPF04.sql
 	verify_output TPF04 output.txt noinfo nodebug
 }
 
 @test "TPF05 : #141 : \"unnest(...) alias(...)\" table-reference fudge, and the string_agg()/quote_ident() stubs it enables" {
-	load_fixture TPF05.sql subtest novv
+	log_octo_fixture TPF05.sql
 	verify_output TPF05 output.txt noinfo nodebug
 }

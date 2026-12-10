@@ -1,0 +1,19 @@
+# TCI061 : \d tablename shows parentheses around a binary operation and keeps a needed quote on a column name
+
+# Make two indexes on one expression, spelled two ways, on a column whose name needs quotes.
+# Expect \d to show both as ("MixedCase" || '!'): in parentheses, and with the quotes kept.
+OCTO> CREATE TABLE tci61 (id INTEGER PRIMARY KEY, "MixedCase" VARCHAR) GLOBAL "^tci61";
+CREATE TABLE
+OCTO> CREATE INDEX idx1 ON tci61 ("MixedCase"   ||   '!');
+CREATE INDEX
+OCTO> CREATE INDEX idx2 ON tci61 (tci61."MixedCase" || '!');
+CREATE INDEX
+OCTO> \d tci61
+Table "tci61" stored in Global: ^tci61(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+MixedCase|VARCHAR|||
+Indexes:
+    "tci61_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci61(id)
+    "idx1" btree (("MixedCase" || '!')), Global ^%ydbAIMDJSJBaQ8xej5tlUGkfLuTLH(0)
+    "idx2" btree (("MixedCase" || '!')), Global ^%ydbAIMDJSJBaQ8xej5tlUGkfLuTLH(0)

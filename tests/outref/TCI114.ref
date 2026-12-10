@@ -1,10 +1,11 @@
 # TCI114 : an expression index on a piece-of-piece column with a multi-byte UTF-8 delimiter has the rows of a full scan
-# The routine of an expression index has the outer delimiters as literals, as a query plan has. So a delimiter of
-# several bytes must give the same pieces in M mode and in UTF-8 mode. This test runs in either mode, at random.
-# The name of the AIM global of table mbinner differs between the modes, so each AIM global is shown by its index.
-# The tables are in tests/fixtures/TCI114.sql, as only a fixture may hold multi-byte characters.
 
-# === The data, and the tables ===
+# The routine of an expression index has the outer delimiters as literals, as a query plan has. So expect a
+# delimiter of several bytes to give the same pieces in M mode and in UTF-8 mode. This test runs in either mode, at
+# random. The name of the AIM global of table mbinner differs between the modes, so each AIM global is shown by
+# its index. The tables are in tests/fixtures/TCI114.sql, as only a fixture may hold multi-byte characters.
+
+# The data, and the tables
 ^ppu1(1)="a䀀b|c䀀d"
 ^ppu1(2)="A䀀B|C䀀D"
 ^ppu2(1)="p上下q|r上下s"
@@ -52,7 +53,7 @@ id|n
 (3 rows)
 OCTO> 
 
-# === Step 1 : the rows of each query by a full scan, as there is no index yet ===
+# Step 1: run each query by a full scan, as there is no index yet
 OCTO> SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
 id|v2
 1|b
@@ -83,7 +84,8 @@ id|n
 4|
 (1 row)
 OCTO> 
-# No plan so far reads an AIM cross reference
+
+# Expect no plan so far to read an AIM cross reference
 scan: SELECT * FROM mbchar;
 scan: SELECT * FROM mbinner;
 scan: SELECT * FROM mbmix;
@@ -95,7 +97,7 @@ scan: SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
 scan: SELECT id, v4 FROM mbchar WHERE lower(v4) IN ('d', 'x') ORDER BY id;
 scan: SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;
 
-# === Step 2 : CREATE INDEX ===
+# Step 2: create the indexes
 OCTO> CREATE INDEX mbchar_v2 ON mbchar (upper(v2));
 CREATE INDEX
 OCTO> CREATE INDEX mbchar_v4 ON mbchar (lower(v4));
@@ -107,10 +109,11 @@ CREATE INDEX
 OCTO> CREATE INDEX mbmix_n ON mbmix (upper(n));
 CREATE INDEX
 OCTO> 
-# The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM
-# extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
-# or 6 (the same with a record specification). For a piece-of-piece or SUBSTR column, the routine's first line
-# extracts the column's value from rawValue.
+
+# Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
+# says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
+# transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
+# column, the routine's first line extracts the column's value from rawValue.
 # lower(v4) : AIM type 2 passes piece 2 by "|" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"䀀",2)
@@ -141,7 +144,8 @@ XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
-# The index entries
+
+# Expect each index to hold each row under the value of its expression
 <AIM global of mbchar_v2>(1,"#B",1)=""
 <AIM global of mbchar_v2>(1,"#B",2)=""
 <AIM global of mbchar_v4>(2,"#d",1)=""
@@ -153,7 +157,9 @@ XFORM(rawValue)
 <AIM global of mbmix_n>(1,"#N",2)=""
 <AIM global of mbstr_d>(2,"#S",1)=""
 <AIM global of mbstr_d>(2,"#S",2)=""
-# Same rows by the indexes as by the full scan of step 1: yes
+
+# Expect the same rows by the indexes as by the full scan of step 1, and every query plan to read an index
+Same rows by the indexes as by the full scan of step 1: yes
 AIM:  SELECT id, d FROM mbstr WHERE upper(d) = 'S' ORDER BY id;
 AIM:  SELECT id, n FROM mbmix WHERE upper(n) = 'N' ORDER BY id;
 AIM:  SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;
@@ -161,7 +167,7 @@ AIM:  SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
 AIM:  SELECT id, v4 FROM mbchar WHERE lower(v4) IN ('d', 'x') ORDER BY id;
 AIM:  SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;
 
-# === Step 3 : change the data in M, outside Octo ===
+# Step 3: change the data in M, outside Octo, with this code
 change	;
  set ^ppu1(3)="a"_$zchar(228,128,128)_"b|c"_$zchar(228,128,128)_"D"						; a new row
  kill ^ppu1(1)													; a row removed
@@ -169,6 +175,7 @@ change	;
  set ^ppu3(1)="mY"_$zchar(228,184,138)										; n had a value, and is now NULL
  set ^ppu3(5)="q|r"												; a new row with n NULL
  quit
+
 # The data now
 ^ppu1(2)="A䀀B|C䀀D"
 ^ppu1(3)="a䀀b|c䀀D"
@@ -180,7 +187,7 @@ change	;
 ^ppu3(4)="k|l"
 ^ppu3(5)="q|r"
 
-# === Step 4 : the rows of each query by the indexes, which the triggers of AIM kept current ===
+# Step 4: run each query by the indexes. Expect the triggers of AIM to have kept them current.
 OCTO> SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
 id|v2
 2|B
@@ -213,12 +220,14 @@ id|n
 5|
 (3 rows)
 OCTO> 
+
+# Drop the indexes. Expect a full scan to give the same rows, and no query plan to read an index.
 DROP INDEX
 DROP INDEX
 DROP INDEX
 DROP INDEX
 DROP INDEX
-# Same rows by a full scan, now that the indexes are dropped: yes
+Same rows by a full scan, now that the indexes are dropped: yes
 scan: SELECT id, d FROM mbstr WHERE upper(d) = 'S' ORDER BY id;
 scan: SELECT id, n FROM mbmix WHERE upper(n) = 'N' ORDER BY id;
 scan: SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;

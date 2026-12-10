@@ -1,16 +1,35 @@
 # TCI118 : an expression index on a key column serves LIKE with a literal prefix and =, with the rows of a full scan
+
 # ks has the only key column s. kv has the key columns (a, b), and the index is on upper(b).
 # Whether a = 1 comes before or after the LIKE, it fixes the first key, and the LIKE is checked
-# on each row of that key. The index is not walked, as fixing a is the cheaper plan.
-# Both orders give the same rows. The same goes for upper(b) = 'P' in either order. A range
+# on each row of that key. Expect the index not to be walked, as fixing a is the cheaper plan.
+# Expect both orders to give the same rows. The same goes for upper(b) = 'P' in either order. A range
 # a > 0 also keeps the index from being walked, as it may constrain the first key.
+# Make tables ks and kv
 CREATE TABLE
 INSERT 0 4
 CREATE TABLE
 INSERT 0 5
+# Source data: ^ks,^kv
+^ks("ABC")=2
+^ks("Abd")=3
+^ks("abc")=1
+^ks("x")=4
+^kv(1,"Q")=2
+^kv(1,"p")=1
+^kv(2,"P")=3
+^kv(3,"q")=4
+^kv(3,"r")=5
+
+# Run each query by a full scan. Then make an index on upper(s) and one on upper(b).
+OCTO> CREATE INDEX ks_upper ON ks (upper(s));
 CREATE INDEX
+OCTO> CREATE INDEX kv_upper ON kv (upper(b));
 CREATE INDEX
-# Same rows by the indexes as by the full scan: yes
+OCTO> 
+
+# Expect the same rows by the indexes as by the full scan
+Same rows by the indexes as by the full scan: yes
 s|v
 abc|1
 ABC|2

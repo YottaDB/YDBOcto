@@ -1,11 +1,22 @@
+# TCI102 : CREATE INDEX on a first VARCHAR primary key column serves LIKE prefixes and ORDER BY
+
+# Autoindex is off, so only CREATE INDEX makes an index.
+# The global holds the canonical numbers '12' and '120' before every other string, '12a' among them.
+# So only the index keeps the values that start with '12' together, in order.
+# Expect LIKE '12%' to find 12, 120 and 12a, and ORDER BY s to list all five rows in string order.
+OCTO> CREATE TABLE ks (s VARCHAR PRIMARY KEY, v INTEGER) GLOBAL "^ks";
 CREATE TABLE
+OCTO> INSERT INTO ks VALUES ('12', 1), ('120', 2), ('12a', 3), ('2', 4), ('abc', 5);
 INSERT 0 5
+OCTO> CREATE INDEX ks_s ON ks (s);
 CREATE INDEX
+OCTO> SELECT * FROM ks WHERE s LIKE '12%' ORDER BY s;
 s|v
 12|1
 120|2
 12a|3
 (3 rows)
+OCTO> SELECT * FROM ks ORDER BY s;
 s|v
 12|1
 120|2
@@ -13,5 +24,8 @@ s|v
 2|4
 abc|5
 (5 rows)
+OCTO> 
+
+# Expect the plans of both queries to read the index (AIM:)
 AIM:  SELECT * FROM ks ORDER BY s;
 AIM:  SELECT * FROM ks WHERE s LIKE '12%' ORDER BY s;

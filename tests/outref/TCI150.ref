@@ -37,8 +37,8 @@ OCTO>
 # names_upper. Expect \d to list only names_upper.
 ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7 exists: false
 ^%ydbAIMOctoCache("names","firstname") exists: false
-# indexxformplans 10, AIM cache 10, AIM scan 0
-# AIM triggers: 4
+indexxformplans 10, AIM cache 10, AIM scan 0
+AIM triggers: 4
 OCTO> \d names;
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default

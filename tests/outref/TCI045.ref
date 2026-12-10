@@ -1,0 +1,19 @@
+# TCI045 : a plan-format upgrade keeps an unchanged expression index routine and its AIM data
+
+# Make an index on an expression. Octo generates a routine for it.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> 
+
+# Mark the AIM global, then simulate a plan-format upgrade. Expect the writes after it to succeed.
+OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
+UPDATE 1
+OCTO> INSERT INTO names VALUES (99, 'New', 'Row');
+INSERT 0 1
+OCTO> 
+
+# Expect the routine file to still exist
+routine of idx_upper: exists
+
+# Expect the marker to remain, as the routine is unchanged, so the AIM data was not rebuilt
+AIM marker present: yes

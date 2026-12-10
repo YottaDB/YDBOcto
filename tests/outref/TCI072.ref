@@ -1,0 +1,22 @@
+# TCI072 : queries that use expression indexes return the same rows as PostgreSQL
+
+# Define length() as M's $LENGTH, as in TCI063. Then make indexes on three expressions.
+OCTO> CREATE FUNCTION length(VARCHAR) RETURNS INTEGER AS $L;
+CREATE FUNCTION
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> CREATE INDEX idx_upper_last ON names (upper(lastName));
+CREATE INDEX
+OCTO> CREATE INDEX idx_len ON names (length(firstName));
+CREATE INDEX
+OCTO> 
+
+# Run the queries of TCI072.sql in Octo and PostgreSQL. The test fails unless each returns the same rows in both.
+
+# Expect every query plan to read an index
+AIM:  select * from names where length(firstName) = 4 order by id;
+AIM:  select * from names where upper(firstName) = 'NOBODY';
+AIM:  select * from names where upper(firstName) = 'ZERO' order by id;
+AIM:  select * from names where upper(firstName) in ('ZERO', 'JOEY') order by id;
+AIM:  select * from names where upper(lastName) is null;
+AIM:  select id from names where 'ACID' = upper(firstName);

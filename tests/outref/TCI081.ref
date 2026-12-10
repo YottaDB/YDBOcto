@@ -1,0 +1,23 @@
+# TCI081 : an index using two functions stores a pair of dependency nodes for each, and DROP INDEX deletes all four
+
+# Make a second function like ACNPAD(), and an index on an expression that uses both
+OCTO> CREATE FUNCTION ACNPAD2(VARCHAR) RETURNS VARCHAR AS $$PAD^acn;
+CREATE FUNCTION
+OCTO> CREATE INDEX names_two ON names (ACNPAD2(ACNPAD(firstName)));
+CREATE INDEX
+OCTO> 
+
+# Expect a pair of dependency nodes for each function, with the hash of each masked
+^%ydboctoocto("functionindexdependency","acnpad","%ydboctoF...","names_two")="names"
+^%ydboctoocto("functionindexdependency","acnpad2","%ydboctoF...","names_two")="names"
+^%ydboctoocto("indexdependency","names_two","functions","acnpad","%ydboctoF...")=""
+^%ydboctoocto("indexdependency","names_two","functions","acnpad2","%ydboctoF...")=""
+
+# Drop the index
+OCTO> DROP INDEX names_two;
+DROP INDEX
+OCTO> 
+
+# Expect no index dependency nodes to be left
+^%ydboctoocto("functionindexdependency") exists: false
+^%ydboctoocto("indexdependency") exists: false

@@ -1,12 +1,13 @@
 # TCI112 : an expression index on a piece-of-piece column serves =, IN and IS NULL, with the rows of a full scan
+
 # A piece-of-piece column has DELIMS (..) PIECES (..). AIM extracts its inner (first) piece, and the routine of
 # the expression index extracts the other levels from that piece, before it computes the expression.
 # Columns: 2 levels (VARCHAR, INTEGER, DATE, BOOLEAN), 3 levels, and a $CHAR delimiter at level 2.
 # Rows 4, 5 and 6 have NULL columns: an inner piece with data but an empty value in it, missing pieces, an empty node.
 # Step 3 creates row 8 with every column NULL, and row 9 with the values that coalesce() and CASE give for a NULL:
-# 'none' and false. Each new row must be in the index under the value of its expression (YDBAIM#107).
+# 'none' and false. Expect each new row to be in the index under the value of its expression (YDBAIM#107).
 
-# === The data, and the table ===
+# The data, and the table
 ^pp(1)="66^A1!b~Alpha~g!101^73!28!!!!!mg/dL^k"_$C(9)_"Tab1^2024-01-15!true"
 ^pp(2)="70^A2!b~beta~g!102^73!28!!!!!MG/DL^k"_$C(9)_"tab1^2023-02-20!false"
 ^pp(3)="71^A3!b~ALPHA~g!101^73!28!!!!!mg/dl^k"_$C(9)_"TAB2^2024-03-15!TRUE"
@@ -29,7 +30,7 @@ id|units|code|deep|cdel|d|flag
 (6 rows)
 OCTO> 
 
-# === Step 1 : the rows of each query by a full scan, as there is no index yet ===
+# Step 1: run each query by a full scan, as there is no index yet
 OCTO> SELECT id, units FROM pp WHERE upper(units) = 'MG/DL' ORDER BY id;
 id|units
 1|mg/dL
@@ -99,7 +100,8 @@ id|flag
 6|
 (4 rows)
 OCTO> 
-# No plan so far reads an AIM cross reference
+
+# Expect no plan so far to read an AIM cross reference
 scan: SELECT * FROM pp;
 scan: SELECT id, cdel FROM pp WHERE upper(cdel) = 'TAB1' ORDER BY id;
 scan: SELECT id, code FROM pp WHERE code + 0 = 101 ORDER BY id;
@@ -114,7 +116,7 @@ scan: SELECT id, units FROM pp WHERE upper(units) = 'MG/DL' ORDER BY id;
 scan: SELECT id, units FROM pp WHERE upper(units) IN ('MG/DL', 'IU/L') ORDER BY id;
 scan: SELECT id, units FROM pp WHERE upper(units) IS NULL ORDER BY id;
 
-# === Step 2 : CREATE INDEX ===
+# Step 2: create the indexes
 OCTO> CREATE INDEX pp_units ON pp (upper(units));
 CREATE INDEX
 OCTO> CREATE INDEX pp_units_none ON pp (coalesce(units, 'none'));
@@ -132,10 +134,11 @@ CREATE INDEX
 OCTO> CREATE INDEX pp_flag_case ON pp ((CASE WHEN flag THEN 'yes' ELSE 'no' END));
 CREATE INDEX
 OCTO> 
-# The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM
-# extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
-# or 6 (the same with a record specification). For a piece-of-piece or SUBSTR column, the routine's first line
-# extracts the column's value from rawValue.
+
+# Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
+# says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
+# transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
+# column, the routine's first line extracts the column's value from rawValue.
 # (code + 0) : AIM type 2 passes piece 2 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$PIECE(rawValue,"!",3)
@@ -187,7 +190,8 @@ XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
-# The index entries
+
+# Expect each index to hold each row under the value of its expression
 ^%ydbAIMD3y2SUfc6ZNEuxFx7CGOs4K(5,"",4)=""
 ^%ydbAIMD3y2SUfc6ZNEuxFx7CGOs4K(5,"",5)=""
 ^%ydbAIMD3y2SUfc6ZNEuxFx7CGOs4K(5,"",6)=""
@@ -236,7 +240,9 @@ XFORM(rawValue)
 ^%ydbAIMDzioJ6zt0oEMgWPLw1vvuEH(3,"#none",4)=""
 ^%ydbAIMDzioJ6zt0oEMgWPLw1vvuEH(3,"#none",5)=""
 ^%ydbAIMDzioJ6zt0oEMgWPLw1vvuEH(3,"#none",6)=""
-# Same rows by the indexes as by the full scan of step 1: yes
+
+# Expect the same rows by the indexes as by the full scan of step 1, and every query plan to read an index
+Same rows by the indexes as by the full scan of step 1: yes
 AIM:  SELECT id, cdel FROM pp WHERE upper(cdel) = 'TAB1' ORDER BY id;
 AIM:  SELECT id, code FROM pp WHERE code + 0 = 101 ORDER BY id;
 AIM:  SELECT id, code FROM pp WHERE code + 0 IS NULL ORDER BY id;
@@ -250,7 +256,7 @@ AIM:  SELECT id, units FROM pp WHERE upper(units) = 'MG/DL' ORDER BY id;
 AIM:  SELECT id, units FROM pp WHERE upper(units) IN ('MG/DL', 'IU/L') ORDER BY id;
 AIM:  SELECT id, units FROM pp WHERE upper(units) IS NULL ORDER BY id;
 
-# === Step 3 : change the data in M, outside Octo ===
+# Step 3: change the data in M, outside Octo, with this code
 change	;
  set ^pp(7)="80^A7!b~alpha~g!101^73!28!!!!!Mg/dL^k"_$char(9)_"tAb1^2024-09-15!true"	; a new row
  kill ^pp(2)										; a row removed
@@ -259,6 +265,7 @@ change	;
  set ^pp(8)="81^A8!!^73!28^k^"								; a new row with every column NULL
  set ^pp(9)="82^A9!b~x~g!103^73!28!!!!!none^k"_$char(9)_"tab9^2024-10-20!false"		; a new row: units 'none', flag false
  quit
+
 # The data now
 ^pp(1)="66^A1!b~Alpha~g!101^73!28!!!!!mg/dL^k"_$C(9)_"Tab1^2024-01-15!true"
 ^pp(3)="71^A3!b~ALPHA~g!101^73!28!!!!!IU/L^k"_$C(9)_"TAB2^2024-03-15!TRUE"
@@ -269,7 +276,7 @@ change	;
 ^pp(8)="81^A8!!^73!28^k^"
 ^pp(9)="82^A9!b~x~g!103^73!28!!!!!none^k"_$C(9)_"tab9^2024-10-20!false"
 
-# === Step 4 : the rows of each query by the indexes, which the triggers of AIM kept current ===
+# Step 4: run each query by the indexes. Expect the triggers of AIM to have kept them current.
 OCTO> SELECT id, units FROM pp WHERE upper(units) = 'MG/DL' ORDER BY id;
 id|units
 1|mg/dL
@@ -348,6 +355,8 @@ id|flag
 9|f
 (5 rows)
 OCTO> 
+
+# Drop the indexes. Expect a full scan to give the same rows, and no query plan to read an index.
 DROP INDEX
 DROP INDEX
 DROP INDEX
@@ -356,7 +365,7 @@ DROP INDEX
 DROP INDEX
 DROP INDEX
 DROP INDEX
-# Same rows by a full scan, now that the indexes are dropped: yes
+Same rows by a full scan, now that the indexes are dropped: yes
 scan: SELECT id, cdel FROM pp WHERE upper(cdel) = 'TAB1' ORDER BY id;
 scan: SELECT id, code FROM pp WHERE code + 0 = 101 ORDER BY id;
 scan: SELECT id, code FROM pp WHERE code + 0 IS NULL ORDER BY id;

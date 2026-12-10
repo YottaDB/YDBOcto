@@ -1,0 +1,32 @@
+# TCI085 : a multi-column CREATE INDEX whose last column fails removes the other columns it built, but not one it adopted
+
+# Make an index on b. Then make an index on four columns, whose last fails on the value 'zzz'.
+# That one adopts the cross reference of b, and builds the others.
+OCTO> CREATE TABLE t85 (id INTEGER PRIMARY KEY, a INTEGER, b VARCHAR, c VARCHAR);
+CREATE TABLE
+OCTO> INSERT INTO t85 VALUES (1, 1, 'x', 'zzz');
+INSERT 0 1
+OCTO> CREATE INDEX t85_b ON t85 (b);
+CREATE INDEX
+OCTO> CREATE INDEX t85_ix ON t85 (a, (a + 1), b, (cast(c AS INTEGER)));
+Error occurred: 150373850,IssueInvalidInputSyntaxError+5^%ydboctoplanhelpers,%YDB-E-LVUNDEF, Undefined local variable: %ydboctoerror("INVALIDINTEGERSYNTAX")
+[ERROR]: ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^%ydboctoD2YgsIhrUj1oh1vDgIzFt5C; cross reference is incomplete
+OCTO> 
+
+# Expect only the cross reference of t85_b to remain, and only its record.
+# Expect no transform routine registrations, and the 4 AIM triggers of the cross reference of b.
+AIM cache entry: b
+^%ydboctoschema("t85_b") exists: true
+^%ydboctoschema("t85_ix") exists: false
+^%ydboctoschema("t85_a_autoindex") exists: false
+^%ydboctoocto("indexxformplans","t85") exists: false
+AIM triggers: 4
+
+# Expect a write that the failed index would have rejected to succeed, and the index on b to find it
+OCTO> INSERT INTO t85 VALUES (2, 2, 'y', 'not a number');
+INSERT 0 1
+OCTO> SELECT id FROM t85 WHERE b = 'y';
+id
+2
+(1 row)
+OCTO> 

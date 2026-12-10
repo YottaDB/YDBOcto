@@ -1,0 +1,35 @@
+# TCI077 : an expression index on a sized cast stores values of that size
+
+# Make indexes on a cast to varchar(2) and to numeric(3,1). Expect the queries on them to find row 1:
+# 'abcd' cut to 'ab', and 1.26 rounded to 1.3. Expect the query on varchar(3) to find row 1 too, by a scan.
+OCTO> CREATE TABLE sized (id INTEGER PRIMARY KEY, c VARCHAR, d VARCHAR);
+CREATE TABLE
+OCTO> INSERT INTO sized VALUES (1, 'abcd', '1.26'), (2, 'xyzw', '2.34');
+INSERT 0 2
+OCTO> CREATE INDEX sized_varchar ON sized (cast(c as varchar(2)));
+CREATE INDEX
+OCTO> CREATE INDEX sized_numeric ON sized (cast(d as numeric(3,1)));
+CREATE INDEX
+OCTO> SELECT id FROM sized WHERE cast(c as varchar(2)) = 'ab';
+id
+1
+(1 row)
+OCTO> SELECT id FROM sized WHERE cast(d as numeric(3,1)) = 1.3;
+id
+1
+(1 row)
+OCTO> SELECT id FROM sized WHERE cast(c as varchar(3)) = 'abc';
+id
+1
+(1 row)
+OCTO> 
+
+# Expect the first two SELECT plans to read an index. The other has a different size, so it scans.
+# The INSERT plan is not shown.
+AIM:  SELECT id FROM sized WHERE cast(c as varchar(2)) = 'ab';
+AIM:  SELECT id FROM sized WHERE cast(d as numeric(3,1)) = 1.3;
+scan: SELECT id FROM sized WHERE cast(c as varchar(3)) = 'abc';
+
+# Expect the transform routines to hold each size inline
+ SET rawValue=$$Cast2VARCHAR^%ydboctoplanhelpers((rawValue),2)
+ SET rawValue=$$String2NUMERIC^%ydboctoplanhelpers((rawValue),3,1)

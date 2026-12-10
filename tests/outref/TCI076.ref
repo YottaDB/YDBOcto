@@ -1,0 +1,71 @@
+# TCI076 : an outer join's WHERE clause does not fix a key of an expression index
+
+# The row of "lj" with no match gets a NULL "c", which the expression turns into the compared value.
+# So the first two queries must find row 2, and cannot read the index on coalesce(c, 'x').
+# An ON clause can still fix the key of the right side table.
+# A LEFT JOIN's WHERE comparison on its left side table is copied to an ON clause, so that plan reads the index.
+# So does a comparison on an inner joined table ahead of the LEFT JOIN.
+# A copied IS NULL finds the NULLs stored in its table, so it passes over the unmatched "ot" row that has a value.
+# A FULL JOIN can NULL-extend either table, and so gets no such copy.
+OCTO> CREATE TABLE lj (id INTEGER PRIMARY KEY, d VARCHAR);
+CREATE TABLE
+OCTO> CREATE TABLE rj (id INTEGER PRIMARY KEY, c VARCHAR);
+CREATE TABLE
+OCTO> CREATE TABLE ot (id INTEGER PRIMARY KEY, d VARCHAR);
+CREATE TABLE
+OCTO> INSERT INTO lj VALUES (1, 'b'), (2, 'b');
+INSERT 0 2
+OCTO> INSERT INTO rj VALUES (1, 'y');
+INSERT 0 1
+OCTO> INSERT INTO ot VALUES (1, NULL), (2, 'b'), (3, NULL);
+INSERT 0 3
+OCTO> CREATE INDEX rj_coalesce ON rj (coalesce(c, 'x'));
+CREATE INDEX
+OCTO> CREATE INDEX lj_upper ON lj (upper(d));
+CREATE INDEX
+OCTO> CREATE INDEX ot_upper ON ot (upper(d));
+CREATE INDEX
+OCTO> SELECT lj.id, rj.c FROM lj LEFT JOIN rj ON lj.id + 0 = rj.id WHERE coalesce(rj.c, 'x') = 'x';
+id|c
+2|
+(1 row)
+OCTO> SELECT lj.id, rj.c FROM rj RIGHT JOIN lj ON lj.id + 0 = rj.id WHERE coalesce(rj.c, 'x') = 'x';
+id|c
+2|
+(1 row)
+OCTO> SELECT lj.id, rj.c FROM lj LEFT JOIN rj ON lj.id + 0 = rj.id AND coalesce(rj.c, 'x') = 'y' ORDER BY lj.id;
+id|c
+1|y
+2|
+(2 rows)
+OCTO> SELECT lj.id, rj.c FROM lj LEFT JOIN rj ON lj.id + 0 = rj.id WHERE upper(lj.d) = 'B' ORDER BY lj.id;
+id|c
+1|y
+2|
+(2 rows)
+OCTO> SELECT lj.id, rj.c FROM lj FULL JOIN rj ON lj.id + 0 = rj.id WHERE upper(lj.d) = 'B' ORDER BY lj.id;
+id|c
+1|y
+2|
+(2 rows)
+OCTO> SELECT lj.id, rj.c FROM ot JOIN lj ON ot.id + 0 = lj.id LEFT JOIN rj ON lj.id + 0 = rj.id WHERE upper(lj.d) = 'B' ORDER BY 1;
+id|c
+1|y
+2|
+(2 rows)
+OCTO> SELECT ot.id, rj.c FROM ot LEFT JOIN rj ON ot.id + 0 = rj.id WHERE upper(ot.d) IS NULL ORDER BY 1;
+id|c
+1|y
+3|
+(2 rows)
+OCTO> 
+
+# Expect the ON clause plan, and plans with a comparison copied to an ON clause, to read the index.
+# Expect the others to scan. The INSERT plans are not shown.
+AIM:  SELECT lj.id, rj.c FROM lj LEFT JOIN rj ON lj.id + 0 = rj.id AND coalesce(rj.c, 'x') = 'y' ORDER BY lj.id;
+AIM:  SELECT lj.id, rj.c FROM lj LEFT JOIN rj ON lj.id + 0 = rj.id WHERE upper(lj.d) = 'B' ORDER BY lj.id;
+AIM:  SELECT lj.id, rj.c FROM ot JOIN lj ON ot.id + 0 = lj.id LEFT JOIN rj ON lj.id + 0 = rj.id WHERE upper(lj.d) = 'B' ORDER BY 1;
+AIM:  SELECT ot.id, rj.c FROM ot LEFT JOIN rj ON ot.id + 0 = rj.id WHERE upper(ot.d) IS NULL ORDER BY 1;
+scan: SELECT lj.id, rj.c FROM lj FULL JOIN rj ON lj.id + 0 = rj.id WHERE upper(lj.d) = 'B' ORDER BY lj.id;
+scan: SELECT lj.id, rj.c FROM lj LEFT JOIN rj ON lj.id + 0 = rj.id WHERE coalesce(rj.c, 'x') = 'x';
+scan: SELECT lj.id, rj.c FROM rj RIGHT JOIN lj ON lj.id + 0 = rj.id WHERE coalesce(rj.c, 'x') = 'x';

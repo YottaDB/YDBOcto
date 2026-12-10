@@ -1,0 +1,16 @@
+# TCI094 : a start with no indexes and a moved-away AIM database file succeeds, with no error or warning
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Move the AIM database file away. Octo has no indexes, so it does not need the AIM region.
+# Expect the query to return row 1, with no error or warning.
+OCTO> SELECT id, firstName FROM names WHERE id = 1;
+id|firstname
+1|Acid
+(1 row)
+OCTO> 

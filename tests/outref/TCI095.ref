@@ -1,0 +1,12 @@
+# TCI095 : a start with indexes and an intact AIM region rebuilds nothing
+
+# Make an index on a plain column and one on an expression
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> CREATE INDEX names_upper ON names (upper(lastName));
+CREATE INDEX
+OCTO> 
+
+# Expect the next start to rebuild nothing
+octo -v < /dev/null
+no index rebuild

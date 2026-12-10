@@ -1,0 +1,30 @@
+# TCI017 : \d tablename lists an auto-index (AIM xref) under a synthesized name
+
+# A query on lastName builds an automatic index. Expect it to find no rows.
+# Expect \d to list the automatic index as names_lastname_autoindex.
+OCTO> SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+id|firstname|lastname
+(0 rows)
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_lastname_autoindex" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+
+# In a new octo process, a query on lastName again. Expect the same name, as it is stored, not derived again.
+OCTO> SELECT * FROM names WHERE lastName = 'One' ORDER BY id;
+id|firstname|lastname
+(0 rows)
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_lastname_autoindex" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)

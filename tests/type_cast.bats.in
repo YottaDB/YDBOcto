@@ -32,8 +32,8 @@ teardown() {
 	verify_output TTC001 output.txt
 }
 
-@test "TTC002 : #141 : '::schema.typename' CAST syntax, including '::regtype' {
-	load_fixture TTC002.sql subtest novv
+@test "TTC002 : #141 : '::schema.typename' CAST syntax, including '::regtype'" {
+	log_octo_fixture TTC002.sql
 	verify_output TTC002 output.txt
 }
 

@@ -1,0 +1,6 @@
+# TCI012 : CREATE INDEX with the same column listed twice fails
+
+# Expect ERR_DUPLICATE_COLUMN
+OCTO> CREATE INDEX idx1 ON names (firstName, firstName);
+[ERROR]: ERR_DUPLICATE_COLUMN: Column "firstname" specified more than once
+OCTO> 

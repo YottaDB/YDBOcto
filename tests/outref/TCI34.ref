@@ -1,6 +1,0 @@
-CREATE INDEX
-[ERROR]: ERR_WRONG_TYPE: "names_firstname" is not a TABLE
-# The index schema and AIM cache entries must both survive (unquoted identifiers fold to lowercase)
-^%ydboctoschema("names_firstname")="INDEX"
-^%ydbAIMOctoCache("names","firstname","completed?")=1
-^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"

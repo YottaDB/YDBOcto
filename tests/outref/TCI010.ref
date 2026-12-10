@@ -1,0 +1,7 @@
+# TCI010 : CREATE INDEX on a local-variable-backed table (pg_settings) is not supported
+
+# pg_settings keeps its rows in an M local variable, not a global, so AIM cannot index it.
+# Expect ERR_FEATURE_NOT_IMPLEMENTED.
+OCTO> CREATE INDEX idx1 ON pg_settings (name);
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a local-variable-backed table
+OCTO> 

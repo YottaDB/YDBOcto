@@ -1,0 +1,42 @@
+# TCI044 : every octo start recreates deleted expression index routines, with no plan-format upgrade
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make two indexes on expressions. Octo generates a routine for each.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> CREATE INDEX idx_lower ON names (lower(lastName));
+CREATE INDEX
+OCTO> 
+
+# Mark the AIM global of idx_upper, then delete both routines' .m and .o files outside Octo.
+# The repair takes the DDL lock at the first routine it finds missing.
+# The second one then exercises the path that is already holding the lock.
+# Expect the next octo start to recreate both routines, so the writes succeed.
+OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
+UPDATE 1
+OCTO> INSERT INTO names VALUES (99, 'New', 'Row');
+INSERT 0 1
+OCTO> 
+
+# Expect both routine files to exist again, with no plan-format upgrade
+routine of idx_upper: exists
+routine of idx_lower: exists
+
+# Expect the marker to remain, as only the files were missing, so the AIM data was not rebuilt
+AIM marker present: yes
+
+# Expect the AIM global of idx_upper to hold the upper-cased values of the updated and inserted rows
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)=1
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#ACID",1)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#CEREAL",2)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#JOEY",4)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#LORD",3)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#NEO",0)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#NEW",99)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#ZERO",5)=""

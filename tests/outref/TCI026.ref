@@ -1,0 +1,8 @@
+# TCI026 : CREATE INDEX on an expression containing a subquery fails
+
+# Expect ERR_EXPRESSION_NO_SUBQUERY, as an index expression may use only the row it indexes
+OCTO> CREATE INDEX idx1 ON names (firstName || (SELECT lastName FROM names LIMIT 1));
+[ERROR]: ERR_EXPRESSION_NO_SUBQUERY: Subqueries are not allowed in an index expression
+LINE 1:1: ...idx1 ON names (firstName || (SELECT lastName FROM names LIMIT 1)...
+                                          ^^^^^^
+OCTO> 

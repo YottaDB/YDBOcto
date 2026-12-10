@@ -1,0 +1,8 @@
+# TCI025 : CREATE INDEX on an expression containing an aggregate function fails
+
+# Expect ERR_EXPRESSION_NO_AGGREGATE, as an index expression must give a value for each row
+OCTO> CREATE INDEX idx1 ON names (COUNT(firstName));
+[ERROR]: ERR_EXPRESSION_NO_AGGREGATE: Aggregate functions are not allowed in an index expression
+LINE 1:1: CREATE INDEX idx1 ON names (COUNT(firstName));
+                                      ^^^^^
+OCTO> 

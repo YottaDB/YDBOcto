@@ -1,11 +1,12 @@
 # TCI116 : an expression index on a SUBSTR or piece-of-piece column of a node below the row's has the rows of a full scan
-# The columns have their own GLOBAL, a node under the row's node, as the fields of a VistA file have. A row can then
-# exist without that node. Its column is NULL, and the cross reference must still have the row: AIM type 6, where
-# TCI112 to TCI115 have type 2. Column ward is a whole node, as a VistA field stored as E1,10. Column code is a
-# piece-of-piece, and column yr a PIECE + SUBSTR, of another node.
+
+# The columns have their own GLOBAL, a node under the row's node, as the fields of a VistA file have. A row can
+# then exist without that node. Its column is NULL, and expect the cross reference to still have the row: AIM
+# type 6, where TCI112 to TCI115 have type 2. Column ward is a whole node, as a VistA field stored as E1,10.
+# Column code is a piece-of-piece, and column yr a PIECE + SUBSTR, of another node.
 # Rows 3 and 4 have NULL columns: row 3 has neither node, and row 4 has both nodes empty.
 
-# === The data, and the table ===
+# The data, and the table
 ^pt(1,0)="Smith"
 ^pt(1,.1)="7A GEN MED"
 ^pt(1,2)="x^a!Ab1^20240115"
@@ -35,7 +36,7 @@ id|name|ward|code|yr
 (5 rows)
 OCTO> 
 
-# === Step 1 : the rows of each query by a full scan, as there is no index yet ===
+# Step 1: run each query by a full scan, as there is no index yet
 OCTO> SELECT id, ward FROM pt WHERE lower(ward) = '7a gen med' ORDER BY id;
 id|ward
 1|7A GEN MED
@@ -73,7 +74,8 @@ id|yr
 4|
 (2 rows)
 OCTO> 
-# No plan so far reads an AIM cross reference
+
+# Expect no plan so far to read an AIM cross reference
 scan: SELECT * FROM pt;
 scan: SELECT id, code FROM pt WHERE upper(code) = 'AB1' ORDER BY id;
 scan: SELECT id, code FROM pt WHERE upper(code) IS NULL ORDER BY id;
@@ -83,7 +85,7 @@ scan: SELECT id, ward FROM pt WHERE lower(ward) IS NULL ORDER BY id;
 scan: SELECT id, yr FROM pt WHERE yr + 0 = 2024 ORDER BY id;
 scan: SELECT id, yr FROM pt WHERE yr + 0 IS NULL ORDER BY id;
 
-# === Step 2 : CREATE INDEX ===
+# Step 2: create the indexes
 OCTO> CREATE INDEX pt_ward ON pt (lower(ward));
 CREATE INDEX
 OCTO> CREATE INDEX pt_code ON pt (upper(code));
@@ -91,10 +93,11 @@ CREATE INDEX
 OCTO> CREATE INDEX pt_yr ON pt (yr + 0);
 CREATE INDEX
 OCTO> 
-# The routine that Octo generated for each expression. AIM calls it with what the line above the routine says: AIM
-# extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a transformation function)
-# or 6 (the same with a record specification). For a piece-of-piece or SUBSTR column, the routine's first line
-# extracts the column's value from rawValue.
+
+# Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
+# says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
+# transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
+# column, the routine's first line extracts the column's value from rawValue.
 # (yr + 0) : AIM type 6 passes piece 3 by "^" to this routine
 XFORM(rawValue)
  SET rawValue=$EXTRACT(rawValue,1,4)
@@ -113,7 +116,8 @@ XFORM(rawValue)
  SET:rawValue="" rawValue=$ZYSQLNULL
  SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
  QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
-# The index entries
+
+# Expect each index to hold each row under the value of its expression
 ^%ydbAIMDFWMXseClZOWNohFz8eKJA5(0,"#",3)=""
 ^%ydbAIMDFWMXseClZOWNohFz8eKJA5(0,"#",4)=""
 ^%ydbAIMDFWMXseClZOWNohFz8eKJA5(0,"#3e north",5)=""
@@ -129,7 +133,9 @@ XFORM(rawValue)
 ^%ydbAIMDZPd1tCyYMRNuAjomanpJ95(3,2023,2)=""
 ^%ydbAIMDZPd1tCyYMRNuAjomanpJ95(3,2024,1)=""
 ^%ydbAIMDZPd1tCyYMRNuAjomanpJ95(3,2024,5)=""
-# Same rows by the indexes as by the full scan of step 1: yes
+
+# Expect the same rows by the indexes as by the full scan of step 1, and every query plan to read an index
+Same rows by the indexes as by the full scan of step 1: yes
 AIM:  SELECT id, code FROM pt WHERE upper(code) = 'AB1' ORDER BY id;
 AIM:  SELECT id, code FROM pt WHERE upper(code) IS NULL ORDER BY id;
 AIM:  SELECT id, ward FROM pt WHERE lower(ward) = '7a gen med' ORDER BY id;
@@ -138,7 +144,7 @@ AIM:  SELECT id, ward FROM pt WHERE lower(ward) IS NULL ORDER BY id;
 AIM:  SELECT id, yr FROM pt WHERE yr + 0 = 2024 ORDER BY id;
 AIM:  SELECT id, yr FROM pt WHERE yr + 0 IS NULL ORDER BY id;
 
-# === Step 3 : change the data in M, outside Octo ===
+# Step 3: change the data in M, outside Octo, with this code
 change	;
  set ^pt(6,0)="Davis",^pt(6,.1)="7A gen med",^pt(6,2)="x^a!AB1^20240909"	; a new row with both nodes
  set ^pt(7,0)="Evans"								; a new row with neither node: NULL columns
@@ -147,6 +153,7 @@ change	;
  set ^pt(3,2)="x^a!ab1^2024"							; code and yr NULL, now values
  set ^pt(5,.1)="7a Gen Med"							; ward changed
  quit
+
 # The data now
 ^pt(1,0)="Smith"
 ^pt(1,2)="x^a!Ab1^20240115"
@@ -163,7 +170,7 @@ change	;
 ^pt(6,2)="x^a!AB1^20240909"
 ^pt(7,0)="Evans"
 
-# === Step 4 : the rows of each query by the indexes, which the triggers of AIM kept current ===
+# Step 4: run each query by the indexes. Expect the triggers of AIM to have kept them current.
 OCTO> SELECT id, ward FROM pt WHERE lower(ward) = '7a gen med' ORDER BY id;
 id|ward
 5|7a Gen Med
@@ -205,10 +212,12 @@ id|yr
 7|
 (2 rows)
 OCTO> 
+
+# Drop the indexes. Expect a full scan to give the same rows, and no query plan to read an index.
 DROP INDEX
 DROP INDEX
 DROP INDEX
-# Same rows by a full scan, now that the indexes are dropped: yes
+Same rows by a full scan, now that the indexes are dropped: yes
 scan: SELECT id, code FROM pt WHERE upper(code) = 'AB1' ORDER BY id;
 scan: SELECT id, code FROM pt WHERE upper(code) IS NULL ORDER BY id;
 scan: SELECT id, ward FROM pt WHERE lower(ward) = '7a gen med' ORDER BY id;

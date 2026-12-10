@@ -1,0 +1,8 @@
+# TCI022 : CREATE INDEX on an expression referencing a column not on the table fails
+
+# Expect ERR_TABLE_UNKNOWN_COLUMN_NAME
+OCTO> CREATE INDEX idx1 ON names (substring(nosuchcolumn));
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcolumn" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx1 ON names (substring(nosuchcolumn));
+                                                ^^^^^^^^^^^^
+OCTO> 

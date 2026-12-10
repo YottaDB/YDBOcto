@@ -1,0 +1,6 @@
+# TCI004 : CREATE INDEX ON a nonexistent table fails
+
+# Expect ERR_UNKNOWN_TABLE
+OCTO> CREATE INDEX idx1 ON nosuchtable (firstName);
+[ERROR]: ERR_UNKNOWN_TABLE: Unknown table: nosuchtable
+OCTO> 

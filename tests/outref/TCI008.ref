@@ -1,0 +1,29 @@
+# TCI008 : a query's results are unchanged by CREATE INDEX on the column it filters on
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Before CREATE INDEX. Expect rows 0 and 5.
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> 
+
+# Make an index on the column the query filters on
+OCTO> CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX
+OCTO> 
+
+# After CREATE INDEX. Expect the same rows.
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> 

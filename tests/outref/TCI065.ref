@@ -1,0 +1,27 @@
+# TCI065 : DROP FUNCTION fails while function used by an index, and succeeds after DROP INDEX
+
+# Make an index on table gsimple with function ACNPAD(), and one on names with ACNPAD() inside lower().
+# The nested use must count too. Then drop the function after each DROP INDEX.
+# Expect DROP FUNCTION to fail with ERR_DROP_FUNCTION_DEPENDS until both indexes are gone.
+# The error line is split at "because" to keep the reference file within 132 columns.
+OCTO> CREATE INDEX gsimple_pad ON gsimple (ACNPAD(accession));
+CREATE INDEX
+OCTO> CREATE INDEX names_pad ON names (lower(ACNPAD(firstName)));
+CREATE INDEX
+OCTO> DROP FUNCTION ACNPAD(VARCHAR);
+[ERROR]: ERR_DROP_FUNCTION_DEPENDS: Cannot DROP function acnpad(VARCHAR)
+    because other objects (index "gsimple_pad" on table "gsimple") depend on it
+OCTO> DROP INDEX gsimple_pad;
+DROP INDEX
+OCTO> DROP FUNCTION ACNPAD(VARCHAR);
+[ERROR]: ERR_DROP_FUNCTION_DEPENDS: Cannot DROP function acnpad(VARCHAR)
+    because other objects (index "names_pad" on table "names") depend on it
+OCTO> DROP INDEX names_pad;
+DROP INDEX
+OCTO> DROP FUNCTION ACNPAD(VARCHAR);
+DROP FUNCTION
+OCTO> 
+
+# Expect no index dependency nodes to be left
+^%ydboctoocto("functionindexdependency") exists: false
+^%ydboctoocto("indexdependency") exists: false

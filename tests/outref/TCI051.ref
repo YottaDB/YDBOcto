@@ -1,0 +1,37 @@
+# TCI051 : a failed AIM rebuild keeps the staleness check pending, and the next octo start redoes the rebuild
+
+# Make an index on an expression. Octo generates a routine for it.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> 
+
+# Mark the AIM global. Simulate an upgrade that changed the routine, and make its AIM rebuild fail.
+# Expect ERR_YOTTADB (its text is cut, as it varies) and a warning, but the query to still count 6 rows.
+[ERROR]: ERR_YOTTADB: ...
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+OCTO> SELECT COUNT(*) FROM names;
+count(*)
+6
+(1 row)
+OCTO> 
+
+# Put the location back. Expect the body hash to stay empty until a rebuild succeeds.
+Body hash empty: yes
+
+# Expect the marker to remain, as the rebuild failed before AIM tore anything down, and the check to stay pending
+AIM marker present: yes
+Staleness check pending: yes
+
+# Expect the rebuild to succeed at the next start
+OCTO> SELECT COUNT(*) FROM names;
+count(*)
+6
+(1 row)
+OCTO> 
+
+# Expect the correct body hash to be restored
+Body hash restored: yes
+
+# Expect the marker to be gone, as the AIM data was rebuilt, and the check to no longer be pending
+AIM marker present: no
+Staleness check pending: no

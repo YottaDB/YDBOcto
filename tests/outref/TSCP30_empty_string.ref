@@ -1,9 +1,10 @@
+# TSCP30 : Test UPPER() and LOWER() string functions
 
--- Octo treats the empty string '' the same as NULL (see src/octo_types.h NUL_VALUE), so unlike
--- real Postgres, upper('')/lower('') return NULL here. Verified against a static reference
--- instead of crosschecked against Postgres, matching the REPLACE() precedent in TSCP29_empty_string.
-select upper('');
-select lower('');
+# Run the queries of TSCP30.sql in Octo and PostgreSQL. The test fails unless each returns the same rows in both.
+
+# Octo treats the empty string '' the same as NULL (see src/octo_types.h NUL_VALUE), so unlike
+# real Postgres, upper('')/lower('') return NULL here. Verified against a static reference
+# instead of crosschecked against Postgres, matching the REPLACE() precedent in TSCP29_empty_string.
 OCTO> select upper('');
 upper
 

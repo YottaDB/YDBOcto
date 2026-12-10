@@ -1,8 +1,0 @@
-CREATE INDEX
-# A new plan reads the rebuilt index
-[ WARN]: WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
-id
-0
-5
-(2 rows)
-AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;

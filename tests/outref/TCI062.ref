@@ -1,0 +1,44 @@
+# TCI062 : a plan-format upgrade rewrites stale stored index expression text, without rebuilding the AIM data
+
+# Make two indexes on one expression. Both share one routine, so the upgrade walk visits it once.
+# It must still refresh both indexes.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> CREATE INDEX idx_both ON names (lastName, upper(firstName));
+CREATE INDEX
+OCTO> 
+
+# Mark the AIM global. Store an old spelling of the expression text, as an older octo might have printed it.
+# Expect \d to show the old spelling.
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "idx_both" btree (lastname, UPPER(firstName)), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2), ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+    "idx_upper" btree (UPPER(firstName)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+
+# Expect pg_get_indexdef() to show it too
+CREATE INDEX idx_both ON names USING btree (lastname, UPPER(firstName))
+
+# Simulate a plan-format upgrade. Expect \d to show the canonical text again for both indexes.
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "idx_both" btree (lastname, upper(firstname)), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2), ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+
+# Expect pg_get_indexdef() to show it too
+CREATE INDEX idx_upper ON names USING btree (upper(firstname))
+CREATE INDEX idx_both ON names USING btree (lastname, upper(firstname))
+
+# Expect the marker to remain, as the AIM data was not rebuilt
+AIM marker present: yes

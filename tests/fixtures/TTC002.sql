@@ -10,8 +10,6 @@
 #								#
 #################################################################
 
--- TTC002 : #1141 : "::schema.typename" CAST syntax, including "::regtype"
-
 -- Schema-qualified ordinary types now parse and work, not just bare types.
 select 1::pg_catalog.integer;
 select 'x'::pg_catalog.text;

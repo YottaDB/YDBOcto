@@ -1,5 +1,0 @@
-CREATE INDEX
-# Register an orphan routine, as left by a failed CREATE INDEX, then lose its file
-UPDATE 1
-# Orphan registered: 0
-# The live index's routine file still exists: yes

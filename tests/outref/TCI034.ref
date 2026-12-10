@@ -1,0 +1,13 @@
+# TCI034 : DISCARD XREFS on an index name fails, and leaves the index intact
+
+# Make an index, then DISCARD XREFS on its name. Expect ERR_WRONG_TYPE, as DISCARD XREFS takes a table name.
+OCTO> CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX
+OCTO> DISCARD XREFS names_firstName;
+[ERROR]: ERR_WRONG_TYPE: "names_firstname" is not a TABLE
+OCTO> 
+
+# Expect the index record and the AIM cache entries to both survive (unquoted identifiers fold to lowercase)
+^%ydboctoschema("names_firstname")="INDEX"
+^%ydbAIMOctoCache("names","firstname","completed?")=1
+^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"

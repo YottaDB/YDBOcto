@@ -1,33 +1,6 @@
+# TTC002 : #141 : '::schema.typename' CAST syntax, including '::regtype'
 
--- TTC002 : #1141 : "::schema.typename" CAST syntax, including "::regtype"
-
--- Schema-qualified ordinary types now parse and work, not just bare types.
-select 1::pg_catalog.integer;
-select 'x'::pg_catalog.text;
-
--- The exact chained-cast psql's "\d tablename" query uses:
--- "c.reloftype::pg_catalog.regtype::pg_catalog.text".
-select 954::pg_catalog.regtype;
-select 954::pg_catalog.regtype::pg_catalog.text;
-
--- Unqualified "::regtype" still works too, mirroring TJC021's unqualified "::regclass"/"::regproc" coverage.
-select 954::regtype;
-select NULL::regtype;
-
--- Whitespace/case insensitivity for the qualified form, mirroring TQO004's coverage for OPERATOR().
-select 1::PG_CATALOG.INTEGER;
-select 1::Pg_Catalog.Integer;
-select 1:: pg_catalog . integer;
-select 954::pg_catalog
-	.regtype;
-
--- Unknown schema: ERR_TYPE_SCHEMA_UNKNOWN, not a swallowed/wrong error.
-select 1::badschema.integer;
-select 1::public.integer;
-
--- Schema valid, type name unknown: still ERR_INVALID_TYPE, same as the unqualified "::bogus" case.
-select 1::pg_catalog.bogus_type;
-select 1::bogus_type;
+# Schema-qualified ordinary types now parse and work, not just bare types.
 OCTO> select 1::pg_catalog.integer;
 INTEGER
 1
@@ -36,6 +9,10 @@ OCTO> select 'x'::pg_catalog.text;
 VARCHAR
 x
 (1 row)
+OCTO> 
+
+# The exact chained-cast psql's "\d tablename" query uses:
+# "c.reloftype::pg_catalog.regtype::pg_catalog.text".
 OCTO> select 954::pg_catalog.regtype;
 regtype
 unknown
@@ -44,6 +21,9 @@ OCTO> select 954::pg_catalog.regtype::pg_catalog.text;
 regtype
 unknown
 (1 row)
+OCTO> 
+
+# Unqualified "::regtype" still works too, mirroring TJC021's unqualified "::regclass"/"::regproc" coverage.
 OCTO> select 954::regtype;
 regtype
 unknown
@@ -52,6 +32,9 @@ OCTO> select NULL::regtype;
 regtype
 null
 (1 row)
+OCTO> 
+
+# Whitespace/case insensitivity for the qualified form, mirroring TQO004's coverage for OPERATOR().
 OCTO> select 1::PG_CATALOG.INTEGER;
 INTEGER
 1
@@ -69,14 +52,20 @@ OCTO> select 954::pg_catalog
 regtype
 unknown
 (1 row)
+OCTO> 
+
+# Unknown schema: ERR_TYPE_SCHEMA_UNKNOWN, not a swallowed/wrong error.
 [ERROR]: ERR_TYPE_SCHEMA_UNKNOWN: Unknown schema "badschema"; only "pg_catalog" is accepted
-LINE 18:1: select 1::badschema.integer;
-                     ^^^^^^^^^^
+LINE 1:1: select 1::badschema.integer;
+                    ^^^^^^^^^^
 OCTO> select 1::badschema.integer;
 [ERROR]: ERR_TYPE_SCHEMA_UNKNOWN: Unknown schema "public"; only "pg_catalog" is accepted
-LINE 19:1: select 1::public.integer;
-                     ^^^^^^^
+LINE 2:1: select 1::public.integer;
+                    ^^^^^^^
 OCTO> select 1::public.integer;
+OCTO> 
+
+# Schema valid, type name unknown: still ERR_INVALID_TYPE, same as the unqualified "::bogus" case.
 [ERROR]: ERR_INVALID_TYPE: Type bogus_type does not exist
 OCTO> select 1::pg_catalog.bogus_type;
 [ERROR]: ERR_INVALID_TYPE: Type bogus_type does not exist

@@ -1,0 +1,14 @@
+# TCI030 : \d tablename shows an expression index's canonical text as its column
+
+# Make an index on an expression. Expect \d to list the expression where a column name would be.
+OCTO> CREATE INDEX idx1 ON names (concat(firstName, '!'));
+CREATE INDEX
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "idx1" btree (concat(firstname, '!')), Global ^%ydbAIMDtWsXwAz7xj4YMP97NVwRG3(1)

@@ -1,0 +1,38 @@
+# TCI087 : a CREATE INDEX canceled during its build removes the cross reference it built
+
+# Make an index on a function that sends this octo process the signal that a Ctrl-C or a CancelRequest would send.
+# It runs in a worker of AIM's scan. "ppid" is AIM's name for the pid of the process that started the worker.
+# Expect ERR_QUERY_CANCELED, and the next statement not to be reported as canceled.
+# Expect \d to list only the primary key.
+OCTO> CREATE TABLE t87 (id INTEGER PRIMARY KEY, c VARCHAR);
+CREATE TABLE
+OCTO> INSERT INTO t87 VALUES (1, 'a'), (2, 'b');
+INSERT 0 2
+OCTO> CREATE FUNCTION tci87cancel(VARCHAR) RETURNS VARCHAR AS $$cancel^tci87;
+CREATE FUNCTION
+OCTO> CREATE INDEX t87_ix ON t87 ((tci87cancel(c)));
+[ERROR]: ERR_QUERY_CANCELED: canceling statement due to user request
+OCTO> SELECT 'The next statement is not reported as canceled';
+???
+The next statement is not reported as canceled
+(1 row)
+OCTO> \d t87
+Table "t87" stored in Global: ^%ydboctoDComnKE6so05Z3CHdaWoGLA(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+c|VARCHAR|||
+Indexes:
+    "t87_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^%ydboctoDComnKE6so05Z3CHdaWoGLA(id)
+
+# Expect nothing of the canceled index to remain
+indexxformplans 0, AIM cache 0, AIM scan 0
+AIM triggers: 0
+
+# Expect a write to succeed, as no trigger of the canceled index is left to call its function
+OCTO> INSERT INTO t87 VALUES (3, 'c');
+INSERT 0 1
+OCTO> SELECT count(*) FROM t87;
+count(*)
+3
+(1 row)
+OCTO> 

@@ -1,0 +1,15 @@
+# TCI016 : \d tablename lists a multi-column index, both columns and locations
+
+# Make one index on two columns. It gets a cross reference for each column.
+# Expect \d to list it once, with both columns, and the global of each cross reference.
+OCTO> CREATE INDEX names_fullName ON names (firstName, lastName);
+CREATE INDEX
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_fullname" btree (firstname, lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1), ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)

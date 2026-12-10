@@ -1,13 +1,23 @@
+# TCI106 : an index on a key column gives the right rows when every value of the column before it has a match
+
+# Every value of the key column "a" has a row with "b" = 3.
+# Expect the query to find the same three rows without the index on "b" and with it.
+OCTO> CREATE TABLE kd (a INTEGER, b INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kd";
 CREATE TABLE
+OCTO> INSERT INTO kd VALUES (1, 1), (1, 3), (2, 3), (3, 2), (3, 3);
 INSERT 0 5
+OCTO> SELECT * FROM kd WHERE b = 3 ORDER BY a;
 a|b
 1|3
 2|3
 3|3
 (3 rows)
+OCTO> CREATE INDEX kd_b ON kd (b);
 CREATE INDEX
+OCTO> SELECT * FROM kd WHERE b = 3 ORDER BY a;
 a|b
 1|3
 2|3
 3|3
 (3 rows)
+OCTO> 

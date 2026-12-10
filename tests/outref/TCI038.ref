@@ -1,0 +1,53 @@
+# TCI038 : an index name where a table or view is required issues ERR_WRONG_TYPE
+
+# Make an index, then use its name in each command that needs a table or view.
+# Expect each to fail with ERR_WRONG_TYPE, naming the type the command needs.
+# An error found while parsing, the one with a "LINE" pointer, shows above its statement's "OCTO>" line.
+OCTO> CREATE INDEX idx ON names (firstName);
+CREATE INDEX
+OCTO> CREATE INDEX idx2 ON idx (firstName);
+[ERROR]: ERR_WRONG_TYPE: "idx" is not a TABLE
+[ERROR]: ERR_WRONG_TYPE: "idx" is not a TABLE or VIEW
+LINE 3:1: SELECT * FROM idx;
+                        ^^^
+OCTO> SELECT * FROM idx;
+[ERROR]: ERR_WRONG_TYPE: "idx" is not a TABLE or VIEW
+LINE 4:1: SELECT * FROM names, idx;
+                               ^^^
+OCTO> SELECT * FROM names, idx;
+[ERROR]: ERR_WRONG_TYPE: "idx" is not a TABLE
+LINE 5:1: INSERT INTO idx VALUES (9, 'a', 'b');
+                      ^^^
+OCTO> INSERT INTO idx VALUES (9, 'a', 'b');
+[ERROR]: ERR_WRONG_TYPE: "idx" is not a TABLE
+LINE 6:1: UPDATE idx SET firstName = 'x';
+                 ^^^
+OCTO> UPDATE idx SET firstName = 'x';
+[ERROR]: ERR_WRONG_TYPE: "idx" is not a TABLE
+LINE 7:1: DELETE FROM idx;
+                      ^^^
+OCTO> DELETE FROM idx;
+OCTO> TRUNCATE idx;
+[ERROR]: ERR_WRONG_TYPE: "idx" is not a TABLE
+OCTO> DROP TABLE idx;
+[ERROR]: ERR_WRONG_TYPE: "idx" is not a TABLE
+OCTO> DROP TABLE IF EXISTS idx;
+[ERROR]: ERR_WRONG_TYPE: "idx" is not a TABLE
+OCTO> DROP VIEW idx;
+[ERROR]: ERR_WRONG_TYPE: "idx" is not a VIEW
+OCTO> DROP VIEW IF EXISTS idx;
+[ERROR]: ERR_WRONG_TYPE: "idx" is not a VIEW
+OCTO> DISCARD XREFS idx;
+[ERROR]: ERR_WRONG_TYPE: "idx" is not a TABLE
+OCTO> \d idx;
+[ERROR]: ERR_WRONG_TYPE: "idx" is not a TABLE or VIEW
+[ERROR]: ERR_WRONG_TYPE: "public.idx" is not a TABLE or VIEW
+LINE 15:1: SELECT * FROM public.idx;
+                         ^^^^^^^^^^
+OCTO> SELECT * FROM public.idx;
+OCTO> DROP TABLE public.idx;
+[ERROR]: ERR_WRONG_TYPE: "public.idx" is not a TABLE
+OCTO> 
+
+# Expect the index to survive all of them (unquoted identifiers fold to lowercase)
+^%ydboctoschema("idx")="INDEX"

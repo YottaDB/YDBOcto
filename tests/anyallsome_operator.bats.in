@@ -50,7 +50,7 @@ teardown() {
 @test "TAO05 : #141 : ANY/ALL/SOME against a plain value, and COLLATE, issue errors except for psql's \\d fudges" {
 	# Default (non-verbose) run: confirms the "polroles" and "stxkind" fudge is silent by default.
 	# Its diagnostic is logged at INFO severity, so it does NOT show up on every plain "\d tablename" (see src/parser.y).
-	load_fixture TAO05.sql subtest novv
+	log_octo_fixture TAO05.sql
 	verify_output TAO05 output.txt noinfo
 }
 

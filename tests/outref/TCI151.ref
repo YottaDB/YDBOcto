@@ -12,14 +12,14 @@ OCTO>
 
 # Expect the cross reference of firstName to remain, with its AIM cache entry and its trigger, and no build marker
 ^%ydbAIMOctoCache("names","firstname") exists: true
-# indexxformplans 0, AIM cache 10, AIM scan 0
-# AIM triggers: 4
+indexxformplans 0, AIM cache 10, AIM scan 0
+AIM triggers: 4
 ^%ydboctoocto("indexbuild") exists: false
 
 # Expect DISCARD XREFS of names to remove it: no AIM cache entry, AIM trigger or AIM data
 OCTO> DISCARD XREFS names;
 DISCARD XREFS
 OCTO> 
-# indexxformplans 0, AIM cache 0, AIM scan 0
-# AIM triggers: 0
+indexxformplans 0, AIM cache 0, AIM scan 0
+AIM triggers: 0
 no AIM data

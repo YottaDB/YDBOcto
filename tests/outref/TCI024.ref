@@ -1,0 +1,8 @@
+# TCI024 : CREATE INDEX on a constant expression with no column reference fails
+
+# Expect ERR_EXPRESSION_ONE_COLUMN_ONLY, as the expression must use exactly one column
+OCTO> CREATE INDEX idx1 ON names ('constant');
+[ERROR]: ERR_EXPRESSION_ONE_COLUMN_ONLY: An index expression must reference exactly one column
+LINE 1:1: CREATE INDEX idx1 ON names ('constant');
+                                      ^^^^^^^^^^
+OCTO> 

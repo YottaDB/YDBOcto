@@ -1,0 +1,17 @@
+# TCI049 : an octo start deletes the registration of a routine that no index uses and whose file is missing
+
+# Make an index on an expression. Octo generates a routine for it.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> 
+
+# Register an orphan routine, as left by a failed CREATE INDEX, with no file. Expect the write to succeed.
+OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
+UPDATE 1
+OCTO> 
+
+# Expect the octo start to have deleted the orphan's registration
+^%ydboctoocto("indexxformplans","names","%ydboctoTorphan") exists: false
+
+# Expect the live index's routine file to still exist
+routine of idx_upper: exists

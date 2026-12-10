@@ -1,0 +1,40 @@
+# TCI073 : UPDATE and DELETE on an expression use its index, and keep the index current
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make an index on upper(firstName). Expect the UPDATE to change rows 0 and 5 from 'Zero' to 'Zed'.
+# Expect the queries to find them under 'ZED' and not 'ZERO', and the DELETE to remove them.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> UPDATE names SET firstName = 'Zed' WHERE upper(firstName) = 'ZERO';
+UPDATE 2
+OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZED';
+id|firstname|lastname
+0|Zed|Cool
+5|Zed|Cool
+(2 rows)
+OCTO> SELECT id FROM names WHERE upper(firstName) = 'ZERO';
+id
+(0 rows)
+OCTO> DELETE FROM names WHERE upper(firstName) = 'ZED';
+DELETE 2
+OCTO> SELECT * FROM names;
+id|firstname|lastname
+1|Acid|Burn
+2|Cereal|Killer
+3|Lord|Nikon
+4|Joey|
+(4 rows)
+OCTO> 
+
+# Expect the UPDATE, DELETE and query plans to read the index, except the one without a WHERE
+AIM:  DELETE FROM names WHERE upper(firstName) = 'ZED';
+AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZED';
+AIM:  SELECT id FROM names WHERE upper(firstName) = 'ZERO';
+AIM:  UPDATE names SET firstName = 'Zed' WHERE upper(firstName) = 'ZERO';
+scan: SELECT * FROM names;

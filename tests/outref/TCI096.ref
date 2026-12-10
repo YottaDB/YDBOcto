@@ -1,0 +1,17 @@
+# TCI096 : a repair stopped before it marks the AIM region repaired reruns at the next start, and rebuilds nothing
+
+# Make an index on firstName
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> 
+
+# Recreate the AIM region empty. Expect the next start to rebuild the index.
+octo -v < /dev/null
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+
+# Simulate a stop after the rebuilds but before the mark.
+# Expect the next start to rebuild nothing, as the index is complete, and to set the mark again.
+octo -v < /dev/null
+no index rebuild
+^%ydbAIMOctoGen=1

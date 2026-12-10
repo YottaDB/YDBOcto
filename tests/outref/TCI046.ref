@@ -1,0 +1,40 @@
+# TCI046 : a plan-format upgrade rewrites a changed expression index routine and rebuilds its AIM data
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make an index on an expression. Octo generates a routine for it.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> 
+
+# Mark the AIM global. Simulate a code generator change: store a wrong body hash, and mark the routine file.
+# Then simulate a plan-format upgrade. Expect the writes after it to succeed.
+OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
+UPDATE 1
+OCTO> INSERT INTO names VALUES (99, 'New', 'Row');
+INSERT 0 1
+OCTO> 
+
+# Expect 0, the count of marker lines in the routine file, as it was rewritten
+0
+
+# Expect the correct body hash to be restored
+Body hash restored: yes
+
+# Expect the marker to be gone, as the AIM data was rebuilt
+AIM marker present: no
+
+# Expect the AIM global to hold the upper-cased values of the updated and inserted rows
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)=1
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#ACID",1)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#CEREAL",2)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#JOEY",4)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#LORD",3)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#NEO",0)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#NEW",99)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#ZERO",5)=""

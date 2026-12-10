@@ -1,0 +1,51 @@
+# TCI080 : CREATE INDEX adopting an automatic index leaves one pg_class row, and DROP INDEX discards the cross reference
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# A query on firstName builds an automatic index. Then CREATE INDEX on firstName adopts it.
+# Expect \d to list only the new index.
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+
+# Expect only the record of the new index, and its one pg_class row, to remain
+pg_class index row: names_firstname
+pg_index rows: 1
+
+# Drop the index
+OCTO> DROP INDEX names_firstName;
+DROP INDEX
+OCTO> 
+
+# Expect DROP INDEX to have discarded the adopted cross reference, and left no record or pg_class row
+^%ydbAIMOctoCache("names","firstname") exists: false
+^%ydboctoschema("names_firstname") exists: false
+pg_index rows: 0
+
+# Expect the next query on firstName to build it again as an automatic index
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> 
+pg_class index row: names_firstname_autoindex
+pg_index rows: 1

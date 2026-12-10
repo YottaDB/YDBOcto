@@ -1,8 +1,0 @@
-id|firstname|lastname
-(0 rows)
-# Before DROP TABLE: the auto-xref's pg_class/pg_index rows exist (unquoted identifiers fold to lowercase)
-^%ydboctoocto("tables","pg_catalog","pg_class",1091)="names_lastname_autoindex|2200|16388|0|16385|403|16386|0|0|0|0|16389|1|0|p|i|1|0|0|1|0|0|0|0|0|1|d|0|571|1||||1091"
-^%ydboctoocto("tables","pg_catalog","pg_index",1091)="1091|1081|1|1|0|0|0|1|0|1|0|1|1|0|3||||||1091"
-DROP TABLE
-# After DROP TABLE: no pg_class/pg_index row remains for that oid
-# (none found, as expected)

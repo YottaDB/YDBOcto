@@ -178,7 +178,9 @@ teardown() {
 }
 
 @test "TCT023 : coerce a quoted numeric-string literal against an INTEGER column, without an explicit CAST" {
+	#: Run the queries of TCT023.sql in Octo and PostgreSQL. The test fails unless each returns the same rows in both.
 	run_query_in_octo_and_postgres_and_crosscheck_multiple_queries names TCT023.sql
-	load_fixture TCT023_errors.sql subtest novv
+	#: Expect these quoted strings to stay a type mismatch, even with the new coercion
+	log_octo_fixture TCT023_errors.sql
 	verify_output TCT023_errors output.txt
 }

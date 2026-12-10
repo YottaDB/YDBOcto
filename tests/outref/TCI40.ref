@@ -1,9 +1,0 @@
-CREATE VIEW
-[ERROR]: ERR_WRONG_TYPE: "names" is not an INDEX
-[ERROR]: ERR_WRONG_TYPE: "names" is not an INDEX
-[ERROR]: ERR_WRONG_TYPE: "v1" is not an INDEX
-[ERROR]: ERR_WRONG_TYPE: "v1" is not an INDEX
-[ERROR]: ERR_CANNOT_DROP_INDEX: Cannot DROP index "nosuchindex" as it does not exist
-count(*)
-6
-(1 row)

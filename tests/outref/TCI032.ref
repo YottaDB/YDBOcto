@@ -1,0 +1,5 @@
+# TCI032 : CREATE INDEX on an expression whose source text exceeds the display-text limit fails
+
+# CREATE INDEX idx1 ON names (concat('<520 letters "a">', firstName)). Without -p, so the long text is not shown.
+# Expect ERR_INDEX_EXPRESSION_TOO_LONG.
+[ERROR]: ERR_INDEX_EXPRESSION_TOO_LONG: Index expression length 541 exceeds max (511)

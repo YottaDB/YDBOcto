@@ -1,14 +1,31 @@
+# TCI101 : CREATE INDEX on a later primary key column builds its subscript cross reference, and queries read it
+
+# Turn autoindex off in octo.conf, so only the CREATE INDEX can build the index.
+# Make table kb, with key columns (a, b).
 CREATE TABLE
 INSERT 0 4
+# Source data: ^kb
+^kb(1,1)="x"
+^kb(1,2)="y"
+^kb(2,2)="z"
+^kb(3,1)="w"
+
+# Make an index on the later key column b
+OCTO> CREATE INDEX kb_b ON kb (b);
 CREATE INDEX
-# A key column's index is a subscript cross reference, in a ^%ydbAIMS global
-1
+OCTO> 
+
+# Expect the index to be a subscript cross reference, in a ^%ydbAIMS global.
+# Expect it to hold each row under subscript 2 (b), then its b, then its a.
+AIM global: ^%ydbAIMS7lfaG61PmT9RSLPk8axeLF
 ^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,1)=""
 ^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,3)=""
 ^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,1)=""
 ^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,2)=""
-# Its record is a CREATE INDEX one, and \d lists it
-INDEX
+
+# Expect its record to be a CREATE INDEX one, and \d to list it
+Record type: INDEX
+OCTO> \d kb
 Table "kb" stored in Global: ^kb(a,b) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
 a|INTEGER||NOT NULL|
@@ -17,27 +34,40 @@ c|VARCHAR|||
 Indexes:
     "kb_pkey" PRIMARY KEY CONSTRAINT, Column(s) (a, b), Global: ^kb(a,b)
     "kb_b" btree (b), Global ^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2)
+
+# Expect the queries on b to return the rows of b = 2 and b > 1, and its minimum and maximum
+OCTO> SELECT * FROM kb WHERE b = 2 ORDER BY a;
 a|b|c
 1|2|y
 2|2|z
 (2 rows)
+OCTO> SELECT * FROM kb WHERE b > 1 ORDER BY a;
 a|b|c
 1|2|y
 2|2|z
 (2 rows)
+OCTO> SELECT MIN(b), MAX(b) FROM kb;
 min|max
 1|2
 (1 row)
+OCTO> 
+
+# Expect each query plan to read the index
 AIM:  SELECT * FROM kb WHERE b = 2 ORDER BY a;
 AIM:  SELECT * FROM kb WHERE b > 1 ORDER BY a;
 AIM:  SELECT MIN(b), MAX(b) FROM kb;
-# A write updates the index
+
+# Insert row (4, 2) and delete row (1, 2). Expect the query to find rows 2 and 4, and the index to hold them.
+OCTO> INSERT INTO kb VALUES (4, 2, 'v');
 INSERT 0 1
+OCTO> DELETE FROM kb WHERE a = 1 AND b = 2;
 DELETE 1
+OCTO> SELECT * FROM kb WHERE b = 2 ORDER BY a;
 a|b|c
 2|2|z
 4|2|v
 (2 rows)
+OCTO> 
 ^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,1)=""
 ^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,3)=""
 ^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,2)=""

@@ -1,0 +1,13 @@
+# TCI098 : a start with indexes and a moved-away AIM database file fails
+
+# Make an index
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> 
+
+# Move the AIM database file away, and start octo with a query. Octo needs the AIM region for the index.
+# Expect it to fail at startup with DBFILERR. Only the YottaDB error mnemonics are shown, as the rest names paths.
+%YDB-E-DBFILERR
+
+# Expect 0, the count of the query's output lines, as octo stopped before the query ran
+0

@@ -1,9 +1,0 @@
-CREATE INDEX
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_fullname" btree (firstname, lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1), ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)

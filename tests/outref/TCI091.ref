@@ -1,0 +1,51 @@
+# TCI091 : after the AIM region is recreated, the next start rebuilds plain and expression indexes, and queries read them
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make an index on a plain column and one on an expression
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> CREATE INDEX names_upper ON names (upper(lastName));
+CREATE INDEX
+OCTO> 
+
+# Recreate the AIM region empty. Also delete the generated routines, as when restoring onto a machine
+# without the plan directory. So the start must recreate the transform routine, then regenerate each xref plan,
+# before it builds the index.
+# Expect the AIM cache to be empty
+^%ydbAIMOctoCache exists: false
+
+# Expect the next start to rebuild both indexes
+octo -v < /dev/null
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_upper on table names
+
+# The start names each index and issues no INFO_GENERATING_XREF, so count the files that it generated.
+# Expect one for each index.
+Xref plans regenerated: 2
+
+# Expect the completed flags of firstName and upper(lastName) to be set
+Completed: 1 1
+
+# Expect queries to find rows 0 and 5 by each index
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# Expect both query plans to read an index
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;

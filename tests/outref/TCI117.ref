@@ -1,16 +1,20 @@
 # TCI117 : an expression index serves LIKE and ILIKE with a literal prefix, with the rows of a full scan
+
 # upper(c) LIKE 'SMI%' walks the index on upper(c) over SMI, as c LIKE 'SMI%' walks the
 # cross reference of c (YDBOcto#1158). The index stores each value as "#"_value, which keeps
 # the values that share a prefix together. Each query is run before CREATE INDEX (a full scan
-# that compares the start of each value with the prefix) and after it. Its rows must also match
+# that compares the start of each value with the prefix) and after it. Expect its rows to also match
 # those of a regex on every row: the same query with its pattern in concat(..., ''), which is
 # not a literal, so it is never looked at for a prefix. Rows 20 to 22 start with a multi-byte
 # character, and row 23 with another one. So the queries show only ids.
+# Make table lk
 CREATE TABLE
 INSERT 0 7
 INSERT 0 8
 INSERT 0 4
+
 # The rows without multi-byte characters
+OCTO> SELECT * FROM lk WHERE id < 20 ORDER BY id;
 id|c
 1|Smith
 2|SMITH
@@ -28,10 +32,18 @@ id|c
 14|
 15|Asmith
 (15 rows)
+OCTO> 
+
+# Run each query by a full scan, and by a regex on every row. Then make an index on upper(c) and one on lower(c).
+OCTO> CREATE INDEX lk_upper ON lk (upper(c));
 CREATE INDEX
+OCTO> CREATE INDEX lk_lower ON lk (lower(c));
 CREATE INDEX
-# Same rows by the indexes as by the full scan: yes
-# Same rows by the indexes as by a regex on every row: yes
+OCTO> 
+
+# Expect the same rows by the indexes as by the full scan, and as by the regex
+Same rows by the indexes as by the full scan: yes
+Same rows by the indexes as by a regex on every row: yes
 
 # The rows of each query, in the order of the plans below, then the query with a multi-byte prefix
 id
@@ -129,8 +141,8 @@ id
 22
 (3 rows)
 
-# The plan of each query. A pattern that is only a prefix followed by % (e.g. 'SMI%', '12%',
-# 'SMI\%%', and the ILIKE '12%', whose prefix has no letter) walks the index and needs no other
+# The plan of each query. Expect a pattern that is only a prefix followed by % (e.g. 'SMI%', '12%',
+# 'SMI\%%', and the ILIKE '12%', whose prefix has no letter) to walk the index and need no other
 # check. Queries that differ only in such a prefix share a plan, as the pattern is a plan
 # parameter. 'SMI%TH' walks the index and matches the regex on each row found. ILIKE '12A%'
 # walks over 12, and compares the start of each value found, in lower case, with 12a.
@@ -184,5 +196,6 @@ SELECT id FROM lk WHERE lower(c) LIKE 'smi%' ORDER BY id;
   Plan H: walks index lk_lower
     $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
     QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
-# The query with a multi-byte prefix walks the index too, with the plan of 'SMI%'
+
+# Expect the query with a multi-byte prefix to walk the index too, with the plan of 'SMI%'
   Plan A (same plan as above)

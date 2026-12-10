@@ -1,0 +1,116 @@
+# TCI165 : indexes work in a database of one region, which has no region of its own for the AIM globals
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# The database of this subtest has one region, DEFAULT, with null subscripts enabled. It holds the table,
+# Octo's globals and the AIM globals. Expect DEFAULT as the region of each of these three globals.
+^names : DEFAULT
+^%ydboctoocto : DEFAULT
+^%ydbAIMOctoCache : DEFAULT
+
+# Make an index on a column and one on an expression
+[ WARN] Global ^%ydboctoocto maps to default region DEFAULT. Recommended mapping for ^%ydbocto* is to a separate region
+OCTO> CREATE INDEX names_last ON names (lastName);
+CREATE INDEX
+OCTO> CREATE INDEX names_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> 
+
+# A query on each index, and one on firstName, which builds an automatic index.
+# Expect rows 0 and 5 from each query, and \d to list the three indexes after the primary key.
+[ WARN] Global ^%ydboctoocto maps to default region DEFAULT. Recommended mapping for ^%ydbocto* is to a separate region
+OCTO> SELECT id FROM names WHERE lastName = 'Cool';
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE upper(firstName) = 'ZERO';
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE firstName = 'Zero';
+id
+0
+5
+(2 rows)
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+    "names_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+
+# Expect "AIM" for each plan: each reads a cross reference
+AIM:  SELECT id FROM names WHERE firstName = 'Zero';
+AIM:  SELECT id FROM names WHERE lastName = 'Cool';
+AIM:  SELECT id FROM names WHERE upper(firstName) = 'ZERO';
+
+# Add row 6, which runs the triggers of the cross references. Expect row 6 from each query.
+[ WARN] Global ^%ydboctoocto maps to default region DEFAULT. Recommended mapping for ^%ydbocto* is to a separate region
+OCTO> INSERT INTO names VALUES (6, 'Kate', 'Libby');
+INSERT 0 1
+OCTO> SELECT id FROM names WHERE lastName = 'Libby';
+id
+6
+(1 row)
+OCTO> SELECT id FROM names WHERE upper(firstName) = 'KATE';
+id
+6
+(1 row)
+OCTO> SELECT id FROM names WHERE firstName = 'Kate';
+id
+6
+(1 row)
+OCTO> 
+
+# Simulate an Octo upgrade that changes the index format. The next start discards every cross reference.
+# Expect it to rebuild the three indexes.
+octo -v < /dev/null
+WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_firstname_autoindex on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_last on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_upper on table names
+
+# Simulate an Octo upgrade that changes the plan format too. Expect row 6 from each query again.
+[ WARN] Global ^%ydboctoocto maps to default region DEFAULT. Recommended mapping for ^%ydbocto* is to a separate region
+OCTO> SELECT id FROM names WHERE lastName = 'Libby';
+id
+6
+(1 row)
+OCTO> SELECT id FROM names WHERE upper(firstName) = 'KATE';
+id
+6
+(1 row)
+OCTO> SELECT id FROM names WHERE firstName = 'Kate';
+id
+6
+(1 row)
+OCTO> 
+
+# Expect "AIM" for each plan
+AIM:  SELECT id FROM names WHERE firstName = 'Kate';
+AIM:  SELECT id FROM names WHERE lastName = 'Libby';
+AIM:  SELECT id FROM names WHERE upper(firstName) = 'KATE';
+
+# Drop one index, then discard the rest with DISCARD XREFS
+[ WARN] Global ^%ydboctoocto maps to default region DEFAULT. Recommended mapping for ^%ydbocto* is to a separate region
+OCTO> DROP INDEX names_upper;
+DROP INDEX
+OCTO> DISCARD XREFS;
+DISCARD XREFS
+OCTO> 
+
+# Expect no AIM cache entry and no trigger on ^names to be left
+^%ydbAIMOctoCache exists: false
+Triggers on ^names: 0

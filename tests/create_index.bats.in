@@ -5004,3 +5004,59 @@ wait_until_no_stale_plan() {
 	log print_index_messages "SELECT id FROM names WHERE firstName = 'Zero';"
 	verify_output TCI164 output.txt noinfo nodebug
 }
+
+@test "TCI165 : indexes work in a database of one region, which has no region of its own for the AIM globals" {
+	# setup() made a database with a region for Octo's globals and a region for the AIM globals. Replace it.
+	rm $ydb_gbldir *.dat
+	createdb 1
+	load_fixture names.sql
+	load_fixture names.zwr
+	log_source_data ^names
+	#: The database of this subtest has one region, DEFAULT, with null subscripts enabled. It holds the table,
+	#: Octo's globals and the AIM globals. Expect DEFAULT as the region of each of these three globals.
+	log yottadb -run %XCMD 'for g="^names","^%ydboctoocto","^%ydbAIMOctoCache" write g," : ",$view("REGION",g),!'
+	#: Make an index on a column and one on an expression
+	log octo -p <<-OCTO
+		CREATE INDEX names_last ON names (lastName);
+		CREATE INDEX names_upper ON names (upper(firstName));
+	OCTO
+	#: A query on each index, and one on firstName, which builds an automatic index.
+	#: Expect rows 0 and 5 from each query, and \d to list the three indexes after the primary key.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE lastName = 'Cool';
+		SELECT id FROM names WHERE upper(firstName) = 'ZERO';
+		SELECT id FROM names WHERE firstName = 'Zero';
+		\d names
+	OCTO
+	#: Expect "AIM" for each plan: each reads a cross reference
+	log print_plan_aim_use
+	#: Add row 6, which runs the triggers of the cross references. Expect row 6 from each query.
+	log octo -p <<-OCTO
+		INSERT INTO names VALUES (6, 'Kate', 'Libby');
+		SELECT id FROM names WHERE lastName = 'Libby';
+		SELECT id FROM names WHERE upper(firstName) = 'KATE';
+		SELECT id FROM names WHERE firstName = 'Kate';
+	OCTO
+	#: Simulate an Octo upgrade that changes the index format. The next start discards every cross reference.
+	#: Expect it to rebuild the three indexes.
+	simulate_index_format_upgrade
+	log start_and_print_index_rebuilds
+	#: Simulate an Octo upgrade that changes the plan format too. Expect row 6 from each query again.
+	simulate_plan_format_upgrade
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE lastName = 'Libby';
+		SELECT id FROM names WHERE upper(firstName) = 'KATE';
+		SELECT id FROM names WHERE firstName = 'Kate';
+	OCTO
+	#: Expect "AIM" for each plan
+	log print_plan_aim_use
+	#: Drop one index, then discard the rest with DISCARD XREFS
+	log octo -p <<-OCTO
+		DROP INDEX names_upper;
+		DISCARD XREFS;
+	OCTO
+	#: Expect no AIM cache entry and no trigger on ^names to be left
+	log_exists '^%ydbAIMOctoCache'
+	log print_names_trigger_count
+	verify_output TCI165 output.txt noinfo nodebug
+}

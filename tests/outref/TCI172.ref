@@ -1,0 +1,63 @@
+# TCI172 : two queries that need the same automatic index at once both build it, and both return their rows
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Hold the build of the cross reference on firstName at 'Acid', which is row 1. Start a query on firstName. Expect its
+# build to hold there.
+
+# Start a second query on firstName. The build of an automatic index sets no build marker, so the planner does not
+# know of it. Expect the second query to start its own build of the same AIM global, and to hold at 'Acid' too.
+
+# Expect no build marker, the cross reference not to be marked complete yet (0), and \d to list no automatic index
+no build marker
+0
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> 
+
+# Expect each query to report INFO_XREF_BUILD, and to return its rows: rows 0 and 5, and row 3
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_XREF_BUILD: Building cross reference for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)] with routine [%ydboctoX*]
+id
+0
+5
+(2 rows)
+INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoP*.m] (to execute SQL query)
+INFO_XREF_BUILD: Building cross reference for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)] with routine [%ydboctoX*]
+id
+3
+(1 row)
+
+# Expect one automatic index on firstName, with an entry for each row of ^names in its AIM global
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> 
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Acid",1)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Cereal",2)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Joey",4)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Lord",3)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",0)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
+
+# Expect the first query now to reuse its plan and to read the automatic index: INFO_REUSE_M_PLAN and INFO_INDEX_USE
+octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoP*.m] (to execute SQL query)
+INFO_INDEX_USE: Using existing index [names_firstname_autoindex] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]

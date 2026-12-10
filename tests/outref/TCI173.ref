@@ -1,0 +1,43 @@
+# TCI173 : two queries that build automatic indexes on two tables at once do not wait for each other
+
+# Hold the build of the cross reference on names.firstName at 'Acid', and that on other.v at 'two'.
+# Start a query on each column. Expect each build to hold.
+
+# Let the build on other end first. Expect its query to return row 3 while the build on names still holds.
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_XREF_BUILD: Building cross reference for table [other] and column [v] in global [^%ydbAIMDudpS4zQZiZjVLP1EOXvnJF(0)] with routine [%ydboctoX*]
+id
+3
+(1 row)
+
+# Expect the automatic index of other to be marked complete, and that of names not: 1 and 0
+1
+0
+
+# Then let the build on names end. Expect its query to return rows 0 and 5.
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_XREF_BUILD: Building cross reference for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)] with routine [%ydboctoX*]
+id
+0
+5
+(2 rows)
+
+# Expect \d to list an automatic index for each table
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> \d other;
+Table "other" stored in Global: ^%ydboctoD7j0ORMQaaPHD5sejCLIe2J(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+v|VARCHAR|||
+Indexes:
+    "other_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^%ydboctoD7j0ORMQaaPHD5sejCLIe2J(id)
+    "other_v_autoindex" btree (v), Global ^%ydbAIMDudpS4zQZiZjVLP1EOXvnJF(0)
+OCTO> 

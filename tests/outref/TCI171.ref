@@ -1,0 +1,76 @@
+# TCI171 : two CREATE INDEX on two tables that share one cross reference build it at once, and a cancel of one keeps the other's index whole
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# The fixture's names and namesWithAges both map firstName to piece 1 of ^names(id), so their cross references
+# share one AIM global. Each table has a build lock of its own, so a build on one does not wait for one on the other.
+# Hold the build of that AIM global at firstName 'Acid', which is row 1.
+
+# Expect the CREATE INDEX on namesWithAges to start its own build of the same AIM global, and to hold at 'Acid' too
+
+# Expect a build marker for each table
+^%ydboctoocto("indexbuild","names")="index <pid> names_first"
+^%ydboctoocto("indexbuild","nameswithages")="index <pid> nwa_first"
+
+# Cancel the CREATE INDEX on names, as a Ctrl-C or a CancelRequest does. Expect it to report the cancel, and its undo
+# to keep the AIM global, as the build on namesWithAges uses it: no AIM cache entry of names, and one of namesWithAges.
+OCTO> CREATE INDEX names_first ON names (firstName);
+[ERROR]: ERR_QUERY_CANCELED: canceling statement due to user request
+OCTO> 
+^%ydbAIMOctoCache("names") exists: false
+^%ydbAIMOctoCache("nameswithages","firstname") exists: true
+^%ydboctoocto("indexbuild","nameswithages")="index <pid> nwa_first"
+
+# Let the build on namesWithAges end. Expect its CREATE INDEX to succeed.
+OCTO> CREATE INDEX nwa_first ON namesWithAges (firstName);
+CREATE INDEX
+OCTO> 
+
+# Expect the index to have an entry for each row of ^names
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Acid",1)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Cereal",2)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Joey",4)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Lord",3)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",0)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
+
+# Expect a query on namesWithAges to read the index, and to find a row inserted after the build, which shows that
+# the triggers of the cross reference are in place: rows 0, 5 and 6 by "AIM:"
+OCTO> INSERT INTO names VALUES (6, 'Zero', 'New');
+INSERT 0 1
+OCTO> SELECT id FROM namesWithAges WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+6
+(3 rows)
+OCTO> 
+AIM:  SELECT id FROM namesWithAges WHERE firstName = 'Zero' ORDER BY id;
+scan: INSERT INTO names VALUES (6, 'Zero', 'New');
+
+# Expect \d to list the index on namesWithAges, and none on names
+OCTO> \d namesWithAges;
+Table "nameswithages" stored in Global: ^names(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+age|INTEGER|||
+datetime|TIMESTAMP|||
+Indexes:
+    "nameswithages_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "nwa_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> 

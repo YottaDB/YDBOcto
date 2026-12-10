@@ -1,0 +1,78 @@
+# TCI170 : two CREATE INDEX builds on two tables run at once, and each index is stored when its own build ends
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+# Source data: SELECT * FROM other ORDER BY id;
+id|v
+1|one
+2|two
+3|three
+(3 rows)
+
+# Hold a build on names at lastName 'Burn', and then a build on other at v 'two'
+
+# Expect a build marker for each table, which names its index
+^%ydboctoocto("indexbuild","names")="index <pid> names_hold"
+^%ydboctoocto("indexbuild","other")="index <pid> other_hold"
+
+# Expect a query on each table to run at once, and to scan: rows 0 and 5 of names, and row 1 of other
+OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
+id
+1
+(1 row)
+OCTO> 
+scan: SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+scan: SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
+
+# Let the build on other end first. Expect its CREATE INDEX to succeed while the build on names still holds, and
+# only the marker of names to remain.
+OCTO> CREATE INDEX other_hold ON other ((tcibuild(v)));
+CREATE INDEX
+OCTO> 
+^%ydboctoocto("indexbuild","names")="index <pid> names_hold"
+
+# Expect the query on other now to read its index, by "AIM:", and the query on names still to scan
+OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
+id
+1
+(1 row)
+OCTO> 
+AIM:  SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
+scan: SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+stale: SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
+
+# Then let the build on names end. Expect its CREATE INDEX to succeed, and no marker to remain.
+OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+CREATE INDEX
+OCTO> 
+no build marker
+
+# Expect both queries to read their indexes, by "AIM:"
+OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
+id
+1
+(1 row)
+OCTO> 
+AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+AIM:  SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
+stale: SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+stale: SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;

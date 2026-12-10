@@ -210,7 +210,8 @@ print_index_messages() {
 #     It holds only in an AIM worker, so that a trigger or a query that calls it in an octo process never waits.
 #   tciwait(x) holds any process that calls it with x, e.g. a query.
 # hold_at "x" makes the value x hold, wait_until_held "x" waits until a process holds there, and release "x" lets it
-# continue. "do lock^tcihold(gbl)" takes the M lock of a global, as M code outside Octo can, and holds it at "lock".
+# continue. Each held process also creates a file of its own, "x.held.<pid>", which wait_until_held_count counts.
+# "do lock^tcihold(gbl)" takes the M lock of a global, as M code outside Octo can, and holds it at "lock".
 setup_holds() {
 	cat > tcihold.m <<-'M'
 		build(x)	; Holds only in an AIM worker. AIM names the pid of the process that started the worker "ppid".
@@ -224,7 +225,7 @@ setup_holds() {
 		 quit:$zyissqlnull(x) x
 		 set signaled=0
 		 for  quit:'$data(^tcihold(x))  do
-		 . if 'signaled set signaled=1 open ^tcihold(x):newversion close ^tcihold(x)
+		 . if 'signaled set signaled=1 open ^tcihold(x):newversion,^tcihold(x)_"."_$job:newversion close ^tcihold(x),^tcihold(x)_"."_$job
 		 . hang 0.05
 		 . if $data(ppid),'$zgetjpi(ppid,"isprocalive") halt
 		 ; ^tcifail(x) makes it fail at x, as an expression fails on a value that it rejects
@@ -250,7 +251,7 @@ setup_holds() {
 # Makes each process that reaches the value "$1" of tcibuild() or tciwait() hold there, until release "$1".
 # The held process creates the file "$1.held", which wait_until_held waits for.
 hold_at() {
-	rm -f "$1.held"
+	rm -f "$1.held" "$1.held."*
 	yottadb -run %XCMD "set ^tcihold(\"$1\")=\"$PWD/$1.held\""
 }
 

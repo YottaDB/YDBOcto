@@ -1,0 +1,45 @@
+# TCI174 : during the build of an automatic index, DDL on any table waits as for a long query, and a CREATE INDEX on that column then adopts the cross reference
+
+# Hold the build of the cross reference on firstName at 'Acid'. Start a query on firstName. Expect its build to hold.
+
+# A query holds the shared DDL lock while it runs, and so while it builds an automatic index. So expect DDL on names
+# and DDL on another table both to fail after 10 s with the lock timeout of a long query, not with
+# ERR_INDEX_BUILD_IN_PROGRESS.
+OCTO> CREATE INDEX names_last ON names (lastName);
+[ERROR]: ERR_YOTTADB: YottaDB error: ydb_lock_s()/ydb_lock_incr_s() call timed out likely due to a concurrent long-running query.
+OCTO> 
+# Took 9 s or more: yes
+OCTO> CREATE TABLE t174 (id INTEGER PRIMARY KEY, v VARCHAR);
+[ERROR]: ERR_YOTTADB: YottaDB error: ydb_lock_s()/ydb_lock_incr_s() call timed out likely due to a concurrent long-running query.
+OCTO> 
+# Took 9 s or more: yes
+
+# Start a CREATE INDEX on firstName, and wait until it waits for the DDL lock. Then let the build end.
+
+# Expect the query to return rows 0 and 5, and the CREATE INDEX then to succeed
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> 
+
+# Expect \d to list names_first, which took over the cross reference from the automatic index
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> 
+
+# Expect the query to read the index: INFO_INDEX_USE of names_first
+octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_INDEX_USE: Using existing index [names_first] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]

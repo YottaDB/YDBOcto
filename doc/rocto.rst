@@ -142,9 +142,18 @@ Here are the contents of the matching environment file, in this case ``/extra3/v
     ydb_zquit_anyway=1
     ydb_sysid=vehu
     ydb_zstep='n oldio s oldio=$i u 0 zp @$zpos b  u oldio'
-    ydb_link=RECURSIVE
     ydb_xc_ydbposix=/usr/local/lib/yottadb/r138/plugin/ydbposix.xc
     ydb_routines=/extra3/vista/vehu/o*(/extra3/vista/vehu/r) $ydb_dist/plugin/o/_ydbposix.so $ydb_dist/plugin/o/_ydbocto.so $ydb_dist/plugin/o/_ydbaim.so $ydb_dist/plugin/o/_ydbgui.so $ydb_dist/plugin/o/_ydbmwebserver.so $ydb_dist/libyottadbutil.so
+
+.. _rocto-ydb-link:
+
+.. note::
+
+   Do not set :code:`ydb_link=RECURSIVE` for :code:`rocto` or :code:`octo`, even when the M application uses it, as VistA
+   does. With an auto-relink (:code:`*`) plan directory, as above, a query that runs while a CREATE INDEX on its table
+   finishes could call a newer version of its own plan, and return wrong rows. :code:`ydb_link` affects only the process
+   that sets it, so the M application's own processes can keep :code:`ydb_link=RECURSIVE`. Leaving it out of
+   :code:`rocto` and :code:`octo` costs no query speed: the next query still uses the new index.
 
 
 -------------------------------------

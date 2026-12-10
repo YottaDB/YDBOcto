@@ -75,8 +75,9 @@ id
 OCTO> 
 
 # Simulate an Octo upgrade that changes the index format. The next start discards every cross reference.
-# Expect it to rebuild the three indexes.
+# Expect WARN_INDEX_FORMAT_UPGRADE for that, and then the rebuild of the three indexes.
 octo -v < /dev/null
+WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
 WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
 INFO_INDEX_REBUILDING: Rebuilding index names_firstname_autoindex on table names
 INFO_INDEX_REBUILDING: Rebuilding index names_last on table names

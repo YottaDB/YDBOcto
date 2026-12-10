@@ -2081,6 +2081,7 @@ print_index_rebuilds() {
 	#: Row 3 of tci100t now has a value with a time, which is not a valid Fileman date
 	log_source_data ^tci100t
 	simulate_index_format_upgrade
+	#: Expect WARN_INDEX_FORMAT_UPGRADE first, as the upgrade discards the cross references.
 	#: Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the three indexes.
 	#: Expect the SCANINCOMPLETE error of AIM and WARN_INDEX_NOT_REBUILT after that of names_f.
 	#: Expect the SCANINCOMPLETE error of AIM and WARN_AUTOINDEX_NOT_REBUILT after that of the automatic index:
@@ -3570,6 +3571,7 @@ start_and_print_index_rebuilds() {
 	# Make the next octo process see an older index format, as after an Octo upgrade that changed FMT_INDEX_DEFINITION
 	simulate_index_format_upgrade
 	#: PART 1 : an index-format upgrade. The next octo process sees an older index format.
+	#: Expect WARN_INDEX_FORMAT_UPGRADE, which comes before the upgrade discards the cross references.
 	#: Expect WARN_INDEX_REBUILD, then an INFO_INDEX_REBUILDING line for each of the three indexes: the two
 	#: that CREATE INDEX made, and the automatic one.
 	log start_and_print_index_rebuilds
@@ -3638,7 +3640,7 @@ start_and_print_index_rebuilds() {
 	echo 'autoindex = false' > octo.conf
 	simulate_index_format_upgrade
 	#: Now with "autoindex = false" in octo.conf.
-	#: Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for the automatic index
+	#: Expect WARN_INDEX_FORMAT_UPGRADE, then WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for the automatic index
 	log start_and_print_index_rebuilds
 	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') -eq $indexfmt ]]
 	#: Expect \d to list the automatic index, rows 0 and 5 from the query, and "AIM:" before it
@@ -3654,7 +3656,7 @@ start_and_print_index_rebuilds() {
 	log_exists '^%ydboctoschema("names_firstname_autoindex")'
 	log_exists '^%ydbAIMOctoCache("names","firstname")'
 	simulate_index_format_upgrade
-	#: Expect no warning and no rebuild: the upgrade only discards such a cross reference
+	#: Expect WARN_INDEX_FORMAT_UPGRADE and no rebuild: the upgrade only discards such a cross reference
 	log start_and_print_index_rebuilds
 	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') -eq $indexfmt ]]
 	#: Expect no AIM cache entry to be left
@@ -4155,7 +4157,10 @@ stop_held_processes() {
 	yottadb -run %XCMD 'kill ^tcihold'
 	pids=$(jobs -p)
 	[[ -n $pids ]] && kill $pids 2> /dev/null
-	wait
+	# Wait for those processes only. A bare "wait" can also wait for the "tee" that init_test started for the output
+	# of the test, which ends only when the test does. The teardown of a subtest that failed then never returns.
+	[[ -n $pids ]] && wait $pids
+	return 0
 }
 
 # Runs the SQL "$1" with "octo -p", into the file "$2". Then appends whether it took 9 s or more, as a wait for the DDL
@@ -4727,7 +4732,8 @@ start_repair() {
 	wait $build_pid
 	#: Expect the CREATE INDEX to succeed once released
 	log cat build.txt
-	#: Expect the next start to upgrade, and so to rebuild both indexes. Then expect queries to read each index: rows 0
+	#: Expect the next start to upgrade (WARN_INDEX_FORMAT_UPGRADE), and so to rebuild both indexes.
+	#: Then expect queries to read each index: rows 0
 	#: and 5 by "AIM:" each
 	log start_and_print_index_rebuilds
 	log octo -p <<-OCTO
@@ -5038,7 +5044,7 @@ wait_until_no_stale_plan() {
 		SELECT id FROM names WHERE firstName = 'Kate';
 	OCTO
 	#: Simulate an Octo upgrade that changes the index format. The next start discards every cross reference.
-	#: Expect it to rebuild the three indexes.
+	#: Expect WARN_INDEX_FORMAT_UPGRADE for that, and then the rebuild of the three indexes.
 	simulate_index_format_upgrade
 	log start_and_print_index_rebuilds
 	#: Simulate an Octo upgrade that changes the plan format too. Expect row 6 from each query again.
@@ -5059,4 +5065,82 @@ wait_until_no_stale_plan() {
 	log_exists '^%ydbAIMOctoCache'
 	log print_names_trigger_count
 	verify_output TCI165 output.txt noinfo nodebug
+}
+
+@test "TCI166 : a start on a database with no stored index format and a moved-away AIM database file succeeds, and the index-format upgrade runs once the file is back" {
+	log_source_data ^names
+	#: Make the database look like one that an Octo from before index formats made: add an AIM cache entry with
+	#: no index record, for a cross reference on names.firstName, and delete the stored index format.
+	log yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names","firstname","completed?")=0 zwrite ^%ydbAIMOctoCache("names","firstname",*)'
+	yottadb -run %XCMD 'kill ^%ydboctoocto("indexfmt")'
+	#: Then move the AIM database file away. The index-format upgrade discards the cross references of the AIM
+	#: region, which now has no file. Octo has no indexes, so it does not need the AIM region.
+	#: Expect the query to return row 1, with no error or warning.
+	mv "$test_temp/aim.dat" "$test_temp/aim.dat.save"
+	log octo -p <<-OCTO
+		SELECT id, firstName FROM names WHERE id = 1;
+	OCTO
+	#: Expect no index format to be stored: the upgrade is not done yet
+	log_exists '^%ydboctoocto("indexfmt")'
+	#: Move the AIM database file back. Expect the next start to do the upgrade: WARN_INDEX_FORMAT_UPGRADE, as
+	#: there is an AIM cache entry to discard, and the same row 1. Then expect an index format that is stored and
+	#: no AIM cache entry.
+	mv "$test_temp/aim.dat.save" "$test_temp/aim.dat"
+	log octo -p <<-OCTO
+		SELECT id, firstName FROM names WHERE id = 1;
+	OCTO
+	log_exists '^%ydboctoocto("indexfmt")'
+	log_exists '^%ydbAIMOctoCache'
+	verify_output TCI166 output.txt noinfo nodebug
+}
+
+@test "TCI167 : an index that can be neither rebuilt nor dropped at process start is kept with a warning, Octo still starts, and the next start rebuilds it" {
+	log_source_data ^names
+	cat > tci167.m <<-'M'
+		fail(x)
+		 quit:$get(^tci167fail) 1/0
+		 quit x
+	M
+	#: The M function behind tci167() returns its argument, and fails with DIVZERO while ^tci167fail is set.
+	#: Make an index on tci167(lastName) and one on a plain column.
+	log octo -p <<-OCTO
+		CREATE FUNCTION tci167(VARCHAR) RETURNS VARCHAR AS \$\$fail^tci167;
+		CREATE INDEX names_f ON names ((tci167(lastName)));
+		CREATE INDEX names_first ON names (firstName);
+	OCTO
+	#: The AIM region is recreated empty, and tci167() now fails, so names_f cannot be rebuilt.
+	#: An M trigger that fails when the record of names_f is deleted stands for a database error during the
+	#: drop of the index, e.g. a region that is full.
+	recreate_aim_region
+	yottadb -run %XCMD 'set ^tci167fail=1'
+	echo '+^%ydboctoschema("names_f") -commands=KILL -name=tci167drop -xecute="set x=1/0"' > tci167.trg
+	$ydb_dist/mupip trigger -triggerfile=tci167.trg -noprompt > trigger_load.txt 2>&1
+	#: Start Octo with -v and a query.
+	#: Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the two indexes.
+	#: After that of names_f, expect the SCANINCOMPLETE error of AIM for the rebuild, the DIVZERO error of the
+	#: drop, and then WARN_INDEX_NOT_DROPPED, and not a warning that says the index was dropped.
+	start_status=0
+	octo -v <<< "SELECT firstName FROM names WHERE id = 1;" > start.txt 2>&1 || start_status=$?
+	log eval 'print_index_rebuilds start.txt | sed "s/Process [0-9]* of [0-9]*/Process N of N/"'
+	#: Expect Octo to start all the same: exit status 0, and the row "Acid" from the query
+	log echo "exit status: $start_status"
+	log grep -A 2 "^firstname" start.txt
+	#: Expect the record of names_f to be there still, and the AIM region not to be marked as repaired
+	log_exists '^%ydboctoschema("names_f")'
+	log_exists '^%ydbAIMOctoGen'
+	#: Now tci167() works again, and the trigger is removed.
+	#: Expect the next start to try again, and to rebuild names_f with no error.
+	yottadb -run %XCMD 'kill ^tci167fail'
+	echo '-tci167drop' > tci167.trg
+	$ydb_dist/mupip trigger -triggerfile=tci167.trg -noprompt > trigger_unload.txt 2>&1
+	log start_and_print_index_rebuilds
+	#: Expect the AIM region to be marked as repaired, and both queries to return rows 0 and 5
+	log_exists '^%ydbAIMOctoGen'
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE tci167(lastName) = 'Cool';
+		SELECT id FROM names WHERE firstName = 'Zero';
+	OCTO
+	#: Expect "AIM" for each plan: each reads a cross reference
+	log print_plan_aim_use
+	verify_output TCI167 output.txt noinfo nodebug
 }

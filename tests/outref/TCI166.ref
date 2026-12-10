@@ -1,0 +1,36 @@
+# TCI166 : a start on a database with no stored index format and a moved-away AIM database file succeeds, and the index-format upgrade runs once the file is back
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make the database look like one that an Octo from before index formats made: add an AIM cache entry with
+# no index record, for a cross reference on names.firstName, and delete the stored index format.
+^%ydbAIMOctoCache("names","firstname","completed?")=0
+
+# Then move the AIM database file away. The index-format upgrade discards the cross references of the AIM
+# region, which now has no file. Octo has no indexes, so it does not need the AIM region.
+# Expect the query to return row 1, with no error or warning.
+OCTO> SELECT id, firstName FROM names WHERE id = 1;
+id|firstname
+1|Acid
+(1 row)
+OCTO> 
+
+# Expect no index format to be stored: the upgrade is not done yet
+^%ydboctoocto("indexfmt") exists: false
+
+# Move the AIM database file back. Expect the next start to do the upgrade: WARN_INDEX_FORMAT_UPGRADE, as
+# there is an AIM cache entry to discard, and the same row 1. Then expect an index format that is stored and
+# no AIM cache entry.
+[ WARN]: WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
+OCTO> SELECT id, firstName FROM names WHERE id = 1;
+id|firstname
+1|Acid
+(1 row)
+OCTO> 
+^%ydboctoocto("indexfmt") exists: true
+^%ydbAIMOctoCache exists: false

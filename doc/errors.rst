@@ -1362,6 +1362,22 @@ WARN_FEATURE_NOT_IMPLEMENTED
 
   Description/Action: This warning message indicates a feature is used that is yet to be fully implemented. Some of its usages are being allowed to enable the working of a few clients that is why the query didn't issue an error but instead a warning was logged. Refer to the message or `Grammar <https://docs.yottadb.com/Octo/grammar.html>` section for more details on the usages that are allowed. PSQL Error Code: 0A000
 
++++++++++++++++++++++++++
+WARN_INDEX_FORMAT_UPGRADE
++++++++++++++++++++++++++
+
+  Text: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
+
+  Description/Action: This warning is issued at Octo startup, by the first process of a version of Octo that builds cross references differently from the version that built those of the database, if the database has any cross reference. That process discards every cross reference, as one that the older version built may give wrong results. On a large database this can take a while, and other Octo processes that start meanwhile wait for it. Octo then rebuilds the indexes (see :code:`WARN_INDEX_REBUILD`). No action is needed. PSQL Error Code: 00000
+
+++++++++++++++++++++++
+WARN_INDEX_NOT_DROPPED
+++++++++++++++++++++++
+
+  Text: Cannot rebuild index xxx on table xxx, and cannot drop it; the next start of Octo tries to rebuild it again
+
+  Description/Action: This warning is issued at Octo startup when Octo can neither rebuild the cross reference of an index, automatic or created by :code:`CREATE INDEX`, nor drop the index (see :code:`WARN_INDEX_NOT_REBUILT`). The two preceding error messages give the reasons, e.g. a database region that is full. The index stays listed, but no query reads it, and Octo still starts. Each start of Octo tries to rebuild it again, until the rebuild or the drop succeeds. Fix the reported cause, e.g. give the AIM region more room. PSQL Error Code: 00000
+
 ++++++++++++++++++++++
 WARN_INDEX_NOT_REBUILT
 ++++++++++++++++++++++

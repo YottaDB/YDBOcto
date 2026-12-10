@@ -10,9 +10,11 @@ OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
 CREATE INDEX
 OCTO> 
 
-# Expect the next start to upgrade, and so to rebuild both indexes. Then expect queries to read each index: rows 0
+# Expect the next start to upgrade (WARN_INDEX_FORMAT_UPGRADE), and so to rebuild both indexes.
+# Then expect queries to read each index: rows 0
 # and 5 by "AIM:" each
 octo -v < /dev/null
+WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
 WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
 INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
 INFO_INDEX_REBUILDING: Rebuilding index names_hold on table names

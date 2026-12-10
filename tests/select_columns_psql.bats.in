@@ -244,3 +244,10 @@ teardown() {
 	load_fixture TSCP29_empty_string.sql subtest novv
 	verify_output TSCP29_empty_string output.txt noinfo nodebug
 }
+
+@test "TSCP30 : Test UPPER() and LOWER() string functions" {
+	run_query_in_octo_and_postgres_and_crosscheck_multiple_queries names TSCP30.sql
+	# Empty string input is treated as NULL, unlike Postgres, so verify against a static reference.
+	load_fixture TSCP30_empty_string.sql subtest novv
+	verify_output TSCP30_empty_string output.txt noinfo nodebug
+}

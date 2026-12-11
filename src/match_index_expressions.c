@@ -410,6 +410,7 @@ static int match_comparison(SqlBinaryOperation *binary) {
 	 * a numeric expression (ERR_TYPE_NOT_COMPATIBLE), so a LIKE prefix always has a string expression here.
 	 */
 	assert(!is_like_prefix || result_type == STRING_LITERAL);
+	UNUSED(is_like_prefix); /* Avoids [-Wunused-but-set-variable] in a build without asserts */
 
 	SqlIndexExpressionMatch *match;
 	size_t			 routine_len;

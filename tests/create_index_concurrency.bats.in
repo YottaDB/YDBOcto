@@ -968,11 +968,13 @@ two_sessions() {
 
 	query="SELECT id FROM names WHERE $column = '$value' ORDER BY id;"
 	echo 'autoindex = false' > octo.conf
+	# Create the output file of the session here. The loop below can run before the background job has created it.
+	: > "session.$column.txt"
 	{
 		echo "$query"
 		until [[ -e go.$column ]]; do sleep 0.1; done
 		echo "$query"
-	} | octo > "session.$column.txt" 2>&1 &
+	} | octo >> "session.$column.txt" 2>&1 &
 	session_pid=$!
 	for ((i = 0; i < 100; i++)); do
 		grep -q "^(2 rows)" "session.$column.txt" && break

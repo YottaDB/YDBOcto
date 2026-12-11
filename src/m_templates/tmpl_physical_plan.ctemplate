@@ -425,10 +425,16 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 			%{}`n{{ PLAN_LINE_START }}{}%
 			/* Record an automatic index here, where the cross reference is built, so that "\d" and pg_catalog list it
 			 * however it came to be built. An expression's cross reference is only ever built by CREATE INDEX.
-			 * Octo's own catalog tables are ordinary GLOBAL-backed tables too, but should not show as having indexes,
-			 * so their name is "". In the same transaction, "storeAutoIndex" marks the cross reference complete, so
-			 * we won't try to build it again, and flags stale the plans that found it incomplete. If Octo stops before it, the next
-			 * query reruns this plan. Rerunning AIM's build is harmless, though a whole-node one rescans.
+			 * The cross reference of a column of one of Octo's own catalog tables gets no record (its name is "").
+			 * Else a query on pg_class would write a row into pg_class, and the first catalog query of each client,
+			 * e.g. psql's "\d", would add rows to the catalog and flag stale the plans of the catalog tables.
+			 * Only the record is skipped: the cross reference is built, used and discarded as any other is. No code
+			 * expects a cross reference to have a record. Startup does not rebuild it, but its "completed?" node is
+			 * in the AIM region too, so the next query rebuilds it. TCI188 tests this, and TCI189 tests CREATE INDEX
+			 * on a catalog table, which makes an index as on any other table.
+			 * In the same transaction, "storeAutoIndex" marks the cross reference complete, so we won't try to build
+			 * it again, and flags stale the plans that found it incomplete. If Octo stops before it, the next query
+			 * reruns this plan. Rerunning AIM's build is harmless, though a whole-node one rescans.
 			 * A CREATE INDEX build does none of this ("xrefBuild^%ydboctoselect" sets %ydboctoForcedIndexBuild).
 			 * Its caller marks every column complete only once all its columns are built, in the transaction that
 			 * stores the index record. Else the planner would use a finished column while later ones still build,

@@ -1,0 +1,24 @@
+# TCI188 : a query on a catalog table builds the cross reference of a column, but makes no automatic index record
+
+# A query on relname of pg_class builds a cross reference of that column, as a query on any other table does.
+# Expect INFO_GENERATING_XREF.
+octo -v <<< "SELECT relname FROM pg_class WHERE relname = 'names';"
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_GENERATING_XREF: Generating helper cross reference M file [_ydboctoX*.m] for table [pg_class] and column [relname]
+
+# Expect the cross reference to be complete
+1
+
+# Expect no record of an automatic index, so no pg_class row, as the catalog tables show no indexes
+^%ydboctoocto("tableindexdependency","pg_class") exists: false
+pg_index rows: 0
+
+# Expect the same query to read the cross reference now
+octo -v <<< "SELECT relname FROM pg_class WHERE relname = 'names';"
+INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoP*.m] (to execute SQL query)
+
+# Expect DISCARD XREFS to discard the cross reference, as it does that of an automatic index
+OCTO> DISCARD XREFS pg_class;
+DISCARD XREFS
+OCTO> 
+^%ydbAIMOctoCache("pg_class","relname") exists: false

@@ -757,6 +757,56 @@ print_pg_class_index_names() {
 	verify_output TCI080 output.txt noinfo nodebug
 }
 
+@test "TCI188 : a query on a catalog table builds the cross reference of a column, but makes no automatic index record" {
+	#: A query on relname of pg_class builds a cross reference of that column, as a query on any other table does.
+	#: Expect INFO_GENERATING_XREF.
+	log print_index_messages "SELECT relname FROM pg_class WHERE relname = 'names';"
+	#: Expect the cross reference to be complete
+	log yottadb -run %XCMD 'write ^%ydbAIMOctoCache("pg_class","relname","completed?"),!'
+	#: Expect no record of an automatic index, so no pg_class row, as the catalog tables show no indexes
+	log_exists '^%ydboctoocto("tableindexdependency","pg_class")'
+	log print_pg_class_index_names
+	#: Expect the same query to read the cross reference now
+	log print_index_messages "SELECT relname FROM pg_class WHERE relname = 'names';"
+	#: Expect DISCARD XREFS to discard the cross reference, as it does that of an automatic index
+	log octo -p <<-OCTO
+		DISCARD XREFS pg_class;
+	OCTO
+	log_exists '^%ydbAIMOctoCache("pg_class","relname")'
+	verify_output TCI188 output.txt noinfo nodebug
+}
+
+@test "TCI189 : CREATE INDEX on a catalog table makes an index, which DROP INDEX and DISCARD XREFS drop" {
+	#: CREATE INDEX on relname of pg_class. Expect it to work as on any other table that keeps its rows in a global.
+	log octo -p <<-OCTO
+		CREATE INDEX pg_class_relname ON pg_class (relname);
+	OCTO
+	#: Expect the record of the index, and its pg_class row
+	log_exists '^%ydboctoschema("pg_class_relname")'
+	log print_pg_class_index_names
+	#: Expect a query to read the index, and to find the pg_class row of the index itself
+	log print_index_messages "SELECT relname FROM pg_class WHERE relname = 'pg_class_relname';"
+	log octo -p <<-OCTO
+		SELECT relname FROM pg_class WHERE relname = 'pg_class_relname';
+	OCTO
+	#: Expect DROP INDEX to drop the index, with its record, its pg_class row and its cross reference
+	log octo -p <<-OCTO
+		DROP INDEX pg_class_relname;
+	OCTO
+	log_exists '^%ydboctoschema("pg_class_relname")'
+	log print_pg_class_index_names
+	log_exists '^%ydbAIMOctoCache("pg_class","relname")'
+	#: Make the index again. Expect DISCARD XREFS to drop it, as on any other table (see TCI013).
+	log octo -p <<-OCTO
+		CREATE INDEX pg_class_relname ON pg_class (relname);
+		DISCARD XREFS pg_class;
+	OCTO
+	log_exists '^%ydboctoschema("pg_class_relname")'
+	log print_pg_class_index_names
+	log_exists '^%ydbAIMOctoCache("pg_class","relname")'
+	verify_output TCI189 output.txt noinfo nodebug
+}
+
 # Prints every index function dependency node, with each function's hash masked
 print_index_function_dependencies() {
 	yottadb -run %XCMD 'zwrite ^%ydboctoocto("functionindexdependency",*),^%ydboctoocto("indexdependency",*)' \

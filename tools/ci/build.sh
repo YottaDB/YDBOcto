@@ -168,13 +168,13 @@ test_index_format_bump() {
 		return 0
 	fi
 	# The format that the new Octo stored at its first start in this directory, e.g. "1/7"
-	format_before=$($ydb_dist/yottadb -run %XCMD 'write $get(^%ydboctoocto("indexfmt")),!')
+	format_before=$($ydb_dist/yottadb -run indexFormat^testAutoUpgrade)
 	# No Octo stores "0", so the new Octo sees it as the format of another Octo
 	$ydb_dist/yottadb -run %XCMD 'set ^%ydboctoocto("indexfmt")=0'
 	../newsrc/octo > indexfmt.octo.out 2>&1 <<< "SELECT 1;"
 	ret_status=$?
 	$ydb_dist/yottadb -run indexState^testAutoUpgrade > indexfmt.after.txt 2> indexfmt.after.err
-	format_after=$($ydb_dist/yottadb -run %XCMD 'write $get(^%ydboctoocto("indexfmt")),!')
+	format_after=$($ydb_dist/yottadb -run indexFormat^testAutoUpgrade)
 	set -e
 	if [[ 0 -ne $ret_status ]]; then
 		echo " ERROR : [newsrc/octo] after an index format bump in $tstdir : Exit status = $ret_status. See indexfmt.octo.out" | tee -a ../errors.log

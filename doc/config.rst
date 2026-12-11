@@ -104,6 +104,10 @@ octo_zroutines
 
      The :code:`source /usr/local/etc/ydb_env_set` command sets these up automatically for environments with the default structure under :code:`$ydb_dir` (defaulting to :code:`$HOME/.yottadb`).
 
+  .. note::
+
+     If another application updates the globals that Octo tables are mapped to, and expression indexes are created, you need to ensure that the other application has the directory where Octo generates its M routines in its environment's :code:`ydb_routines` in order to be able to run the triggers that keep the indexes up to date.
+
 ~~~~~~~~~~~~~
 tabletype
 ~~~~~~~~~~~~~

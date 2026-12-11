@@ -80,7 +80,7 @@ int emit_and_reserve_xref_plan(PhysicalPlan *cur_plan, char **routine_name_out) 
 	/* The "-v" message at the end of this function says if the index exists or is about to be built. A process start
 	 * that builds its indexes again names each index instead (INFO_INDEX_REBUILDING), so there is no message then.
 	 * Note down if the cross reference exists before the "xrefMetadata" call-in below, which marks the cross
-	 * reference as not complete until the plan that reads it runs.
+	 * reference as not complete if its AIM global has a new name.
 	 */
 	report_index = (is_index_xref_key(key) && !cur_plan->in_global_reindexing);
 	was_built = (report_index && aim_xref_already_built(tableName, columnName));

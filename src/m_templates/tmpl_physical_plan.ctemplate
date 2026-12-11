@@ -535,17 +535,30 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 			}
 			%{}`n{{ PLAN_LINE_START }}{}%
 			if (is_key_column) {
-				%{}SET {{OCTOLIT_AIM_OCTO_CACHE}}("{{tableName}}","{{columnName}}","{{OCTOLIT_AIM_SUB_LOCATION}}"{}%
-				%{})=$name(@aimglobal@(snum)){}%
+				%{}NEW location SET location=$name(@aimglobal@(snum)){}%
 			} else if (NULL == piece) {
-				%{}SET {{OCTOLIT_AIM_OCTO_CACHE}}("{{tableName}}","{{columnName}}","{{OCTOLIT_AIM_SUB_LOCATION}}"{}%
-				%{})=$name(@aimglobal@(0)){}%
+				%{}NEW location SET location=$name(@aimglobal@(0)){}%
 			} else {
-				%{}SET {{OCTOLIT_AIM_OCTO_CACHE}}("{{tableName}}","{{columnName}}","{{OCTOLIT_AIM_SUB_LOCATION}}"{}%
-				%{})=$name(@aimglobal@({{piece}})){}%
+				%{}NEW location SET location=$name(@aimglobal@({{piece}})){}%
 			}
+			/* A new plan leaves a complete cross reference complete. Else other processes would plan table scans until
+			 * a plan that reads it runs, and keep those plans cached. Only a new AIM global name, as after an AIM upgrade
+			 * that changed how AIM names it, is a new empty global that must be built. The read and the SET are in one
+			 * transaction, so that a call that read "not complete" cannot clear a completion that a build set meanwhile.
+			 */
 			%{}`n{{ PLAN_LINE_START }}{}%
-			%{}SET {{OCTOLIT_AIM_OCTO_CACHE}}("{{tableName}}","{{columnName}}","{{OCTOLIT_AIM_SUB_COMPLETED}}")=0{}%
+			%{}; Keep a complete cross reference complete, unless its AIM global has a new name, so is still empty{}%
+			%{}`n{{ PLAN_LINE_START }}{}%
+			%{}TSTART (){}%
+			%{}`n{{ PLAN_LINE_START }}{}%
+			%{}SET:(location'=$GET({{OCTOLIT_AIM_OCTO_CACHE}}("{{tableName}}","{{columnName}}",{}%
+			%{}"{{OCTOLIT_AIM_SUB_LOCATION}}")))!'$GET({{OCTOLIT_AIM_OCTO_CACHE}}("{{tableName}}","{{columnName}}",{}%
+			%{}"{{OCTOLIT_AIM_SUB_COMPLETED}}")) {{OCTOLIT_AIM_OCTO_CACHE}}("{{tableName}}","{{columnName}}",{}%
+			%{}"{{OCTOLIT_AIM_SUB_COMPLETED}}")=0{}%
+			%{}`n{{ PLAN_LINE_START }}{}%
+			%{}SET {{OCTOLIT_AIM_OCTO_CACHE}}("{{tableName}}","{{columnName}}","{{OCTOLIT_AIM_SUB_LOCATION}}")=location{}%
+			%{}`n{{ PLAN_LINE_START }}{}%
+			%{}TCOMMIT{}%
 			%{}`n{{ PLAN_LINE_START }}{}%
 			%{}QUIT{}%
 			%{}`n{{ PLAN_LINE_START }}{}%

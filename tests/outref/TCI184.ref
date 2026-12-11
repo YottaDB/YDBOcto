@@ -1,0 +1,35 @@
+# TCI184 : a plan that is generated but not run, or a CREATE INDEX that adopts a cross reference, leaves it complete
+
+# autoindex=false, so that a plan reads the cross reference on firstName only if it is complete
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> 
+
+# The Go program tests/go/src/TCI184 prepares a query on firstName through rocto, but never executes it. The Parse
+# generates a plan that reads the cross reference, and the plan never runs.
+
+# Expect the cross reference to stay complete, so that a new plan in another process reads it.
+# Before the fix, each new plan marked it incomplete until the plan ran, so this plan scanned names.
+completed?: 1
+octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_INDEX_USE: Using existing index [names_first] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]
+
+# A second CREATE INDEX on firstName adopts the complete cross reference. Hold it before its build, at the M lock
+# of the AIM global, as in TCI150.
+
+# Expect the cross reference to stay complete meanwhile, so that a new plan in another process reads it
+completed?: 1
+octo -v <<< "SELECT firstName FROM names WHERE firstName = 'Acid';"
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_INDEX_USE: Using existing index [names_first] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]
+OCTO> CREATE INDEX names_first2 ON names (firstName);
+CREATE INDEX
+OCTO> 
+# Prepared, not executed
+
+# Expect the CREATE INDEX to flag each plan stale, but to discard none, as it builds no cross reference. Before the
+# fix, it found the cross reference incomplete, so it discarded the plans of the prepared statement and the first query.
+stale: SELECT firstName FROM names WHERE firstName = 'Acid';
+stale: SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+stale: SELECT id, lastName FROM names WHERE firstName = $1

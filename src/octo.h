@@ -256,10 +256,12 @@
  * an index whose rebuild fails is dropped and not tried again (see WARN_INDEX_NOT_REBUILT).
  */
 #define OCTOLIT_INDEXXFORMCHECK		    "indexxformcheck"
-/* ^%ydboctoocto("indexfmt") is the FMT_INDEX_DEFINITION of the Octo that built the cross references of this database.
- * See "upgrade_index_format_if_needed()".
+/* ^%ydboctoocto("indexfmt") is the index format of the Octo that built the cross references of this database: its
+ * FMT_INDEX_DEFINITION, "/" and the major version of its AIM, e.g. "1/7". See "upgrade_index_format_if_needed()".
+ * INDEX_FORMAT_MAX is the size of a buffer for it, null terminator included. A stored format that is longer is not current.
  */
 #define OCTOLIT_INDEXFMT		    "indexfmt"
+#define INDEX_FORMAT_MAX		    32
 /* ^%ydboctoocto("indexbuild",table) names both the M lock that an index build of "table" holds onto, and its marker node.
  * See and keep in sync with "_ydboctoLock.m".
  */
@@ -590,7 +592,7 @@ typedef struct IndexDefinition {
  * The "test-auto-upgrade" pipeline job (that automatically runs) will alert us if it detects the need for the bump.
  * And that is considered good enough for now (i.e. no manual review of code necessary to detect the need for a bump).
  */
-#define FMT_PLAN_DEFINITION 86
+#define FMT_PLAN_DEFINITION 87
 
 /* The below macro needs to be manually bumped if a cross reference or a trigger that an older Octo built would now be wrong.
  *
@@ -605,6 +607,7 @@ typedef struct IndexDefinition {
  * If the change is also to a generated routine or to the name or contents of a trigger, bump FMT_PLAN_DEFINITION too.
  * A bump of that one alone keeps every cross reference as it is. If unsure whether an existing cross reference is still
  * right, bump this: the cost is only the time to build the cross references again.
+ * A change of AIM's major version does the same with no bump, as the stored value includes it (see OCTOLIT_INDEXFMT).
  * The "test-auto-upgrade" pipeline job (that automatically runs) will alert us if it detects the need for the bump.
  */
 #define FMT_INDEX_DEFINITION 1

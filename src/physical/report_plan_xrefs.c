@@ -203,7 +203,7 @@ boolean_t is_index_xref_key(SqlKey *key) {
  *
  * The caller has tested "is_index_xref_key()". It calls this after the "xrefMetadata" entry point of the routine that
  * builds the cross reference, which sets the name of the AIM global that both messages have. That entry point also
- * marks the cross reference as not complete until the plan runs, so the caller tests if the cross reference exists
+ * marks the cross reference as not complete if that name is new, so the caller tests if the cross reference exists
  * before it, and passes the answer in "was_built".
  *
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).

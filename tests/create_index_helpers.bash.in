@@ -180,8 +180,14 @@ show_file_state() {
 }
 
 # Simulates an Octo upgrade that changed FMT_INDEX_DEFINITION. The next octo process then discards every cross reference.
+# The stored index format is FMT_INDEX_DEFINITION, "/" and the major version of AIM, e.g. "1/7".
 simulate_index_format_upgrade() {
-	yottadb -run %XCMD 'set ^%ydboctoocto("indexfmt")=^%ydboctoocto("indexfmt")-1'
+	yottadb -run %XCMD 'set $piece(^%ydboctoocto("indexfmt"),"/",1)=$piece(^%ydboctoocto("indexfmt"),"/",1)-1'
+}
+
+# Simulates an AIM upgrade to a new major version. The next octo process then discards every cross reference too.
+simulate_aim_major_upgrade() {
+	yottadb -run %XCMD 'set $piece(^%ydboctoocto("indexfmt"),"/",2)=$piece(^%ydboctoocto("indexfmt"),"/",2)-1'
 }
 
 # Starts octo with -v and no query, and prints the lines of the index rebuild that the start did, or "no index rebuild".

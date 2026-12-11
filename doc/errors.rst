@@ -1376,7 +1376,7 @@ WARN_INDEX_FORMAT_UPGRADE
 
   Text: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
 
-  Description/Action: This warning is issued at Octo startup, by the first process of a version of Octo that builds cross references differently from the version that built those of the database, if the database has any cross reference. That process discards every cross reference, as one that the older version built may give wrong results. On a large database this can take a while, and other Octo processes that start meanwhile wait for it. Octo then rebuilds the indexes (see :code:`WARN_INDEX_REBUILD`). No action is needed. PSQL Error Code: 00000
+  Description/Action: This warning is issued at Octo startup, by the first process of a version of Octo that builds cross references differently from the version that built those of the database, if the database has any cross reference. It is also issued after an upgrade of AIM to a new major version, which stores cross references differently. That process discards every cross reference, as one that the older version built may give wrong results. On a large database this can take a while, and other Octo processes that start meanwhile wait for it. Octo then rebuilds the indexes (see :code:`WARN_INDEX_REBUILD`). No action is needed. PSQL Error Code: 00000
 
 ++++++++++++++++++++++
 WARN_INDEX_NOT_DROPPED

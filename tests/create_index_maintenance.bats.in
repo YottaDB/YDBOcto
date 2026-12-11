@@ -684,7 +684,7 @@ add_wrong_lastname_entry() {
 	#: Expect WARN_INDEX_REBUILD, then an INFO_INDEX_REBUILDING line for each of the three indexes: the two
 	#: that CREATE INDEX made, and the automatic one.
 	log start_and_print_index_rebuilds
-	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') -eq $indexfmt ]]
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]
 	#: Expect \d to list the three indexes: no query ran since the upgrade, so the start built the automatic one too
 	log octo -p <<-OCTO
 		\d names;
@@ -714,7 +714,7 @@ add_wrong_lastname_entry() {
 	#: Expect the same rebuild as in PART 1, and the marker to be gone.
 	yottadb -run %XCMD 'kill ^%ydboctoocto("indexfmt")'
 	log start_and_print_index_rebuilds
-	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') -eq $indexfmt ]]
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]
 	log print_aim_marker
 	#: PART 4 : an index-format upgrade that a process started and did not finish, as one stopped by a Ctrl-C while
 	#: it discarded the cross references. To simulate it: the stored index format is an older one, ^%ydbAIMOctoGen is
@@ -729,7 +729,7 @@ add_wrong_lastname_entry() {
 	log_exists '^%ydbAIMOctoCache("names","lastname")'
 	#: Expect the next start to finish the upgrade: WARN_INDEX_REBUILD and a rebuild of the three indexes
 	log start_and_print_index_rebuilds
-	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') -eq $indexfmt ]]
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]
 	#: Expect the marker to be gone, and rows 0, 5 and 6 from the query. Row 3 is not under "Cool": the start
 	#: discarded the cross reference on lastName too, which was left, and built it again.
 	log print_aim_marker
@@ -751,7 +751,7 @@ add_wrong_lastname_entry() {
 	#: Now with "autoindex = false" in octo.conf.
 	#: Expect WARN_INDEX_FORMAT_UPGRADE, then WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for the automatic index
 	log start_and_print_index_rebuilds
-	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') -eq $indexfmt ]]
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]
 	#: Expect \d to list the automatic index, rows 0 and 5 from the query, and "AIM:" before it
 	log octo -p <<-OCTO
 		\d names;
@@ -767,7 +767,7 @@ add_wrong_lastname_entry() {
 	simulate_index_format_upgrade
 	#: Expect WARN_INDEX_FORMAT_UPGRADE and no rebuild: the upgrade only discards such a cross reference
 	log start_and_print_index_rebuilds
-	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') -eq $indexfmt ]]
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]
 	#: Expect no AIM cache entry to be left
 	log_exists '^%ydbAIMOctoCache'
 	#: Expect rows 0 and 5, and \d to list the automatic index that the query built
@@ -1418,4 +1418,38 @@ print_names_trigger_count() {
 	OCTO
 	log print_plan_aim_use
 	verify_output TCI169 output.txt noinfo nodebug
+}
+
+@test "TCI185 : an AIM upgrade to a new major version rebuilds every index, as an index-format upgrade does" {
+	local check
+	check='set f=^%ydboctoocto("indexfmt") write "Stored AIM major version is that of AIM: ",'
+	check+='$select($piece(f,"/",2)=$piece($$VERSION^%YDBAIM(),"."):"yes",1:"no"),!'
+	log_source_data ^names
+	#: Make an index on lastName. Expect the stored index format to name the major version of AIM.
+	log octo -p <<-OCTO
+		CREATE INDEX names_last ON names (lastName);
+	OCTO
+	log yottadb -run %XCMD "$check"
+	indexfmt=$(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!')
+	#: Make the cross reference on lastName wrong, as if an older AIM had built it differently. Expect rows 0, 3 and 5.
+	add_wrong_lastname_entry
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;
+	OCTO
+	#: Make the next octo process see an older major version of AIM in the stored index format. AIM names a cross
+	#: reference by what it is asked to build, not by its version, so the location of the cross reference is the same.
+	simulate_aim_major_upgrade
+	#: Expect WARN_INDEX_FORMAT_UPGRADE, then WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for names_last
+	log start_and_print_index_rebuilds
+	#: Expect the index format of this Octo and AIM to be stored again
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]
+	log yottadb -run %XCMD "$check"
+	#: Expect rows 0 and 5, and "AIM:" before the query: it reads the rebuilt index, which has no row 3 under "Cool"
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	#: Expect no rebuild at the next start
+	log start_and_print_index_rebuilds
+	verify_output TCI185 output.txt noinfo nodebug
 }

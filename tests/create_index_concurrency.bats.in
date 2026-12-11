@@ -641,3 +641,58 @@ wait_until_no_stale_plan() {
 	log echo "Plans that read the cross reference: $aims of 10"
 	verify_output TCI163 output.txt noinfo nodebug
 }
+
+@test "TCI184 : a plan that is generated but not run, or a CREATE INDEX that adopts a cross reference, leaves it complete" {
+	if ! command -v go > /dev/null; then
+		skip
+	fi
+	local completed='write "completed?: ",$get(^%ydbAIMOctoCache("names","firstname","completed?")),!'
+	setup_holds
+	#: autoindex=false, so that a plan reads the cross reference on firstName only if it is complete
+	echo 'autoindex = false' > octo.conf
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+	OCTO
+	#: The Go program tests/go/src/TCI184 prepares a query on firstName through rocto, but never executes it. The Parse
+	#: generates a plan that reads the cross reference, and the plan never runs.
+	create_default_user
+	test_port=$(start_rocto 1337 --readwrite)
+	setup_go
+	build_go TCI184
+	$GOPATH/bin/TCI184 $test_port > go.txt 2>&1 &
+	go_pid=$!
+	for ((i = 0; i < 600; i++)); do
+		[[ -e prepared ]] && break
+		sleep 0.1
+	done
+	#: Expect the cross reference to stay complete, so that a new plan in another process reads it.
+	#: Before the fix, each new plan marked it incomplete until the plan ran, so this plan scanned names.
+	log yottadb -run %XCMD "$completed"
+	log print_index_messages "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+	#: A second CREATE INDEX on firstName adopts the complete cross reference. Hold it before its build, at the M lock
+	#: of the AIM global, as in TCI150.
+	gbl=$(aim_global_of names firstname)
+	hold_at lock
+	yottadb -run %XCMD "do lock^tcihold(\"$gbl\")" &
+	lock_pid=$!
+	wait_until_held lock
+	start_build "names_first2 ON names (firstName)"
+	log wait_until_lock_waiter $build_pid
+	#: Expect the cross reference to stay complete meanwhile, so that a new plan in another process reads it
+	log yottadb -run %XCMD "$completed"
+	log print_index_messages "SELECT firstName FROM names WHERE firstName = 'Acid';"
+	release lock
+	wait $lock_pid
+	wait $build_pid
+	log cat build.txt
+	touch done
+	wait $go_pid
+	rm -f $GOPATH/bin/TCI184
+	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
+	log cat go.txt
+	stop_rocto
+	#: Expect the CREATE INDEX to flag each plan stale, but to discard none, as it builds no cross reference. Before the
+	#: fix, it found the cross reference incomplete, so it discarded the plans of the prepared statement and the first query.
+	log print_plan_aim_use
+	verify_output TCI184 output.txt noinfo nodebug
+}

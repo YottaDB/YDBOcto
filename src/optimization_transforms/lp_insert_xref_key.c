@@ -28,9 +28,9 @@
  * If not, it notes that in %ydboctoUnbuiltXrefs(table_name,column_name). This is the only reader of that node for the
  * planner. A CREATE INDEX marks its cross references complete with no DDL lock, so it can do that while a plan is
  * generated. Once the plan is stored, "flagPlanIfXrefsBuilt^%ydboctoDiscard" reads each noted node again, and flags
- * the plan stale if one is now complete. Only a cross reference found to be incomplete is noted: a plan's own
- * "xrefMetadata" resets a complete one to 0 until the plan runs, and no DDL lock is missing for the reverse change
- * (DROP INDEX holds it).
+ * the plan stale if one is now complete. Only a cross reference found to be incomplete is noted: no DDL lock is
+ * missing for the reverse change (DROP INDEX holds it). A plan's own "xrefMetadata" keeps a complete one complete,
+ * unless an AIM upgrade gave its AIM global a new name.
  * "emit_sql_statement()" clears the list before it plans. Other callers add to it harmlessly.
  */
 boolean_t aim_xref_already_built(const char *table_name, const char *column_name) {

@@ -1090,8 +1090,18 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		if (result_type == drop_table_STATEMENT) {
 			UNPACK_SQL_STATEMENT(drop_table, result, drop_table);
 			UNPACK_SQL_STATEMENT(value, drop_table->table_name, value);
-			if (!config->in_auto_load_octo_seed) /* Its names are already stored names, and it never reads the table */
+			/* Two callers give a name that is already the stored name, and must not have it looked up:
+			 *   1) The octo-seed load, which never reads the table.
+			 *   2) The upgrade of a database from before YDBOcto#929, which stored unquoted table names in upper
+			 *      case. It runs DROP TABLE IF EXISTS "NAMES" KEEPDATA and then CREATE TABLE names. By then
+			 *      "auto_upgrade_binary_table_or_view_definition_helper()" has stored a new binary definition
+			 *      under the old name "NAMES", and the table name inside that definition is the new one, "names".
+			 *      A lookup would turn "NAMES" into "names", a name that has no record yet. So the DROP TABLE
+			 *      would drop nothing, and the CREATE TABLE would fail with ERR_DUPLICATE_PRIMARY_KEY_CONSTRAINT.
+			 */
+			if (!config->in_auto_load_octo_seed && !config->is_auto_upgrade_octo929)
 				value->v.reference = stored_table_name(value->v.reference);
+
 			status = lock_ddl_after_builds_of(value->v.reference);
 		} else
 			status = lock_ddl_after_builds_of(NO_TABLES);

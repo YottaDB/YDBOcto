@@ -10,12 +10,12 @@
 //								//
 //////////////////////////////////////////////////////////////////
 @install_dir@/libcocto.so
-ydboctoZutM: ydb_long_t ydboctoZutC(I:ydb_long_t, I:ydb_int_t, I:ydb_string_t*):SIGSAFE TPNOTACIDSAFE
-ydboctoDateTimeCastM: ydb_long_t ydboctoDateTimeCastC(I:ydb_long_t, I:ydb_int_t, I:ydb_int_t):SIGSAFE TPNOTACIDSAFE
-ydboctoDateTimeInternalFormat2TextM: ydb_string_t *ydboctoDateTimeInternalFormat2TextC(I:ydb_long_t, I:ydb_int_t, I:ydb_string_t*):SIGSAFE TPNOTACIDSAFE
-ydboctoText2InternalFormatM: ydb_long_t ydboctoText2InternalFormatC(I:ydb_string_t*,I:ydb_string_t*):SIGSAFE TPNOTACIDSAFE
-ydboctoSubDateM: ydb_long_t ydboctoSubDateC(I:ydb_long_t, I:ydb_long_t, I:ydb_int_t):SIGSAFE TPNOTACIDSAFE
-ydboctoSubDateTimeM: ydb_long_t ydboctoSubDateTimeC(I:ydb_long_t, I:ydb_int_t, I:ydb_long_t, I:ydb_int_t):SIGSAFE TPNOTACIDSAFE
-ydboctoAddDateTimeM: ydb_long_t ydboctoAddDateTimeC(I:ydb_long_t, I:ydb_int_t, I:ydb_long_t, I:ydb_int_t):SIGSAFE TPNOTACIDSAFE
-ydboctoValidateDateTimeValueM: ydb_long_t ydboctoValidateDateTimeValueC(I:ydb_string_t*, I:ydb_int_t, I:ydb_int_t, I:ydb_string_t*):SIGSAFE TPNOTACIDSAFE
-ydboctoConvertToLocalTimezoneM: ydb_long_t ydboctoConvertToLocalTimezoneC(I:ydb_int_t, I:ydb_long_t):SIGSAFE TPNOTACIDSAFE
+ydboctoZutM: ydb_long_t ydboctoZutC(I:ydb_long_t, I:ydb_int_t, I:ydb_string_t*):SIGSAFE TPACIDSAFE
+ydboctoDateTimeCastM: ydb_long_t ydboctoDateTimeCastC(I:ydb_long_t, I:ydb_int_t, I:ydb_int_t):SIGSAFE TPACIDSAFE
+ydboctoDateTimeInternalFormat2TextM: ydb_string_t *ydboctoDateTimeInternalFormat2TextC(I:ydb_long_t, I:ydb_int_t, I:ydb_string_t*):SIGSAFE TPACIDSAFE
+ydboctoText2InternalFormatM: ydb_long_t ydboctoText2InternalFormatC(I:ydb_string_t*,I:ydb_string_t*):SIGSAFE TPACIDSAFE
+ydboctoSubDateM: ydb_long_t ydboctoSubDateC(I:ydb_long_t, I:ydb_long_t, I:ydb_int_t):SIGSAFE TPACIDSAFE
+ydboctoSubDateTimeM: ydb_long_t ydboctoSubDateTimeC(I:ydb_long_t, I:ydb_int_t, I:ydb_long_t, I:ydb_int_t):SIGSAFE TPACIDSAFE
+ydboctoAddDateTimeM: ydb_long_t ydboctoAddDateTimeC(I:ydb_long_t, I:ydb_int_t, I:ydb_long_t, I:ydb_int_t):SIGSAFE TPACIDSAFE
+ydboctoValidateDateTimeValueM: ydb_long_t ydboctoValidateDateTimeValueC(I:ydb_string_t*, I:ydb_int_t, I:ydb_int_t, I:ydb_string_t*):SIGSAFE TPACIDSAFE
+ydboctoConvertToLocalTimezoneM: ydb_long_t ydboctoConvertToLocalTimezoneC(I:ydb_int_t, I:ydb_long_t):SIGSAFE TPACIDSAFE

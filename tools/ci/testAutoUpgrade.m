@@ -66,6 +66,53 @@ batsTestsChooseRandom
 	.	.	.	ELSE  SET skip=$RANDOM(10) ; Include 10% of the tests, Skip 90% of the tests
 	.	WRITE:'skip line(i),!
 	QUIT
+
+indexState
+	;
+	; Prints one line for each cross reference of each index record, with its fields separated by a tab:
+	;	1) index name, 2) INDEX or AUTOINDEX, 3) table name, 4) key of the cross reference,
+	;	5) whether it is marked complete, 6) number of entries, 7) hash of the entries,
+	;	8) hash of the other nodes of its AIM global, and 9) the build stamp of its AIM global
+	; The `test-auto-upgrade` job prints this before and after it simulates a bump of FMT_INDEX_DEFINITION.
+	; It expects every field but the last to be the same then, and the last to differ.
+	;
+	; See "src/aux/_ydboctoIndex.m" for the layout of an index record. The entries of a cross reference are the nodes
+	; under its "location" in ^%ydbAIMOctoCache, e.g. under ^%ydbAIMDxyz(1). The other nodes of the AIM global are
+	; what AIM records about the cross reference: the parameters that it was built with (e.g. ^%ydbAIMDxyz(10), the
+	; statistics level), the text of its triggers, and its statistics if any (e.g. under ^%ydbAIMDxyz(-1)). If the
+	; AIM global holds more than one cross reference, they also include the entries of the others. The build stamp
+	; is node (0) of the AIM global. AIM sets it when a build ends, to the time and the process of that build.
+	; Node (11) of the AIM global, the comment that Octo passes to AIM, is left out of the hash. It names one column,
+	; e.g. "xref for table composite column id6". The key columns of a table share one AIM global, and its comment
+	; is that of the column whose cross reference was built last. So it depends on the order of the builds, which
+	; differs between queries and an upgrade.
+	;
+	NEW name,type,table,num,key,location,complete,count,hash,metahash,root,global,depth,node,stamp,tab
+	SET tab=$CHAR(9),name=""
+	FOR  SET name=$ORDER(^%ydboctoschema(name))  QUIT:name=""  DO
+	.	SET type=$GET(^%ydboctoschema(name))
+	.	QUIT:(type'="INDEX")&(type'="AUTOINDEX")
+	.	SET table=$GET(^%ydboctoschema(name,"table"))
+	.	SET num="" FOR  SET num=$ORDER(^%ydboctoschema(name,"cachekeys",num))  QUIT:num=""  DO
+	.	.	SET key=^%ydboctoschema(name,"cachekeys",num)
+	.	.	SET complete=+$GET(^%ydbAIMOctoCache(table,key,"completed?"))
+	.	.	SET location=$GET(^%ydbAIMOctoCache(table,key,"location"))
+	.	.	SET count=0,hash="",metahash="",stamp=""
+	.	.	IF location'="" DO
+	.	.	.	; Walk the nodes under the location. $NAME() with a depth cuts a node down to its first subscripts.
+	.	.	.	SET root=$NAME(@location),depth=$QLENGTH(root),node=root
+	.	.	.	FOR  SET node=$QUERY(@node)  QUIT:node=""  QUIT:$NAME(@node,depth)'=root  DO
+	.	.	.	.	SET count=count+1,hash=$ZYHASH(hash_node_"="_@node)
+	.	.	.	; Walk the other nodes of the AIM global: all but the build stamp, the comment and the entries hashed above
+	.	.	.	SET global=$NAME(@root,0),node=global
+	.	.	.	FOR  SET node=$QUERY(@node)  QUIT:node=""  DO
+	.	.	.	.	QUIT:node=$NAME(@global@(0))
+	.	.	.	.	QUIT:node=$NAME(@global@(11))
+	.	.	.	.	QUIT:($QLENGTH(node)>depth)&($NAME(@node,depth)=root)
+	.	.	.	.	SET metahash=$ZYHASH(metahash_node_"="_@node)
+	.	.	.	SET stamp=$GET(@global@(0))
+	.	.	WRITE name,tab,type,tab,table,tab,key,tab,complete,tab,count,tab,hash,tab,metahash,tab,stamp,!
+	QUIT
 	;
 	; This tag is used to include tests for debugging purposes and is used by the build.sh script
 mustInclude

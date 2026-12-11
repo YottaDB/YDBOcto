@@ -120,6 +120,109 @@ AIM
 FILE
 }
 
+# This function is invoked in a bats test directory, once the new octo (from "newsrc") has run the .sql files there.
+# It tests that the new Octo builds each cross reference of that directory as the database has it (TEST3).
+#
+# The purpose is to catch a commit that changes how cross references are built and does not bump FMT_INDEX_DEFINITION.
+# Without the bump, the new Octo keeps the cross references that the older commit built, and its queries read them.
+# So this function
+#	1) records every index of the directory: at this point they are the ones that the older commit built, unless
+#	   the two commits differ in FMT_INDEX_DEFINITION and the first start of the new Octo built them again,
+#	2) stores another index format, as a database of an Octo with another FMT_INDEX_DEFINITION has,
+#	3) starts the new Octo once, which then discards every cross reference and builds every index again, and
+#	4) records every index again: now they are the ones that the new Octo builds.
+# It expects
+#	a) the two records to be the same but for the build stamps. If they differ, the new Octo builds a cross reference
+#	   differently from the older commit, and the commit needs the bump,
+#	b) that start to exit with status 0, and to drop no index (WARN_INDEX_NOT_REBUILT, WARN_AUTOINDEX_NOT_REBUILT),
+#	c) that start to store the index format that the new Octo had stored before, and
+#	d) each AIM global to have a new build stamp, i.e. every cross reference to be built again.
+# b), c) and d) test the upgrade that a bump causes. See "indexState^testAutoUpgrade" for what a record holds.
+# A directory is skipped if it has no index, if one of its indexes is not complete at 1) (the subtest left
+# it that way, and a rebuild of it can fail), or if it has no AIM database file (the upgrade then waits for a start
+# that has one). Sets "exit_status" and "errors_found" to 1 on a failure, and notes it in "errors.log".
+test_index_format_bump() {
+	local format_before format_after ret_status field errors_before upgrade_failed=0
+
+	errors_before=$(wc -l < ../errors.log)
+	if [[ ! -e $aimdat ]]; then
+		return 0
+	fi
+	# Use the routine of the new commit. A copy in the build directory can be that of the older commit.
+	cp ../../tools/ci/testAutoUpgrade.m .
+	# We do not want a failure of the commands below to exit the script, as the checks report it
+	set +e
+	$ydb_dist/yottadb -run indexState^testAutoUpgrade > indexfmt.before.txt 2> indexfmt.before.err
+	ret_status=$?
+	if [[ (0 -ne $ret_status) || -s indexfmt.before.err ]]; then
+		echo " ERROR : [indexState^testAutoUpgrade] failed in $tstdir before the index format bump. See indexfmt.before.err" | tee -a ../errors.log
+		exit_status=1
+		errors_found=1
+		set -e
+		return 0
+	fi
+	# Field 5 says whether the cross reference is marked complete
+	if [[ ! -s indexfmt.before.txt ]] || awk -F '\t' '$5 != 1 {found = 1} END {exit !found}' indexfmt.before.txt; then
+		echo "SKIPPED TEST3 : $tstdir : no index, or an index that is not complete" >> ../bats_test.txt
+		set -e
+		return 0
+	fi
+	# The format that the new Octo stored at its first start in this directory, e.g. "1/7"
+	format_before=$($ydb_dist/yottadb -run %XCMD 'write $get(^%ydboctoocto("indexfmt")),!')
+	# No Octo stores "0", so the new Octo sees it as the format of another Octo
+	$ydb_dist/yottadb -run %XCMD 'set ^%ydboctoocto("indexfmt")=0'
+	../newsrc/octo > indexfmt.octo.out 2>&1 <<< "SELECT 1;"
+	ret_status=$?
+	$ydb_dist/yottadb -run indexState^testAutoUpgrade > indexfmt.after.txt 2> indexfmt.after.err
+	format_after=$($ydb_dist/yottadb -run %XCMD 'write $get(^%ydboctoocto("indexfmt")),!')
+	set -e
+	if [[ 0 -ne $ret_status ]]; then
+		echo " ERROR : [newsrc/octo] after an index format bump in $tstdir : Exit status = $ret_status. See indexfmt.octo.out" | tee -a ../errors.log
+		upgrade_failed=1
+	fi
+	if grep -qE "WARN_INDEX_NOT_REBUILT|WARN_AUTOINDEX_NOT_REBUILT|WARN_INDEX_NOT_DROPPED|ERROR" indexfmt.octo.out; then
+		echo " ERROR : An index format bump dropped an index or failed in $tstdir. See indexfmt.octo.out" | tee -a ../errors.log
+		upgrade_failed=1
+	fi
+	if [[ ($format_before == "") || ($format_after != "$format_before") ]]; then
+		echo " ERROR : An index format bump stored the index format [$format_after] in $tstdir : Expected [$format_before]" | tee -a ../errors.log
+		upgrade_failed=1
+	fi
+	# Fields 1 to 8 say what the cross reference is and holds. Field 9 is the build stamp of its AIM global.
+	for field in before after; do
+		cut -f 1-8 indexfmt.$field.txt > indexfmt.$field.entries
+		cut -f 9 indexfmt.$field.txt > indexfmt.$field.stamps
+	done
+	if ! diff indexfmt.before.entries indexfmt.after.entries > indexfmt.entries.diff; then
+		echo " ERROR : The new Octo builds a cross reference differently from the one in $tstdir. See indexfmt.entries.diff" | tee -a ../errors.log
+		echo " ERROR :   --> Each line is : index, type, table, cross reference key, complete?, number of entries, hash of entries," | tee -a ../errors.log
+		echo " ERROR :       hash of what AIM records about the cross reference (its parameters and its triggers)" | tee -a ../errors.log
+		echo " ERROR :   --> If this commit changes how a cross reference is built, bump up FMT_INDEX_DEFINITION in src/octo.h," | tee -a ../errors.log
+		echo " ERROR :       so that an upgrade to it builds every cross reference again" | tee -a ../errors.log
+		echo " ERROR :   --> If it does not, the upgrade of the index format builds a cross reference wrongly" | tee -a ../errors.log
+		echo " ERROR :       (see \"repair_index_xrefs()\" in src/regenerate_index_expression_routines.c)" | tee -a ../errors.log
+		exit_status=1
+		errors_found=1
+	elif paste indexfmt.before.stamps indexfmt.after.stamps | awk -F '\t' '$1 == $2 {found = 1} END {exit !found}'; then
+		echo " ERROR : An index format bump kept a cross reference in $tstdir, where it must build each again" | tee -a ../errors.log
+		echo " ERROR :   --> See the last field of the lines of indexfmt.before.txt and indexfmt.after.txt" | tee -a ../errors.log
+		upgrade_failed=1
+	fi
+	if [[ 1 -eq $upgrade_failed ]]; then
+		# These failures are not those of a forgotten bump, so say what is at fault
+		echo " ERROR :   --> A bump of FMT_INDEX_DEFINITION does not resolve this. The upgrade of the index format is at fault" | tee -a ../errors.log
+		echo " ERROR :       (see \"upgrade_index_format_if_needed()\" in src/regenerate_index_expression_routines.c)" | tee -a ../errors.log
+		exit_status=1
+		errors_found=1
+	fi
+	# A directory with no error is removed, so record here what the test saw in it
+	if [[ $(wc -l < ../errors.log) -eq $errors_before ]]; then
+		awk -F '\t' -v tstdir="$tstdir" '{entries += $6} END {
+			printf "PASSED TEST3 : %s : %d cross references built again, with the same %d entries\n", tstdir, NR, entries
+		}' indexfmt.after.txt >> ../bats_test.txt
+	fi
+}
+
 if [[ "$USE_MAKE" == "1" ]]; then
 	generator="Unix Makefiles"
 	build_tool="make -j $(grep -c ^processor /proc/cpuinfo)"
@@ -1436,6 +1539,9 @@ else
 					fi
 				fi
 			done
+			# TEST3
+			# Test that the new Octo builds each cross reference of this directory as the database has it
+			test_index_format_bump
 			cd ..
 			if [[ 0 == $errors_found ]]; then
 				# No auto-upgrade related errors found in this bats test directory.

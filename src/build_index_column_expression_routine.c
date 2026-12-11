@@ -25,12 +25,13 @@
 
 #include "mmrhash.h"
 
-/* M local variable name used inside the generated routine for its one raw incoming parameter. Only ever
- * referenced inside that one generated routine (never anywhere else), so a plain, readable name is fine -- no
- * "%ydbocto" collision-avoidance prefix needed (contrast "PP_VAL"'s comment in template_helpers.h, which is
- * about code that can run alongside arbitrary user M code; this routine never does).
+/* M local variable name of the one parameter of the generated routine: the raw value that AIM passes to it.
+ *
+ * The routine runs in the AIM trigger of the process that updates the table, which may be any M application, and may
+ * call a function made with CREATE FUNCTION. That function sees the local variables of its caller. So the name has the
+ * "%ydbocto" prefix, as other local variables that Octo's generated code shares with user M code do.
  */
-#define INDEX_COL_EXPR_RAW_VALUE_LABEL "rawValue"
+#define INDEX_COL_EXPR_RAW_VALUE_LABEL "%ydboctoRawValue"
 
 /* Fixed M entrypoint tag for the generated routine, matching what "tmpl_xref_type_transform.ctemplate"'s
  * expression branch calls ("$$XFORM^<routine_name>(...)"). A fixed tag (rather than the routine name itself,
@@ -199,7 +200,7 @@ static void prepare_routine_leaf(SqlStatement **leaf_ptr, void *column_alias_stm
  * A piece-of-piece (chained DELIMS/PIECES, YDBOcto#1108) or SUBSTR (YDBOcto#763/#764) "column" needs one more step.
  * AIM extracts only what its own delimiter and piece arguments describe: the inner (first) piece, or the whole node
  * for a SUBSTR column without a PIECE. So the routine starts by extracting the rest from that raw value, e.g.
- *	SET rawValue=$EXTRACT($PIECE(rawValue,"!",7),1,2)
+ *	SET %ydboctoRawValue=$EXTRACT($PIECE(%ydboctoRawValue,"!",7),1,2)
  * for "DELIMS ("^","!") PIECES (5,7) SUBSTR 1-2". The templates that print a query's reference to such a column
  * print this line too, so an index entry and a full scan extract the same value.
  * The NULL check and the date/boolean conversion come after it. A node whose inner piece has data but whose
@@ -259,7 +260,7 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	 * keyword: "add_optional_piece_keyword_to_sql_column()" gives every CREATE TABLE column a default one
 	 * (its ordinal position) unless the column overrides it. AIM extracts that single piece natively via
 	 * XREFDATA's own delim/piece arguments -- completely independent of any transform function -- so an
-	 * ordinary single-piece column needs no special handling here at all; "rawValue" below already holds
+	 * ordinary single-piece column needs no special handling here at all; "%ydboctoRawValue" below already holds
 	 * exactly that extracted piece. Only a chained/multi-level PIECE (YDBOcto#1108, a "value_list_STATEMENT"
 	 * keyword value instead of a plain one) has OUTER levels, and only a SUBSTR column (YDBOcto#763/#764) has
 	 * a character range, that the routine must apply itself. Note both down here for the routine's first line.

@@ -115,8 +115,8 @@ print_index_rebuilds() {
 }
 
 # Prints each expression index routine in the current directory, in the order of their expressions. Above each routine
-# is a line with the expression, the AIM type of its cross reference and what AIM passes to the routine as "rawValue".
-# For a piece-of-piece or SUBSTR column, the routine's first line extracts the column's value from "rawValue".
+# is a line with the expression, the AIM type of its cross reference and what AIM passes to the routine as "%ydboctoRawValue".
+# For a piece-of-piece or SUBSTR column, the routine's first line extracts the column's value from "%ydboctoRawValue".
 # The type and what AIM passes are read from the XREFDATA call of the xref plan that names the routine: its 3rd and 4th
 # arguments are the separator and the piece number that AIM extracts by itself, and its 9th is the type. An index on a
 # key column has an XREFSUB call instead, whose 7th argument is the type. AIM passes the key's subscript to its routine.

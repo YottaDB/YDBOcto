@@ -664,7 +664,7 @@ octo_split_because() {
 	#: The INSERT plan is not shown.
 	log eval 'print_plan_aim_use | grep -v INSERT'
 	#: Expect the transform routines to hold each size inline
-	log eval "grep -h '^ SET rawValue=' _ydboctoT*.m | sort"
+	log eval "grep -h '^ SET %ydboctoRawValue=' _ydboctoT*.m | sort"
 	verify_output TCI077 output.txt noinfo nodebug
 }
 

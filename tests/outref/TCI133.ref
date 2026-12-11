@@ -25,12 +25,12 @@ AIM:  SELECT id FROM names WHERE lower(lastName) = 'cool' ORDER BY id;
 
 # Expect both routines
 # lower(lastname) : AIM type 2 passes piece 2 by "|" to this routine
-XFORM(rawValue)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$LOWER^%ydboctosqlfunctions(rawValue))
- QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+XFORM(%ydboctoRawValue)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$LOWER^%ydboctosqlfunctions(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
 # upper(firstname) : AIM type 2 passes piece 1 by "|" to this routine
-XFORM(rawValue)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
- QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+XFORM(%ydboctoRawValue)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)

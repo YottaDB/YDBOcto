@@ -130,6 +130,7 @@ static boolean_t report_cancel_during_xref_plan(callback_fnptr_t callback) {
 
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOCANCEL, &ydbocto_cancel);
 	YDB_LITERAL_TO_BUFFER("1", &cancel_value);
+	/* M: SET %ydboctoCancel=1 */
 	status = ydb_set_s(&ydbocto_cancel, 0, NULL, &cancel_value);
 	YDB_ERROR_CHECK(status);
 
@@ -149,6 +150,7 @@ static int get_index_table_name(char *index_name, char *table_name) {
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX_TABLE_NAME, &subs[1]);
 	value_buff.buf_addr = table_name;
 	value_buff.len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
+	/* M: SET tableName=$GET(^%ydboctoschema(indexName,"table")) */
 	status = ydb_get_s(&schema_global, 2, &subs[0], &value_buff);
 	if (status == YDB_ERR_GVUNDEF) {
 		table_name[0] = '\0';
@@ -201,11 +203,13 @@ static int lock_ddl_for_drop_index(char *index_name) {
 		if (lock_ddl_after_builds_of(table_name[0] != '\0' ? table_name : NO_TABLES) != YDB_OK)
 			return 1;
 		if (get_index_table_name(index_name, locked_table_name) != YDB_OK) {
+			/* M: LOCK -^%ydboctoocto("ddl") */
 			ydb_lock_decr_s(&octo_global, 1, &locksub); /* Report only the first error */
 			return 1;
 		}
 		if (strcmp(table_name, locked_table_name) == 0)
 			return YDB_OK;
+		/* M: LOCK -^%ydboctoocto("ddl") */
 		status = ydb_lock_decr_s(&octo_global, 1, &locksub);
 		YDB_ERROR_CHECK(status);
 		if (status != YDB_OK)
@@ -224,6 +228,7 @@ static void release_index_build_lock(char *table_name) {
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXBUILD, &subs[0]);
 	YDB_STRING_TO_BUFFER(table_name, &subs[1]);
+	/* M: LOCK -^%ydboctoocto("indexbuild",tableName) */
 	status = ydb_lock_decr_s(&octo_global, 2, &subs[0]);
 	YDB_ERROR_CHECK(status);
 }
@@ -243,6 +248,7 @@ static int start_index_build(char *table_name, char *index_name) {
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXBUILD, &subs[0]);
 	YDB_STRING_TO_BUFFER(table_name, &subs[1]);
+	/* M: LOCK +^%ydboctoocto("indexbuild",tableName):0 */
 	status = ydb_lock_incr_s(0, &octo_global, 2, &subs[0]);
 	YDB_ERROR_CHECK(status);
 	if (status != YDB_OK)
@@ -251,6 +257,7 @@ static int start_index_build(char *table_name, char *index_name) {
 	marker.len_alloc = sizeof(marker_buff);
 	marker.len_used = snprintf(marker_buff, sizeof(marker_buff), "index %lld %s", (long long)config->process_id, index_name);
 	assert(marker.len_used < marker.len_alloc);
+	/* M: SET ^%ydboctoocto("indexbuild",tableName)="index "_$JOB_" "_indexName */
 	status = ydb_set_s(&octo_global, 2, &subs[0], &marker);
 	YDB_ERROR_CHECK(status);
 	if (status != YDB_OK)
@@ -275,12 +282,14 @@ static void discard_failed_index_columns(char *table_name, char **cache_keys, bo
 
 	/* Fill %ydboctoFailedKeys(key) with the cross references to undo, which "undoFailedIndex" then kills */
 	YDB_LITERAL_TO_BUFFER("%ydboctoFailedKeys", &failed_keys);
+	/* M: KILL %ydboctoFailedKeys */
 	status = ydb_delete_s(&failed_keys, 0, NULL, YDB_DEL_TREE);
 	YDB_ERROR_CHECK(status);
 	for (col_i = 0; col_i < num_columns; col_i++) {
 		if (!needs_build[col_i])
 			continue;
 		YDB_STRING_TO_BUFFER(cache_keys[col_i], &key_buff);
+		/* M: SET %ydboctoFailedKeys(cacheKey)="" */
 		status = ydb_set_s(&failed_keys, 1, &key_buff, NULL);
 		YDB_ERROR_CHECK(status);
 	}
@@ -307,6 +316,7 @@ static int delete_discard_counts(void) {
 
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTODISCARDED, &discarded);
 
+	/* M: KILL %ydboctoDiscarded */
 	return ydb_delete_s(&discarded, 0, NULL, YDB_DEL_TREE);
 }
 
@@ -330,6 +340,7 @@ static int get_discard_count(char *count_name) {
 	 * sets $ZSTATUS to its LVUNDEF error. A count that the M code never set is not an error, so do not leave one there for
 	 * whatever reads $ZSTATUS next. "ydb_data_s()" leaves $ZSTATUS alone ("ydb_error_check()" does the same).
 	 */
+	/* M: SET countExists=$DATA(%ydboctoDiscarded(countName)) */
 	status = ydb_data_s(&discarded, 1, &subscript, &count_exists);
 	YDB_ERROR_CHECK(status);
 	if (YDB_OK != status)
@@ -337,6 +348,7 @@ static int get_discard_count(char *count_name) {
 	if (0 == count_exists)
 		return 0; /* Nothing of this kind was discarded */
 
+	/* M: SET count=%ydboctoDiscarded(countName) */
 	status = ydb_get_s(&discarded, 1, &subscript, &count);
 	YDB_ERROR_CHECK(status);
 	if (YDB_OK != status)
@@ -406,6 +418,7 @@ static int discard_table_indexes_and_xrefs(char *table_name, boolean_t discard_p
 	index_type.buf_addr = index_type_buff;
 	index_type.len_alloc = sizeof(index_type_buff) - 1; /* reserve 1 byte for null terminator */
 	for (;;) {
+		/* M: SET indexName=$ORDER(^%ydboctoocto("tableindexdependency",tableName,indexName)) */
 		status = ydb_subscript_next_s(&octo_global, 3, &dependency_subs[0], &dependency_subs[2]);
 		if (YDB_ERR_NODEEND == status) {
 			status = YDB_OK; /* No more indexes on this table */
@@ -415,6 +428,7 @@ static int discard_table_indexes_and_xrefs(char *table_name, boolean_t discard_p
 			break; /* A failure. It is handled after the loops. */
 		dependency_subs[2].buf_addr[dependency_subs[2].len_used] = '\0';
 
+		/* M: SET indexType=$GET(^%ydboctoschema(indexName)) */
 		status = ydb_get_s(&schema_global, 1, &dependency_subs[2], &index_type);
 		if (YDB_ERR_GVUNDEF == status)
 			continue; /* No record of that name, so there is no index to drop */
@@ -438,6 +452,7 @@ static int discard_table_indexes_and_xrefs(char *table_name, boolean_t discard_p
 	cache_subs[1].len_used = 0;
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_LOCATION, &cache_subs[2]);
 	while (YDB_OK == status) {
+		/* M: SET column=$ORDER(^%ydbAIMOctoCache(tableName,column)) */
 		status = ydb_subscript_next_s(&aim_cache_global, 2, &cache_subs[0], &cache_subs[1]);
 		if (YDB_ERR_NODEEND == status) {
 			status = YDB_OK; /* No more cross references on this table */
@@ -451,6 +466,7 @@ static int discard_table_indexes_and_xrefs(char *table_name, boolean_t discard_p
 		 * left it. So there is no index to name in a message, and INFO_DISCARD_COUNTS does not count one. The call
 		 * below still removes the entry.
 		 */
+		/* M: SET locationExists=$DATA(^%ydbAIMOctoCache(tableName,column,"location")) */
 		status = ydb_data_s(&aim_cache_global, 3, &cache_subs[0], &location_exists);
 		if (YDB_OK != status)
 			break; /* A failure. It is handled just below. */
@@ -500,6 +516,7 @@ static int discard_indexes_and_xrefs(char *table_name, boolean_t discard_plans) 
 	int	     status, delete_status;
 
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIMGBLREFS, &aim_global_users);
+	/* M: KILL aimGblRefs */
 	status = ydb_delete_s(&aim_global_users, 0, NULL, YDB_DEL_TREE);
 	YDB_ERROR_CHECK(status);
 	if (YDB_OK != status)
@@ -517,6 +534,7 @@ static int discard_indexes_and_xrefs(char *table_name, boolean_t discard_plans) 
 		name.len_alloc = sizeof(name_buff) - 1; /* reserve 1 byte for null terminator */
 		name.len_used = 0;
 		for (;;) {
+			/* M: SET name=$ORDER(^%ydboctoschema(name)) */
 			status = ydb_subscript_next_s(&schema_global, 1, &name, &name);
 			if (YDB_ERR_NODEEND == status) {
 				status = YDB_OK; /* Every table is done */
@@ -534,6 +552,7 @@ static int discard_indexes_and_xrefs(char *table_name, boolean_t discard_plans) 
 	}
 
 	/* Delete the count even after a failure. The first failure is the one to return. */
+	/* M: KILL aimGblRefs */
 	delete_status = ydb_delete_s(&aim_global_users, 0, NULL, YDB_DEL_TREE);
 	YDB_ERROR_CHECK(delete_status);
 
@@ -839,6 +858,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 
 			YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOCANCEL, &ydbocto_cancel);
 			YDB_LITERAL_TO_BUFFER("1", &cancel_value);
+			/* M: SET %ydboctoCancel=1 */
 			status = ydb_set_s(&ydbocto_cancel, 0, NULL, &cancel_value);
 		} else {
 			/* This process holds the shared DDL lock. An automatic index build in the plan releases it while it builds,
@@ -976,6 +996,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			char	     node_value_buff[OCTO_MAX_IDENT + 1];
 			node_value.buf_addr = node_value_buff;
 			node_value.len_alloc = sizeof(node_value_buff) - 1; /* reserve 1 byte for null terminator */
+			/* M: SET nodeValue=$GET(^%ydboctoschema(tableName)) */
 			status = ydb_get_s(&schema_global, 1, &sub, &node_value);
 
 			boolean_t node_found = TRUE, is_table = FALSE;
@@ -1290,6 +1311,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				for (;;) {
 					boolean_t found, is_auto;
 
+					/* M: SET indexName=$ORDER(^%ydboctoocto("tableindexdependency",tableName,indexName)) */
 					status = ydb_subscript_next_s(&idx_octo_global, 3, &idx_dep_subs[0], &idx_dep_subs[2]);
 					if (status == YDB_ERR_NODEEND)
 						break;
@@ -1310,6 +1332,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 					INFO(INFO_INDEX_DROPPED_WITH_TABLE, idx_dep_subs[2].buf_addr, tablename);
 				}
 				/* Now that all dependent indexes are gone, remove the (now-empty) dependency subtree itself. */
+				/* M: KILL ^%ydboctoocto("tableindexdependency",tableName) */
 				status = ydb_delete_s(&idx_octo_global, 2, &idx_dep_subs[0], YDB_DEL_TREE);
 				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
 								 &cursor_ydb_buff);
@@ -2099,6 +2122,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			/* Step 3: release the exclusive DDL lock, and build. From here on, return paths pass "null_query_lock", as
 			 * there is no DDL lock to release.
 			 */
+			/* M: LOCK -^%ydboctoocto("ddl") */
 			status = ydb_lock_decr_s(&query_lock[0], 1, &query_lock[1]);
 			YDB_ERROR_CHECK(status);
 			if (status != YDB_OK) {

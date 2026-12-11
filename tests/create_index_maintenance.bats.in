@@ -618,7 +618,7 @@ show_generated_routine_counts() {
 		CREATE INDEX ro_zero ON ro (coalesce(n, 0));
 		CREATE INDEX rw_round ON rw (round(n, 2));
 	OCTO
-	#: Expect the last line of each routine to return +rawValue, the canonical number of the result
+	#: Expect the last line of each routine to return +%ydboctoRawValue, the canonical number of the result
 	log print_index_routines
 	#: Expect each entry of both indexes to be a canonical number: 1.5 for rows 1 and 2 of ro, 10 for row 3,
 	#: -.25 for row 4, and 1.5, 2.25 and 10 for rw

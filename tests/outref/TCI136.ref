@@ -36,7 +36,7 @@ OCTO>
 AIM:  SELECT id, tci136(id) FROM names WHERE tci136(id) = 'n1';
 scan: SELECT id, tci136(id) FROM names WHERE tci136(id) = 'i1' ORDER BY id;
 # tci136(id) : AIM type 2 passes the key's subscript to this routine
-XFORM(rawValue)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$numeric^tci136(rawValue))
- QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+XFORM(%ydboctoRawValue)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$numeric^tci136(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)

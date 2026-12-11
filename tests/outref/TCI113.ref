@@ -146,51 +146,51 @@ OCTO>
 # Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
 # says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
 # transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
-# column, the routine's first line extracts the column's value from rawValue.
+# column, the routine's first line extracts the column's value from %ydboctoRawValue.
 # (yr + 0) : AIM type 2 passes piece 2 by "^" to this routine
-XFORM(rawValue)
- SET rawValue=$EXTRACT(rawValue,1,4)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=(rawValue+0)
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+XFORM(%ydboctoRawValue)
+ SET %ydboctoRawValue=$EXTRACT(%ydboctoRawValue,1,4)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=(%ydboctoRawValue+0)
+ QUIT $SELECT($ZYISSQLNULL(%ydboctoRawValue):"",""=%ydboctoRawValue:"",1:+%ydboctoRawValue)
 # dayofmonth(d) : AIM type 2 passes piece 5 by "^" to this routine
-XFORM(rawValue)
- SET rawValue=$EXTRACT(rawValue,1,10)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
- SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")))
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+XFORM(%ydboctoRawValue)
+ SET %ydboctoRawValue=$EXTRACT(%ydboctoRawValue,1,10)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctoRawValue,17,36,"%Y-%m-%d")
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(%ydboctoRawValue,17,36,"%Y-%m-%d")))
+ QUIT $SELECT($ZYISSQLNULL(%ydboctoRawValue):"",""=%ydboctoRawValue:"",1:+%ydboctoRawValue)
 # lower(initial) : AIM type 2 passes piece 1 by "^" to this routine
-XFORM(rawValue)
- SET rawValue=$EXTRACT(rawValue,1)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$LOWER^%ydboctosqlfunctions(rawValue))
- QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+XFORM(%ydboctoRawValue)
+ SET %ydboctoRawValue=$EXTRACT(%ydboctoRawValue,1)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$LOWER^%ydboctosqlfunctions(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
 # ok::INTEGER : AIM type 2 passes piece 4 by "^" to this routine
-XFORM(rawValue)
- SET rawValue=$EXTRACT(rawValue,2,6)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$ForceBoolean^%ydboctoplanhelpers(rawValue)
- SET rawValue=((rawValue)\1)
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+XFORM(%ydboctoRawValue)
+ SET %ydboctoRawValue=$EXTRACT(%ydboctoRawValue,2,6)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$ForceBoolean^%ydboctoplanhelpers(%ydboctoRawValue)
+ SET %ydboctoRawValue=((%ydboctoRawValue)\1)
+ QUIT $SELECT($ZYISSQLNULL(%ydboctoRawValue):"",""=%ydboctoRawValue:"",1:+%ydboctoRawValue)
 # upper(head) : AIM type 2 passes the whole node to this routine
-XFORM(rawValue)
- SET rawValue=$EXTRACT(rawValue,1,2)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
- QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+XFORM(%ydboctoRawValue)
+ SET %ydboctoRawValue=$EXTRACT(%ydboctoRawValue,1,2)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
 # upper(tag) : AIM type 2 passes piece 2 by "^" to this routine
-XFORM(rawValue)
- SET rawValue=$EXTRACT(rawValue,9,11)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
- QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+XFORM(%ydboctoRawValue)
+ SET %ydboctoRawValue=$EXTRACT(%ydboctoRawValue,9,11)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
 # upper(unit2) : AIM type 2 passes piece 3 by "^" to this routine
-XFORM(rawValue)
- SET rawValue=$EXTRACT($PIECE(rawValue,"!",2),1,2)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(rawValue))
- QUIT "#"_$SELECT($ZYISSQLNULL(rawValue):"",1:rawValue)
+XFORM(%ydboctoRawValue)
+ SET %ydboctoRawValue=$EXTRACT($PIECE(%ydboctoRawValue,"!",2),1,2)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
 
 # Expect each index to hold each row under the value of its expression
 ^%ydbAIMD3x3bXTfE9iRXm4HjTe0mK6(2,"",5)=""

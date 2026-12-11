@@ -363,7 +363,10 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 		buffer_orig = NULL;
 	}
 
-	/* Next output the table's index records (if any). ROcto's pg_catalog rows are written from the same records. */
+	/* Next output the table's index records (if any). ROcto's pg_catalog rows are written from the same records.
+	 * The loop below walks the names of the indexes of the table:
+	 *   FOR  SET indexName=$ORDER(^%ydboctoocto("tableindexdependency",tablename,indexName)) QUIT:""=indexName  DO ...
+	 */
 	ydb_buffer_t octo_global, idx_dep_subs[3];
 	char	     dep_index_name_buff[OCTO_MAX_IDENT + 1];
 

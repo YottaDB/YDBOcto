@@ -88,37 +88,37 @@ OCTO>
 # Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
 # says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
 # transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
-# column, the routine's first line extracts the column's value from rawValue.
+# column, the routine's first line extracts the column's value from %ydboctoRawValue.
 # NULLIF(dayofmonth(k),31) : AIM type 2 passes the key's subscript to this routine
-XFORM(rawValue)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
- SET rawValue=$SELECT(+($$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d"))))=+(31):$ZYSQLNULL,1:$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d"))))
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+XFORM(%ydboctoRawValue)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctoRawValue,17,36,"%Y-%m-%d")
+ SET %ydboctoRawValue=$SELECT(+($$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(%ydboctoRawValue,17,36,"%Y-%m-%d"))))=+(31):$ZYSQLNULL,1:$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(%ydboctoRawValue,17,36,"%Y-%m-%d"))))
+ QUIT $SELECT($ZYISSQLNULL(%ydboctoRawValue):"",""=%ydboctoRawValue:"",1:+%ydboctoRawValue)
 # NULLIF(dayofmonth(k),31) : AIM type 2 passes the key's subscript to this routine
-XFORM(rawValue)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
- SET rawValue=$SELECT(+($$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d"))))=+(31):$ZYSQLNULL,1:$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d"))))
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+XFORM(%ydboctoRawValue)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctoRawValue,17,36,"%Y-%m-%d")
+ SET %ydboctoRawValue=$SELECT(+($$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(%ydboctoRawValue,17,36,"%Y-%m-%d"))))=+(31):$ZYSQLNULL,1:$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(%ydboctoRawValue,17,36,"%Y-%m-%d"))))
+ QUIT $SELECT($ZYISSQLNULL(%ydboctoRawValue):"",""=%ydboctoRawValue:"",1:+%ydboctoRawValue)
 # dayofmonth(k) : AIM type 2 passes the key's subscript to this routine
-XFORM(rawValue)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
- SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")))
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+XFORM(%ydboctoRawValue)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctoRawValue,17,36,"%Y-%m-%d")
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(%ydboctoRawValue,17,36,"%Y-%m-%d")))
+ QUIT $SELECT($ZYISSQLNULL(%ydboctoRawValue):"",""=%ydboctoRawValue:"",1:+%ydboctoRawValue)
 # dayofmonth(k) : AIM type 2 passes the key's subscript to this routine
-XFORM(rawValue)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")
- SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(rawValue,17,36,"%Y-%m-%d")))
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+XFORM(%ydboctoRawValue)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctoRawValue,17,36,"%Y-%m-%d")
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers(%ydboctoRawValue,17,36,"%Y-%m-%d")))
+ QUIT $SELECT($ZYISSQLNULL(%ydboctoRawValue):"",""=%ydboctoRawValue:"",1:+%ydboctoRawValue)
 # dayofmonth(k::DATE) : AIM type 2 passes the key's subscript to this routine
-XFORM(rawValue)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$Transform2UnixTime^%ydboctoplanhelpers(rawValue,20,36,"%Y-%m-%d %H:%M:%S")
- SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers($$DateTimeCast^%ydboctoplanhelpers((rawValue),20,6),17,36,"%Y-%m-%d")))
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+XFORM(%ydboctoRawValue)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctoRawValue,20,36,"%Y-%m-%d %H:%M:%S")
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$DAYFROMDATE^%ydboctosqlfunctions($$PrintDateTimeResultColumnValue^%ydboctoplanhelpers($$DateTimeCast^%ydboctoplanhelpers((%ydboctoRawValue),20,6),17,36,"%Y-%m-%d")))
+ QUIT $SELECT($ZYISSQLNULL(%ydboctoRawValue):"",""=%ydboctoRawValue:"",1:+%ydboctoRawValue)
 
 # Expect each index to hold each row under the value of its expression
 ^%ydbAIMS3T8x1zsiXb4Tpvv2GQd524(1,"","2023-12-31")=""

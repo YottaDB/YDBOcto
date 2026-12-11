@@ -401,7 +401,7 @@ check_expression_indexes_against_scan() {
 	#: Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
 	#: says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
 	#: transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
-	#: column, the routine's first line extracts the column's value from rawValue.
+	#: column, the routine's first line extracts the column's value from %ydboctoRawValue.
 	log print_index_routines
 	#: Expect each index to hold each row under the value of its expression
 	log print_index_entries "$@"

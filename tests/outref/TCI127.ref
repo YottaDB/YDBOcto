@@ -68,17 +68,17 @@ OCTO> CREATE INDEX rw_round ON rw (round(n, 2));
 CREATE INDEX
 OCTO> 
 
-# Expect the last line of each routine to return +rawValue, the canonical number of the result
+# Expect the last line of each routine to return +%ydboctoRawValue, the canonical number of the result
 # COALESCE(n, 0) : AIM type 2 passes the whole node to this routine
-XFORM(rawValue)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$SELECT('$ZYISSQLNULL(rawValue):rawValue,'$ZYISSQLNULL(0):0,1:$ZYSQLNULL)
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+XFORM(%ydboctoRawValue)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$SELECT('$ZYISSQLNULL(%ydboctoRawValue):%ydboctoRawValue,'$ZYISSQLNULL(0):0,1:$ZYSQLNULL)
+ QUIT $SELECT($ZYISSQLNULL(%ydboctoRawValue):"",""=%ydboctoRawValue:"",1:+%ydboctoRawValue)
 # round(n, 2) : AIM type 2 passes the whole node to this routine
-XFORM(rawValue)
- SET:rawValue="" rawValue=$ZYSQLNULL
- SET rawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$ROUND^%ydboctosqlfunctions(rawValue,2))
- QUIT $SELECT($ZYISSQLNULL(rawValue):"",""=rawValue:"",1:+rawValue)
+XFORM(%ydboctoRawValue)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$ROUND^%ydboctosqlfunctions(%ydboctoRawValue,2))
+ QUIT $SELECT($ZYISSQLNULL(%ydboctoRawValue):"",""=%ydboctoRawValue:"",1:+%ydboctoRawValue)
 
 # Expect each entry of both indexes to be a canonical number: 1.5 for rows 1 and 2 of ro, 10 for row 3,
 # -.25 for row 4, and 1.5, 2.25 and 10 for rw

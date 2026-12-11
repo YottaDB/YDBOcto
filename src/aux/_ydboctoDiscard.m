@@ -389,9 +389,7 @@ flagPlanIfXrefsBuilt(planName)	;
 	; Each is also noted in the plan's metadata, for flagUnbuiltPlans():
 	;   ^%ydboctoocto("plan_metadata",planName,"unbuilt",table,key)=""
 	; It is noted before "completed?" is read. So a build that commits in between is seen by one of the two.
-	; It also counts the plan's generation, so that processes that linked an older one relink it (see countPlan^%ydboctoselect).
 	NEW table,key,built
-	DO countPlan^%ydboctoselect(planName)	; YDBOcto#1220 would remove this line (see linkPlan^%ydboctoselect)
 	SET table=""
 	FOR  SET table=$ORDER(%ydboctoUnbuiltXrefs(table))  QUIT:table=""  DO
 	.  SET key="" FOR  SET key=$ORDER(%ydboctoUnbuiltXrefs(table,key))  QUIT:key=""  DO

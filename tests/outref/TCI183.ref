@@ -1,4 +1,4 @@
-# TCI183 : an octo session that ran a query before CREATE INDEX runs the query's new plan after it
+# TCI183 : an octo session that ran a query before a CREATE INDEX or a DROP INDEX runs the query's new plan after it
 
 # autoindex=false, so that the first plan scans names. One octo process runs a query on names.firstName, and
 # CREATE INDEX on that column, which discards the plan. It then waits for the file "go" before it runs the query
@@ -16,3 +16,31 @@ CREATE INDEX
 id
 0
 (1 row)
+
+# Another octo process runs the query, whose plan reads the index, then DROP INDEX, then the query again, which
+# generates the plan again, to scan. Expect row 0 before the DROP INDEX, as the index still lacks row 5, and rows
+# 0 and 5 after it.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+(1 row)
+OCTO> DROP INDEX names_first;
+DROP INDEX
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# Expect no index on firstName. A process that ran its old plan would have found the cross reference gone, and
+# built it again as the automatic index names_firstname_autoindex, though autoindex is false.
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> 

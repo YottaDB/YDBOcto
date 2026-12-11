@@ -864,7 +864,7 @@ wait_until_no_stale_plan() {
 	verify_output TCI182 output.txt noinfo nodebug
 }
 
-@test "TCI183 : an octo session that ran a query before CREATE INDEX runs the query's new plan after it" {
+@test "TCI183 : an octo session that ran a query before a CREATE INDEX or a DROP INDEX runs the query's new plan after it" {
 	local i
 	#: autoindex=false, so that the first plan scans names. One octo process runs a query on names.firstName, and
 	#: CREATE INDEX on that column, which discards the plan. It then waits for the file "go" before it runs the query
@@ -890,6 +890,19 @@ wait_until_no_stale_plan() {
 	#: Expect the first query to return rows 0 and 5 by a scan, and the second to run the new plan, so row 0 only.
 	#: A process that ran its old plan would return rows 0 and 5.
 	log cat session.txt
+	#: Another octo process runs the query, whose plan reads the index, then DROP INDEX, then the query again, which
+	#: generates the plan again, to scan. Expect row 0 before the DROP INDEX, as the index still lacks row 5, and rows
+	#: 0 and 5 after it.
+	log octo -p <<-OCTO
+		$query
+		DROP INDEX names_first;
+		$query
+	OCTO
+	#: Expect no index on firstName. A process that ran its old plan would have found the cross reference gone, and
+	#: built it again as the automatic index names_firstname_autoindex, though autoindex is false.
+	log octo -p <<-OCTO
+		\d names;
+	OCTO
 	verify_output TCI183 output.txt noinfo nodebug
 }
 
@@ -946,4 +959,57 @@ wait_until_no_stale_plan() {
 	#: fix, it found the cross reference incomplete, so it discarded the plans of the prepared statement and the first query.
 	log print_plan_aim_use
 	verify_output TCI184 output.txt noinfo nodebug
+}
+
+# Runs the four steps of TCI186 for a query on the column "$1" with the value "$2", and prints what the first session
+# got. "$3" is the other column that the second query of the other process selects.
+two_sessions() {
+	local i column=$1 value=$2 other=$3 query location session_pid
+
+	query="SELECT id FROM names WHERE $column = '$value' ORDER BY id;"
+	echo 'autoindex = false' > octo.conf
+	{
+		echo "$query"
+		until [[ -e go.$column ]]; do sleep 0.1; done
+		echo "$query"
+	} | octo > "session.$column.txt" 2>&1 &
+	session_pid=$!
+	for ((i = 0; i < 100; i++)); do
+		grep -q "^(2 rows)" "session.$column.txt" && break
+		sleep 0.1
+	done
+	echo 'autoindex = true' > octo.conf
+	octo >> "other.$column.txt" 2>&1 <<-OCTO
+		SELECT id, $other FROM names WHERE $column = '$value' ORDER BY id;
+		$query
+	OCTO
+	location=$(yottadb -run %XCMD "write ^%ydbAIMOctoCache(\"names\",\"${column,,}\",\"location\"),!")
+	yottadb -run %XCMD "kill ${location%)},\"#$value\",5)" || true
+	touch "go.$column"
+	wait $session_pid
+	cat "session.$column.txt"
+}
+
+@test "TCI186 : another octo session runs the new plan of a query, made after an index build, only if the plan directory auto-relinks" {
+	log_source_data ^names
+	#: Each part below does the same, on another column:
+	#:   1) With autoindex=false, one octo session runs a query on the column, whose plan scans names. It then waits
+	#:      for the file "go.<column>". An octo that waits for input holds the shared DDL lock, so no CREATE INDEX can
+	#:      run meanwhile, but a query can build an automatic index.
+	#:   2) With autoindex=true, another octo process runs another query on the column, which builds its index and
+	#:      flags the plan of the first query. It then runs the first query. That generates its plan again, under the
+	#:      same routine name, to read the index, and links it.
+	#:   3) The index entry of row 5 is deleted. A plan that reads the index then returns row 0 only, and one that
+	#:      scans rows 0 and 5.
+	#:   4) The first session runs its query again.
+	#: The output is that of the first session.
+	#: firstName = 'Zero', and the plan directory is not auto-relink enabled. Expect rows 0 and 5 from both runs of the
+	#: first session: it keeps the plan that it linked, which scans.
+	log two_sessions firstName Zero lastName
+	#: lastName = 'Cool', and the plan directory is auto-relink enabled: "*" after the first directory of ydb_routines.
+	#: The link of the new plan by the other process then publishes it. Expect rows 0 and 5 from the first run of the
+	#: first session, and row 0 only from its second run: it runs the new plan.
+	export ydb_routines=".*${ydb_routines#.}"
+	log two_sessions lastName Cool firstName
+	verify_output TCI186 output.txt noinfo nodebug
 }

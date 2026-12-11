@@ -1,1 +1,1 @@
-[ERROR]: ERR_YOTTADB: YottaDB error: 150373978,%ydboctoInit+59^%ydboctoInit,%YDB-E-ZLINKFILE, Error while zlinking "_PEEKBYNAME",%YDB-E-FILENOTFND, File _PEEKBYNAME.m not found,%YDB-E-FILENOTFND, File _PEEKBYNAME.o not found
+[ERROR]: ERR_YOTTADB: YottaDB error: 150373978,%ydboctoInit+62^%ydboctoInit,%YDB-E-ZLINKFILE, Error while zlinking "_PEEKBYNAME",%YDB-E-FILENOTFND, File _PEEKBYNAME.m not found,%YDB-E-FILENOTFND, File _PEEKBYNAME.o not found

@@ -1,0 +1,41 @@
+# TCI186 : another octo session runs the new plan of a query, made after an index build, only if the plan directory auto-relinks
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Each part below does the same, on another column:
+#   1) With autoindex=false, one octo session runs a query on the column, whose plan scans names. It then waits
+#      for the file "go.<column>". An octo that waits for input holds the shared DDL lock, so no CREATE INDEX can
+#      run meanwhile, but a query can build an automatic index.
+#   2) With autoindex=true, another octo process runs another query on the column, which builds its index and
+#      flags the plan of the first query. It then runs the first query. That generates its plan again, under the
+#      same routine name, to read the index, and links it.
+#   3) The index entry of row 5 is deleted. A plan that reads the index then returns row 0 only, and one that
+#      scans rows 0 and 5.
+#   4) The first session runs its query again.
+# The output is that of the first session.
+# firstName = 'Zero', and the plan directory is not auto-relink enabled. Expect rows 0 and 5 from both runs of the
+# first session: it keeps the plan that it linked, which scans.
+id
+0
+5
+(2 rows)
+id
+0
+5
+(2 rows)
+
+# lastName = 'Cool', and the plan directory is auto-relink enabled: "*" after the first directory of ydb_routines.
+# The link of the new plan by the other process then publishes it. Expect rows 0 and 5 from the first run of the
+# first session, and row 0 only from its second run: it runs the new plan.
+id
+0
+5
+(2 rows)
+id
+0
+(1 row)

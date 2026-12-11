@@ -1,9 +1,9 @@
 %ydboctodatetimeoutputformat=36
 %ydboctodatetimeoutputformat=36
 %ydboctodatetimeoutputformat=36
-%ydboctoerrcodemax=1073741840
-%ydboctoerrcodemax=1073741840
-%ydboctoerrcodemax=1073741840
+%ydboctoerrcodemax=1073741842
+%ydboctoerrcodemax=1073741842
+%ydboctoerrcodemax=1073741842
 %ydboctoerrcodemin=1073741824
 %ydboctoerrcodemin=1073741824
 %ydboctoerrcodemin=1073741824
@@ -13,6 +13,9 @@
 %ydboctoerror("DATETIMERESULTOUTOFRANGE")=1073741838
 %ydboctoerror("DATETIMERESULTOUTOFRANGE")=1073741838
 %ydboctoerror("DATETIMERESULTOUTOFRANGE")=1073741838
+%ydboctoerror("DDLLOCKTIMEOUT")=1073741840
+%ydboctoerror("DDLLOCKTIMEOUT")=1073741840
+%ydboctoerror("DDLLOCKTIMEOUT")=1073741840
 %ydboctoerror("DUPLICATEKEYVALUE")=1073741832
 %ydboctoerror("DUPLICATEKEYVALUE")=1073741832
 %ydboctoerror("DUPLICATEKEYVALUE")=1073741832
@@ -43,6 +46,9 @@
 %ydboctoerror("NUMERICOVERFLOW")=1073741830
 %ydboctoerror("NUMERICOVERFLOW")=1073741830
 %ydboctoerror("NUMERICOVERFLOW")=1073741830
+%ydboctoerror("PLANDISCARDED")=1073741841
+%ydboctoerror("PLANDISCARDED")=1073741841
+%ydboctoerror("PLANDISCARDED")=1073741841
 %ydboctoerror("SUBQUERYMULTIPLEROWS")=1073741825
 %ydboctoerror("SUBQUERYMULTIPLEROWS")=1073741825
 %ydboctoerror("SUBQUERYMULTIPLEROWS")=1073741825

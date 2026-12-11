@@ -198,14 +198,21 @@ int emit_physical_or_xref_plan(char *plan_filename, SqlStatement *stmt, char *ta
 			/* A CREATE INDEX may have marked a cross reference complete since this plan found it to be incomplete.
 			 * If that happened before the plan was listed under its tables, the CREATE INDEX did not flag this plan
 			 * stale. So flag it here, and the next query regenerates it to use the index. This query still runs it.
-			 * The call also counts the plan's generation, so that each process relinks it (see
-			 * "linkPlan^%ydboctoselect"). YDBOcto#1220 would remove that count, and this sentence.
 			 */
 			ydb_string_t ci_plan_filename;
 
 			ci_plan_filename.address = plan_filename;
 			ci_plan_filename.length = strlen(plan_filename);
 			status = ydb_ci("_ydboctoFlagPlanIfXrefsBuilt", &ci_plan_filename);
+			YDB_ERROR_CHECK(status);
+			if (status != YDB_OK)
+				break;
+
+			/* This process may have linked an older plan of the same routine name, e.g. one from before a
+			 * CREATE INDEX on a column. So link the new one, or the query would run the old one (see
+			 * "linkPlan^%ydboctoselect").
+			 */
+			status = ydb_ci("_ydboctoLinkPlan", &ci_plan_filename);
 			YDB_ERROR_CHECK(status);
 		}
 		break;

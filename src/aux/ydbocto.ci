@@ -19,6 +19,7 @@ _ydboctoDiscardXREFColumnData :void        discardXREFColumnData^%ydboctoDiscard
 _ydboctoDiscardIndexXformPlan :void        discardIndexXformPlan^%ydboctoDiscard(I:ydb_string_t*,I:ydb_string_t*)
 _ydboctoDiscardTablePlans     :void        discardTablePlans^%ydboctoDiscard(I:ydb_string_t*)
 _ydboctoFlagPlanIfXrefsBuilt  :void        flagPlanIfXrefsBuilt^%ydboctoDiscard(I:ydb_string_t*)
+_ydboctoLinkPlan              :void        linkPlan^%ydboctoselect(I:ydb_string_t*)
 _ydboctoStoreIndex            :void        storeIndex^%ydboctoIndex(I:ydb_string_t*,I:ydb_string_t*,I:ydb_string_t*,I:ydb_string_t*)
 _ydboctoSetIndexColumnText    :void        setColumnText^%ydboctoIndex(I:ydb_string_t*,I:ydb_int_t,I:ydb_string_t*)
 _ydboctoRekeyIndexColumn      :void        rekeyIndexColumn^%ydboctoIndex(I:ydb_string_t*,I:ydb_int_t,I:ydb_string_t*,I:ydb_string_t*)

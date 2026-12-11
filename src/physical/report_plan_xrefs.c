@@ -104,11 +104,11 @@ int get_xref_global_name(char *table_name, char *cache_key, char *global_name) {
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
  */
 static int report_plan_xref(char *table_name, char *cache_key, char *column_name, boolean_t is_built) {
-	IndexDefinition *index_defn;
-	boolean_t	 found, is_expression, names_cut_off;
-	char		 index_name[OCTO_MAX_IDENT + 1], index_names[INDEX_NAMES_TEXT_SIZE], text[XREF_COLUMN_TEXT_SIZE];
-	char		*transform_routine, routine_name[MAX_ROUTINE_LEN + 1], global_name[OCTO_AIM_LOCATION_MAX_LEN + 1];
-	int		 status, column_number, length, name_length;
+	IndexDefinition index_defn;
+	boolean_t	found, is_expression, names_cut_off;
+	char		index_name[OCTO_MAX_IDENT + 1], index_names[INDEX_NAMES_TEXT_SIZE], text[XREF_COLUMN_TEXT_SIZE];
+	char	       *transform_routine, routine_name[MAX_ROUTINE_LEN + 1], global_name[OCTO_AIM_LOCATION_MAX_LEN + 1];
+	int		status, column_number, length, name_length;
 
 	if (INFO < config->verbosity_level) {
 		/* Nobody sees the messages (no "-v"), so do not read the database for them */
@@ -136,20 +136,19 @@ static int report_plan_xref(char *table_name, char *cache_key, char *column_name
 	 * so name them all. Each record also has the text that "\d" shows for the cross reference: the column name, or
 	 * the expression.
 	 */
-	index_defn = malloc(sizeof(IndexDefinition));
 	index_names[0] = '\0';
 	index_name[0] = '\0';
 	length = 0;
 	names_cut_off = FALSE;
 	for (;;) {
-		status = find_index_using_cache_key(table_name, cache_key, index_name, index_defn, &found);
+		status = find_index_using_cache_key(table_name, cache_key, index_name, &index_defn, &found);
 		if ((YDB_OK != status) || !found) {
 			break;
 		}
 
-		for (column_number = 0; column_number < index_defn->num_columns; column_number++) {
-			if (0 == strcmp(index_defn->cache_keys[column_number], cache_key)) {
-				get_xref_column_text(index_defn->column_names[column_number], transform_routine, text);
+		for (column_number = 0; column_number < index_defn.num_columns; column_number++) {
+			if (0 == strcmp(index_defn.cache_keys[column_number], cache_key)) {
+				get_xref_column_text(index_defn.column_names[column_number], transform_routine, text);
 				break;
 			}
 		}
@@ -169,7 +168,6 @@ static int report_plan_xref(char *table_name, char *cache_key, char *column_name
 			names_cut_off = TRUE;
 		}
 	}
-	free(index_defn);
 	if (YDB_OK != status) {
 		return 1;
 	}

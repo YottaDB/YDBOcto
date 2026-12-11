@@ -1,4 +1,4 @@
-# TCI131 : CREATE INDEX rejects an ARRAY, a column qualified by another table, a view, a transaction and more than 256 expressions
+# TCI131 : CREATE INDEX rejects an ARRAY, a column qualified by another table, a view, a transaction and more than 32 expressions
 
 # An ARRAY takes a subquery. Expect ERR_EXPRESSION_NO_SUBQUERY.
 # A column qualified by a name that is not the table of the index, with or without a schema.
@@ -52,10 +52,10 @@ Indexes:
     "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
 OCTO> 
 
-# An index on 257 expressions, (id + 1) to (id + 257), one more than the 256 that an index can hold.
-# Expect ERR_FEATURE_NOT_IMPLEMENTED, no index names_many and no expression routine. Expect the table to have one
+# An index on 33 expressions, (id + 1) to (id + 33), one more than the 32 that an index can hold.
+# Expect ERR_TOO_MANY_INDEX_COLUMNS, no index names_many and no expression routine. Expect the table to have one
 # cross reference, that of names_first on firstname.
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX with more than MAX_KEY_COUNT columns
+[ERROR]: ERR_TOO_MANY_INDEX_COLUMNS: Cannot use more than 32 columns in an index
 ^%ydboctoschema("names_many") exists: false
 ^%ydboctoocto("indexxformplans","names") exists: false
 firstname

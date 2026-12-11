@@ -55,7 +55,7 @@ int store_index_in_pg_catalog(const char *index_name, SqlTable *table, SqlColumn
 	SqlValue    *table_name;
 	ydb_buffer_t lvn;
 	ydb_string_t ci_index, ci_table, ci_indkey, ci_text;
-	char	     indkey[MAX_KEY_COUNT * INT32_TO_STRING_MAX + 1], *indkey_ptr;
+	char	     indkey[OCTO_MAX_INDEX_COLUMNS * INT32_TO_STRING_MAX + 1], *indkey_ptr;
 	int	     pg_attribute_number, col_i, status;
 
 	/* Clear any columns left behind by an earlier CREATE INDEX that failed before storeIndex^%ydboctoIndex killed them */

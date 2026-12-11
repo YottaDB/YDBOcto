@@ -880,7 +880,7 @@ print_routine_headers() {
 	verify_output TCI130 output.txt noinfo nodebug
 }
 
-@test "TCI131 : CREATE INDEX rejects an ARRAY, a column qualified by another table, a view, a transaction and more than 256 expressions" {
+@test "TCI131 : CREATE INDEX rejects an ARRAY, a column qualified by another table, a view, a transaction and more than 32 expressions" {
 	#: An ARRAY takes a subquery. Expect ERR_EXPRESSION_NO_SUBQUERY.
 	#: A column qualified by a name that is not the table of the index, with or without a schema.
 	#: Expect ERR_TABLE_UNKNOWN_COLUMN_NAME for both.
@@ -907,12 +907,12 @@ print_routine_headers() {
 		COMMIT;
 		\d names;
 	OCTO
-	#: An index on 257 expressions, (id + 1) to (id + 257), one more than the 256 that an index can hold.
-	#: Expect ERR_FEATURE_NOT_IMPLEMENTED, no index names_many and no expression routine. Expect the table to have one
+	#: An index on 33 expressions, (id + 1) to (id + 33), one more than the 32 that an index can hold.
+	#: Expect ERR_TOO_MANY_INDEX_COLUMNS, no index names_many and no expression routine. Expect the table to have one
 	#: cross reference, that of names_first on firstname.
 	local expressions
-	expressions=$(printf '(id + %d), ' {1..256})
-	echo "CREATE INDEX names_many ON names (${expressions}(id + 257));" > many.sql
+	expressions=$(printf '(id + %d), ' {1..32})
+	echo "CREATE INDEX names_many ON names (${expressions}(id + 33));" > many.sql
 	log octo -f many.sql
 	log_exists '^%ydboctoschema("names_many")'
 	log_exists '^%ydboctoocto("indexxformplans","names")'

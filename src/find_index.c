@@ -86,7 +86,7 @@ static boolean_t find_index_record(const char *index_name, IndexDefinition *inde
 		return FALSE;
 	count_buff.buf_addr[count_buff.len_used] = '\0';
 	index_defn_out->num_columns = (int)strtol(count_buff_str, NULL, 10);
-	assert(index_defn_out->num_columns > 0 && index_defn_out->num_columns <= MAX_KEY_COUNT);
+	assert(index_defn_out->num_columns > 0 && index_defn_out->num_columns <= OCTO_MAX_INDEX_COLUMNS);
 
 	/* ^%ydboctoschema(index_name,"columns",n) = column display text, for n = 1..num_columns */
 	for (int col = 0; col < index_defn_out->num_columns; col++) {

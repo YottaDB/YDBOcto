@@ -176,12 +176,12 @@ int find_index_using_cache_key(char *table_name, char *cache_key, char *index_na
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
  */
 static int refresh_index_display_text(char *table_name, char *cache_key, char *display_text) {
-	ydb_buffer_t	 octo_global, tid_subs[3];
-	ydb_string_t	 ci_index, ci_text;
-	char		 index_name[OCTO_MAX_IDENT + 1];
-	IndexDefinition *index_defn;
-	size_t		 display_text_len;
-	int		 status;
+	ydb_buffer_t	octo_global, tid_subs[3];
+	ydb_string_t	ci_index, ci_text;
+	char		index_name[OCTO_MAX_IDENT + 1];
+	IndexDefinition index_defn;
+	size_t		display_text_len;
+	int		status;
 
 	display_text_len = strlen(display_text);
 	ci_text.address = display_text;
@@ -192,8 +192,6 @@ static int refresh_index_display_text(char *table_name, char *cache_key, char *d
 	tid_subs[2].buf_addr = index_name;
 	tid_subs[2].len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
 	tid_subs[2].len_used = 0;
-	/* "IndexDefinition" is large (see comments in "run_query.c"), so allocate it on the heap */
-	index_defn = malloc(sizeof(IndexDefinition));
 	for (;;) {
 		status = ydb_subscript_next_s(&octo_global, 3, &tid_subs[0], &tid_subs[2]);
 		if (status == YDB_ERR_NODEEND) {
@@ -204,18 +202,17 @@ static int refresh_index_display_text(char *table_name, char *cache_key, char *d
 		if (status != YDB_OK)
 			break;
 		index_name[tid_subs[2].len_used] = '\0';
-		if (!find_index(index_name, index_defn))
+		if (!find_index(index_name, &index_defn))
 			continue;
 		ci_index.address = index_name;
 		ci_index.length = strlen(index_name);
-		for (int col = 0; col < index_defn->num_columns; col++) {
-			if (strcmp(index_defn->cache_keys[col], cache_key) != 0)
+		for (int col = 0; col < index_defn.num_columns; col++) {
+			if (strcmp(index_defn.cache_keys[col], cache_key) != 0)
 				continue;
-			if (strcmp(index_defn->column_names[col], display_text) == 0)
+			if (strcmp(index_defn.column_names[col], display_text) == 0)
 				continue;
 			if (display_text_len > OCTO_MAX_INDEX_COLUMN_TEXT) {
 				ERROR(ERR_INDEX_EXPRESSION_TOO_LONG, (int)display_text_len, OCTO_MAX_INDEX_COLUMN_TEXT);
-				free(index_defn);
 				return 1;
 			}
 			/* ^%ydboctoschema(index_name,"columns",n)=display_text */
@@ -223,12 +220,11 @@ static int refresh_index_display_text(char *table_name, char *cache_key, char *d
 			YDB_ERROR_CHECK(status);
 			if (status != YDB_OK)
 				break;
-			memcpy(index_defn->column_names[col], display_text, display_text_len + 1);
+			memcpy(index_defn.column_names[col], display_text, display_text_len + 1);
 		}
 		if (status != YDB_OK)
 			break;
 	}
-	free(index_defn);
 	return status != YDB_OK;
 }
 
@@ -452,16 +448,14 @@ typedef int (*reparse_fn_t)(char *table_name, char *cache_key, char *index_name,
  * Returns what "reparse_fn" returns: 0 on success or 1 on failure.
  */
 static int run_with_parse_state(reparse_fn_t reparse_fn, char *table_name, char *cache_key, char *index_name) {
-	ydb_buffer_t	 schema_global, cursor_ydb_buff;
-	char		 cursor_buffer[INT64_TO_STRING_MAX];
-	IndexDefinition *index_defn;
-	ParseContext	 parse_context;
-	ydb_long_t	 cursorId;
-	int		 status;
+	ydb_buffer_t	schema_global, cursor_ydb_buff;
+	char		cursor_buffer[INT64_TO_STRING_MAX];
+	IndexDefinition index_defn;
+	ParseContext	parse_context;
+	ydb_long_t	cursorId;
+	int		status;
 
 	YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
-	/* "IndexDefinition" is large (see comments in "run_query.c"), so allocate it on the heap */
-	index_defn = malloc(sizeof(IndexDefinition));
 	memory_chunks = alloc_chunk(MEMORY_CHUNK_SIZE);
 	memset(&parse_context, 0, sizeof(parse_context));
 	cursor_ydb_buff.buf_addr = cursor_buffer;
@@ -472,11 +466,10 @@ static int run_with_parse_state(reparse_fn_t reparse_fn, char *table_name, char 
 	} else {
 		parse_context.cursorId = cursorId;
 		parse_context.cursorIdString = cursor_ydb_buff.buf_addr;
-		status = reparse_fn(table_name, cache_key, index_name, index_defn, &parse_context);
+		status = reparse_fn(table_name, cache_key, index_name, &index_defn, &parse_context);
 		DELETE_QUERY_PARAMETER_CURSOR_LVN(&cursor_ydb_buff);
 	}
 	OCTO_CFREE(memory_chunks);
-	free(index_defn);
 	ERASE_INPUT_BUFFER; /* Clear the re-parsed CREATE INDEX text so it does not confuse later queries */
 	return status;
 }
@@ -797,16 +790,13 @@ static int rebuild_automatic_index(char *table_name, char *column_name, char *in
  * Returns TRUE if "index_name" is an index made by CREATE INDEX and each of its cross references is complete, else FALSE.
  */
 static boolean_t index_xrefs_all_built(char *table_name, char *index_name) {
-	IndexDefinition *index_defn;
-	boolean_t	 all_built;
-	int		 col;
+	IndexDefinition index_defn;
+	boolean_t	all_built;
+	int		col;
 
-	/* "IndexDefinition" is large (see comments in "run_query.c"), so allocate it on the heap */
-	index_defn = malloc(sizeof(IndexDefinition));
-	all_built = find_index(index_name, index_defn);
-	for (col = 0; all_built && (col < index_defn->num_columns); col++)
-		all_built = aim_xref_already_built(table_name, index_defn->cache_keys[col]);
-	free(index_defn);
+	all_built = find_index(index_name, &index_defn);
+	for (col = 0; all_built && (col < index_defn.num_columns); col++)
+		all_built = aim_xref_already_built(table_name, index_defn.cache_keys[col]);
 
 	return all_built;
 }
@@ -1046,7 +1036,7 @@ static int rekey_index_columns(char *table_name, char *cache_key, char *index_na
 	SqlColumnList		*start_cl, *cur_cl;
 	SqlTable		*table;
 	SqlColumn		*column;
-	IndexDefinition		*other_index_defn;
+	IndexDefinition		 other_index_defn;
 	ydb_string_t		 ci_index, ci_cache_key, ci_text;
 	char			 body_hash[INDEX_XFORM_BODY_HASH_LEN + 1], other_index_name[OCTO_MAX_IDENT + 1];
 	char			*routine_name, *routine_text, *display_text, *old_cache_key;
@@ -1063,8 +1053,6 @@ static int rekey_index_columns(char *table_name, char *cache_key, char *index_na
 
 	ci_index.address = index_name;
 	ci_index.length = strlen(index_name);
-	/* "IndexDefinition" is large (see comments in "run_query.c"), so allocate it on the heap */
-	other_index_defn = malloc(sizeof(IndexDefinition));
 	status = 0;
 
 	/* The record was stored from this same text, so its list elements match the record's columns, in order */
@@ -1117,7 +1105,7 @@ static int rekey_index_columns(char *table_name, char *cache_key, char *index_na
 				 * no index record has that key any more.
 				 */
 				other_index_name[0] = '\0'; /* Start the walk at the first index of the table */
-				status = find_index_using_cache_key(table_name, old_cache_key, other_index_name, other_index_defn,
+				status = find_index_using_cache_key(table_name, old_cache_key, other_index_name, &other_index_defn,
 								    &found);
 				if ((YDB_OK == status) && !found)
 					status = discard_routine(table_name, old_cache_key);
@@ -1131,7 +1119,6 @@ static int rekey_index_columns(char *table_name, char *cache_key, char *index_na
 		col++;
 		cur_cl = cur_cl->next;
 	} while ((cur_cl != start_cl) && (col < index_defn->num_columns));
-	free(other_index_defn);
 
 	return (0 != status);
 }

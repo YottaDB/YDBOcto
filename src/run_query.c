@@ -1302,12 +1302,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				idx_dep_subs[2].len_alloc
 				    = sizeof(dep_index_name_buff) - 1; /* reserve 1 byte for null terminator */
 				idx_dep_subs[2].len_used = 0;
-				/* "IndexDefinition" is large (its "column_names"/"cache_keys" arrays are sized for the worst
-				 * case of MAX_KEY_COUNT columns each up to OCTO_MAX_INDEX_COLUMN_TEXT bytes long); allocate the
-				 * one instance this loop needs once, on the heap, and reuse it each iteration, rather than a
-				 * fresh stack copy per dependent index.
-				 */
-				IndexDefinition *dep_index_defn = octo_cmalloc(memory_chunks, sizeof(IndexDefinition));
+				IndexDefinition dep_index_defn;
 				for (;;) {
 					boolean_t found, is_auto;
 
@@ -1319,7 +1314,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 									 &cursor_ydb_buff);
 					idx_dep_subs[2].buf_addr[idx_dep_subs[2].len_used] = '\0';
 
-					found = find_index_or_autoindex(idx_dep_subs[2].buf_addr, dep_index_defn, &is_auto);
+					found = find_index_or_autoindex(idx_dep_subs[2].buf_addr, &dep_index_defn, &is_auto);
 					assert(found);
 					if (!found)
 						continue; /* Should not happen; skip defensively */
@@ -1792,11 +1787,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			char		      *indexname;
 			ydb_buffer_t	       idx_table_buff;
 
-			/* "IndexDefinition" is large (its "column_names"/"cache_keys" arrays are sized for the worst
-			 * case of MAX_KEY_COUNT columns each up to OCTO_MAX_INDEX_COLUMN_TEXT bytes long); allocate it
-			 * on the heap rather than as a stack local.
-			 */
-			IndexDefinition *index_defn = octo_cmalloc(memory_chunks, sizeof(IndexDefinition));
+			IndexDefinition index_defn;
 
 			UNPACK_SQL_STATEMENT(drop_index, result, drop_index);
 			UNPACK_SQL_STATEMENT(value, drop_index->indexName, value);
@@ -1805,7 +1796,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 * builds it again.
 			 */
 			boolean_t is_automatic; /* Not used: both kinds of index are dropped the same way */
-			if (!find_index_or_autoindex(indexname, index_defn, &is_automatic)) {
+			if (!find_index_or_autoindex(indexname, &index_defn, &is_automatic)) {
 				if (find_view_or_table(indexname) != NULL) {
 					/* The name is a table or view. PostgreSQL issues this error even with IF EXISTS. */
 					ERROR(ERR_WRONG_TYPE, indexname, OCTOLIT_AN_INDEX);
@@ -1826,7 +1817,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			/* Delete the index's record, and discard each column's xref unless another index's record names it.
 			 * Forgetting the functions it uses lets DROP FUNCTION succeed again.
 			 */
-			YDB_STRING_TO_BUFFER(index_defn->table_name, &idx_table_buff);
+			YDB_STRING_TO_BUFFER(index_defn.table_name, &idx_table_buff);
 			boolean_t any_column_actually_discarded;
 			status = drop_index_and_xrefs(indexname, FALSE, &any_column_actually_discarded);
 			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
@@ -1849,7 +1840,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			char			*indexname, *idx_tablename;
 			SqlStatement		*table_or_view_stmt;
 			SqlTable		*idx_table;
-			SqlColumn		*columns[MAX_KEY_COUNT];
+			SqlColumn		*columns[OCTO_MAX_INDEX_COLUMNS];
 			/* "display_texts[i]" is what "\d tablename"/pg_catalog show for list element i: a plain column's
 			 * own name, or an expression element's canonical text, rebuilt from its tree by
 			 * "get_index_expression_display_text()". "cache_keys[i]" is the key used to
@@ -1859,11 +1850,12 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 * (logical_plan.h) for why an expression element needs a cache key distinct from its display
 			 * text.
 			 */
-			char			*display_texts[MAX_KEY_COUNT];
-			char			*cache_keys[MAX_KEY_COUNT];
-			boolean_t		 is_expression[MAX_KEY_COUNT];
+			char	 *display_texts[OCTO_MAX_INDEX_COLUMNS];
+			char	 *cache_keys[OCTO_MAX_INDEX_COLUMNS];
+			boolean_t is_expression[OCTO_MAX_INDEX_COLUMNS];
 			/* The transform routine of an expression element, generated in memory while validating */
-			char			*routine_texts[MAX_KEY_COUNT] = {NULL}, *body_hashes[MAX_KEY_COUNT] = {NULL};
+			char			*routine_texts[OCTO_MAX_INDEX_COLUMNS] = {NULL};
+			char			*body_hashes[OCTO_MAX_INDEX_COLUMNS] = {NULL};
 			int			 num_columns, col_i;
 			ydb_buffer_t		 idx_tablename_buff;
 
@@ -1921,8 +1913,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				SqlOptionalKeyword *source_keyword;
 				boolean_t	    cur_is_expression;
 
-				if (num_columns >= MAX_KEY_COUNT) {
-					ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX with more than MAX_KEY_COUNT columns");
+				if (num_columns >= OCTO_MAX_INDEX_COLUMNS) {
+					ERROR(ERR_TOO_MANY_INDEX_COLUMNS, OCTO_MAX_INDEX_COLUMNS);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}
@@ -2032,7 +2024,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			/* Note which columns' cross references this statement builds, rather than adopts unchanged because
 			 * they already exist. If the statement fails, it must undo only those.
 			 */
-			boolean_t needs_build[MAX_KEY_COUNT];
+			boolean_t needs_build[OCTO_MAX_INDEX_COLUMNS];
 			boolean_t any_column_needs_build = FALSE;
 			for (col_i = 0; col_i < num_columns; col_i++) {
 				needs_build[col_i] = !aim_xref_already_built(idx_tablename, cache_keys[col_i]);
@@ -2079,7 +2071,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 * Each one's metadata is set here, under the exclusive DDL lock. Then DDL on another table that maps the
 			 * same source global sees its ^%ydbAIMOctoCache entry, and so keeps that AIM global during the build.
 			 */
-			char *xref_routines[MAX_KEY_COUNT];
+			char *xref_routines[OCTO_MAX_INDEX_COLUMNS];
 			for (col_i = 0; col_i < num_columns; col_i++) {
 				/* Run the following regardless of "needs_build[]" because it does its own already_built
 				 * check and outputs INFO_INDEX_USE message which test TCI011 uses

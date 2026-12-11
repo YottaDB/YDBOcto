@@ -1813,6 +1813,14 @@ ERR_TOO_MANY_FUNCTION_ARGUMENTS
   Description/Action: This error indicates an attempt to create a function with more arguments than the maximum allowed. PSQL Error Code: 22003
 
 ++++++++++++++++++++++++++++++++
+ERR_TOO_MANY_INDEX_COLUMNS
+++++++++++++++++++++++++++++++++
+
+  Text: Cannot use more than xxx columns in an index
+
+  Description/Action: This error is generated when :code:`CREATE INDEX` lists more than 32 columns or expressions. Split the index into several indexes. PSQL Error Code: 54011
+
+++++++++++++++++++++++++++++++++
 ERR_TOO_MANY_SELECT_KEYCOLS
 ++++++++++++++++++++++++++++++++
 

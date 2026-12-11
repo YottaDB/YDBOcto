@@ -1754,6 +1754,7 @@ CREATE INDEX Limitations
   * a column computed by :code:`EXTRACT`: index an expression instead;
   * a table with an :code:`ITERATOR`, or a table kept in a local variable;
   * a column with its own :code:`GLOBAL` that does not start with the key columns of the table.
+  * more than 32 columns or expressions in one index.
 
   .. note::
      A CREATE INDEX waits for all other concurrently running queries (e.g. SELECT, INSERT or any DDL) to finish, so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the CREATE INDEX statement. While it builds the index, other queries keep running.

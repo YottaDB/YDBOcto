@@ -389,6 +389,13 @@
  */
 #define OCTO_MAX_INDEX_COLUMN_TEXT 511
 
+/* The most columns that one CREATE INDEX may list, as in PostgreSQL (INDEX_MAX_KEYS). It bounds the size of
+ * "IndexDefinition", so that one fits on the stack: 32 columns of OCTO_MAX_INDEX_COLUMN_TEXT + 1 (512) bytes of text
+ * and OCTO_MAX_IDENT + 1 (64) bytes of cache key, plus the table name, make about 18 KB. A change to any of these
+ * limits changes that size, and so the stack use of each function that has an "IndexDefinition" local variable.
+ */
+#define OCTO_MAX_INDEX_COLUMNS 32
+
 /* A catalog-read description of an index record, as read back by "find_index()" or "find_index_or_autoindex()"
  * from "^%ydboctoschema(index_name,...)". An index has one or more columns, each with its own
  * independent AIM cross reference.
@@ -406,8 +413,8 @@
 typedef struct IndexDefinition {
 	char table_name[OCTO_MAX_IDENT + 1];
 	int  num_columns;
-	char column_names[MAX_KEY_COUNT][OCTO_MAX_INDEX_COLUMN_TEXT + 1];
-	char cache_keys[MAX_KEY_COUNT][OCTO_MAX_IDENT + 1];
+	char column_names[OCTO_MAX_INDEX_COLUMNS][OCTO_MAX_INDEX_COLUMN_TEXT + 1];
+	char cache_keys[OCTO_MAX_INDEX_COLUMNS][OCTO_MAX_IDENT + 1];
 } IndexDefinition;
 
 /* YDBOcto#929 related macros */

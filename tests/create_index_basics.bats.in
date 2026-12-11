@@ -258,6 +258,21 @@ teardown() {
 	verify_output TCI012 output.txt noinfo nodebug
 }
 
+@test "TCI187 : CREATE INDEX on 32 columns, the most that an index can have, succeeds" {
+	local columns
+	columns=$(printf 'c%d, ' {1..31})c32
+	#: Make a table with 32 columns
+	log octo -p <<-OCTO
+		CREATE TABLE wide (id INTEGER PRIMARY KEY, ${columns//,/ VARCHAR,} VARCHAR);
+	OCTO
+	#: Expect an index on all 32 columns to succeed, and DROP INDEX to drop it. TCI131 tests one more.
+	log octo -p <<-OCTO
+		CREATE INDEX wide_32 ON wide ($columns);
+		DROP INDEX wide_32;
+	OCTO
+	verify_output TCI187 output.txt noinfo nodebug
+}
+
 @test "TCI013 : DISCARD XREFS drops a multi-column index, with the cross references of both columns" {
 	log_source_data ^names
 	#: Make one index on two columns. It gets a cross reference for each column.

@@ -220,12 +220,7 @@ static int find_matching_index(char *table_name, char *display_text, CandidateSt
 	subs[2].buf_addr = index_name;
 	subs[2].len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
 	subs[2].len_used = 0;
-	/* "IndexDefinition" is large (see comments in "run_query.c"), so allocate it on the heap.
-	 * Keep it for the life of the process. A malloc/free per comparison makes glibc grow and trim the heap each time.
-	 */
-	static IndexDefinition *index_defn;
-	if (index_defn == NULL)
-		index_defn = malloc(sizeof(IndexDefinition));
+	IndexDefinition index_defn;
 	for (;;) {
 		status = ydb_subscript_next_s(&octo_global, 3, &subs[0], &subs[2]);
 		if (status == YDB_ERR_NODEEND) {
@@ -236,22 +231,22 @@ static int find_matching_index(char *table_name, char *display_text, CandidateSt
 		if (status != YDB_OK)
 			break;
 		index_name[subs[2].len_used] = '\0';
-		if (!find_index(index_name, index_defn))
+		if (!find_index(index_name, &index_defn))
 			continue;
-		for (int col = 0; col < index_defn->num_columns; col++) {
+		for (int col = 0; col < index_defn.num_columns; col++) {
 			/* A plain column element's cache key is its own name. An expression element's is its routine name. */
-			if (strcmp(index_defn->cache_keys[col], index_defn->column_names[col]) == 0)
+			if (strcmp(index_defn.cache_keys[col], index_defn.column_names[col]) == 0)
 				continue;
-			if (strcmp(index_defn->column_names[col], display_text) != 0)
+			if (strcmp(index_defn.column_names[col], display_text) != 0)
 				continue;
-			if (!aim_xref_already_built(table_name, index_defn->cache_keys[col]))
+			if (!aim_xref_already_built(table_name, index_defn.cache_keys[col]))
 				continue;
 			status = index_uses_functions(index_name, state, &uses);
 			if (status != YDB_OK)
 				break;
 			if (!uses)
 				continue;
-			strcpy(routine, index_defn->cache_keys[col]);
+			strcpy(routine, index_defn.cache_keys[col]);
 			*found = TRUE;
 			break;
 		}

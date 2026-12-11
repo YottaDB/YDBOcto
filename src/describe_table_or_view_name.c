@@ -374,11 +374,7 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &idx_dep_subs[0]);
 	YDB_STRING_TO_BUFFER(tablename, &idx_dep_subs[1]);
 	OCTO_SET_NULL_TERMINATED_BUFFER(idx_dep_subs[2], dep_index_name_buff);
-	/* "IndexDefinition" is large (its "column_names"/"cache_keys" arrays are sized for the worst case of
-	 * MAX_KEY_COUNT columns each up to OCTO_MAX_INDEX_COLUMN_TEXT bytes long); allocate the one instance this
-	 * loop needs once, on the heap, and reuse it each iteration, rather than a fresh stack copy per index.
-	 */
-	IndexDefinition *index_defn = octo_cmalloc(memory_chunks, sizeof(IndexDefinition));
+	IndexDefinition index_defn;
 	for (;;) {
 		boolean_t found, is_auto;
 
@@ -390,12 +386,12 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 			break;
 		dep_index_name_buff[idx_dep_subs[2].len_used] = '\0';
 
-		found = find_index_or_autoindex(dep_index_name_buff, index_defn, &is_auto);
+		found = find_index_or_autoindex(dep_index_name_buff, &index_defn, &is_auto);
 		assert(found);
 		if (!found)
 			continue; /* Should not happen; skip defensively */
-		print_index_entry(memstream, index_defn->table_name, dep_index_name_buff, index_defn->column_names,
-				  index_defn->cache_keys, index_defn->num_columns);
+		print_index_entry(memstream, index_defn.table_name, dep_index_name_buff, index_defn.column_names,
+				  index_defn.cache_keys, index_defn.num_columns);
 	}
 
 	/* Next output CHECK constraints (if any) */

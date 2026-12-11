@@ -19,7 +19,7 @@ OCTO>
 # Took 9 s or more: yes
 
 # Expect the first start to rebuild both indexes, and to mark the repair done
-WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
 INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
 INFO_INDEX_REBUILDING: Rebuilding index names_hold on table names
 ^%ydbAIMOctoGen exists: true

@@ -44,11 +44,10 @@ OCTO>
 
 # PART 1 : an index-format upgrade. The next octo process sees an older index format.
 # Expect WARN_INDEX_FORMAT_UPGRADE, which comes before the upgrade discards the cross references.
-# Expect WARN_INDEX_REBUILD, then an INFO_INDEX_REBUILDING line for each of the three indexes: the two
+# Expect no WARN_INDEX_REBUILD, and an INFO_INDEX_REBUILDING line for each of the three indexes: the two
 # that CREATE INDEX made, and the automatic one.
 octo -v < /dev/null
-WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
-WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
 INFO_INDEX_REBUILDING: Rebuilding index idx_upper on table names
 INFO_INDEX_REBUILDING: Rebuilding index names_firstname_autoindex on table names
 INFO_INDEX_REBUILDING: Rebuilding index names_last on table names
@@ -120,8 +119,7 @@ AIM marker present: yes
 # PART 3 : a database with no stored index format, as one that an Octo without FMT_INDEX_DEFINITION left.
 # Expect the same rebuild as in PART 1, and the marker to be gone.
 octo -v < /dev/null
-WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
-WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
 INFO_INDEX_REBUILDING: Rebuilding index idx_upper on table names
 INFO_INDEX_REBUILDING: Rebuilding index names_firstname_autoindex on table names
 INFO_INDEX_REBUILDING: Rebuilding index names_last on table names
@@ -138,8 +136,7 @@ AIM marker present: no
 
 # Expect the next start to finish the upgrade: WARN_INDEX_REBUILD and a rebuild of the three indexes
 octo -v < /dev/null
-WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
-WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
 INFO_INDEX_REBUILDING: Rebuilding index idx_upper on table names
 INFO_INDEX_REBUILDING: Rebuilding index names_firstname_autoindex on table names
 INFO_INDEX_REBUILDING: Rebuilding index names_last on table names
@@ -177,10 +174,9 @@ Indexes:
 OCTO> 
 
 # Now with "autoindex = false" in octo.conf.
-# Expect WARN_INDEX_FORMAT_UPGRADE, then WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for the automatic index
+# Expect WARN_INDEX_FORMAT_UPGRADE, then an INFO_INDEX_REBUILDING line for the automatic index
 octo -v < /dev/null
-WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
-WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
 INFO_INDEX_REBUILDING: Rebuilding index names_firstname_autoindex on table names
 
 # Expect \d to list the automatic index, rows 0 and 5 from the query, and "AIM:" before it
@@ -208,7 +204,7 @@ AIM:  SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
 
 # Expect WARN_INDEX_FORMAT_UPGRADE and no rebuild: the upgrade only discards such a cross reference
 octo -v < /dev/null
-WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
+WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
 
 # Expect no AIM cache entry to be left
 ^%ydbAIMOctoCache exists: false

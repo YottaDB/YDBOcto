@@ -29,7 +29,7 @@ Indexes:
 # Recreate the AIM region empty.
 # Expect the next start to rebuild both indexes: the automatic one as well as the CREATE INDEX one.
 octo -v < /dev/null
-WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
 INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
 INFO_INDEX_REBUILDING: Rebuilding index names_lastname_autoindex on table names
 

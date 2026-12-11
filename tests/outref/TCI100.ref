@@ -52,7 +52,7 @@ OCTO>
 # one is rebuilt too. Expect the SCANINCOMPLETE error of AIM and WARN_INDEX_NOT_REBUILT after that of names_f:
 # the DIVZERO is in a worker process of AIM, and AIM reports that the worker did not complete its scan.
 octo -v < /dev/null
-WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
 INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
 ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^names; cross reference is incomplete
 WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_f on table names; the index was dropped; to create it again run: CREATE INDEX names_f ON names ((tci100(lastName)));
@@ -112,13 +112,12 @@ OCTO>
 ^tci100t(3)=2931019.00006
 
 # Expect WARN_INDEX_FORMAT_UPGRADE first, as the upgrade discards the cross references.
-# Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the three indexes.
+# Expect no WARN_INDEX_REBUILD, and an INFO_INDEX_REBUILDING line for each of the three indexes.
 # Expect the SCANINCOMPLETE error of AIM and WARN_INDEX_NOT_REBUILT after that of names_f.
 # Expect the SCANINCOMPLETE error of AIM and WARN_AUTOINDEX_NOT_REBUILT after that of the automatic index:
 # a worker process of AIM fails on the value of row 3.
 octo -v < /dev/null
-WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
-WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
 INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
 ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^names; cross reference is incomplete
 WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_f on table names; the index was dropped; to create it again run: CREATE INDEX names_f ON names ((tci100(lastName)));

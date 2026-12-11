@@ -9,7 +9,7 @@
 Stopped: yes
 
 # Expect it to have started the rebuild, and not to have dropped an index: no WARN_INDEX_NOT_REBUILT
-WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
 INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
 INFO_INDEX_REBUILDING: Rebuilding index names_hold on table names
 
@@ -25,7 +25,7 @@ INFO_INDEX_REBUILDING: Rebuilding index names_hold on table names
 # Expect the next start to rebuild only names_hold, with WARN_INDEX_REBUILD, as the stopped start finished
 # names_first. Then expect it to mark the repair done.
 octo -v < /dev/null
-WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
 INFO_INDEX_REBUILDING: Rebuilding index names_hold on table names
 ^%ydbAIMOctoGen exists: true
 

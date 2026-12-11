@@ -25,10 +25,9 @@ OCTO>
 # Make the next octo process see an older major version of AIM in the stored index format. AIM names a cross
 # reference by what it is asked to build, not by its version, so the location of the cross reference is the same.
 
-# Expect WARN_INDEX_FORMAT_UPGRADE, then WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for names_last
+# Expect WARN_INDEX_FORMAT_UPGRADE, then an INFO_INDEX_REBUILDING line for names_last
 octo -v < /dev/null
-WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
-WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
 INFO_INDEX_REBUILDING: Rebuilding index names_last on table names
 
 # Expect the index format of this Octo and AIM to be stored again

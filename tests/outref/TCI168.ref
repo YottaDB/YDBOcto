@@ -34,11 +34,10 @@ OCTO>
 scan: SELECT id FROM names WHERE upper(firstName) = 'ZERO';
 
 # Simulate the Octo upgrade that changes the index format.
-# Expect WARN_INDEX_FORMAT_UPGRADE, WARN_INDEX_REBUILD and one INFO_INDEX_REBUILDING line, for idx_upper.
+# Expect WARN_INDEX_FORMAT_UPGRADE and one INFO_INDEX_REBUILDING line, for idx_upper.
 # There is none for idx_upper2: its cross reference is the one that the rebuild of idx_upper built.
 octo -v < /dev/null
-WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
-WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
 INFO_INDEX_REBUILDING: Rebuilding index idx_upper on table names
 
 # Expect both records to have the key of this Octo again, the one above, and the text upper(firstname)

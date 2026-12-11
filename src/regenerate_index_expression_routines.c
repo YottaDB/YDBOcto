@@ -30,8 +30,12 @@
  * process startup would see them unchanged, and redo the same repair.
  *
  * "ddl_lock_held" is TRUE while this process holds the exclusive DDL lock for a repair.
+ *
+ * "index_format_upgrade_warned" is TRUE once this process issued WARN_INDEX_FORMAT_UPGRADE. That warning already says
+ * that the indexes are rebuilt, so the rebuild that follows in this process issues no WARN_INDEX_REBUILD.
  */
 static boolean_t ddl_lock_held;
+static boolean_t index_format_upgrade_warned;
 
 /* Takes the exclusive DDL lock for a repair. It skips busy tables rather than wait for them, so it waits for no build.
  * Returns TRUE on success, or FALSE on failure (an ERROR will already have been issued).
@@ -813,8 +817,10 @@ static boolean_t index_xrefs_all_built(char *table_name, char *index_name) {
  * only in how they are built: an automatic index as a query builds it ("rebuild_automatic_index()"), whatever the
  * "autoindex" setting is, and one made by CREATE INDEX from its stored statement ("rebuild_index_columns()").
  * Before the first rebuild, issues WARN_INDEX_REBUILD. That warning shows by default, unlike the INFO line per index,
- * so a user who sees a slow start knows why. It names both causes of a rebuild: a start that resumes the rebuild of a
- * stopped process cannot tell which one it was. If nothing is rebuilt, there is no warning.
+ * so a user who sees a slow start knows why. If nothing is rebuilt, there is no warning. Nor is there one after an
+ * upgrade of the index format in this process: WARN_INDEX_FORMAT_UPGRADE already said that the indexes are rebuilt.
+ * The warning does not name one cause, as a start that resumes the rebuild of a stopped process cannot tell whether
+ * the AIM region was recreated or an upgrade was stopped.
  * An index that cannot be rebuilt is dropped, and the other indexes are still rebuilt. It is not left for the next
  * process start to try: what made it fail, e.g. a row whose value its expression rejects, would make it fail again, at
  * the cost of a scan of the table at every start. The warning names it, once it is dropped. For an index made by
@@ -844,7 +850,7 @@ static int rebuild_listed_indexes(boolean_t *incomplete) {
 	column_buff.buf_addr = column_name;
 	column_buff.len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
 
-	warned = FALSE;
+	warned = index_format_upgrade_warned;
 	for (;;) {
 		status = ydb_subscript_next_s(&rebuild_lvn, 1, &subs[0], &subs[0]);
 		if (status == YDB_ERR_NODEEND)
@@ -1239,7 +1245,8 @@ static int index_format_is_current(const char *current, boolean_t *is_current) {
  * "rekey_indexes()" then gives each index the cross reference keys of this Octo, and only then is the format stored.
  * So a process that stops before that leaves the upgrade for the next start, which does what is left.
  * WARN_INDEX_FORMAT_UPGRADE comes before the discard if there is a cross reference to discard, as removing the cross
- * references of a large database can take a while, and other process starts wait for the DDL lock meanwhile.
+ * references of a large database and rebuilding them can take a while, and other process starts wait for the DDL lock
+ * during the discard.
  * "repair_index_xrefs()" then builds the cross references of every index again, in this same process.
  * If the database file of the AIM region cannot be opened, the upgrade is not done, and that is not a failure.
  *
@@ -1293,8 +1300,10 @@ static int upgrade_index_format_if_needed(void) {
 		YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
 		status = ydb_data_s(&aim_cache_global, 0, NULL, &data_ret);
 		YDB_ERROR_CHECK(status);
-		if ((YDB_OK == status) && (0 != data_ret))
+		if ((YDB_OK == status) && (0 != data_ret)) {
 			WARNING(WARN_INDEX_FORMAT_UPGRADE, "");
+			index_format_upgrade_warned = TRUE;
+		}
 		if (YDB_OK == status) {
 			ci_format.address = current;
 			ci_format.length = strlen(current);

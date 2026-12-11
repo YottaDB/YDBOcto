@@ -47,7 +47,7 @@ OCTO>
 ^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,3,3,1)=""
 
 # The AIM region was recreated empty, and octo was started once. Expect it to say that it rebuilds kn_abs.
-WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
 INFO_INDEX_REBUILDING: Rebuilding index kn_abs on table kn
 
 # Expect the three rows with abs(a) = 2

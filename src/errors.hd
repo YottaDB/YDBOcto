@@ -250,8 +250,8 @@ ERROR_DEF(WARN_INDEX_NOT_REGENERATED, "Cannot regenerate the routine of index %s
 ERROR_DEF(WARN_INDEX_NOT_REBUILT, "Cannot rebuild index %s on table %s; the index was dropped; to create it again run: %s", PSQL_Code_Success)
 ERROR_DEF(WARN_AUTOINDEX_NOT_REBUILT, "Cannot rebuild automatic index %s on table %s; the index was dropped; a query that needs it builds it again", PSQL_Code_Success)
 ERROR_DEF(WARN_INDEX_NOT_DROPPED, "Cannot rebuild index %s on table %s, and cannot drop it; the next start of Octo tries to rebuild it again", PSQL_Code_Success)
-ERROR_DEF(WARN_INDEX_FORMAT_UPGRADE, "The index format changed with an Octo upgrade; discarding the cross references of the database may take a while", PSQL_Code_Success)
-ERROR_DEF(WARN_INDEX_REBUILD, "The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while", PSQL_Code_Success)
+ERROR_DEF(WARN_INDEX_FORMAT_UPGRADE, "The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while", PSQL_Code_Success)
+ERROR_DEF(WARN_INDEX_REBUILD, "Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while", PSQL_Code_Success)
 // ROCTO //
 ERROR_DEF(INFO_ROCTO_CHILD_STATE_UPDATED, "Process %d switched to state %d", PSQL_Code_Success)
 ERROR_DEF(INFO_ROCTO_CLEAN_DISCONNECT, "connection closed cleanly", PSQL_Code_Success)

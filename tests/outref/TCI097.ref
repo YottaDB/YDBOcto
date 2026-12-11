@@ -15,7 +15,7 @@ OCTO>
 # Recreate the AIM region empty. Expect the next start to warn that it rebuilds the index.
 # Expect a new plan to find rows 0 and 5 by the rebuilt index.
 # Without the repair, the plan would not read the index, as its cross reference would not be built.
-[ WARN]: WARN_INDEX_REBUILD: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+[ WARN]: WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
 OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
 id
 0

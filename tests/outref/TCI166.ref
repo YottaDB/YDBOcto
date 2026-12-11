@@ -26,7 +26,7 @@ OCTO>
 # Move the AIM database file back. Expect the next start to do the upgrade: WARN_INDEX_FORMAT_UPGRADE, as
 # there is an AIM cache entry to discard, and the same row 1. Then expect an index format that is stored and
 # no AIM cache entry.
-[ WARN]: WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
+[ WARN]: WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
 OCTO> SELECT id, firstName FROM names WHERE id = 1;
 id|firstname
 1|Acid

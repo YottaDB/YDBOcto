@@ -273,7 +273,7 @@ teardown() {
 	log_source_data ^tci100t
 	simulate_index_format_upgrade
 	#: Expect WARN_INDEX_FORMAT_UPGRADE first, as the upgrade discards the cross references.
-	#: Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the three indexes.
+	#: Expect no WARN_INDEX_REBUILD, and an INFO_INDEX_REBUILDING line for each of the three indexes.
 	#: Expect the SCANINCOMPLETE error of AIM and WARN_INDEX_NOT_REBUILT after that of names_f.
 	#: Expect the SCANINCOMPLETE error of AIM and WARN_AUTOINDEX_NOT_REBUILT after that of the automatic index:
 	#: a worker process of AIM fails on the value of row 3.
@@ -681,7 +681,7 @@ add_wrong_lastname_entry() {
 	simulate_index_format_upgrade
 	#: PART 1 : an index-format upgrade. The next octo process sees an older index format.
 	#: Expect WARN_INDEX_FORMAT_UPGRADE, which comes before the upgrade discards the cross references.
-	#: Expect WARN_INDEX_REBUILD, then an INFO_INDEX_REBUILDING line for each of the three indexes: the two
+	#: Expect no WARN_INDEX_REBUILD, and an INFO_INDEX_REBUILDING line for each of the three indexes: the two
 	#: that CREATE INDEX made, and the automatic one.
 	log start_and_print_index_rebuilds
 	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]
@@ -749,7 +749,7 @@ add_wrong_lastname_entry() {
 	echo 'autoindex = false' > octo.conf
 	simulate_index_format_upgrade
 	#: Now with "autoindex = false" in octo.conf.
-	#: Expect WARN_INDEX_FORMAT_UPGRADE, then WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for the automatic index
+	#: Expect WARN_INDEX_FORMAT_UPGRADE, then an INFO_INDEX_REBUILDING line for the automatic index
 	log start_and_print_index_rebuilds
 	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]
 	#: Expect \d to list the automatic index, rows 0 and 5 from the query, and "AIM:" before it
@@ -1355,7 +1355,7 @@ print_names_trigger_count() {
 	OCTO
 	log print_plan_aim_use
 	#: Simulate the Octo upgrade that changes the index format.
-	#: Expect WARN_INDEX_FORMAT_UPGRADE, WARN_INDEX_REBUILD and one INFO_INDEX_REBUILDING line, for idx_upper.
+	#: Expect WARN_INDEX_FORMAT_UPGRADE and one INFO_INDEX_REBUILDING line, for idx_upper.
 	#: There is none for idx_upper2: its cross reference is the one that the rebuild of idx_upper built.
 	simulate_index_format_upgrade
 	log start_and_print_index_rebuilds
@@ -1439,7 +1439,7 @@ print_names_trigger_count() {
 	#: Make the next octo process see an older major version of AIM in the stored index format. AIM names a cross
 	#: reference by what it is asked to build, not by its version, so the location of the cross reference is the same.
 	simulate_aim_major_upgrade
-	#: Expect WARN_INDEX_FORMAT_UPGRADE, then WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for names_last
+	#: Expect WARN_INDEX_FORMAT_UPGRADE, then an INFO_INDEX_REBUILDING line for names_last
 	log start_and_print_index_rebuilds
 	#: Expect the index format of this Octo and AIM to be stored again
 	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]

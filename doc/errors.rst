@@ -768,7 +768,7 @@ INFO_INDEX_REBUILDING
 
   Text: Rebuilding index xxx on table xxx
 
-  Description/Action: This message is issued at Octo startup for each index whose cross reference Octo rebuilds, automatic or created by :code:`CREATE INDEX`. The index definition is stored in Octo's regions, but its cross reference lives in the AIM region, which crash recovery or a restore may recreate empty. An Octo upgrade that changes the format of cross references discards them too. :code:`WARN_INDEX_REBUILD` comes before the first message in both of these cases. An Octo upgrade that changes the routine that computes the expression of an index rebuilds that index too, with no warning. A rebuild of a large table can take a while. No action is needed. PSQL Error Code: 00000
+  Description/Action: This message is issued at Octo startup for each index whose cross reference Octo rebuilds, automatic or created by :code:`CREATE INDEX`. The index definition is stored in Octo's regions, but its cross reference lives in the AIM region, which crash recovery or a restore may recreate empty. An Octo upgrade that changes the format of cross references discards them too. After such an upgrade, :code:`WARN_INDEX_FORMAT_UPGRADE` comes before the first message, and after a recreated AIM region, :code:`WARN_INDEX_REBUILD` does. An Octo upgrade that changes the routine that computes the expression of an index rebuilds that index too, with no warning. A rebuild of a large table can take a while. No action is needed. PSQL Error Code: 00000
 
 ++++++++++++++
 INFO_INDEX_USE
@@ -1382,9 +1382,9 @@ WARN_FEATURE_NOT_IMPLEMENTED
 WARN_INDEX_FORMAT_UPGRADE
 +++++++++++++++++++++++++
 
-  Text: The index format changed with an Octo upgrade; discarding the cross references of the database may take a while
+  Text: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
 
-  Description/Action: This warning is issued at Octo startup, by the first process of a version of Octo that builds cross references differently from the version that built those of the database, if the database has any cross reference. It is also issued after an upgrade of AIM to a new major version, which stores cross references differently. That process discards every cross reference, as one that the older version built may give wrong results. On a large database this can take a while, and other Octo processes that start meanwhile wait for it. Octo then rebuilds the indexes (see :code:`WARN_INDEX_REBUILD`). No action is needed. PSQL Error Code: 00000
+  Description/Action: This warning is issued at Octo startup, by the first process of a version of Octo that builds cross references differently from the version that built those of the database, if the database has any cross reference. It is also issued after an upgrade of AIM to a new major version, which stores cross references differently. That process discards every cross reference, as one that the older version built may give wrong results. On a large database this can take a while, and other Octo processes that start meanwhile wait for it. Octo then rebuilds the indexes, and issues :code:`INFO_INDEX_REBUILDING` for each one, with no :code:`WARN_INDEX_REBUILD`. No action is needed. PSQL Error Code: 00000
 
 ++++++++++++++++++++++
 WARN_INDEX_NOT_DROPPED
@@ -1414,9 +1414,9 @@ WARN_INDEX_NOT_REGENERATED
 WARN_INDEX_REBUILD
 ++++++++++++++++++
 
-  Text: The index format changed with an Octo upgrade, or the AIM region was recreated; rebuilding indexes may take a while
+  Text: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
 
-  Description/Action: This warning is issued once at Octo startup, before Octo rebuilds the indexes of the database, automatic or created by :code:`CREATE INDEX`, even if :code:`autoindex` is off. There are two causes. One is an upgrade to a version of Octo that builds cross references differently: the first process of the new version discards every cross reference, as one that the older version built may give wrong results. The other is a recreated AIM region: index definitions are stored in Octo's regions, but their cross references live in the AIM region, which crash recovery or a restore may recreate empty. Octo logs :code:`INFO_INDEX_REBUILDING` for each index, if the verbosity includes INFO messages. After an upgrade, a cross reference that a version of Octo from before automatic indexes were listed built is only discarded, and the next query that qualifies for it rebuilds it. Other processes that start meanwhile, and their queries, keep running. DISCARD XREFS, DISCARD ALL, DROP FUNCTION, and DDL on a table being rebuilt all wait up to 10 seconds for the rebuild, then fail with :code:`ERR_INDEX_BUILD_IN_PROGRESS`. They can be rerun once it ends. If the rebuild is stopped, e.g. by a Ctrl-C, the next startup issues this warning again and rebuilds the indexes that are left. No action is needed, but if Octo was not upgraded, check why the AIM region was recreated. PSQL Error Code: 00000
+  Description/Action: This warning is issued once at Octo startup, before Octo rebuilds indexes whose cross references are missing, automatic or created by :code:`CREATE INDEX`, even if :code:`autoindex` is off. There are two causes. One is a recreated AIM region: index definitions are stored in Octo's regions, but their cross references live in the AIM region, which crash recovery or a restore may recreate empty. The other is an index format upgrade (see :code:`WARN_INDEX_FORMAT_UPGRADE`) that a previous start began and did not finish. The start that does the upgrade itself issues only :code:`WARN_INDEX_FORMAT_UPGRADE`. Octo logs :code:`INFO_INDEX_REBUILDING` for each index, if the verbosity includes INFO messages. Other processes that start meanwhile, and their queries, keep running. DISCARD XREFS, DISCARD ALL, DROP FUNCTION, and DDL on a table being rebuilt all wait up to 10 seconds for the rebuild, then fail with :code:`ERR_INDEX_BUILD_IN_PROGRESS`. They can be rerun once it ends. If the rebuild is stopped, e.g. by a Ctrl-C, the next startup issues this warning again and rebuilds the indexes that are left. No action is needed, but if Octo was not upgraded, check why the AIM region was recreated. PSQL Error Code: 00000
 
 ++++++++++++++++++
 ERR_QUERY_CANCELED

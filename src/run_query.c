@@ -350,7 +350,6 @@ static int get_discard_count(char *count_name) {
  *
  * The M code in "_ydboctoDiscard.m" counts what it discards in the local variable "%ydboctoDiscarded":
  *   %ydboctoDiscarded("routines")    number of generated M routines it discarded
- *   %ydboctoDiscarded("seen",plan)   the routines that are counted, so that each one is counted once
  *   %ydboctoDiscarded("xrefs")       number of cross references it discarded
  *   %ydboctoDiscarded("aimglobals")  number of AIM globals it removed, with their triggers
  * That M code runs for other commands too (e.g. DROP TABLE), which do not read the variable. So the DISCARD commands

@@ -333,8 +333,11 @@ show_generated_routine_counts() {
 	routine=$(xform_routine_file names_upper)
 	# A CREATE INDEX that is killed after it wrote its expression routine leaves the routine with no index.
 	# Register such an orphan routine by hand, as the code has no hook to stop a CREATE INDEX at that point.
+	# Register its "plandirs" node too, as write_index_column_expression_routine() does: DISCARD counts a routine
+	# only if it has that node.
 	echo " quit" > _ydboctoTorphan.m
 	yottadb -run %XCMD "set ^%ydboctoocto(\"indexxformplans\",\"names\",\"%ydboctoTorphan\")=\"$PWD/_ydboctoTorphan.m\""
+	yottadb -run %XCMD "set ^%ydboctoocto(\"plandirs\",\"$PWD/_ydboctoTorphan.m\",\"$PWD/_ydboctoTorphan.o\")=\"\""
 	# The pg_class query below has lower(relname), not relname, so that it builds no automatic index on pg_class,
 	# which DISCARD XREFS would then discard and count as well.
 	#: Before DISCARD XREFS. Expect \d to list the three indexes, and pg_class to have a row for each.

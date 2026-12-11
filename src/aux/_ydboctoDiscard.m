@@ -531,6 +531,14 @@ discardPlan(srcPlan)
 	; Thereby ensuring all plan artifacts are erased and recreated the next time a need arises.
 	; ---------------------------------------------------------------------------------------------------------------
 	;
+	; Note first if the plan is there, for the count at the end. Every generated plan has a "plandirs" node, which the
+	; KILL below removes. A plan of a join is listed under each of its tables. So a command that discards the plans of
+	; several tables gets here once per table for that plan, and finds the node only the first time. A command that
+	; discards the plans of only one of those tables leaves the plan listed under the others, with no "plandirs" node.
+	; A plan whose .m file was deleted by hand still has the node, and its object files and its nodes to discard.
+	NEW existed
+	SET existed=$DATA(^%ydboctoocto("plandirs",srcPlan))
+	;
 	; 1) Delete the .m file.
 	DO deleteFile(srcPlan)
 	;
@@ -546,14 +554,9 @@ discardPlan(srcPlan)
 	NEW sub
 	SET sub="" FOR  SET sub=$ORDER(^%ydboctoocto("plan_metadata",srcPlan,sub)) QUIT:sub=""  DO
 	. KILL:sub'="output_columns" ^%ydboctoocto("plan_metadata",srcPlan,sub)
-	; The plan is gone. Count it for the INFO_DISCARD_COUNTS message (see report_discard_counts() in run_query.c).
-	; A plan of a join is listed under each of its tables. So a command that discards the plans of several tables gets
-	; here once per table for that plan. Count the plan the first time only, which the "seen" node notes.
-	; Whether the .m file was there is not what is counted: a plan whose file was already deleted by hand still had
-	; its object files and its nodes to discard.
-	QUIT:$DATA(%ydboctoDiscarded("seen",srcPlan))
-	SET %ydboctoDiscarded("seen",srcPlan)=""
-	IF $INCREMENT(%ydboctoDiscarded("routines"))
+	; The plan is gone. Count it for the INFO_DISCARD_COUNTS message (see report_discard_counts() in run_query.c),
+	; unless it was gone already.
+	IF existed,$INCREMENT(%ydboctoDiscarded("routines"))
 	QUIT
 
 deleteFile(fileName)

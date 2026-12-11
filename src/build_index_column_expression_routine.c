@@ -445,7 +445,10 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 }
 
 /* Writes "routine_text" (from "generate_index_column_expression_routine()") to the "routine_name" M file.
- * Then registers the file under OCTOLIT_INDEXXFORMPLANS with its "body_hash", and under OCTOLIT_PLANDIRS.
+ * Then registers the file under OCTOLIT_PLANDIRS, and under OCTOLIT_INDEXXFORMPLANS with its "body_hash".
+ * OCTOLIT_PLANDIRS comes first. So a process that stops in between leaves a registered routine that has its "plandirs"
+ * node, which "discardPlan()" needs to find its ".o" files and to count it. Or it leaves just the "plandirs" node,
+ * which DISCARD ALL discards.
  *
  * Not "tableplans": CREATE INDEX/DROP INDEX sweep that list with "_ydboctoDiscardTablePlans".
  * Not "tablexrefplans": DISCARD ALL sweeps that list.
@@ -474,6 +477,10 @@ int write_index_column_expression_routine(SqlTable *table, char *routine_name, c
 	fsync(fileno(output_file));
 	fclose(output_file);
 
+	/* Keep the "plandirs" entry too: "discardPlan()" needs it to find every ".o" file of this routine */
+	status = store_plandirs_gvn(filename);
+	if (status)
+		return 1;
 	/* ^%ydboctoocto("indexxformplans",tableName,routine_name)=filename */
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &subs[0]);
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXXFORMPLANS, &subs[1]);
@@ -491,10 +498,6 @@ int write_index_column_expression_routine(SqlTable *table, char *routine_name, c
 	status = ydb_set_s(&subs[0], 4, &subs[1], &value_buff);
 	YDB_ERROR_CHECK(status);
 	if (status != YDB_OK)
-		return 1;
-	/* Keep the "plandirs" entry too: "discardPlan()" needs it to find every ".o" file of this routine */
-	status = store_plandirs_gvn(filename);
-	if (status)
 		return 1;
 	return 0;
 }

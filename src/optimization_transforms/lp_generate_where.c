@@ -20,7 +20,8 @@
 
 /* Returns a logical plan structure corresponding to the parse-tree structure "stmt".
  * 1) "root_stmt" is the top level parent of "stmt" in the parse tree. It is mostly NULL. Currently non-NULL only in case of
- *    CHECK constraints to indicate special processing. This parameter stays the same across recursive invocations.
+ *    CHECK constraints, and of the expression of an index made by CREATE INDEX, to indicate special processing. This
+ *    parameter stays the same across recursive invocations.
  */
 LogicalPlan *lp_generate_where(SqlStatement *stmt, SqlStatement *root_stmt) {
 	LogicalPlan	       *ret = NULL, *cur_lp;
@@ -46,7 +47,8 @@ LogicalPlan *lp_generate_where(SqlStatement *stmt, SqlStatement *root_stmt) {
 	SqlOptionalKeyword     *keyword;
 
 	assert(NULL != stmt);
-	assert((NULL == root_stmt) || (insert_STATEMENT == root_stmt->type) || (update_STATEMENT == root_stmt->type));
+	assert((NULL == root_stmt) || (insert_STATEMENT == root_stmt->type) || (update_STATEMENT == root_stmt->type)
+	       || (create_index_STATEMENT == root_stmt->type));
 	switch (stmt->type) {
 	case value_STATEMENT:
 		UNPACK_SQL_STATEMENT(value, stmt, value);
@@ -344,8 +346,16 @@ LogicalPlan *lp_generate_where(SqlStatement *stmt, SqlStatement *root_stmt) {
 		UNPACK_SQL_STATEMENT(ret->v.lp_column.column, stmt, column);
 		break;
 	case column_alias_STATEMENT:
-		// Check whether the given column is a calculated (`EXTRACT`) column referencing a SQL function
 		UNPACK_SQL_STATEMENT(column_alias, stmt, column_alias);
+		if ((NULL != root_stmt) && (create_index_STATEMENT == root_stmt->type)) {
+			/* The column of an index expression, in the routine that computes the expression from the column's value
+			 * (see "generate_index_column_expression_routine()"). It cannot be an EXTRACT column.
+			 */
+			MALLOC_LP_2ARGS(ret, LP_INDEX_EXPRESSION_COL);
+			ret->v.lp_index_expr_col.column_alias = column_alias;
+			break;
+		}
+		// Check whether the given column is a calculated (`EXTRACT`) column referencing a SQL function
 		if ((column_STATEMENT == column_alias->column->type) && (NULL != column_alias->column->v.column->keywords)) {
 			UNPACK_SQL_STATEMENT(column, column_alias->column, column);
 			keyword = get_keyword(column, OPTIONAL_EXTRACT);

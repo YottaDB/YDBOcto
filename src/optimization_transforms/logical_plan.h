@@ -206,6 +206,15 @@ typedef struct LpUpdateCol {
 	SqlColumnAlias *column_alias;
 } LpUpdateCol;
 
+/* The one column that the expression of an index made by CREATE INDEX reads, in the M routine that computes the expression.
+ *
+ * The routine gets the value of the column as its parameter, PP_INDEX_RAW_VALUE, and has no cursor to read the column
+ * from the table. "column_alias" gives the column, so that its type is known.
+ */
+typedef struct LpIndexExprCol {
+	SqlColumnAlias *column_alias;
+} LpIndexExprCol;
+
 typedef struct LpDefault {
 	struct LogicalPlan *operand[2];
 	/* Following field is set by lp_generate_where using group_by_fields_t data gathered from qualify_statement() calls. */
@@ -403,6 +412,7 @@ typedef struct LogicalPlan {
 		LpPieceNumber	  lp_piece_number;	// To be used if type == LP_PIECE_NUMBER
 		LpInsertIntoCol	  lp_insert_into_col;	// To be used if type == LP_INSERT_INTO_COL
 		LpUpdateCol	  lp_update_col;	// To be used if type == LP_UPDATE_COL
+		LpIndexExprCol	  lp_index_expr_col;	// To be used if type == LP_INDEX_EXPRESSION_COL
 		LpDefault	  lp_default;		// To be used for all other LP_* types
 	} v;
 	union {

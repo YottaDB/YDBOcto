@@ -55,6 +55,7 @@ SqlValueType lp_get_plan_value_type(LogicalPlan *plan) {
 		case LP_DERIVED_COLUMN:
 		case LP_INSERT_INTO_COL:
 		case LP_UPDATE_COL:
+		case LP_INDEX_EXPRESSION_COL:
 			switch (cur_plan->type) {
 			case LP_COLUMN_ALIAS:
 				column_alias = cur_plan->v.lp_column_alias.column_alias;
@@ -64,6 +65,9 @@ SqlValueType lp_get_plan_value_type(LogicalPlan *plan) {
 				break;
 			case LP_INSERT_INTO_COL:
 				column_alias = cur_plan->v.lp_insert_into_col.column_alias;
+				break;
+			case LP_INDEX_EXPRESSION_COL:
+				column_alias = cur_plan->v.lp_index_expr_col.column_alias;
 				break;
 			default:
 				assert(LP_UPDATE_COL == cur_plan->type);

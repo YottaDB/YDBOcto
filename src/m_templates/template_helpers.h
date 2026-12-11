@@ -67,6 +67,15 @@
 #define PP_COL		 "col"
 #define PP_COL_META_DATA "colMetaData"
 #define PP_KEY_COLUMN	 "keyCol"
+
+/* The parameter of the routine that computes the expression of an index: the raw value that AIM passes to it.
+ *
+ * The routine runs in the AIM trigger of the process that updates the table, which may be any M application, and may
+ * call a function made with CREATE FUNCTION. That function sees the local variables of its caller. So the name has the
+ * "%ydbocto" prefix, as other local variables that Octo's generated code shares with user M code do.
+ */
+#define PP_INDEX_RAW_VALUE "%ydboctoRawValue"
+
 #define PP_VAL                                                                                \
 	"val" /* Note: This variable is easy to read in generated M code but should be used   \
 	       * only when we are guaranteed that we won't be invoking user M code. In that   \

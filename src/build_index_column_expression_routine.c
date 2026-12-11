@@ -25,14 +25,6 @@
 
 #include "mmrhash.h"
 
-/* M local variable name of the one parameter of the generated routine: the raw value that AIM passes to it.
- *
- * The routine runs in the AIM trigger of the process that updates the table, which may be any M application, and may
- * call a function made with CREATE FUNCTION. That function sees the local variables of its caller. So the name has the
- * "%ydbocto" prefix, as other local variables that Octo's generated code shares with user M code do.
- */
-#define INDEX_COL_EXPR_RAW_VALUE_LABEL "%ydboctoRawValue"
-
 /* Fixed M entrypoint tag for the generated routine, matching what "tmpl_xref_type_transform.ctemplate"'s
  * expression branch calls ("$$XFORM^<routine_name>(...)"). A fixed tag (rather than the routine name itself,
  * which "get_full_path_of_generated_m_file()" already needs for the file's own top label) keeps the two files
@@ -238,7 +230,7 @@ static void prepare_routine_leaf(SqlStatement **leaf_ptr, void *column_alias_stm
  */
 int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out,
 					     char **routine_text_out, char *body_hash_out) {
-	SqlStatement	   *expr_copy, *table_alias_stmt, *column_alias_stmt;
+	SqlStatement	   *expr_copy, *table_alias_stmt, *column_alias_stmt, *root_stmt;
 	SqlTableAlias	   *table_alias;
 	SqlColumnAlias	   *column_alias;
 	LogicalPlan	   *expr_lp;
@@ -307,10 +299,10 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 		return 1;
 	}
 
-	/* Build a synthetic "column_alias_STATEMENT" wrapping "column" -- the same throwaway-alias pattern
-	 * "lp_generate_xref_plan()" already builds (src/optimization_transforms/lp_generate_xref_plan.c:55-61) --
-	 * labeled so "lp_generate_where()" produces a labeled LP_COLUMN_ALIAS leaf (see "tmpl_print_expression
-	 * .ctemplate"'s check for "index_column_expression_label").
+	/* Build a throwaway "column_alias_STATEMENT" for "column", as "lp_generate_xref_plan()" does, and put it in place
+	 * of each reference to the column in the expression. Under a CREATE INDEX root, "lp_generate_where()" makes it an
+	 * LP_INDEX_EXPRESSION_COL node, which "tmpl_print_expression()" prints as the parameter of the routine,
+	 * PP_INDEX_RAW_VALUE. The root has no other use, so it is an empty statement of that type.
 	 */
 	SQL_STATEMENT(table_alias_stmt, table_alias_STATEMENT);
 	MALLOC_STATEMENT(table_alias_stmt, table_alias, SqlTableAlias);
@@ -324,10 +316,10 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	UNPACK_SQL_STATEMENT(column_alias, column_alias_stmt, column_alias);
 	PACK_SQL_STATEMENT(column_alias->column, column, column);
 	column_alias->table_alias_stmt = table_alias_stmt;
-	column_alias->index_column_expression_label = INDEX_COL_EXPR_RAW_VALUE_LABEL;
 
+	SQL_STATEMENT(root_stmt, create_index_STATEMENT);
 	walk_index_expression_leaves(&expr_copy, prepare_routine_leaf, column_alias_stmt);
-	expr_lp = lp_generate_where(expr_copy, NULL);
+	expr_lp = lp_generate_where(expr_copy, root_stmt);
 
 	memset(&dummy_pplan, 0, sizeof(PhysicalPlan));
 	buffer_len = INIT_M_ROUTINE_LENGTH;
@@ -379,19 +371,19 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 		HYPHEN_LINE, column_name_str, table_name_str, display_text, HYPHEN_LINE);
 	fflush(memstream); /* updates "outsize" to the header length */
 	body_offset = outsize;
-	fprintf(memstream, "%s(%s)\n", INDEX_COL_EXPR_ENTRY_LABEL, INDEX_COL_EXPR_RAW_VALUE_LABEL);
+	fprintf(memstream, "%s(%s)\n", INDEX_COL_EXPR_ENTRY_LABEL, PP_INDEX_RAW_VALUE);
 	/* Extract the column's value from what AIM passed, for a piece-of-piece or SUBSTR column (see function comment).
 	 * This comes before the NULL check below, as an empty extracted value is a NULL column value.
 	 * The order is that of "tmpl_column_reference": "$EXTRACT(" outside, the "$PIECE(" levels inside.
 	 */
 	if (is_multi_level_piece || (substr_spec != NULL)) {
-		fprintf(memstream, " SET %s=%s", INDEX_COL_EXPR_RAW_VALUE_LABEL, ((substr_spec != NULL) ? "$EXTRACT(" : ""));
+		fprintf(memstream, " SET %s=%s", PP_INDEX_RAW_VALUE, ((substr_spec != NULL) ? "$EXTRACT(" : ""));
 		if (is_multi_level_piece) {
 			buffer_index = 0;
 			tmpl_piece_of_piece_open(&buffer, &buffer_len, &buffer_index, piece_keyword->v, TRUE);
 			fprintf(memstream, "%s", buffer);
 		}
-		fprintf(memstream, "%s", INDEX_COL_EXPR_RAW_VALUE_LABEL);
+		fprintf(memstream, "%s", PP_INDEX_RAW_VALUE);
 		if (is_multi_level_piece) {
 			buffer_index = 0;
 			tmpl_piece_of_piece_close(&buffer, &buffer_len, &buffer_index, column->delim, piece_keyword->v, TRUE);
@@ -405,34 +397,31 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 		fprintf(memstream, "\n");
 	}
 	/* Turn AIM's "" (NULL column) input into $ZYSQLNULL, as query plans do */
-	fprintf(memstream, " SET:%s=\"\" %s=$ZYSQLNULL\n", INDEX_COL_EXPR_RAW_VALUE_LABEL, INDEX_COL_EXPR_RAW_VALUE_LABEL);
+	fprintf(memstream, " SET:%s=\"\" %s=$ZYSQLNULL\n", PP_INDEX_RAW_VALUE, PP_INDEX_RAW_VALUE);
 	if (is_date_col) {
-		fprintf(memstream, " SET %s=$$Transform2UnixTime^%%ydboctoplanhelpers(%s", INDEX_COL_EXPR_RAW_VALUE_LABEL,
-			INDEX_COL_EXPR_RAW_VALUE_LABEL);
+		fprintf(memstream, " SET %s=$$Transform2UnixTime^%%ydboctoplanhelpers(%s", PP_INDEX_RAW_VALUE, PP_INDEX_RAW_VALUE);
 		buffer_index = 0;
 		tmpl_print_date_time_to_unix_time_args(&buffer, &buffer_len, &buffer_index,
 						       get_sqlvaluetype_from_sqldatatype(column->data_type_struct.data_type, FALSE),
 						       column->data_type_struct.format, FALSE, FALSE);
 		fprintf(memstream, "%s)\n", buffer);
 	} else if (is_bool_col) {
-		fprintf(memstream, " SET %s=$$ForceBoolean^%%ydboctoplanhelpers(%s)\n", INDEX_COL_EXPR_RAW_VALUE_LABEL,
-			INDEX_COL_EXPR_RAW_VALUE_LABEL);
+		fprintf(memstream, " SET %s=$$ForceBoolean^%%ydboctoplanhelpers(%s)\n", PP_INDEX_RAW_VALUE, PP_INDEX_RAW_VALUE);
 	} /* else: no conversion needed -- the raw value is already in its usable form */
 	buffer_index = 0;
 	tmpl_print_expression(&buffer, &buffer_len, &buffer_index, expr_lp, &dummy_pplan, 0, 0);
-	fprintf(memstream, " SET %s=%s\n", INDEX_COL_EXPR_RAW_VALUE_LABEL, buffer);
+	fprintf(memstream, " SET %s=%s\n", PP_INDEX_RAW_VALUE, buffer);
 	/* Add the "#" of "strcolval2aimsubs^%ydboctoplanhelpers" inline, so a change to it changes the body hash.
 	 * "#"_$ZYSQLNULL is $ZYSQLNULL, so map NULL to "" before adding the "#".
 	 */
 	if (is_string_result) {
-		fprintf(memstream, " QUIT \"#\"_$SELECT($ZYISSQLNULL(%s):\"\",1:%s)\n", INDEX_COL_EXPR_RAW_VALUE_LABEL,
-			INDEX_COL_EXPR_RAW_VALUE_LABEL);
+		fprintf(memstream, " QUIT \"#\"_$SELECT($ZYISSQLNULL(%s):\"\",1:%s)\n", PP_INDEX_RAW_VALUE, PP_INDEX_RAW_VALUE);
 	} else {
 		/* Add the "+" of "numcolval2aimsubs^%ydboctoplanhelpers" inline, for the same reason as the "#" above.
 		 * An empty string stays an empty string, as there: +"" is 0.
 		 */
-		fprintf(memstream, " QUIT $SELECT($ZYISSQLNULL(%s):\"\",\"\"=%s:\"\",1:+%s)\n", INDEX_COL_EXPR_RAW_VALUE_LABEL,
-			INDEX_COL_EXPR_RAW_VALUE_LABEL, INDEX_COL_EXPR_RAW_VALUE_LABEL);
+		fprintf(memstream, " QUIT $SELECT($ZYISSQLNULL(%s):\"\",\"\"=%s:\"\",1:+%s)\n", PP_INDEX_RAW_VALUE,
+			PP_INDEX_RAW_VALUE, PP_INDEX_RAW_VALUE);
 	}
 	free(buffer);
 	fclose(memstream);

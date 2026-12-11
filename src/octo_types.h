@@ -677,14 +677,7 @@ typedef struct SqlColumnAlias {
 			     * Will be non-NULL only in case of a column alias corresponding to a SET operation.
 			     */
 	struct LogicalPlan *extract_lp; // A logical plan representing an `EXTRACT` DDL specification referencing a SQL function
-	/* Set only on the single synthetic column_alias built by "generate_index_column_expression_routine()" (CREATE INDEX
-	 * on an expression) to name the M local variable that holds the transform routine's raw incoming parameter. NULL
-	 * on every other "SqlColumnAlias" anywhere else in the codebase. When set, "tmpl_print_expression.ctemplate"
-	 * prints this variable name directly instead of doing its normal cursor-dependent column lookup -- see the check
-	 * ahead of the "LP_COLUMN_ALIAS" handling near the top of that template.
-	 */
-	char *index_column_expression_label;
-	int   group_by_column_number;		    /* 0 if this column name was not specified in a GROUP BY.
+	int		    group_by_column_number; /* 0 if this column name was not specified in a GROUP BY.
 						     * Holds a non-zero index # if column name was specified in GROUP BY
 						     * (e.g. in query `SELECT 1+id FROM names GROUP BY id,firstname`,
 						     *  this field would be 1 for the SqlColumnAlias corresponding to

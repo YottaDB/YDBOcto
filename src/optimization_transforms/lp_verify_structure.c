@@ -351,6 +351,7 @@ int lp_verify_structure_helper(LogicalPlan *plan, PhysicalPlanOptions *options, 
 			       | lp_verify_structure_helper(plan->v.lp_default.operand[i], options, LP_COLUMN_ALIAS)
 			       | lp_verify_structure_helper(plan->v.lp_default.operand[i], options, LP_INSERT_INTO_COL)
 			       | lp_verify_structure_helper(plan->v.lp_default.operand[i], options, LP_UPDATE_COL)
+			       | lp_verify_structure_helper(plan->v.lp_default.operand[i], options, LP_INDEX_EXPRESSION_COL)
 			       | lp_verify_structure_helper(plan->v.lp_default.operand[i], options, LP_FUNCTION_CALL)
 			       | lp_verify_structure_helper(plan->v.lp_default.operand[i], options, LP_ARRAY)
 			       | lp_verify_structure_helper(plan->v.lp_default.operand[i], options, LP_COALESCE_CALL)
@@ -513,6 +514,7 @@ int lp_verify_structure_helper(LogicalPlan *plan, PhysicalPlanOptions *options, 
 	case LP_DERIVED_COLUMN:
 	case LP_INSERT_INTO_COL:
 	case LP_UPDATE_COL:
+	case LP_INDEX_EXPRESSION_COL:
 	case LP_PIECE_NUMBER:
 	case LP_COLUMN_LIST_ALIAS:
 	case LP_COLUMN:
@@ -682,6 +684,7 @@ boolean_t lp_verify_value(LogicalPlan *plan, PhysicalPlanOptions *options) {
 	       | lp_verify_structure_helper(plan, options, LP_NEGATIVE) | lp_verify_structure_helper(plan, options, LP_FORCE_NUM)
 	       | lp_verify_structure_helper(plan, options, LP_CONCAT) | lp_verify_structure_helper(plan, options, LP_COLUMN_ALIAS)
 	       | lp_verify_structure_helper(plan, options, LP_INSERT_INTO_COL)
+	       | lp_verify_structure_helper(plan, options, LP_INDEX_EXPRESSION_COL)
 	       | lp_verify_structure_helper(plan, options, LP_UPDATE_COL) | lp_verify_structure_helper(plan, options, LP_CASE)
 	       | lp_verify_structure_helper(plan, options, LP_FUNCTION_CALL) | lp_verify_structure_helper(plan, options, LP_ARRAY)
 	       | lp_verify_structure_helper(plan, options, LP_COALESCE_CALL)

@@ -244,6 +244,7 @@ int emit_plan_helper(char *buffer, size_t buffer_len, int depth, LogicalPlan *pl
 		break;
 	case LP_INSERT_INTO_COL:
 	case LP_UPDATE_COL:
+	case LP_INDEX_EXPRESSION_COL:
 		/* In this case, the only member that we have is a column_alias so fall through to the below code */
 	case LP_COLUMN_ALIAS:
 		switch (plan->type) {
@@ -252,6 +253,9 @@ int emit_plan_helper(char *buffer, size_t buffer_len, int depth, LogicalPlan *pl
 			break;
 		case LP_INSERT_INTO_COL:
 			column_alias = plan->v.lp_insert_into_col.column_alias;
+			break;
+		case LP_INDEX_EXPRESSION_COL:
+			column_alias = plan->v.lp_index_expr_col.column_alias;
 			break;
 		default:
 			assert(LP_UPDATE_COL == plan->type);

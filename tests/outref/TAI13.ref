@@ -1,4 +1,4 @@
-# TAI13 : a change of autoindex from false to true does not affect a query that already has a plan, even after a new query builds the cross reference
+# TAI13 : a change of autoindex to true leaves a query's plan as it is, until a new query builds its cross reference
 # Source data: ^names
 ^names(0)="Zero|Cool"
 ^names(1)="Acid|Burn"
@@ -48,6 +48,6 @@ id
 (2 rows)
 OCTO> 
 
-# Expect "[scan]" for it even then: it still runs the plan that it had
-[scan] : SELECT id FROM names WHERE firstName = 'Zero'
+# Expect "[xref]" for it now: the build flagged its plan, which found the cross reference not built, for a new plan
+[xref] : SELECT id FROM names WHERE firstName = 'Zero'
 [xref] : SELECT id, lastName FROM names WHERE firstName = 'Zero'

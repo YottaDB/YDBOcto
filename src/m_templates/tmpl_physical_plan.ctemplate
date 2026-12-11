@@ -425,30 +425,31 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 			%{}`n{{ PLAN_LINE_START }}{}%
 			/* Record an automatic index here, where the cross reference is built, so that "\d" and pg_catalog list it
 			 * however it came to be built. An expression's cross reference is only ever built by CREATE INDEX.
-			 * Octo's own catalog tables are ordinary GLOBAL-backed tables too, but should not show as having indexes.
-			 * Record it before marking the cross reference complete. If Octo stops between the two, the next query
-			 * then reruns this plan, which records it. Rerunning AIM's build is harmless, though a whole-node one rescans.
-			 * A CREATE INDEX build does neither ("xrefBuild^%ydboctoselect" sets %ydboctoForcedIndexBuild).
+			 * Octo's own catalog tables are ordinary GLOBAL-backed tables too, but should not show as having indexes,
+			 * so their name is "". In the same transaction, "storeAutoIndex" marks the cross reference complete, so
+			 * we won't try to build it again, and flags stale the plans that found it incomplete. If Octo stops before it, the next
+			 * query reruns this plan. Rerunning AIM's build is harmless, though a whole-node one rescans.
+			 * A CREATE INDEX build does none of this ("xrefBuild^%ydboctoselect" sets %ydboctoForcedIndexBuild).
 			 * Its caller marks every column complete only once all its columns are built, in the transaction that
 			 * stores the index record. Else the planner would use a finished column while later ones still build,
 			 * and their failure would undo it mid-scan. With no automatic index record, a failure leaves none behind.
 			 */
+			char	autoindex_name[OCTO_MAX_IDENT + 1];
+			int	pg_attribute_number;
+
 			if (pplan->outputKey->index_column_expression_routine == NULL
 			    && !table_is_octo_catalog_table(table, column)) {
-				char	autoindex_name[OCTO_MAX_IDENT + 1];
-				int	pg_attribute_number;
-
 				build_autoindex_name(autoindex_name, tableName, columnName);
 				pg_attribute_number = get_pg_attribute_number(table, column);
-				%{}DO:'$DATA(%%ydboctoForcedIndexBuild) {}%
-				%{}storeAutoIndex^%%ydboctoIndex("{{tableName}}","{{columnName}}",{}%
-				%{}"{{autoindex_name}}",{{ pg_attribute_number|%d }}){}%
-				%{}`n{{ PLAN_LINE_START }}{}%
+			} else {
+				autoindex_name[0] = '\0';
+				pg_attribute_number = 0;
 			}
-			%{}; And mark that we are done with building xref so we won't try to build again{}%
+			%{}; Record the automatic index, and mark that we are done with building xref, in one transaction{}%
 			%{}`n{{ PLAN_LINE_START }}{}%
-			%{}SET:'$DATA(%%ydboctoForcedIndexBuild) {}%
-			%{}{{OCTOLIT_AIM_OCTO_CACHE}}("{{tableName}}","{{columnName}}","{{OCTOLIT_AIM_SUB_COMPLETED}}")=1{}%
+			%{}DO:'$DATA(%%ydboctoForcedIndexBuild) {}%
+			%{}storeAutoIndex^%%ydboctoIndex("{{tableName}}","{{columnName}}",{}%
+			%{}"{{autoindex_name}}",{{ pg_attribute_number|%d }}){}%
 			%{}`n{{ PLAN_LINE_START }}{}%
 			%{}; This is redundant, but is here just in case the {{OCTOLIT_AIM_OCTO_CACHE}} global is deleted.{}%
 			%{}`n{{ PLAN_LINE_START }}{}%

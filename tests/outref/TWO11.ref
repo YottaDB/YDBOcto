@@ -10,8 +10,8 @@ id|firstname|lastname
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("names","firstname","completed?")) xrefPlan^%ydboctoXbbukBmYFvqWyiOgMrJ5B3E(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("names","lastname","completed?")) xrefPlan^%ydboctoXu0siAfaFoReUzbZQmH6R7H(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("names","firstname","completed?")) autoBuild^%ydboctoLock("names","firstname","%ydboctoXbbukBmYFvqWyiOgMrJ5B3E",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("names","lastname","completed?")) autoBuild^%ydboctoLock("names","lastname","%ydboctoXu0siAfaFoReUzbZQmH6R7H",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)

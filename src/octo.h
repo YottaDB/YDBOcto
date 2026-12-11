@@ -282,7 +282,8 @@
 #define OCTOLIT_OUTPUT_COLUMNS		    "output_columns"
 #define OCTOLIT_OUTPUT_KEY		    "output_key"
 /* ^%ydboctoocto("plan_metadata",plan,"stale") says that the plan is out of date, so the next query regenerates it.
- * A CREATE INDEX sets it with no DDL lock (see "flagTablePlans^%ydboctoDiscard").
+ * A CREATE INDEX or an automatic index build sets it with no DDL lock (see "flagTablePlans^%ydboctoDiscard" and
+ * "flagUnbuiltPlans^%ydboctoDiscard").
  */
 #define OCTOLIT_STALE			    "stale"
 #define OCTOLIT_PERMISSIONS		    "permissions"
@@ -592,7 +593,7 @@ typedef struct IndexDefinition {
  * The "test-auto-upgrade" pipeline job (that automatically runs) will alert us if it detects the need for the bump.
  * And that is considered good enough for now (i.e. no manual review of code necessary to detect the need for a bump).
  */
-#define FMT_PLAN_DEFINITION 87
+#define FMT_PLAN_DEFINITION 88
 
 /* The below macro needs to be manually bumped if a cross reference or a trigger that an older Octo built would now be wrong.
  *
@@ -1686,6 +1687,9 @@ int		    truncate_tables(SqlStatement *truncate_stmt);
  * @returns TRUE on success, FALSE on failure
  */
 int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type, ParseContext *parse_context);
+
+/* Releases the build lock of an automatic index build that an M error in a plan cut off (see "run_query.c") */
+void end_auto_build(void);
 
 /* Executes a sequence of SQL queries stored in file name "query_file_name" */
 int run_query_file(char *query_file_name);

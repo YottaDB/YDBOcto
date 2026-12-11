@@ -130,6 +130,14 @@ ERR_AS_MORE_COLUMNS
 
   Description/Action: This error is generated when the :code:`AS` keyword specifies a list of column names that is more than the available number of columns. PSQL Error Code: 42P10
 
+++++++++++++++++++++++++++++
+ERR_AUTOINDEX_PLAN_DISCARDED
+++++++++++++++++++++++++++++
+
+  Text: DDL discarded the plan while the query built an index
+
+  Description/Action: This error is generated when a query built an automatic index before it read any row, and meanwhile DDL on a table that the query reads discarded its plan, e.g. a DROP TABLE. The query stops, as its plan may read a table or an index that is gone. The index is built anyway. Rerun the query. PSQL Error Code: 42P01
+
 +++++++++++++++++++++
 ERR_AUTO_UPGRADE
 +++++++++++++++++++++
@@ -720,7 +728,7 @@ ERR_INDEX_BUILD_IN_PROGRESS
 
   Text: Timed out waiting for the DDL lock, as xxx
 
-  Description/Action: This error is generated when a DDL statement waited 10 seconds for an index build to end. The text names the index, its table and the process building it, or the table whose indexes a process rebuilds at startup. DISCARD XREFS, DISCARD ALL, DROP FUNCTION, and DDL on the table being indexed all wait for such a build. Rerun the statement once the build ends. PSQL Error Code: 55P03
+  Description/Action: This error is generated when a DDL statement waited 10 seconds for an index build to end. The text names the index, its table and the process building it, the column whose automatic index a query is building, or the table whose indexes a process rebuilds at startup. DISCARD XREFS, DISCARD ALL, DROP FUNCTION, and DDL on the table being indexed all wait for such a build. Rerun the statement once the build ends. PSQL Error Code: 55P03
 
 +++++++++++++++++++++++++++++++
 ERR_INDEX_EXPRESSION_TOO_LONG

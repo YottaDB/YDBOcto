@@ -253,7 +253,7 @@ show_min_max_xref() {
 	verify_output TAI12 output.txt noinfo nodebug
 }
 
-@test "TAI13 : a change of autoindex from false to true does not affect a query that already has a plan, even after a new query builds the cross reference" {
+@test "TAI13 : a change of autoindex to true leaves a query's plan as it is, until a new query builds its cross reference" {
 	log_source_data ^names
 	#: This is the example doc/config.rst gives for a change of "autoindex".
 	#: octo.conf has "autoindex = false". Expect rows 0 and 5.
@@ -278,7 +278,7 @@ show_min_max_xref() {
 	log octo -p <<-OCTO
 		SELECT id FROM names WHERE firstName = 'Zero';
 	OCTO
-	#: Expect "[scan]" for it even then: it still runs the plan that it had
+	#: Expect "[xref]" for it now: the build flagged its plan, which found the cross reference not built, for a new plan
 	log show_min_max_xref
 	verify_output TAI13 output.txt noinfo nodebug
 }

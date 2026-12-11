@@ -1,0 +1,23 @@
+# TCI178 : a query whose plan DROP TABLE discards during its automatic index build fails once the build ends
+
+# Expect a join of names and namesWithAges to build an automatic index on names.firstName, and to return rows 0 and 5
+OCTO> SELECT n.id FROM names n JOIN namesWithAges a ON n.id = a.id WHERE n.firstName = 'Zero' ORDER BY n.id;
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# During the build, drop the other table of the join. Expect it to run at once, and to discard the plan of the join.
+OCTO> DROP TABLE namesWithAges;
+DROP TABLE
+OCTO> 
+
+# Once the build ends, expect the query to fail with ERR_AUTOINDEX_PLAN_DISCARDED, and to return no row
+OCTO> SELECT n.id FROM names n JOIN namesWithAges a ON n.id = a.id WHERE n.firstName = 'Zero' ORDER BY n.id;
+[ERROR]: ERR_AUTOINDEX_PLAN_DISCARDED: DDL discarded the plan while the query built an index
+OCTO> 
+
+# Expect the cross reference to be complete anyway, and the marker to be gone
+1
+no marker

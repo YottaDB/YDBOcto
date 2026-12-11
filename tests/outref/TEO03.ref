@@ -109,8 +109,8 @@ OCTO>
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("s1t1","b","completed?")) xrefPlan^%ydboctoXMfKlvWqrfYiajOjFOwiY1D(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("s1t1","d","completed?")) xrefPlan^%ydboctoXSgql3aNYEqZq69M2Vl6e34(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("s1t1","b","completed?")) autoBuild^%ydboctoLock("s1t1","b","%ydboctoXMfKlvWqrfYiajOjFOwiY1D",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("s1t1","d","completed?")) autoBuild^%ydboctoLock("s1t1","d","%ydboctoXSgql3aNYEqZq69M2Vl6e34",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
@@ -403,7 +403,7 @@ octoPlan3(cursorId)
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("names","firstname","completed?")) xrefPlan^%ydboctoXbbukBmYFvqWyiOgMrJ5B3E(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("names","firstname","completed?")) autoBuild^%ydboctoLock("names","firstname","%ydboctoXbbukBmYFvqWyiOgMrJ5B3E",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
@@ -665,7 +665,7 @@ octoPlan3(cursorId)
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("products","productname","completed?")) xrefPlan^%ydboctoX3NItaqB3ruvBhLmLsg9IL9(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("products","productname","completed?")) autoBuild^%ydboctoLock("products","productname","%ydboctoX3NItaqB3ruvBhLmLsg9IL9",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)

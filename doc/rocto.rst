@@ -151,7 +151,8 @@ Here are the contents of the matching environment file, in this case ``/extra3/v
 
    Do not set :code:`ydb_link=RECURSIVE` for :code:`rocto` or :code:`octo`, even when the M application uses it, as VistA
    does. With an auto-relink (:code:`*`) plan directory, as above, a query that runs while a CREATE INDEX on its table
-   finishes could call a newer version of its own plan, and return wrong rows. :code:`ydb_link` affects only the process
+   finishes could call a newer version of its own plan, and return wrong rows. The same goes for a query that runs while
+   another query finishes building an automatic index of its table. :code:`ydb_link` affects only the process
    that sets it, so the M application's own processes can keep :code:`ydb_link=RECURSIVE`. Leaving it out of
    :code:`rocto` and :code:`octo` costs no query speed: the next query still uses the new index.
 

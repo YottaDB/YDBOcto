@@ -19,7 +19,7 @@ Name10
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("composite","name","completed?")) xrefPlan^%ydboctoXDIJKrGlkIXRQCqVNa8gL8I(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("composite","name","completed?")) autoBuild^%ydboctoLock("composite","name","%ydboctoXDIJKrGlkIXRQCqVNa8gL8I",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)

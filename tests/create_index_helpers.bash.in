@@ -292,6 +292,22 @@ wait_until_lock_waiter() {
 	echo "TIMED OUT waiting for process $1 to wait for an M lock"
 }
 
+# Prints the number of processes that wait for the build lock of table "$1", as LKE shows them after the lock
+count_build_lock_waiters() {
+	"$ydb_dist/lke" show -all -wait 2>&1 | sed -n "/^\\^%ydboctoocto(\"indexbuild\",\"$1\")/,/^[^ ]/p" | grep -c "^ Request"
+}
+
+# Waits up to 10 s until a process waits for the build lock of table "$1". On a timeout, prints a line that the
+# reference lacks.
+wait_until_build_lock_waiter() {
+	local i
+	for ((i = 0; i < 100; i++)); do
+		(($(count_build_lock_waiters "$1") > 0)) && return 0
+		sleep 0.1
+	done
+	echo "TIMED OUT waiting for a process to wait for the build lock of $1"
+}
+
 # Releases every hold, and stops any process that the subtest left running. A subtest that passes has none left.
 stop_held_processes() {
 	local pids

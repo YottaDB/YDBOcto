@@ -29,9 +29,38 @@ teardown() {
 	[[ -e tcihold.m ]] && stop_held_processes
 	# TCI162 and TCI163 start an M process that loops until killed. It is gone already if the subtest got to its end.
 	[[ -n $prober_pid ]] && { kill "$prober_pid" 2> /dev/null || true; }
-	# TCI160 starts rocto. This does nothing if no rocto runs.
+	# TCI160 and TCI181 start rocto. This does nothing if no rocto runs.
 	stop_rocto
 	corecheck
+}
+
+# Removes the cross reference of column "$2" of table "$1", which a query built, but keeps the plan of that query. The
+# next run of the query then builds the cross reference again, in the prologue of its plan, as an automatic index build.
+# Then M code takes the M lock of the AIM global, as in TCI150, so that the build waits for it once it starts.
+# Sets auto_gbl to the name of the AIM global, and lock_pid to the process that holds its lock. Needs setup_holds.
+hold_auto_build() {
+	auto_gbl=$(aim_global_of "$1" "$2")
+	yottadb -run %XCMD "do UNXREFDATA^%YDBAIM(\"$auto_gbl\") kill ^%ydbAIMOctoCache(\"$1\",\"$2\")"
+	hold_at lock
+	yottadb -run %XCMD "do lock^tcihold(\"$auto_gbl\")" &
+	lock_pid=$!
+	wait_until_held lock
+}
+
+# Prints the build marker of table "$1", with the pid of the builder "$2" replaced by "<builder>", or "no marker"
+print_build_marker() {
+	yottadb -run %XCMD "write \$get(^%ydboctoocto(\"indexbuild\",\"$1\"),\"no marker\"),!" | sed "s/ $2 / <builder> /"
+}
+
+# Prints the number of M locks of index builds that LKE shows, held or waited for
+count_build_locks() {
+	echo "M locks of index builds: $("$ydb_dist/lke" show -all 2>&1 | grep -c 'indexbuild')"
+}
+
+# Prints whether the build lock of table "$1" is free, as a process other than the builder sees it
+print_build_lock_state() {
+	local free='$select($test:"yes",1:"no")'
+	yottadb -run %XCMD "lock +^%ydboctoocto(\"indexbuild\",\"$1\"):0 write \"Build lock of $1 free: \",$free,!"
 }
 
 @test "TCI141 : while CREATE INDEX builds, queries and writes on its table and on others run, and the index then has every row" {
@@ -640,6 +669,228 @@ wait_until_no_stale_plan() {
 	log echo "Failed CREATE INDEX: $fails of 30"
 	log echo "Plans that read the cross reference: $aims of 10"
 	verify_output TCI163 output.txt noinfo nodebug
+}
+
+@test "TCI176 : during an automatic index build, the same query in another process waits for the build, then reads the index" {
+	setup_holds
+	#: Expect a query on names.firstName to build an automatic index, and to return rows 0 and 5
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	#: Hold the next build of its cross reference. Then run the query again, which builds it again from its plan.
+	hold_auto_build names firstname
+	octo -p <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" > first.txt 2>&1 &
+	first_pid=$!
+	log wait_until_lock_waiter $first_pid
+	#: Expect the build marker of names to name the automatic build of firstName
+	log print_build_marker names $first_pid
+	#: Meanwhile, run the same query in another process. Its cached plan reads the cross reference. Expect it to wait
+	#: for the build lock of names.
+	octo -p <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" > second.txt 2>&1 &
+	second_pid=$!
+	log wait_until_build_lock_waiter names
+	release lock
+	wait $lock_pid
+	wait $first_pid
+	wait $second_pid
+	#: Expect each query to return rows 0 and 5 once the build ends, and the marker to be gone
+	log cat first.txt second.txt
+	log print_build_marker names $first_pid
+	#: Expect the plan to read the cross reference, and not to be flagged stale
+	log print_plan_aim_use
+	verify_output TCI176 output.txt noinfo nodebug
+}
+
+@test "TCI177 : during an automatic index build, DDL on other tables runs, and DDL on its table fails after 10 s" {
+	setup_holds
+	octo -p <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" > setup.txt 2>&1
+	hold_auto_build names firstname
+	octo -p <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" > first.txt 2>&1 &
+	first_pid=$!
+	log wait_until_lock_waiter $first_pid
+	#: The automatic build released the DDL lock while it builds. Expect DDL on another table to run at once.
+	run_timed "CREATE TABLE tci177 (id INTEGER PRIMARY KEY); DROP TABLE tci177;" other.txt
+	log cat other.txt
+	#: Expect DDL on names to wait 10 s for the build, then fail, naming it
+	run_timed "DROP TABLE names;" drop.txt
+	sed -i "s/ by pid $first_pid$/ by pid <builder>/" drop.txt
+	log cat drop.txt
+	release lock
+	wait $lock_pid
+	wait $first_pid
+	#: Expect the query to return rows 0 and 5 once the build ends
+	log cat first.txt
+	verify_output TCI177 output.txt noinfo nodebug
+}
+
+@test "TCI178 : a query whose plan DROP TABLE discards during its automatic index build fails once the build ends" {
+	setup_holds
+	query="SELECT n.id FROM names n JOIN namesWithAges a ON n.id = a.id WHERE n.firstName = 'Zero' ORDER BY n.id;"
+	#: Expect a join of names and namesWithAges to build an automatic index on names.firstName, and to return rows 0 and 5
+	log octo -p <<< "$query"
+	hold_auto_build names firstname
+	octo -v -p <<< "$query" > first.txt 2>&1 &
+	first_pid=$!
+	log wait_until_lock_waiter $first_pid
+	#: During the build, drop the other table of the join. Expect it to run at once, and to discard the plan of the join.
+	log octo -p <<-OCTO
+		DROP TABLE namesWithAges;
+	OCTO
+	release lock
+	wait $lock_pid
+	wait $first_pid || true
+	#: Once the build ends, expect the query to fail with ERR_AUTOINDEX_PLAN_DISCARDED, and to return no row
+	# "octo -v" puts the source file and the time in an error. Cut them, as "octo" without -v does.
+	log sed -e '/^\[ INFO\]/d' -e 's/^\[ERROR\] .*: \(ERR_[A-Z_]*:\)/[ERROR]: \1/' first.txt
+	#: Expect the cross reference to be complete anyway, and the marker to be gone
+	log yottadb -run %XCMD 'write ^%ydbAIMOctoCache("names","firstname","completed?"),!'
+	log print_build_marker names $first_pid
+	verify_output TCI178 output.txt noinfo nodebug
+}
+
+@test "TCI179 : a query canceled during its automatic index build frees its build lock, and a later query builds the index" {
+	setup_holds
+	octo -p <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" > setup.txt 2>&1
+	hold_auto_build names firstname
+	octo -p <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" > first.txt 2>&1 &
+	first_pid=$!
+	log wait_until_lock_waiter $first_pid
+	#: Cancel the query while its build waits. Expect it to report the cancel.
+	kill -USR2 $first_pid
+	wait $first_pid || true
+	log cat first.txt
+	#: Expect its marker to be gone, and its build lock to be free, though M code still holds the AIM global's lock
+	log print_build_marker names $first_pid
+	log print_build_lock_state names
+	release lock
+	wait $lock_pid
+	#: Expect the next run of the query to build the cross reference, and to return rows 0 and 5
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	log yottadb -run %XCMD 'write ^%ydbAIMOctoCache("names","firstname","completed?"),!'
+	log print_plan_aim_use
+	verify_output TCI179 output.txt noinfo nodebug
+}
+
+@test "TCI180 : an M error during an automatic index build frees its build lock and marker, while the octo process goes on" {
+	setup_holds
+	octo -p <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" > setup.txt 2>&1
+	#: As in TPP07, remove the cross reference and the routine that builds it, so that the next build fails with an M
+	#: error once it has its build lock and its marker
+	yottadb -run %XCMD 'do UNXREFDATA^%YDBAIM($qsubscript(^%ydbAIMOctoCache("names","firstname","location"),0))'
+	yottadb -run %XCMD 'kill ^%ydbAIMOctoCache("names","firstname")'
+	rm _ydboctoX*.{m,o}
+	#: In one octo process, run the query, then a query that holds at tciwait('held')
+	hold_at held
+	octo -p <<-OCTO > session.txt 2>&1 &
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+		SELECT tciwait('held');
+	OCTO
+	session_pid=$!
+	log wait_until_held held
+	#: While that process lives, expect no marker on names, and its build lock to be free
+	log print_build_marker names $session_pid
+	log print_build_lock_state names
+	release held
+	wait $session_pid || true # octo exits with an error status, as its first query failed
+	#: Expect the query to fail with the ZLINKFILE error, and the next query to run
+	log sed 's/ydboctoX[A-Za-z0-9]*/ydboctoX*/g' session.txt
+	verify_output TCI180 output.txt noinfo nodebug
+}
+
+@test "TCI181 : a statement prepared through rocto, executed during an automatic index build, waits for the build" {
+	if ! command -v go > /dev/null; then
+		skip
+	fi
+	setup_holds
+	#: The Go program tests/go/src/TCI181 prepares a query on firstName through rocto, and executes it, which builds an
+	#: automatic index. It then waits for the file "held", and executes the statement again.
+	create_default_user
+	test_port=$(start_rocto 1337 --readwrite)
+	setup_go
+	build_go TCI181
+	$GOPATH/bin/TCI181 $test_port > go.txt 2>&1 &
+	go_pid=$!
+	for ((i = 0; i < 600; i++)); do
+		[[ -e prepared ]] && break
+		sleep 0.1
+	done
+	#: Hold the next build of the cross reference, which a query in another process starts
+	hold_auto_build names firstname
+	octo -p <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" > first.txt 2>&1 &
+	first_pid=$!
+	log wait_until_lock_waiter $first_pid
+	#: An Execute of the extended protocol holds no DDL lock, so it has none to release. Expect it to wait for the build
+	#: lock of names, as a query of octo does.
+	touch held
+	log wait_until_build_lock_waiter names
+	release lock
+	wait $lock_pid
+	wait $first_pid
+	wait $go_pid
+	rm -f $GOPATH/bin/TCI181
+	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
+	#: Expect each execution, and the query of the other process, to return rows 0 and 5
+	log cat go.txt first.txt
+	#: Expect no M lock to be left on the build of names
+	log count_build_locks
+	stop_rocto
+	#: Expect the plan of the octo query to read the cross reference. Expect the plan of the statement to be flagged
+	#: stale, as it found the cross reference incomplete. Its next Prepare gets a plan that reads it.
+	log print_plan_aim_use
+	verify_output TCI181 output.txt noinfo nodebug
+}
+
+@test "TCI182 : an automatic index does not take the name of an index that CREATE INDEX is building on another table" {
+	setup_holds
+	#: CREATE INDEX names_firstname_autoindex, the name an automatic index on names.firstName would get, on another
+	#: table. Hold its build at lastName 'Burn'.
+	hold_at Burn
+	start_build "names_firstname_autoindex ON namesWithAges ((tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: During the build, a query on names.firstName builds an automatic index. Expect rows 0 and 5.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	release Burn
+	wait $build_pid
+	#: Expect the CREATE INDEX to succeed, and the automatic index to have the next free name
+	log cat build.txt
+	log octo -p <<-OCTO
+		\d names;
+		\d namesWithAges;
+	OCTO
+	verify_output TCI182 output.txt noinfo nodebug
+}
+
+@test "TCI183 : an octo session that ran a query before CREATE INDEX runs the query's new plan after it" {
+	local i
+	#: autoindex=false, so that the first plan scans names. One octo process runs a query on names.firstName, and
+	#: CREATE INDEX on that column, which discards the plan. It then waits for the file "go" before it runs the query
+	#: again, which generates the plan again, under the same routine name, to read the index.
+	echo 'autoindex = false' > octo.conf
+	query="SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+	{
+		echo "$query"
+		echo "CREATE INDEX names_first ON names (firstName);"
+		until [[ -e go ]]; do sleep 0.1; done
+		echo "$query"
+	} | octo > session.txt 2>&1 &
+	session_pid=$!
+	for ((i = 0; i < 100; i++)); do
+		grep -q "^CREATE INDEX" session.txt && break
+		sleep 0.1
+	done
+	#: Delete the index entry of row 5. A plan that reads the index then returns row 0 only, and one that scans rows 0 and 5.
+	location=$(yottadb -run %XCMD 'write ^%ydbAIMOctoCache("names","firstname","location"),!')
+	yottadb -run %XCMD "kill ${location%)},\"#Zero\",5)" || true
+	touch go
+	wait $session_pid
+	#: Expect the first query to return rows 0 and 5 by a scan, and the second to run the new plan, so row 0 only.
+	#: A process that ran its old plan would return rows 0 and 5.
+	log cat session.txt
+	verify_output TCI183 output.txt noinfo nodebug
 }
 
 @test "TCI184 : a plan that is generated but not run, or a CREATE INDEX that adopts a cross reference, leaves it complete" {

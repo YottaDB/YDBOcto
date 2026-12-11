@@ -269,7 +269,7 @@ wait_until_held_count() {
 print_build_markers() {
 	local markers
 	markers=$(yottadb -run %XCMD 'zwrite:$data(^%ydboctoocto("indexbuild")) ^%ydboctoocto("indexbuild",*)')
-	sed 's/="\(index\|repair\) [0-9]*/="\1 <pid>/' <<< "${markers:-no build marker}"
+	sed 's/="\(index\|repair\|autoindex\) [0-9]*/="\1 <pid>/' <<< "${markers:-no build marker}"
 }
 
 # Prints what a query that ran with "octo -v" into the file "$1" reported about its plan and its index, and its rows
@@ -372,7 +372,7 @@ print_verbose_query() {
 	verify_output TCI171 output.txt noinfo nodebug
 }
 
-@test "TCI172 : two queries that need the same automatic index at once both build it, and both return their rows" {
+@test "TCI172 : of two queries that need the same automatic index at once, one builds it and the other waits for it" {
 	setup_holds
 	log_source_data ^names
 	#: Hold the build of the cross reference on firstName at 'Acid', which is row 1. Start a query on firstName. Expect its
@@ -381,28 +381,31 @@ print_verbose_query() {
 	octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" > query1.txt 2>&1 &
 	query1_pid=$!
 	log wait_until_held_count Acid 1
-	#: Start a second query on firstName. The build of an automatic index sets no build marker, so the planner does not
-	#: know of it. Expect the second query to start its own build of the same AIM global, and to hold at 'Acid' too.
-	octo -v <<< "SELECT id FROM names WHERE firstName = 'Lord' ORDER BY id;" > query2.txt 2>&1 &
-	query2_pid=$!
-	log wait_until_held_count Acid 2
-	#: Expect no build marker, the cross reference not to be marked complete yet (0), and \d to list no automatic index
+	#: Expect the build marker of names to name the automatic build, the cross reference not to be marked complete yet
+	#: (0), and \d to list no automatic index
 	log print_build_markers
 	log yottadb -run %XCMD 'write $get(^%ydbAIMOctoCache("names","firstname","completed?"),"(not set)"),!'
 	log octo -p <<-OCTO
 		\d names;
 	OCTO
+	#: Run a second query on firstName, which reuses the plan of the first. Expect it to wait for the build lock of names.
+	octo -v <<< "SELECT id FROM names WHERE firstName = 'Lord' ORDER BY id;" > query2.txt 2>&1 &
+	query2_pid=$!
+	log wait_until_build_lock_waiter names
 	release Acid
-	wait $query1_pid $query2_pid
-	#: Expect each query to report INFO_XREF_BUILD, and to return its rows: rows 0 and 5, and row 3
+	wait $query1_pid
+	wait $query2_pid
+	#: Expect the first query to report INFO_XREF_BUILD, and to return rows 0 and 5
 	log print_verbose_query query1.txt
+	#: Expect the second query to reuse the plan, and to return row 3 from the index. It reports INFO_XREF_BUILD, as the
+	#: cross reference was incomplete when it started. But once the first build ends, it finds nothing left to build.
 	log print_verbose_query query2.txt
 	#: Expect one automatic index on firstName, with an entry for each row of ^names in its AIM global
 	log octo -p <<-OCTO
 		\d names;
 	OCTO
 	log show_aim_data index
-	#: Expect the first query now to reuse its plan and to read the automatic index: INFO_REUSE_M_PLAN and INFO_INDEX_USE
+	#: Expect the first query now to reuse the plan, which reads the automatic index: INFO_REUSE_M_PLAN
 	log print_index_messages "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
 	verify_output TCI172 output.txt noinfo nodebug
 }
@@ -442,24 +445,25 @@ print_verbose_query() {
 	verify_output TCI173 output.txt noinfo nodebug
 }
 
-@test "TCI174 : during the build of an automatic index, DDL on any table waits as for a long query, and a CREATE INDEX on that column then adopts the cross reference" {
+@test "TCI174 : during an automatic index build, DDL on its table waits for it, other DDL runs, and CREATE INDEX then adopts it" {
 	setup_holds
 	#: Hold the build of the cross reference on firstName at 'Acid'. Start a query on firstName. Expect its build to hold.
 	hold_xref_at names firstName Acid
 	octo -p <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" > query.txt 2>&1 &
 	query_pid=$!
 	log wait_until_held_count Acid 1
-	#: A query holds the shared DDL lock while it runs, and so while it builds an automatic index. So expect DDL on names
-	#: and DDL on another table both to fail after 10 s with the lock timeout of a long query, not with
-	#: ERR_INDEX_BUILD_IN_PROGRESS.
+	#: A query releases the shared DDL lock while it builds an automatic index, and holds the build lock of names. So
+	#: expect DDL on names to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS, naming the build, and DDL on another
+	#: table to run at once.
 	pids=()
 	run_timed "CREATE INDEX names_last ON names (lastName);" ddl_names.txt &
 	pids+=($!)
 	run_timed "CREATE TABLE t174 (id INTEGER PRIMARY KEY, v VARCHAR);" ddl_other.txt &
 	pids+=($!)
 	wait "${pids[@]}"
+	sed -i "s/ by pid $query_pid$/ by pid <builder>/" ddl_names.txt
 	log cat ddl_names.txt ddl_other.txt
-	#: Start a CREATE INDEX on firstName, and wait until it waits for the DDL lock. Then let the build end.
+	#: Start a CREATE INDEX on firstName, and wait until it waits for the build lock of names. Then let the build end.
 	start_build "names_first ON names (firstName)"
 	log wait_until_lock_waiter $build_pid
 	release Acid

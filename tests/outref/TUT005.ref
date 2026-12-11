@@ -11,7 +11,7 @@ OCTO>
 ;  UPDATE names SET firstname = firstname || '#' where lastname = 'Cool';
 ;; ---------------------------------------------------------
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("names","lastname","completed?")) xrefPlan^%ydboctoXu0siAfaFoReUzbZQmH6R7H(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("names","lastname","completed?")) autoBuild^%ydboctoLock("names","lastname","%ydboctoXu0siAfaFoReUzbZQmH6R7H",cursorId)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp

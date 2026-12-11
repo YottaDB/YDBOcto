@@ -318,10 +318,15 @@ int emit_physical_plan(PhysicalPlan *pplan, char *plan_filename, PhysicalPlan **
 		tableName = value->v.reference;
 		columnName = GET_XREF_KEY_AIM_NAME(t_key);
 
-		/* Global tables (most Octo tables) xref differs from local tables (e.g. pg_settings) */
+		/* Global tables (most Octo tables) xref differs from local tables (e.g. pg_settings).
+		 * A global table's cross reference is built by "autoBuild^%ydboctoLock", which holds the table's build lock
+		 * meanwhile (see "_ydboctoLock.m").
+		 */
 		if ('^' == t_key->xref_prefix[0]) {
-			fprintf(memstream, "    DO:'$GET(%s(\"%s\",\"%s\",\"%s\")) %s^%s(cursorId)\n", OCTOLIT_AIM_OCTO_CACHE,
-				tableName, columnName, OCTOLIT_AIM_SUB_COMPLETED, XREFPLAN_LIT, cur_plan->filename);
+			fprintf(memstream,
+				"    DO:'$GET(%s(\"%s\",\"%s\",\"%s\")) autoBuild^%%ydboctoLock(\"%s\",\"%s\",\"%s\",cursorId)\n",
+				OCTOLIT_AIM_OCTO_CACHE, tableName, columnName, OCTOLIT_AIM_SUB_COMPLETED, tableName, columnName,
+				cur_plan->filename);
 		} else {
 			fprintf(memstream, "    DO:'$DATA(%s%s(\"%s\",\"%s\",\"%s\")) %s^%s(cursorId)\n", t_key->xref_prefix,
 				config->global_names.raw_octo, OCTOLIT_XREF_STATUS, tableName, columnName, XREFPLAN_LIT,

@@ -109,6 +109,7 @@ ERROR_DEF(ERR_EXPRESSION_NO_AGGREGATE, "Aggregate functions are not allowed in a
 ERROR_DEF(ERR_EXPRESSION_NO_PATTERN_MATCH, "LIKE, ILIKE, SIMILAR TO and regular expression matches are not allowed in an index expression", PSQL_Code_Feature_Not_Supported)
 ERROR_DEF(ERR_EXPRESSION_NO_SUBQUERY, "Subqueries are not allowed in an index expression", PSQL_Code_Undefined_Object)
 ERROR_DEF(ERR_INDEX_BUILD_IN_PROGRESS, "Timed out waiting for the DDL lock, as %s", PSQL_Code_Lock_Not_Available)
+ERROR_DEF(ERR_AUTOINDEX_PLAN_DISCARDED, "DDL discarded the plan while the query built an index", PSQL_Code_Undefined_Table)
 ERROR_DEF(ERR_INDEX_EXPRESSION_TOO_LONG, "Index expression length %d exceeds max (%d)", PSQL_Code_Syntax_Error)
 ERROR_DEF(ERR_INDEX_UNDO_INCOMPLETE, "Undo left cross reference %s of table %s. Run DISCARD XREFS", PSQL_Code_Lock_Not_Available)
 ERROR_DEF(ERR_INSERT_ON_GENERATED_ALWAYS_IDENTITY, "Cannot INSERT into GENERATED ALWAYS identity column \"%s\". Use OVERRIDING SYSTEM VALUE to override.", PSQL_Code_Generated_Always)

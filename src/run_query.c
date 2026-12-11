@@ -540,6 +540,17 @@ static int discard_indexes_and_xrefs(char *table_name, boolean_t discard_plans) 
 	return ((YDB_OK != status) ? status : delete_status);
 }
 
+/* Kills the marker and releases the build lock of an automatic index build that an M error in the plan cut off. Else rocto
+ * would hold that build lock until the connection ends, and DDL on the table would fail meanwhile. See
+ * "autoBuildEnd^%ydboctoLock". Errors are issued.
+ */
+void end_auto_build(void) {
+	int status;
+
+	status = ydb_ci("_ydboctoAutoBuildEnd");
+	YDB_ERROR_CHECK(status);
+}
+
 /* Runs a query that has already been read and parsed. Creates a logical and physical plan if necessary. And executes it.
  * Returns
  *	 0 for normal
@@ -781,6 +792,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		cursorId = atol(cursor_ydb_buff.buf_addr);
 		ci_param1.address = routine_name;
 		ci_param1.length = sizeof(routine_name) - 1; // don't include null terminator
+		ci_param2.address = filename;
+		ci_param2.length = strlen(filename);
 		/* Currently read-only queries are not wrapped in TP and read-write queries are wrapped in TP. */
 		switch (result_type) {
 		case table_alias_STATEMENT:
@@ -828,7 +841,11 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			YDB_LITERAL_TO_BUFFER("1", &cancel_value);
 			status = ydb_set_s(&ydbocto_cancel, 0, NULL, &cancel_value);
 		} else {
-			status = ydb_ci("_ydboctoselect", cursorId, &ci_param1, (ydb_int_t)wrapInTp);
+			/* This process holds the shared DDL lock. An automatic index build in the plan releases it while it builds,
+			 * then retakes it with this timeout, in seconds (see "autoBuild^%ydboctoLock").
+			 */
+			status = ydb_ci("_ydboctoselect", cursorId, &ci_param1, (ydb_int_t)wrapInTp,
+					(ydb_int_t)(TIMEOUT_DDL_EXCLUSIVELOCK / TIMEOUT_1_SEC), &ci_param2);
 		}
 		query_running_in_m = FALSE;
 #ifndef NDEBUG
@@ -841,6 +858,10 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 #endif
 		YDB_ERROR_CHECK(status);
 		if (YDB_OK != status) {
+			/* An M error may have cut off an automatic index build. Release its build lock, which octo would else
+			 * hold through the queries that follow, and rocto until the connection ends.
+			 */
+			end_auto_build();
 			CLEANUP_QUERY_LOCK_AND_MEMORY_CHUNKS(query_lock, memory_chunks, &cursor_ydb_buff);
 			return 1;
 		}

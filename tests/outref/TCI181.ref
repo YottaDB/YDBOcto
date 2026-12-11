@@ -1,0 +1,31 @@
+# TCI181 : a statement prepared through rocto, executed during an automatic index build, waits for the build
+
+# The Go program tests/go/src/TCI181 prepares a query on firstName through rocto, and executes it, which builds an
+# automatic index. It then waits for the file "held", and executes the statement again.
+
+# Hold the next build of the cross reference, which a query in another process starts
+
+# An Execute of the extended protocol holds no DDL lock, so it has none to release. Expect it to wait for the build
+# lock of names, as a query of octo does.
+
+# Expect each execution, and the query of the other process, to return rows 0 and 5
+# Before the build, which this execution starts
+firstName = $1 bound to 'Zero'
+  -> [0,5]
+# During the build of another process
+firstName = $1 bound to 'Zero'
+  -> [0,5]
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# Expect no M lock to be left on the build of names
+M locks of index builds: 0
+
+# Expect the plan of the octo query to read the cross reference. Expect the plan of the statement to be flagged
+# stale, as it found the cross reference incomplete. Its next Prepare gets a plan that reads it.
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+stale: SELECT id FROM names WHERE firstName = $1 ORDER BY id

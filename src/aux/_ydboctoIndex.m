@@ -77,21 +77,30 @@ storeIndex(indexName,tableName,indkey,text)	;
 	QUIT
 
 storeAutoIndex(tableName,column,indexName,attnum)	;
-	; Called by a generated xrefPlan after it builds a cross reference, including a rebuild from a cached plan.
-	; It runs before xrefPlan marks the cross reference complete, so an interrupted xrefPlan reruns and records it.
+	; Called by a generated xrefPlan after a query builds a cross reference (see autoBuild^%ydboctoLock), including a
+	; rebuild from a cached plan. A CREATE INDEX build does not call it (see the "%ydboctoForcedIndexBuild" check in
+	; "tmpl_physical_plan.ctemplate").
+	; In one transaction, it records the automatic index, marks the cross reference complete, and flags stale each plan of
+	; the table that found it incomplete (see flagUnbuiltPlans^%ydboctoDiscard). So plans that scan the table, cached
+	; while it was built, plan again and use it. A crash then leaves either an incomplete cross reference, which the next
+	; query builds again, or a complete one with those plans stale.
+	; autoBuild^%ydboctoLock deletes the note of the building query's own plan before it builds, so that plan is not
+	; flagged. rocto's extended-protocol Execute does not name its plan, so that plan is flagged, and regenerated once.
 	; So the cross reference has a record whichever query path built it. The record outlives the cross reference only
 	; when the AIM region is recreated or an index-format upgrade discards the AIM data. The next process start then
 	; builds the cross reference again (see listRebuilds()).
-	; When CREATE INDEX initiates this build, it later adopts the index by replacing this record with its own.
-	; So if a later column of that CREATE INDEX fails, the columns built so far are still listed.
 	; If a table, a view or another index has the name, it takes the next free name (see freeAutoIndexName()).
 	; So \d and pg_catalog list every automatic index, and DROP INDEX can name it.
+	; "indexName" is "" for a cross reference that gets no record: one of Octo's own catalog tables.
 	NEW %ydboctoIndexDef
 	SET %ydboctoIndexDef("columns",1)=column,%ydboctoIndexDef("cachekeys",1)=column
-	; Several SELECTs can build at once, as they hold only the shared DDL lock. The transaction makes the checks atomic.
+	; The build lock keeps other automatic builds of the table out, but the transaction still makes the checks atomic
+	; with a CREATE INDEX of another table that stores its record meanwhile.
 	TSTART ()
 	; Store only if index not already recorded
-	DO:'$$indexOnXref(tableName,column,0) storeRecord($$freeAutoIndexName(indexName),tableName,"AUTOINDEX",attnum)
+	IF indexName'="" DO:'$$indexOnXref(tableName,column,0) storeRecord($$freeAutoIndexName(indexName),tableName,"AUTOINDEX",attnum)
+	SET ^%ydbAIMOctoCache(tableName,column,"completed?")=1
+	DO flagUnbuiltPlans^%ydboctoDiscard(tableName,column)
 	TCOMMIT
 	QUIT
 
@@ -104,15 +113,22 @@ freeAutoIndexName(indexName)	;
 	; A name is at most 63 bytes (OCTO_MAX_IDENT in octo.h). To make room for the number, this trims the part before
 	; "_autoindex", one character at a time, as that C function does. So the name always ends in the label and number.
 	; The caller is in a transaction, so no other process takes the returned name before the caller stores it.
+	; A name that a CREATE INDEX build reserves is not free either, though its record is not stored yet. That build holds
+	; no DDL lock, so queries build automatic indexes meanwhile. storeIndex() would then write its record over this one.
 	NEW label,stem,number,suffix,name
-	QUIT:'$DATA(^%ydboctoschema(indexName)) indexName
+	QUIT:$$nameFree(indexName) indexName
 	SET label="_autoindex"
 	SET stem=$EXTRACT(indexName,1,$LENGTH(indexName)-$LENGTH(label))
-	FOR number=1:1  DO  QUIT:'$DATA(^%ydboctoschema(name))
+	FOR number=1:1  DO  QUIT:$$nameFree(name)
 	. SET suffix=label_number
 	. FOR  QUIT:($ZLENGTH(stem)+$ZLENGTH(suffix))'>63  SET stem=$EXTRACT(stem,1,$LENGTH(stem)-1)
 	. SET name=stem_suffix
 	QUIT name
+
+nameFree(name)	;
+	; Returns 1 if no table, view or index has the name "name", and no CREATE INDEX build reserves it. Else returns 0.
+	QUIT:$DATA(^%ydboctoschema(name)) 0
+	QUIT $$nameMarkerTable^%ydboctoLock(name)=""
 
 storeRecord(indexName,tableName,type,indkey)	;
 	; Writes a new index record and its derived entries from %ydboctoIndexDef. See "octo-seed.sql" for the pg_class and

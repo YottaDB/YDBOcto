@@ -9,7 +9,7 @@ OCTO>
 # Verify that ^%ydboctoX... invocation happens BEFORE the TSTART in the generated M plan
 ;  INSERT INTO names SELECT id+6 FROM names where firstname = 'Zero';
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("names","firstname","completed?")) xrefPlan^%ydboctoXbbukBmYFvqWyiOgMrJ5B3E(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("names","firstname","completed?")) autoBuild^%ydboctoLock("names","firstname","%ydboctoXbbukBmYFvqWyiOgMrJ5B3E",cursorId)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)

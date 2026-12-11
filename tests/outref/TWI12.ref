@@ -349,7 +349,7 @@ _ydboctoP*.m:    . . . . . . . . . . . . . SET %ydboctoexpr=%ydboctoexpr(0)_%ydb
 _ydboctoP*.m:    . . . . . . . . . . . . . SET %ydboctocursor(cursorId,"keys",8,"","",%ydboctocursor(cursorId,"keys",8,"",""))=%ydboctoexpr
 _ydboctoP*.m:;  SELECT * FROM names n1 WHERE n1.firstname IN ('Zero', 'Lord');
 _ydboctoP*.m:octoPlan0(cursorId,wrapInTp)
-_ydboctoP*.m:    DO:'$GET(^%ydbAIMOctoCache("names","firstname","completed?")) xrefPlan^%ydboctoXbbukBmYFvqWyiOgMrJ5B3E(cursorId)
+_ydboctoP*.m:    DO:'$GET(^%ydbAIMOctoCache("names","firstname","completed?")) autoBuild^%ydboctoLock("names","firstname","%ydboctoXbbukBmYFvqWyiOgMrJ5B3E",cursorId)
 _ydboctoP*.m:    DO octoPlan1(cursorId)
 _ydboctoP*.m:octoPlan1(cursorId)
 _ydboctoP*.m:    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)

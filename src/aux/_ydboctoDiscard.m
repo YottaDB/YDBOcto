@@ -367,12 +367,35 @@ flagTablePlans(tableName)	;
 	.  SET:$DATA(^%ydboctoocto("plan_metadata",planName,"output_key")) ^%ydboctoocto("plan_metadata",planName,"stale")=""
 	QUIT
 
+flagUnbuiltPlans(tableName,key)	;
+	; Flag stale each _ydboctoP*.m plan of "tableName" that found the cross reference (tableName,key) incomplete when it
+	; was generated, as flagPlanIfXrefsBuilt() noted under "unbuilt". The next query that uses it then plans again, and
+	; may read the cross reference instead of scanning the table.
+	; Used by a query's automatic index build, in the transaction that marks the cross reference complete (see
+	; storeAutoIndex^%ydboctoIndex), with no DDL lock, as flagTablePlans() is used.
+	; It flags only those plans, not every plan of the table: the others gain nothing from this cross reference.
+	NEW planName
+	SET planName="" FOR  SET planName=$ORDER(^%ydboctoocto("tableplans",tableName,planName))  QUIT:planName=""  DO
+	.  QUIT:'$DATA(^%ydboctoocto("plan_metadata",planName,"unbuilt",tableName,key))
+	.  SET:$DATA(^%ydboctoocto("plan_metadata",planName,"output_key")) ^%ydboctoocto("plan_metadata",planName,"stale")=""
+	QUIT
+
 flagPlanIfXrefsBuilt(planName)	;
 	; Called once a new plan is stored (emit_physical_or_xref_plan() C function).
 	; %ydboctoUnbuiltXrefs(table,key) lists each cross reference that the plan found to be incomplete (see
-	; aim_xref_already_built() C function). If a CREATE INDEX marked one complete since, the plan is flagged stale.
-	; This flags the plan if a CREATE INDEX's storeIndex() ended before flagTablePlans() could see the plan in "tableplans".
+	; aim_xref_already_built() C function). If a CREATE INDEX or an automatic build marked one complete since, the plan is
+	; flagged stale. This flags the plan if storeIndex^%ydboctoIndex or storeAutoIndex^%ydboctoIndex ended before
+	; flagTablePlans() or flagUnbuiltPlans() could see the plan.
+	; Each is also noted in the plan's metadata, for flagUnbuiltPlans():
+	;   ^%ydboctoocto("plan_metadata",planName,"unbuilt",table,key)=""
+	; It is noted before "completed?" is read. So a build that commits in between is seen by one of the two.
+	; It also counts the plan's generation, so that processes that linked an older one relink it (see countPlan^%ydboctoselect).
 	NEW table,key,built
+	DO countPlan^%ydboctoselect(planName)	; YDBOcto#1220 would remove this line (see linkPlan^%ydboctoselect)
+	SET table=""
+	FOR  SET table=$ORDER(%ydboctoUnbuiltXrefs(table))  QUIT:table=""  DO
+	.  SET key="" FOR  SET key=$ORDER(%ydboctoUnbuiltXrefs(table,key))  QUIT:key=""  DO
+	.  .  SET ^%ydboctoocto("plan_metadata",planName,"unbuilt",table,key)=""
 	SET built=0,table=""
 	FOR  SET table=$ORDER(%ydboctoUnbuiltXrefs(table))  QUIT:(table="")!built  DO
 	.  SET key="" FOR  SET key=$ORDER(%ydboctoUnbuiltXrefs(table,key))  QUIT:(key="")!built  DO

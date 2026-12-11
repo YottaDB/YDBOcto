@@ -14,14 +14,16 @@
 ; M locks that keep DDL away from an index build.
 ;
 ; Every query holds the shared DDL lock ^%ydboctoocto("ddl",pid). DDL holds the exclusive DDL lock ^%ydboctoocto("ddl").
-; A CREATE INDEX build, or a startup rebuild of a table's indexes, also holds the build lock of its table:
+; A CREATE INDEX build, a startup rebuild of a table's indexes, or a query's automatic index build also holds the build
+; lock of its table:
 ;   ^%ydboctoocto("indexbuild",table)
 ; It holds no DDL lock while AIM builds, so queries and DDL on other tables keep running.
 ; DDL that the build depends on waits for that build lock (see lock_ddl_after_builds_of() C function).
 ; While it holds the build lock, the builder also sets a global node of the same name, the marker:
 ;   ^%ydboctoocto("indexbuild",table)="index <pid> <index name>" for CREATE INDEX
 ;   ^%ydboctoocto("indexbuild",table)="repair <pid>" for a startup rebuild
-; The index name comes last, as it may contain spaces: it is everything after the second space.
+;   ^%ydboctoocto("indexbuild",table)="autoindex <pid> <column>" for an automatic index build (see autoBuild())
+; The index or column name comes last, as it may contain spaces: it is everything after the second space.
 ; M lock names and global nodes are separate, so they do not clash.
 ; The marker supplies the build name for errors, and reserves the name of an index whose record is not stored yet.
 ; A dead builder's M lock vanishes, but its marker stays. So a marker counts only while its build lock is held.
@@ -68,20 +70,30 @@ describeLiveBuild(table)	;
 	QUIT:$$buildLockFree(table) "0"
 	SET pid=$PIECE(marker," ",2)
 	QUIT:$PIECE(marker," ")="index" "index "_$$markerIndexName(marker)_" on table "_table_" is being built by pid "_pid
+	QUIT:$PIECE(marker," ")="autoindex" $$describeAutoBuild(table,$$markerIndexName(marker),pid)
 	QUIT "indexes of table "_table_" are being rebuilt at startup by pid "_pid
 
 buildingIndex(name)	;
 	; Called by check_relation_name_in_use() C function.
 	; Returns 1 if a live CREATE INDEX is building an index named "name", whose record is not stored yet. Else returns 0.
 	; So no new table, view or index takes that name before the build stores the record.
-	NEW table,marker,found
-	SET found=0,table=""
-	FOR  SET table=$ORDER(^%ydboctoocto("indexbuild",table))  QUIT:(table="")!found  DO
+	; An automatic index build reserves no name: its marker names a column, and its record is stored in one transaction.
+	NEW table
+	SET table=$$nameMarkerTable(name)
+	QUIT:table="" 0
+	QUIT '$$buildLockFree(table)
+
+nameMarkerTable(name)	;
+	; Returns the table of a CREATE INDEX marker that reserves the index name "name" for a live process, or "" if none does.
+	; Unlike buildingIndex(), it does not probe the build lock. So freeAutoIndexName^%ydboctoIndex can call it in a
+	; transaction. A reused pid makes a dead build's marker look live, which only costs that caller the next free name.
+	NEW table,marker,result
+	SET result="",table=""
+	FOR  SET table=$ORDER(^%ydboctoocto("indexbuild",table))  QUIT:(table="")!(result'="")  DO
 	. SET marker=$GET(^%ydboctoocto("indexbuild",table))
 	. QUIT:($PIECE(marker," ")'="index")!(name'=$$markerIndexName(marker))
-	. QUIT:'$$markerLive(marker)
-	. SET found='$$buildLockFree(table)
-	QUIT found
+	. SET:$$markerLive(marker) result=table
+	QUIT result
 
 markerLive(marker)	;
 	; Returns 1 if "marker" names a process that is alive, else 0. A builder that died leaves its marker behind.
@@ -128,3 +140,67 @@ buildLockFree(table)	;
 	QUIT:'$TEST 0
 	LOCK -^%ydboctoocto("indexbuild",table)
 	QUIT 1
+
+describeAutoBuild(table,column,pid)	;
+	; Returns the description of an automatic index build of "column" of "table" by process "pid", for describeLiveBuild().
+	QUIT "automatic index on column "_column_" of table "_table_" is being built by pid "_pid
+
+; -------------------------------------------------------------
+; Automatic index builds
+;
+; The plan of a query builds each cross reference it reads that is not complete, before it reads any row.
+; It holds the build lock of the table meanwhile, as CREATE INDEX does, but never the exclusive DDL lock.
+; That lock is not needed: an automatic index has no name to reserve, and the plan that builds it is the one using it.
+; It releases the query's shared DDL lock while it waits for the build lock and builds, so DDL on other tables runs.
+; run^%ydboctoselect passes it %ydboctoDdlTimeout and %ydboctoPlanFile, as formal parameters (see the notes there).
+; autoBuild() sets %ydboctoAutoBuildTable while it holds a build lock, for autoBuildEnd().
+; -------------------------------------------------------------
+
+autoBuild(table,column,routine,cursorId)	;
+	; Called by the plan of a query (octoPlan0 in a _ydboctoP*.m routine) for the cross reference (table,column), if it
+	; is not complete. Builds it by calling xrefPlan^routine, while it holds the build lock of "table" and no DDL lock.
+	; So CREATE TABLE and other DDL on other tables run meanwhile. DDL on "table" waits for the build lock, then fails.
+	; If another process holds the build lock, a build of the table runs there, and this waits for it to end.
+	NEW timeout,entryref
+	SET timeout=+$GET(%ydboctoDdlTimeout)
+	; Release the shared DDL lock while this waits for the build lock and builds. A build may take hours.
+	LOCK:timeout -^%ydboctoocto("ddl",$JOB)
+	LOCK +^%ydboctoocto("indexbuild",table)
+	SET %ydboctoAutoBuildTable=table
+	; Recheck: another builder may have just finished it
+	IF '$GET(^%ydbAIMOctoCache(table,column,"completed?"))  DO
+	. ; This plan reads the cross reference, so the end of the build need not flag it (see flagUnbuiltPlans^%ydboctoDiscard).
+	. ; Else its next run would regenerate the same code.
+	. KILL:$GET(%ydboctoPlanFile)'="" ^%ydboctoocto("plan_metadata",%ydboctoPlanFile,"unbuilt",table,column)
+	. ; Set the marker only once the build lock is held, as CREATE INDEX does. A marker set first would make a probe by
+	. ; a planner or by describeLiveBuild() look like a build.
+	. SET ^%ydboctoocto("indexbuild",table)="autoindex "_$JOB_" "_column
+	. ; xrefPlan marks the cross reference complete and flags stale the plans that found it incomplete, in one
+	. ; transaction (see storeAutoIndex^%ydboctoIndex). Plans that scan the table, cached meanwhile, then plan again.
+	. SET entryref="xrefPlan^"_routine
+	. DO @entryref@(cursorId)
+	DO autoBuildEnd
+	QUIT:'timeout
+	; The query still reads other tables after the build: joins, subqueries and views. The shared DDL lock covers them.
+	LOCK +^%ydboctoocto("ddl",$JOB):timeout
+	ZMESSAGE:'$TEST %ydboctoerror("DDLLOCKTIMEOUT")
+	; DDL on a table that the plan reads discards the plan. So a plan whose metadata is gone may read a dropped table, or
+	; a dropped cross reference. Stop the query with an error. A plan flagged stale still gives correct results.
+	ZMESSAGE:'$DATA(^%ydboctoocto("plan_metadata",%ydboctoPlanFile,"output_key")) %ydboctoerror("PLANDISCARDED")
+	QUIT
+
+autoBuildEnd	;
+	; Kills the marker of the automatic build that autoBuild() started, if any, and releases its build lock.
+	; Also called by run^%ydboctoCleanup on a cancel, and after an M error in the plan (by run_query() and
+	; handle_execute() C functions). Else an M error would leave rocto holding the build lock, blocking DDL on the
+	; table until the connection ends. A canceled build needs no undo. The next build rescans the whole table, as AIM
+	; records a piece as done only once its scan ends. The triggers that AIM set stay, and keep its entries current.
+	; A process that dies mid-build leaves its marker, but loses its lock, as CREATE INDEX does. markerLive() then reads
+	; the marker as dead, and the next build overwrites it.
+	NEW table
+	SET table=$GET(%ydboctoAutoBuildTable)
+	QUIT:table=""
+	KILL:$PIECE($GET(^%ydboctoocto("indexbuild",table))," ",1,2)=("autoindex "_$JOB) ^%ydboctoocto("indexbuild",table)
+	LOCK -^%ydboctoocto("indexbuild",table)
+	KILL %ydboctoAutoBuildTable
+	QUIT

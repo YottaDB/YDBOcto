@@ -1,20 +1,20 @@
-# TCI174 : during the build of an automatic index, DDL on any table waits as for a long query, and a CREATE INDEX on that column then adopts the cross reference
+# TCI174 : during an automatic index build, DDL on its table waits for it, other DDL runs, and CREATE INDEX then adopts it
 
 # Hold the build of the cross reference on firstName at 'Acid'. Start a query on firstName. Expect its build to hold.
 
-# A query holds the shared DDL lock while it runs, and so while it builds an automatic index. So expect DDL on names
-# and DDL on another table both to fail after 10 s with the lock timeout of a long query, not with
-# ERR_INDEX_BUILD_IN_PROGRESS.
+# A query releases the shared DDL lock while it builds an automatic index, and holds the build lock of names. So
+# expect DDL on names to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS, naming the build, and DDL on another
+# table to run at once.
 OCTO> CREATE INDEX names_last ON names (lastName);
-[ERROR]: ERR_YOTTADB: YottaDB error: ydb_lock_s()/ydb_lock_incr_s() call timed out likely due to a concurrent long-running query.
+[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as automatic index on column firstname of table names is being built by pid <builder>
 OCTO> 
 # Took 9 s or more: yes
 OCTO> CREATE TABLE t174 (id INTEGER PRIMARY KEY, v VARCHAR);
-[ERROR]: ERR_YOTTADB: YottaDB error: ydb_lock_s()/ydb_lock_incr_s() call timed out likely due to a concurrent long-running query.
+CREATE TABLE
 OCTO> 
-# Took 9 s or more: yes
+# Took 9 s or more: no
 
-# Start a CREATE INDEX on firstName, and wait until it waits for the DDL lock. Then let the build end.
+# Start a CREATE INDEX on firstName, and wait until it waits for the build lock of names. Then let the build end.
 
 # Expect the query to return rows 0 and 5, and the CREATE INDEX then to succeed
 OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;

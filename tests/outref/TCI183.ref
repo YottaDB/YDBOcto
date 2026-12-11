@@ -1,0 +1,18 @@
+# TCI183 : an octo session that ran a query before CREATE INDEX runs the query's new plan after it
+
+# autoindex=false, so that the first plan scans names. One octo process runs a query on names.firstName, and
+# CREATE INDEX on that column, which discards the plan. It then waits for the file "go" before it runs the query
+# again, which generates the plan again, under the same routine name, to read the index.
+
+# Delete the index entry of row 5. A plan that reads the index then returns row 0 only, and one that scans rows 0 and 5.
+
+# Expect the first query to return rows 0 and 5 by a scan, and the second to run the new plan, so row 0 only.
+# A process that ran its old plan would return rows 0 and 5.
+id
+0
+5
+(2 rows)
+CREATE INDEX
+id
+0
+(1 row)

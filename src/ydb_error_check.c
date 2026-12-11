@@ -423,6 +423,15 @@ void ydb_error_check(int status, char *file, int line) {
 			/* Now that we have got the value, delete the M node */
 			ydb_delete_s(&varname, 2, subs, YDB_DEL_NODE);
 		}
+		/* Check if %ydboctoerror("DDLLOCKTIMEOUT"): an automatic index build could not retake the shared DDL lock */
+		ydboctoerrcode++;
+		if (positive_status == ydboctoerrcode)
+			octo_log(line, file, ERROR, ERROR_Severity, ERR_YOTTADB,
+				 "ydb_lock_s()/ydb_lock_incr_s() call timed out likely due to a concurrent long-running query.");
+		/* Check if %ydboctoerror("PLANDISCARDED")	*/
+		ydboctoerrcode++;
+		if (positive_status == ydboctoerrcode)
+			octo_log(line, file, ERROR, ERROR_Severity, ERR_AUTOINDEX_PLAN_DISCARDED, NULL);
 		/* Not an Octo internal error */
 		ydboctoerrcode++;
 		assert(ydboctoerrcode == ydboctoerrcodemax);

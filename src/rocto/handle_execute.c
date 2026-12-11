@@ -232,10 +232,19 @@ int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *curs
 			YDB_LITERAL_TO_BUFFER("1", &cancel_value);
 			status = ydb_set_s(&ydbocto_cancel, 0, NULL, &cancel_value);
 		} else {
-			status = ydb_ci("_ydboctoselect", *cursorId, &ci_routine, (ydb_int_t)wrapInTp);
+			ydb_string_t no_plan_file = {0, ""};
+
+			/* An Execute holds no shared DDL lock (YDBOcto#1214). So pass 0 for the DDL lock timeout: an automatic
+			 * index build in the plan then has no DDL lock to release (see "autoBuild^%ydboctoLock").
+			 */
+			status = ydb_ci("_ydboctoselect", *cursorId, &ci_routine, (ydb_int_t)wrapInTp, (ydb_int_t)0, &no_plan_file);
 		}
 		YDB_ERROR_CHECK(status);
 		if (YDB_OK != status) {
+			/* An M error may have cut off an automatic index build. Release its build lock, which this rocto process
+			 * would else hold until the connection ends, so that DDL on the table would fail meanwhile.
+			 */
+			end_auto_build();
 			// Cleanup cursor parameters
 			status = ydb_delete_s(&cursor_subs[0], 1, &cursor_subs[1], YDB_DEL_TREE);
 			YDB_ERROR_CHECK(status);

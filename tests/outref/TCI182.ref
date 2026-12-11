@@ -1,0 +1,38 @@
+# TCI182 : an automatic index does not take the name of an index that CREATE INDEX is building on another table
+
+# CREATE INDEX names_firstname_autoindex, the name an automatic index on names.firstName would get, on another
+# table. Hold its build at lastName 'Burn'.
+
+# During the build, a query on names.firstName builds an automatic index. Expect rows 0 and 5.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# Expect the CREATE INDEX to succeed, and the automatic index to have the next free name
+OCTO> CREATE INDEX names_firstname_autoindex ON namesWithAges ((tcibuild(lastName)));
+CREATE INDEX
+OCTO> 
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex1" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> \d namesWithAges;
+Table "nameswithages" stored in Global: ^names(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+age|INTEGER|||
+datetime|TIMESTAMP|||
+Indexes:
+    "nameswithages_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (tcibuild(lastname)), Global ^%ydbAIMDfqxNR7Iw2IGH3Cbp628rJ9(2)
+OCTO> 

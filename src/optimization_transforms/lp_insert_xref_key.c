@@ -56,10 +56,10 @@ boolean_t aim_xref_already_built(const char *table_name, const char *column_name
 
 /* Returns TRUE if another process holds the build lock ^%ydboctoocto("indexbuild",table_name), as it builds an index of
  * the table (see "_ydboctoLock.m"). This process's own locks never conflict, so its own build lock counts as free.
- * Probes the lock only if the build's marker exists, and names a live process. Every build sets it under the exclusive
- * DDL lock, and this process holds the shared one. So with no marker, no build runs. A builder that died leaves its
- * marker behind, so a marker whose process is gone counts as none too. That spares the probe in the usual case. And two
+ * Probes the lock only if the build's marker exists, and names a live process. A builder that died leaves its marker
+ * behind, so a marker whose process is gone counts as none too. That spares the probe in the usual case. And two
  * processes that plan at once rarely probe together, which would make each see the other's probe as a build.
+ * This may miss an automatic index build that is just starting. The plan then waits for that build when it runs.
  */
 boolean_t index_build_in_progress(const char *table_name) {
 	ydb_buffer_t octo_global, subs[2], marker_buff;
@@ -70,7 +70,7 @@ boolean_t index_build_in_progress(const char *table_name) {
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXBUILD, &subs[0]);
 	YDB_STRING_TO_BUFFER((char *)table_name, &subs[1]);
-	/* Read the marker "index <pid> <index name>" or "repair <pid>" (see "_ydboctoLock.m") */
+	/* Read the marker "index <pid> <index name>", "repair <pid>" or "autoindex <pid> <column>" (see "_ydboctoLock.m") */
 	OCTO_SET_NULL_TERMINATED_BUFFER(marker_buff, marker);
 	status = ydb_get_s(&octo_global, 2, &subs[0], &marker_buff);
 	if (status == YDB_ERR_GVUNDEF)
@@ -136,11 +136,12 @@ SqlKey *lp_insert_xref_key(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *c
 	routine = (index_expression_match != NULL) ? index_expression_match->routine : NULL;
 	built = aim_xref_already_built(table_name->v.reference, routine != NULL ? routine : column_name->v.reference);
 	/* While another process is building an index of the table, use a table scan rather than an unfinished cross reference,
-	 * as PostgreSQL does. With "autoindex" on, this plan would otherwise build the same AIM global itself, waiting as
-	 * long as the build does and doubling its load. And a failed build would undo the cross reference mid-scan.
+	 * as PostgreSQL does. With "autoindex" on, this plan would otherwise wait for the build lock, as long as the build
+	 * runs, then use the cross reference (see "autoBuild^%ydboctoLock"). And a failed build would undo it mid-scan.
 	 * A CREATE INDEX build marks no column complete until all are built (see "tmpl_physical_plan.ctemplate").
-	 * Plans are cached, so this runs only at plan generation. CREATE INDEX discards the table's plans before it builds,
-	 * and flags them stale once its index is complete, so queries then replan and use it.
+	 * Plans are cached, so this runs only at plan generation. CREATE INDEX discards the table's plans before it builds.
+	 * Each build flags plans stale once its cross reference is complete, so queries then replan and use it. CREATE INDEX
+	 * flags every plan of the table, and an automatic build each plan that found the cross reference incomplete.
 	 */
 	if (!config->autoindex && routine == NULL && !built)
 		return NULL;

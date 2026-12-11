@@ -46,7 +46,7 @@ _ydboctoX*.m
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("order1","status","completed?")) xrefPlan^%ydboctoX0U3Wwz8fyAbh3bSM4VkJ2E(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("order1","status","completed?")) autoBuild^%ydboctoLock("order1","status","%ydboctoX0U3Wwz8fyAbh3bSM4VkJ2E",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)

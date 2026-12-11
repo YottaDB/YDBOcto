@@ -15,7 +15,13 @@
 ; build is done. A build that stopped on an error left its node behind, and the next query was then reported as
 ; canceled ("is_query_canceled()"). Nothing is being built or canceled when a query starts, so "run" removes what is
 ; left.
-run(cursorId,routine,wrapInTp)
+; "%ydboctoDdlTimeout" and "%ydboctoPlanFile" are for autoBuild^%ydboctoLock, which the plan calls. M passes them down, as
+; formal parameters are visible to the routines that "run" calls. %ydboctoDdlTimeout is the timeout in seconds to retake
+; the shared DDL lock ^%ydboctoocto("ddl",pid) after a build, or 0 if this process does not hold it (rocto's Execute).
+; %ydboctoPlanFile is the path of the plan's M file, or "" if unknown (rocto's Execute).
+; YDBOcto#1220 would remove the "DO linkPlan(routine)" at the end of the third line of "run" (see linkPlan()).
+; These notes are not inside "run", so that its line offsets, which M stack traces show, stay.
+run(cursorId,routine,wrapInTp,%ydboctoDdlTimeout,%ydboctoPlanFile)
   ; * "routine" variable is of the form "%ydboctoPOyAkV0dwqVINYJD702SbAA"
   ;   where the generated M file name is "_ydboctoPOyAkV0dwqVINYJD702SbAA.m".
   ;   Its "octoPlan0" label runs the query, and returns the key that holds its rows.
@@ -26,9 +32,33 @@ run(cursorId,routine,wrapInTp)
   ; YottaDB has no "$$@x@(args)" form, so the routine name, not the whole entryref, is indirect.
   NEW zcmpl,%ydboctopgRowNumber KILL %ydboctoCancel	; see the note on %ydboctoCancel above "run"
   SET zcmpl=$ZCOMPILE DO:$DATA(%ydboctocursor(cursorId,"nullparameters")) nullparameters(cursorId)
-  SET:'$ZFIND($ZCONVERT($zcompile,"l"),"-noline_entry") $ZCOMPILE=$ZCOMPILE_" -noline_entry"
+  SET:'$ZFIND($ZCONVERT($zcompile,"l"),"-noline_entry") $ZCOMPILE=$ZCOMPILE_" -noline_entry" DO linkPlan(routine)
   SET %ydboctocursor(cursorId,"output_key")=$$octoPlan0^@(routine)(cursorId,wrapInTp)
   SET $ZCOMPILE=zcmpl
+  QUIT
+  ;
+linkPlan(routine)
+  ; A plan flagged stale (see flagTablePlans^%ydboctoDiscard) is generated again under the same routine name. A process
+  ; that linked the old plan would keep running it, unless its plan directory auto-relinks (*). So ZLINK the plan if any
+  ; process generated it since this process last linked it, as countPlan() counted.
+  ; %ydboctoPlanGeneration(routine) is the count when this process last linked "routine". It is "" before the first link.
+  ; This is a separate label, called from an existing line of "run", so the line offsets of "run" stay the same.
+  ; YDBOcto#1220 would remove the whole linkPlan() and countPlan() functions and their calls, as a regenerated plan
+  ; would get a new routine name.
+  NEW generation
+  SET generation=$GET(^%ydboctoocto("plangeneration",routine))
+  QUIT:generation=$GET(%ydboctoPlanGeneration(routine))
+  ZLINK "_"_$ZEXTRACT(routine,2,31)
+  SET %ydboctoPlanGeneration(routine)=generation
+  QUIT
+  ;
+countPlan(planName)
+  ; Called by flagPlanIfXrefsBuilt^%ydboctoDiscard each time a plan is generated, for linkPlan(). "planName" is the path
+  ; of its M file, e.g. ".../_ydboctoPOyAkV0dwqVINYJD702SbAA.m". DISCARD and DDL never kill the count, so it never repeats.
+  ; YDBOcto#1220 would remove this whole function (see linkPlan()).
+  NEW file
+  SET file=$ZPIECE(planName,"/",$ZLENGTH(planName,"/"))
+  IF $INCREMENT(^%ydboctoocto("plangeneration","%"_$ZEXTRACT(file,2,$ZLENGTH(file)-2)))
   QUIT
   ;
 nullparameters(cursorId)

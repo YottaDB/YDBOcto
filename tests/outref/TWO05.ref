@@ -8,7 +8,7 @@ id|firstname|lastname|age|datetime|id|firstname|lastname|age|datetime
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("nameswithages","age","completed?")) xrefPlan^%ydboctoXgccP9EIHQDUXbCvVh3oAL3(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("nameswithages","age","completed?")) autoBuild^%ydboctoLock("nameswithages","age","%ydboctoXgccP9EIHQDUXbCvVh3oAL3",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)

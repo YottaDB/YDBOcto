@@ -1,0 +1,19 @@
+# TCI180 : an M error during an automatic index build frees its build lock and marker, while the octo process goes on
+
+# As in TPP07, remove the cross reference and the routine that builds it, so that the next build fails with an M
+# error once it has its build lock and its marker
+
+# In one octo process, run the query, then a query that holds at tciwait('held')
+
+# While that process lives, expect no marker on names, and its build lock to be free
+no marker
+Build lock of names free: yes
+
+# Expect the query to fail with the ZLINKFILE error, and the next query to run
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+[ERROR]: ERR_YOTTADB: YottaDB error: 150373978,autoBuild+22^%ydboctoLock,%YDB-E-ZLINKFILE, Error while zlinking "%ydboctoX*",%YDB-E-FILENOTFND, File _ydboctoX*.m not found,%YDB-E-FILENOTFND, File _ydboctoX*.o not found
+OCTO> SELECT tciwait('held');
+tciwait
+held
+(1 row)
+OCTO> 

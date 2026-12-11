@@ -35,5 +35,8 @@ run
   ; table it repairs, and ^%ydboctoocto("rebuilding"). Else another build could start on such a table before that undo.
   ; A forced build holds no other lock now: no DDL lock while AIM builds, and AIM's interrupt handler released AIM's.
   ; So there is nothing else to release. Releasing all, then retaking the build locks, would leave that gap open.
+  ; A canceled automatic index build needs no undo, so it releases its build lock. But first it kills its marker, which
+  ; would else make planners probe the table's build lock on every plan, while this process lives.
+  DO autoBuildEnd^%ydboctoLock
   LOCK:'$DATA(%ydboctoForcedIndexBuild)
   QUIT

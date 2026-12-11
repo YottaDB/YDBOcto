@@ -47,6 +47,9 @@
 	SET %ydboctoerror("INVALIDDATETIMEVALUE")=$incr(%ydboctoerrcode)
 	SET %ydboctoerror("DATETIMERESULTOUTOFRANGE")=$incr(%ydboctoerrcode)
 	SET %ydboctoerror("FEATURENOTIMPLEMENTED")=$incr(%ydboctoerrcode) ; signaled by placeholders in `_ydboctopgfunctions.m`
+	; Below two errors are signaled by `autoBuild` in `_ydboctoLock.m`
+	SET %ydboctoerror("DDLLOCKTIMEOUT")=$incr(%ydboctoerrcode)
+	SET %ydboctoerror("PLANDISCARDED")=$incr(%ydboctoerrcode)
 	; Any additions of error codes needs to happen before the following line (%ydboctoerrcodemax)
 	; Changes need to also happen in `ydb_error_check.c` and likely in `_ydboctoplanhelpers.m`
 	SET %ydboctoerrcodemax=$incr(%ydboctoerrcode)

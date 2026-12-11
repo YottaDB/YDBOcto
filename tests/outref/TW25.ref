@@ -39,10 +39,10 @@ OCTO>
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_type","oid","completed?")) xrefPlan^%ydboctoXHezx9jR0f2WX4iUoERgf7A(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_attribute","attrelid","completed?")) xrefPlan^%ydboctoX1GJbDRGfKs8wp8fglQX5I4(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_class","relnamespace","completed?")) xrefPlan^%ydboctoXb8GFbIdCDg1lkyjEcTZY10(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_namespace","nspname","completed?")) xrefPlan^%ydboctoXdZFHsw30V2d6K3TtWzxy2C(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_type","oid","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_type","oid","%ydboctoXHezx9jR0f2WX4iUoERgf7A",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_attribute","attrelid","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_attribute","attrelid","%ydboctoX1GJbDRGfKs8wp8fglQX5I4",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_class","relnamespace","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_class","relnamespace","%ydboctoXb8GFbIdCDg1lkyjEcTZY10",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_namespace","nspname","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_namespace","nspname","%ydboctoXdZFHsw30V2d6K3TtWzxy2C",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
@@ -242,10 +242,10 @@ octoPlan2(cursorId)
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_type","oid","completed?")) xrefPlan^%ydboctoXHezx9jR0f2WX4iUoERgf7A(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_attribute","attrelid","completed?")) xrefPlan^%ydboctoX1GJbDRGfKs8wp8fglQX5I4(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_class","relnamespace","completed?")) xrefPlan^%ydboctoXb8GFbIdCDg1lkyjEcTZY10(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_namespace","nspname","completed?")) xrefPlan^%ydboctoXdZFHsw30V2d6K3TtWzxy2C(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_type","oid","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_type","oid","%ydboctoXHezx9jR0f2WX4iUoERgf7A",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_attribute","attrelid","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_attribute","attrelid","%ydboctoX1GJbDRGfKs8wp8fglQX5I4",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_class","relnamespace","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_class","relnamespace","%ydboctoXb8GFbIdCDg1lkyjEcTZY10",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_namespace","nspname","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_namespace","nspname","%ydboctoXdZFHsw30V2d6K3TtWzxy2C",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
@@ -445,11 +445,11 @@ octoPlan2(cursorId)
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_description","objoid","completed?")) xrefPlan^%ydboctoXKWyxGHaL43DDv9CzwV9sFL(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_attrdef","adrelid","completed?")) xrefPlan^%ydboctoXJui4CXCVrEEsx9fzbh8OGI(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_type","oid","completed?")) xrefPlan^%ydboctoXHezx9jR0f2WX4iUoERgf7A(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_attribute","attrelid","completed?")) xrefPlan^%ydboctoX1GJbDRGfKs8wp8fglQX5I4(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_class","relnamespace","completed?")) xrefPlan^%ydboctoXb8GFbIdCDg1lkyjEcTZY10(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_description","objoid","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_description","objoid","%ydboctoXKWyxGHaL43DDv9CzwV9sFL",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_attrdef","adrelid","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_attrdef","adrelid","%ydboctoXJui4CXCVrEEsx9fzbh8OGI",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_type","oid","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_type","oid","%ydboctoXHezx9jR0f2WX4iUoERgf7A",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_attribute","attrelid","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_attribute","attrelid","%ydboctoX1GJbDRGfKs8wp8fglQX5I4",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_class","relnamespace","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_class","relnamespace","%ydboctoXb8GFbIdCDg1lkyjEcTZY10",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
@@ -599,11 +599,11 @@ octoLeftJoin8;
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_description","objoid","completed?")) xrefPlan^%ydboctoXKWyxGHaL43DDv9CzwV9sFL(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_attrdef","adrelid","completed?")) xrefPlan^%ydboctoXJui4CXCVrEEsx9fzbh8OGI(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_type","oid","completed?")) xrefPlan^%ydboctoXHezx9jR0f2WX4iUoERgf7A(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_attribute","attrelid","completed?")) xrefPlan^%ydboctoX1GJbDRGfKs8wp8fglQX5I4(cursorId)
-    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_class","relnamespace","completed?")) xrefPlan^%ydboctoXb8GFbIdCDg1lkyjEcTZY10(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_description","objoid","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_description","objoid","%ydboctoXKWyxGHaL43DDv9CzwV9sFL",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_attrdef","adrelid","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_attrdef","adrelid","%ydboctoXJui4CXCVrEEsx9fzbh8OGI",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_type","oid","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_type","oid","%ydboctoXHezx9jR0f2WX4iUoERgf7A",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_attribute","attrelid","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_attribute","attrelid","%ydboctoX1GJbDRGfKs8wp8fglQX5I4",cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("pg_catalog.pg_class","relnamespace","completed?")) autoBuild^%ydboctoLock("pg_catalog.pg_class","relnamespace","%ydboctoXb8GFbIdCDg1lkyjEcTZY10",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)

@@ -1475,7 +1475,7 @@ octoPlan1(cursorId)
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("testd","dob","completed?")) xrefPlan^%ydboctoXacO2s2wGkXN376D2MMRgI5(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("testd","dob","completed?")) autoBuild^%ydboctoLock("testd","dob","%ydboctoXacO2s2wGkXN376D2MMRgI5",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
@@ -1619,7 +1619,7 @@ octoPlan1(cursorId)
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("testts","dob","completed?")) xrefPlan^%ydboctoXEVb5NQRa25b9IH8SlTr15C(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("testts","dob","completed?")) autoBuild^%ydboctoLock("testts","dob","%ydboctoXEVb5NQRa25b9IH8SlTr15C",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
@@ -1777,7 +1777,7 @@ octoPlan1(cursorId)
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("testt","tob","completed?")) xrefPlan^%ydboctoX2QhGW9pAUhdwoQEirRBIKJ(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("testt","tob","completed?")) autoBuild^%ydboctoLock("testt","tob","%ydboctoX2QhGW9pAUhdwoQEirRBIKJ",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
@@ -1877,7 +1877,7 @@ octoPlan1(cursorId)
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("testd","dob","completed?")) xrefPlan^%ydboctoXacO2s2wGkXN376D2MMRgI5(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("testd","dob","completed?")) autoBuild^%ydboctoLock("testd","dob","%ydboctoXacO2s2wGkXN376D2MMRgI5",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
@@ -4111,7 +4111,7 @@ octoPlan2(cursorId)
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("testd","dob","completed?")) xrefPlan^%ydboctoXacO2s2wGkXN376D2MMRgI5(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("testd","dob","completed?")) autoBuild^%ydboctoLock("testd","dob","%ydboctoXacO2s2wGkXN376D2MMRgI5",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
@@ -4373,7 +4373,7 @@ octoPlan4(cursorId)
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("testt","tob","completed?")) xrefPlan^%ydboctoX2QhGW9pAUhdwoQEirRBIKJ(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("testt","tob","completed?")) autoBuild^%ydboctoLock("testt","tob","%ydboctoX2QhGW9pAUhdwoQEirRBIKJ",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
@@ -4403,7 +4403,7 @@ octoPlan1(cursorId)
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("testts","dob","completed?")) xrefPlan^%ydboctoXEVb5NQRa25b9IH8SlTr15C(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("testts","dob","completed?")) autoBuild^%ydboctoLock("testts","dob","%ydboctoXEVb5NQRa25b9IH8SlTr15C",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
@@ -4431,7 +4431,7 @@ octoPlan1(cursorId)
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("testts","dob","completed?")) xrefPlan^%ydboctoXEVb5NQRa25b9IH8SlTr15C(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("testts","dob","completed?")) autoBuild^%ydboctoLock("testts","dob","%ydboctoXEVb5NQRa25b9IH8SlTr15C",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
@@ -4630,7 +4630,7 @@ octoPlan1(cursorId)
 ;; ---------------------------------------------------------
 
 octoPlan0(cursorId,wrapInTp)
-    DO:'$GET(^%ydbAIMOctoCache("testt","tob","completed?")) xrefPlan^%ydboctoX2QhGW9pAUhdwoQEirRBIKJ(cursorId)
+    DO:'$GET(^%ydbAIMOctoCache("testt","tob","completed?")) autoBuild^%ydboctoLock("testt","tob","%ydboctoX2QhGW9pAUhdwoQEirRBIKJ",cursorId)
     NEW %ydboctop,%ydboctoexpr
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)

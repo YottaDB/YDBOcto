@@ -1,8 +1,11 @@
 # TCI107 : an expression index on the only key column serves =, IN and IS NULL, with the rows of a full scan
 
 # Turn autoindex off in octo.conf. Make table ks, whose only key column s has values that differ only in case.
+OCTO> CREATE TABLE ks (s VARCHAR PRIMARY KEY, v INTEGER) GLOBAL "^ks";
 CREATE TABLE
+OCTO> INSERT INTO ks VALUES ('abc', 1), ('ABC', 2), ('Abd', 3), ('x', 4);
 INSERT 0 4
+OCTO> 
 # Source data: ^ks
 ^ks("ABC")=2
 ^ks("Abd")=3

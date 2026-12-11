@@ -2,8 +2,11 @@
 
 # Turn autoindex off in octo.conf, so only the start can rebuild the index.
 # Make table kb, with key columns (a, b).
+OCTO> CREATE TABLE kb (a INTEGER, b INTEGER, c VARCHAR, PRIMARY KEY (a, b)) GLOBAL "^kb";
 CREATE TABLE
+OCTO> INSERT INTO kb VALUES (1, 1, 'x'), (1, 2, 'y'), (2, 2, 'z'), (3, 1, 'w');
 INSERT 0 4
+OCTO> 
 # Source data: ^kb
 ^kb(1,1)="x"
 ^kb(1,2)="y"

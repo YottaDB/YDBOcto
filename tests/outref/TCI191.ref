@@ -1,0 +1,54 @@
+# TCI191 : UPDATE and DELETE whose WHERE is a LIKE prefix that walks an index change each row once
+
+# Make table lk, an index on upper(c) and one on c
+OCTO> CREATE TABLE lk (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^lk";
+CREATE TABLE
+OCTO> INSERT INTO lk VALUES (1,'Smith'),(2,'SMITH'),(3,'smithson'),(4,'Smyth'),(5,'Smi'),(6,'sMi_th'),(7,'Smi%th');
+INSERT 0 7
+OCTO> INSERT INTO lk VALUES (8,'12'),(9,'120'),(10,'12a'),(11,'12A'),(12,'2'),(13,NULL),(14,''),(15,'Asmith');
+INSERT 0 8
+OCTO> INSERT INTO lk VALUES (20,'日本'),(21,'日'),(22,'日x'),(23,'本');
+INSERT 0 4
+OCTO> 
+OCTO> CREATE INDEX lk_upper ON lk (upper(c));
+CREATE INDEX
+OCTO> CREATE INDEX lk_c ON lk (c);
+CREATE INDEX
+OCTO> 
+
+# Each UPDATE appends to the value that it walks the index over. So the row moves further along the range of the
+# prefix: Smith becomes Smithz, then Smithzy. Expect each row of the prefix to change once, and not again when the
+# walk meets it at its new place. Then each DELETE removes the rows of its prefix. Listing the plans below runs each
+# statement once. Expect each one to walk its index.
+UPDATE lk SET c = c || 'z' WHERE upper(c) LIKE 'SMI%';
+  Plan A: walks index lk_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+UPDATE lk SET c = c || 'y' WHERE c LIKE 'Smi%';
+  Plan B: walks index lk_c
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+DELETE FROM lk WHERE upper(c) LIKE '12%';
+  Plan C: walks index lk_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+DELETE FROM lk WHERE c LIKE 'smi%';
+  Plan D: walks index lk_c
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+
+# Expect the rows of SMI to end in z, those of Smi to end in zy, the rows of 12 and of smi to be gone
+OCTO> SELECT id, c FROM lk WHERE id < 20 ORDER BY id;
+id|c
+1|Smithzy
+2|SMITHz
+4|Smyth
+5|Smizy
+6|sMi_thz
+7|Smi%thzy
+12|2
+13|
+14|
+15|Asmith
+(10 rows)
+OCTO> 

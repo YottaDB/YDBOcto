@@ -31,7 +31,7 @@ teardown() {
 # Creates table "kb" with a two-column primary key (a, b), and four rows.
 # Not every "a" has every "b", so an index on "b" finds rows that the loop over "a" would have to search for.
 create_key_table() {
-	octo <<-OCTO 2>&1 | tee -a output.txt
+	octo -p <<-OCTO 2>&1 | tee -a output.txt
 		CREATE TABLE kb (a INTEGER, b INTEGER, c VARCHAR, PRIMARY KEY (a, b)) GLOBAL "^kb";
 		INSERT INTO kb VALUES (1, 1, 'x'), (1, 2, 'y'), (2, 2, 'z'), (3, 1, 'w');
 	OCTO
@@ -211,7 +211,7 @@ create_key_table() {
 
 # Creates table "ks" with the only key column "s", and rows whose keys differ only in case
 create_string_key_table() {
-	octo <<-OCTO 2>&1 | tee -a output.txt
+	octo -p <<-OCTO 2>&1 | tee -a output.txt
 		CREATE TABLE ks (s VARCHAR PRIMARY KEY, v INTEGER) GLOBAL "^ks";
 		INSERT INTO ks VALUES ('abc', 1), ('ABC', 2), ('Abd', 3), ('x', 4);
 	OCTO
@@ -219,7 +219,7 @@ create_string_key_table() {
 
 # Creates table "kv" with key columns (a, b), where "b" holds strings that differ only in case
 create_string_later_key_table() {
-	octo <<-OCTO 2>&1 | tee -a output.txt
+	octo -p <<-OCTO 2>&1 | tee -a output.txt
 		CREATE TABLE kv (a INTEGER, b VARCHAR, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kv";
 		INSERT INTO kv VALUES (1, 'p', 1), (1, 'Q', 2), (2, 'P', 3), (3, 'q', 4), (3, 'r', 5);
 	OCTO
@@ -799,7 +799,7 @@ create_like_table() {
 		printf "INSERT INTO lk VALUES (20,'\346\227\245\346\234\254'),(21,'\346\227\245'),(22,'\346\227\245x'),"
 		printf "(23,'\346\234\254');\n"
 	} > table.sql
-	octo -f table.sql >> output.txt 2>&1
+	octo -p -f table.sql >> output.txt 2>&1
 }
 
 @test "TCI117 : an expression index serves LIKE and ILIKE with a literal prefix, with the rows of a full scan" {
@@ -869,7 +869,7 @@ create_like_table() {
 @test "TCI118 : an expression index on a key column serves LIKE with a literal prefix and =, with the rows of a full scan" {
 	#: ks has the only key column s. kv has the key columns (a, b), and the index is on upper(b).
 	#: Whether a = 1 comes before or after the LIKE, it fixes the first key, and the LIKE is checked
-	#: on each row of that key. Expect the index not to be walked, as fixing a is the cheaper plan.
+	#: on each row of that key. Expect the index not to be walked, as a is fixed instead (the rule of YDBOcto#660).
 	#: Expect both orders to give the same rows. The same goes for upper(b) = 'P' in either order. A range
 	#: a > 0 also keeps the index from being walked, as it may constrain the first key.
 	#: Make tables ks and kv
@@ -935,6 +935,273 @@ create_like_table() {
 	#: reads none.
 	log print_like_query_plans queries.sql
 	verify_output TCI119 output.txt noinfo nodebug
+}
+
+# Runs the queries in file "$1" into indexed.txt, and the same queries with each LIKE or ILIKE pattern in
+# concat(..., ''), which is not a literal, so that no index serves it (as in TCI117). Writes whether both give the same
+# rows. The caller shows the rows with "octo -p -f", which writes each query above its rows.
+compare_like_rows() {
+	sed -E "s/(I?LIKE) ('[^']*')/\1 concat(\2, '')/g" "$1" > regex_queries.sql
+	octo -f "$1" > indexed.txt 2>&1
+	octo -f regex_queries.sql > regex.txt 2>&1
+	echo "Same rows as by a regex on every row: $(cmp -s regex.txt indexed.txt && echo yes || echo no)"
+}
+
+@test "TCI190 : a cached plan that walks an expression index for LIKE gives the right rows after the table changes" {
+	#: Make table lk, and an index on upper(c)
+	log
+	echo 'autoindex = false' > octo.conf
+	create_like_table
+	log octo -p <<-OCTO
+		CREATE INDEX lk_upper ON lk (upper(c));
+	OCTO
+	cat > queries.sql <<-'SQL'
+		SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id;
+		SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%TH' ORDER BY id;
+		SELECT id, c FROM lk WHERE upper(c) LIKE '12%' ORDER BY id;
+	SQL
+	# Run the queries once, so that their plans are cached before the table changes
+	octo -f queries.sql > /dev/null 2>&1
+	#: Change the rows around the prefix SMI: insert a value in its range and one just before it, move a value into
+	#: it (Smyth), one out of it (Smi) and one within it (Smith), and delete one in it (SMITH).
+	log octo -p <<-OCTO
+		INSERT INTO lk VALUES (30, 'smiley'), (31, 'Sma');
+		UPDATE lk SET c = 'SmiTH' WHERE id = 4;
+		UPDATE lk SET c = 'Smoth' WHERE id = 5;
+		UPDATE lk SET c = 'Smithy' WHERE id = 1;
+		DELETE FROM lk WHERE id = 2;
+	OCTO
+	#: Expect the cached plans to give the rows of a regex on every row, with the changes above
+	log compare_like_rows queries.sql
+	#: The rows of each query
+	log octo -p -f queries.sql
+	#: Expect each query to walk the index
+	log print_like_query_plans queries.sql
+	verify_output TCI190 output.txt noinfo nodebug
+}
+
+@test "TCI191 : UPDATE and DELETE whose WHERE is a LIKE prefix that walks an index change each row once" {
+	#: Make table lk, an index on upper(c) and one on c
+	log
+	echo 'autoindex = false' > octo.conf
+	create_like_table
+	log octo -p <<-OCTO
+		CREATE INDEX lk_upper ON lk (upper(c));
+		CREATE INDEX lk_c ON lk (c);
+	OCTO
+	#: Each UPDATE appends to the value that it walks the index over. So the row moves further along the range of the
+	#: prefix: Smith becomes Smithz, then Smithzy. Expect each row of the prefix to change once, and not again when the
+	#: walk meets it at its new place. Then each DELETE removes the rows of its prefix. Listing the plans below runs each
+	#: statement once. Expect each one to walk its index.
+	cat > dml.sql <<-'SQL'
+		UPDATE lk SET c = c || 'z' WHERE upper(c) LIKE 'SMI%';
+		UPDATE lk SET c = c || 'y' WHERE c LIKE 'Smi%';
+		DELETE FROM lk WHERE upper(c) LIKE '12%';
+		DELETE FROM lk WHERE c LIKE 'smi%';
+	SQL
+	log print_like_query_plans dml.sql
+	#: Expect the rows of SMI to end in z, those of Smi to end in zy, the rows of 12 and of smi to be gone
+	log octo -p <<-OCTO
+		SELECT id, c FROM lk WHERE id < 20 ORDER BY id;
+	OCTO
+	verify_output TCI191 output.txt noinfo nodebug
+}
+
+@test "TCI192 : an expression index on a piece-of-piece column, and on a SUBSTR column of its own node, serves LIKE" {
+	#: pp is piece 1 of piece 2 of ^lp(id). sb is characters 3 to 10 of ^lp(id,1).
+	log
+	echo 'autoindex = false' > octo.conf
+	yottadb -run %XCMD 'set ^lp(1)="x^Smith!a",^lp(1,1)="__Smithers__",^lp(2)="x^smithy!b",^lp(2,1)="__SMI__"'
+	yottadb -run %XCMD 'set ^lp(3)="x^Jones!c",^lp(3,1)="__jones__",^lp(4)="x^!d",^lp(4,1)="",^lp(5)="x^SMI",^lp(5,1)="__smith"'
+	log_source_data ^lp
+	log octo -p <<-OCTO
+		CREATE TABLE lp (id INTEGER PRIMARY KEY, pp VARCHAR DELIMS ("^","!") PIECES (2,1),
+		  sb VARCHAR SUBSTR 3-10 GLOBAL "^lp(keys(""id""),1)") GLOBAL "^lp(keys(""id""))" READONLY;
+	OCTO
+	cat > queries.sql <<-'SQL'
+		SELECT id, pp FROM lp WHERE upper(pp) LIKE 'SMI%' ORDER BY id;
+		SELECT id, pp FROM lp WHERE upper(pp) LIKE 'SMI%TH' ORDER BY id;
+		SELECT id, sb FROM lp WHERE lower(sb) LIKE 'smi%' ORDER BY id;
+		SELECT id, sb FROM lp WHERE lower(sb) LIKE 'smi%s' ORDER BY id;
+	SQL
+	octo -f queries.sql > scan.txt 2>&1
+	#: Run each query by a full scan. Then make an index on upper(pp) and one on lower(sb).
+	log octo -p <<-OCTO
+		CREATE INDEX lp_upper ON lp (upper(pp));
+		CREATE INDEX lp_lower ON lp (lower(sb));
+	OCTO
+	#: Expect the same rows by the indexes as by the full scan, and as by a regex on every row
+	log compare_like_rows queries.sql
+	log echo "Same rows by the indexes as by the full scan: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
+	#: The rows of each query
+	log octo -p -f queries.sql
+	#: Expect each query to walk its index
+	log print_like_query_plans queries.sql
+	verify_output TCI192 output.txt noinfo nodebug
+}
+
+@test "TCI193 : an OR of two LIKE prefixes, or an AND with another indexed condition, gives each row once" {
+	#: Make table lk
+	log
+	echo 'autoindex = false' > octo.conf
+	create_like_table
+	#: SMITH% is inside the range of SMI%, so two walks of an OR would both meet a row of SMITH%. lower(c) LIKE 'smith%'
+	#: is served by another index.
+	cat > queries.sql <<-'SQL'
+		SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' OR upper(c) LIKE 'SMITH%' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' OR upper(c) LIKE '12%' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' OR lower(c) LIKE 'smith%' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' AND upper(c) LIKE 'SMITH%' ORDER BY id;
+		SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' AND lower(c) = 'smith' ORDER BY id;
+	SQL
+	octo -f queries.sql > scan.txt 2>&1
+	#: Run each query by a full scan. Then make an index on upper(c) and one on lower(c).
+	log octo -p <<-OCTO
+		CREATE INDEX lk_upper ON lk (upper(c));
+		CREATE INDEX lk_lower ON lk (lower(c));
+	OCTO
+	#: Expect the same rows by the indexes as by the full scan, and as by a regex on every row, with no row twice
+	log compare_like_rows queries.sql
+	log echo "Same rows by the indexes as by the full scan: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
+	#: The rows of each query
+	log octo -p -f queries.sql
+	#: The plan of each query. Expect each OR to read every row and check both of its conditions on each, so that no
+	#: row is met twice. Expect each AND to walk the index on upper(c) over SMI, and check the other condition on each
+	#: row found.
+	log print_like_query_plans queries.sql
+	verify_output TCI193 output.txt noinfo nodebug
+}
+
+@test "TCI194 : a LIKE prefix that walks an expression index, with ORDER BY and LIMIT" {
+	#: Make table lk, an index on upper(c) and one on c. With a LIMIT, the ORDER BY c could walk the index on c, while
+	#: the LIKE wants the index on upper(c). A table reads at most one index.
+	log
+	echo 'autoindex = false' > octo.conf
+	create_like_table
+	cat > queries.sql <<-'SQL'
+		SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY upper(c), id LIMIT 3;
+		SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY c LIMIT 2;
+		SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id DESC LIMIT 2;
+		SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%TH' ORDER BY c LIMIT 1;
+	SQL
+	octo -f queries.sql > scan.txt 2>&1
+	#: Run each query by a full scan. Then make the indexes.
+	log octo -p <<-OCTO
+		CREATE INDEX lk_upper ON lk (upper(c));
+		CREATE INDEX lk_c ON lk (c);
+	OCTO
+	#: Expect the same rows by the indexes as by the full scan, and as by a regex on every row
+	log compare_like_rows queries.sql
+	log echo "Same rows by the indexes as by the full scan: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
+	#: The rows of each query
+	log octo -p -f queries.sql
+	#: The plan of each query
+	log print_like_query_plans queries.sql
+	verify_output TCI194 output.txt noinfo nodebug
+}
+
+# Writes one line for each plan of the prepared statement of TCI195: whether it walks an index, and how it checks the LIKE
+print_prepared_like_plans() {
+	local plan how checks
+	for plan in $(grep -l 'upper(c) LIKE \$1' _ydboctoP*.m 2>/dev/null); do
+		how="reads every row"
+		grep -q '%ydbAIM' "$plan" && how="walks an index"
+		checks=$(grep -oE 'regexmatch|likeprefix' "$plan" | sort -u | paste -sd ' ')
+		echo "  Plan that $how, with: $checks"
+	done | sort
+}
+
+@test "TCI195 : a statement prepared before CREATE INDEX walks the index for its LIKE from the next execution" {
+	if ! command -v go > /dev/null; then
+		skip
+	fi
+	#: Make table lk
+	log
+	echo 'autoindex = false' > octo.conf
+	create_like_table
+	#: The Go program tests/go/src/TCI195 prepares "upper(c) LIKE $1" through rocto, and executes it with SMI%. Then
+	#: CREATE INDEX makes an index on upper(c), and the program executes the same prepared statement again. Each
+	#: execution plans the query again, as its plan depends on the bound pattern.
+	create_default_user
+	test_port=$(start_rocto 1337 --readwrite)
+	setup_go
+	build_go TCI195
+	$GOPATH/bin/TCI195 $test_port > go.txt 2>&1 &
+	go_pid=$!
+	for ((i = 0; i < 600; i++)); do
+		[[ -e executed ]] && break
+		sleep 0.1
+	done
+	#: Before CREATE INDEX, expect two plans of the prepared statement, both reading every row: the plan of Parse, which
+	#: checks the LIKE with a regex, and the plan of the Bind of SMI%, which compares the start of each value with SMI
+	log print_prepared_like_plans
+	log octo -p <<-OCTO
+		CREATE INDEX lk_upper ON lk (upper(c));
+	OCTO
+	touch indexed
+	wait $go_pid
+	rm -f $GOPATH/bin/TCI195
+	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
+	stop_rocto
+	#: Expect the rows of each pattern, the same for SMI% before and after CREATE INDEX
+	log cat go.txt
+	#: Expect CREATE INDEX to have discarded both plans, as it does every plan of the table. Expect two new plans, both
+	#: walking the index: one for SMI% and 12%, which differ only in the prefix, and one for SMI%TH, which also checks
+	#: the regex on each row found.
+	log print_prepared_like_plans
+	verify_output TCI195 output.txt noinfo nodebug
+}
+
+@test "TCI196 : an ON condition that fixes an earlier key column keeps a LIKE prefix from walking the expression index" {
+	#: kv has the key columns (a, b), and the index is on upper(b). As in TCI118, a condition that may fix the
+	#: earlier key column a keeps the index from being walked. Here that condition is in the ON of a JOIN that comes
+	#: after a LEFT JOIN, which is kept apart from the WHERE.
+	#: Make tables ks and kv
+	log
+	echo 'autoindex = false' > octo.conf
+	create_string_key_table
+	create_string_later_key_table
+	log_source_data ^ks,^kv
+	cat > queries.sql <<-'SQL'
+		SELECT ks.s, kv.b, kv.c FROM ks LEFT JOIN ks k2 ON k2.s = ks.s INNER JOIN kv ON kv.a = ks.v AND upper(kv.b) LIKE 'P%' ORDER BY kv.c;
+		SELECT ks.s, kv.b, kv.c FROM ks LEFT JOIN ks k2 ON k2.s = ks.s INNER JOIN kv ON upper(kv.b) LIKE 'Q%' AND kv.a = ks.v ORDER BY kv.c;
+		SELECT ks.s, kv.b, kv.c FROM ks LEFT JOIN ks k2 ON k2.s = ks.s INNER JOIN kv ON upper(kv.b) LIKE 'Q%' ORDER BY ks.s, kv.c;
+	SQL
+	octo -f queries.sql > scan.txt 2>&1
+	#: Run each query by a full scan. Then make an index on upper(b).
+	log octo -p <<-OCTO
+		CREATE INDEX kv_upper ON kv (upper(b));
+	OCTO
+	octo -f queries.sql > indexed.txt 2>&1
+	#: Expect the same rows by the index as by the full scan
+	log echo "Same rows by the index as by the full scan: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
+	#: The rows of each query
+	log octo -p -f queries.sql
+	#: Expect the first two queries, whose ON compares kv.a, not to walk the index, and the third to walk it
+	log print_like_query_plans queries.sql
+	verify_output TCI196 output.txt noinfo nodebug
+}
+
+@test "TCI197 : ILIKE '12A%' on the first key column, a string, walks its cross reference over 12 only" {
+	#: ILIKE '12A%' gets the operation that walks over the prefix 12, and compares the start of each value found with
+	#: 12a, in lower case (YDBOcto#1189). On the first key column, it walks the column's cross reference, as LIKE '12%'
+	#: does. The table's global keeps the values in M collation, where the canonical numbers 12, 120 and 13 come before
+	#: every other string, so the values that start with 12 are not together there.
+	#: Make table tk, whose only key column is a string
+	log octo -p <<-OCTO
+		CREATE TABLE tk (id VARCHAR PRIMARY KEY, v VARCHAR) GLOBAL "^tk";
+		INSERT INTO tk VALUES ('12', 'a'), ('120', 'b'), ('13', 'c'), ('12a', 'd'), ('12AB', 'e'), ('12b', 'f'), ('2', 'g');
+	OCTO
+	cat > queries.sql <<-'SQL'
+		SELECT id FROM tk WHERE id ILIKE '12A%' ORDER BY id;
+		SELECT id FROM tk WHERE id LIKE '12%' ORDER BY id;
+	SQL
+	#: Expect 12AB and 12a, then the five values that start with 12
+	log octo -p -f queries.sql
+	#: Expect both queries to walk the cross reference of id from 12, and to quit at the first value that does not
+	#: start with 12
+	log print_like_query_plans queries.sql
+	verify_output TCI197 output.txt noinfo nodebug
 }
 
 @test "TCI120 : an expression index on a READONLY date/time key column serves =, IN and IS NULL, with the rows of a full scan" {

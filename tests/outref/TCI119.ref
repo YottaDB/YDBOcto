@@ -8,10 +8,15 @@
 #    from, with its LIKE already a prefix operation. Expect it to keep its rows (the query that
 #    reopened YDBOcto#1158).
 # Make table lk
+OCTO> CREATE TABLE lk (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^lk";
 CREATE TABLE
+OCTO> INSERT INTO lk VALUES (1,'Smith'),(2,'SMITH'),(3,'smithson'),(4,'Smyth'),(5,'Smi'),(6,'sMi_th'),(7,'Smi%th');
 INSERT 0 7
+OCTO> INSERT INTO lk VALUES (8,'12'),(9,'120'),(10,'12a'),(11,'12A'),(12,'2'),(13,NULL),(14,''),(15,'Asmith');
 INSERT 0 8
+OCTO> INSERT INTO lk VALUES (20,'日本'),(21,'日'),(22,'日x'),(23,'本');
 INSERT 0 4
+OCTO> 
 
 # Make an index on upper(c), and two views on it
 OCTO> CREATE INDEX lk_upper ON lk (upper(c));

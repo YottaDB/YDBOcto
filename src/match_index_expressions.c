@@ -274,18 +274,22 @@ static int table_has_index(char *table_name, boolean_t *has_index) {
 	return status;
 }
 
-/* Returns TRUE if "left LIKE pattern" (or ILIKE) may walk a cross reference over the prefix of "pattern".
- * Type check then makes it a LIKE prefix operation (see "get_like_prefix_operation()").
- * "left" must be a column, or an expression that reads exactly one column of one base table, e.g. "upper(c)".
- * Only an expression index can serve such an expression (see "is_index_expression_candidate()").
+/* Test if what a LIKE or ILIKE matches is a column, or an expression of one column
+ *
+ * "left" is the left operand of the LIKE or ILIKE: in "upper(c) LIKE 'SMI%'", it is "upper(c)". Returns TRUE if it is
+ * a column, or an expression that reads exactly one column of one base table. Type check then makes the LIKE a LIKE
+ * prefix operation (see "get_like_prefix_operation()"), which may walk a cross reference over the prefix of the pattern.
+ * Only an expression index can serve such an expression (see "is_index_expression_candidate()"). Any other left
+ * operand, e.g. "v || w", keeps the LIKE and its plan as they are.
  * No index is needed here. Without one, the prefix operation is a cheaper per-row check (YDBOcto#1189).
- * A bound pattern ("upper(c) LIKE $1") is planned again at each Bind, as for a column.
+ * A bound pattern ("upper(c) LIKE $1") is planned again at each Bind, as for a column. So a statement prepared before
+ * CREATE INDEX uses the index from its next Bind.
  */
 boolean_t is_like_prefix_candidate(SqlStatement *left) {
 	CandidateState state;
 
 	if (left->type == column_alias_STATEMENT)
-		return TRUE;
+		return TRUE; /* A column, whose own cross reference can serve the LIKE */
 	memset(&state, 0, sizeof(state));
 	return is_index_expression_candidate(left, &state) && state.column_alias_stmt != NULL;
 }
@@ -358,9 +362,11 @@ static int match_comparison(SqlBinaryOperation *binary) {
 	case BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX:
 	case BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX:
 	case BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK:
-		/* Not BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_ONLY (e.g. ILIKE 'pat%'): it has no prefix to walk */
-		if (!is_key_fixing_value(binary->operands[1]))
-			return 0;
+		/* Not BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_ONLY (e.g. ILIKE 'pat%'): it has no prefix to walk.
+		 * Type check makes a prefix operation only for a string literal or a bound "$n" pattern (see
+		 * "get_like_prefix_operation()"), so the pattern can always fix a key.
+		 */
+		assert(is_key_fixing_value(binary->operands[1]));
 		is_like_prefix = TRUE;
 		break;
 	default:
@@ -400,11 +406,10 @@ static int match_comparison(SqlBinaryOperation *binary) {
 		assert(FALSE); /* CREATE INDEX rejects other result types */
 		return 0;
 	}
-	/* Only a "#"_value string cross reference keeps the values that share a prefix together. Type check already rejects a
-	 * LIKE on a numeric expression (ERR_TYPE_NOT_COMPATIBLE), so this only guards the walk.
+	/* Only a "#"_value string cross reference keeps the values that share a prefix together. Type check rejects a LIKE on
+	 * a numeric expression (ERR_TYPE_NOT_COMPATIBLE), so a LIKE prefix always has a string expression here.
 	 */
-	if (is_like_prefix && result_type != STRING_LITERAL)
-		return 0;
+	assert(!is_like_prefix || result_type == STRING_LITERAL);
 
 	SqlIndexExpressionMatch *match;
 	size_t			 routine_len;

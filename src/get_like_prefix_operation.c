@@ -241,11 +241,10 @@ BinaryOperations get_like_prefix_operation(SqlStatement *stmt, ParseContext *par
 	/* A string literal of a query is usually a plan parameter (non-zero "parameter_index"), so all queries that differ only
 	 * in it share the plan. A literal of a stored view is not: "compress_statement()" sets its "parameter_index" to 0.
 	 * Such a literal gets here when a query on the view checks a subquery of the view again (e.g. a LIKE in a scalar
-	 * subquery of the view's select list). Usually that LIKE's pattern had no prefix at CREATE VIEW (one with a prefix is
-	 * no longer a LIKE then), so this returns the same operation as at CREATE VIEW. A view saved before an expression on
-	 * the left could get a prefix operation (e.g. "upper(c) LIKE 'S%'") may still hold a plain LIKE with a prefix. This
-	 * returns a prefix operation for it, which gives the same rows. A CHECK constraint literal (also not a plan parameter)
-	 * does not get here, as its columns are still COLUMN_REFERENCE values, not column aliases.
+	 * subquery of the view's select list). That LIKE's pattern had no prefix at CREATE VIEW (one with a prefix is no longer
+	 * a LIKE then), so this returns the same operation as at CREATE VIEW. A view saved by an older Octo is created again
+	 * at upgrade, as this MR bumps FMT_BINARY_DEFINITION. A CHECK constraint literal (also not a plan parameter) does not
+	 * get here, as its columns are still COLUMN_REFERENCE values, not column aliases.
 	 */
 	return get_like_prefix_operation_of_pattern(value->v.string_literal, strlen(value->v.string_literal), case_insensitive);
 }

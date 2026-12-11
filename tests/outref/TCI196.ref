@@ -1,0 +1,72 @@
+# TCI196 : an ON condition that fixes an earlier key column keeps a LIKE prefix from walking the expression index
+
+# kv has the key columns (a, b), and the index is on upper(b). As in TCI118, a condition that may fix the
+# earlier key column a keeps the index from being walked. Here that condition is in the ON of a JOIN that comes
+# after a LEFT JOIN, which is kept apart from the WHERE.
+# Make tables ks and kv
+OCTO> CREATE TABLE ks (s VARCHAR PRIMARY KEY, v INTEGER) GLOBAL "^ks";
+CREATE TABLE
+OCTO> INSERT INTO ks VALUES ('abc', 1), ('ABC', 2), ('Abd', 3), ('x', 4);
+INSERT 0 4
+OCTO> 
+OCTO> CREATE TABLE kv (a INTEGER, b VARCHAR, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kv";
+CREATE TABLE
+OCTO> INSERT INTO kv VALUES (1, 'p', 1), (1, 'Q', 2), (2, 'P', 3), (3, 'q', 4), (3, 'r', 5);
+INSERT 0 5
+OCTO> 
+# Source data: ^ks,^kv
+^ks("ABC")=2
+^ks("Abd")=3
+^ks("abc")=1
+^ks("x")=4
+^kv(1,"Q")=2
+^kv(1,"p")=1
+^kv(2,"P")=3
+^kv(3,"q")=4
+^kv(3,"r")=5
+
+# Run each query by a full scan. Then make an index on upper(b).
+OCTO> CREATE INDEX kv_upper ON kv (upper(b));
+CREATE INDEX
+OCTO> 
+
+# Expect the same rows by the index as by the full scan
+Same rows by the index as by the full scan: yes
+
+# The rows of each query
+OCTO> SELECT ks.s, kv.b, kv.c FROM ks LEFT JOIN ks k2 ON k2.s = ks.s INNER JOIN kv ON kv.a = ks.v AND upper(kv.b) LIKE 'P%' ORDER BY kv.c;
+s|b|c
+abc|p|1
+ABC|P|3
+(2 rows)
+OCTO> SELECT ks.s, kv.b, kv.c FROM ks LEFT JOIN ks k2 ON k2.s = ks.s INNER JOIN kv ON upper(kv.b) LIKE 'Q%' AND kv.a = ks.v ORDER BY kv.c;
+s|b|c
+abc|Q|2
+Abd|q|4
+(2 rows)
+OCTO> SELECT ks.s, kv.b, kv.c FROM ks LEFT JOIN ks k2 ON k2.s = ks.s INNER JOIN kv ON upper(kv.b) LIKE 'Q%' ORDER BY ks.s, kv.c;
+s|b|c
+ABC|Q|2
+ABC|q|4
+Abd|Q|2
+Abd|q|4
+abc|Q|2
+abc|q|4
+x|Q|2
+x|q|4
+(8 rows)
+OCTO> 
+
+# Expect the first two queries, whose ON compares kv.a, not to walk the index, and the third to walk it
+SELECT ks.s, kv.b, kv.c FROM ks LEFT JOIN ks k2 ON k2.s = ks.s INNER JOIN kv ON kv.a = ks.v AND upper(kv.b) LIKE 'P%' ORDER BY kv.c;
+  Plan A: no AIM cross reference
+    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1))
+    $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
+SELECT ks.s, kv.b, kv.c FROM ks LEFT JOIN ks k2 ON k2.s = ks.s INNER JOIN kv ON upper(kv.b) LIKE 'Q%' AND kv.a = ks.v ORDER BY kv.c;
+  Plan B: no AIM cross reference
+    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1))
+    $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
+SELECT ks.s, kv.b, kv.c FROM ks LEFT JOIN ks k2 ON k2.s = ks.s INNER JOIN kv ON upper(kv.b) LIKE 'Q%' ORDER BY ks.s, kv.c;
+  Plan C: walks index kv_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(3,2)="")!($ZEXTRACT(%ydboctozkeyfix(3,2),1,$ZLENGTH(%ydboctozkeyfix(3,2,1)))'=%ydboctozkeyfix(3,2,1))

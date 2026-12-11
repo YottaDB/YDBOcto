@@ -197,8 +197,11 @@ static boolean_t has_order_by_xref_walk(LogicalPlan *plan, int unique_id) {
 	return FALSE;
 }
 
-/* Returns TRUE if a WHERE or ON condition may fix a key column of "table_alias" before KEY NUM "key_num"
- * (see "lp_is_key_column_compared()")
+/* Test if a condition may fix a key column of a table before a given key column
+ *
+ * Returns TRUE if a WHERE or ON condition may fix a key column of "table_alias" before key number "key_num" (see
+ * "lp_is_key_column_compared()"). The ON conditions are checked too, as the ON condition of a JOIN that follows an OUTER
+ * JOIN is kept apart from the WHERE.
  */
 static boolean_t is_earlier_key_column_compared(LogicalPlan *plan, SqlTableAlias *table_alias, int key_num,
 						int *key_unique_id_array) {
@@ -257,8 +260,7 @@ static boolean_t use_key_column_xref(LogicalPlan *plan, SqlKey *key, SqlTableAli
 	int		    key_num;
 	boolean_t	    is_like_prefix, is_one_value;
 
-	is_like_prefix = ((LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX_ONLY == type) || (LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX == type)
-			  || (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX == type));
+	is_like_prefix = IS_KEY_FIX_LIKE_PREFIX_TYPE(type);
 	assert(!key->is_cross_reference_key && (NULL != key->column) && IS_KEY_COLUMN(key->column));
 	assert(!is_like_prefix || IS_COLUMN_STRING_TYPE(key->column));
 	key_num = lp_get_key_num(key->column);
@@ -281,9 +283,10 @@ static boolean_t use_key_column_xref(LogicalPlan *plan, SqlKey *key, SqlTableAli
 		return FALSE; /* With a LIMIT, the FOR loops give the ORDER BY order: no sort, and they stop at the LIMIT */
 	}
 	/* A table gets at most one cross reference. A key column before this one that is already fixed makes the loops
-	 * before this key run once, so fixing this key in place is then the cheaper plan. A key column after this one that
-	 * is already fixed is no obstacle: it is reached through the table's global after the cross reference. Whether
-	 * such a key was processed before this one depends only on the order of the conditions.
+	 * before this key run once, so this key is then fixed in place, under that one value (YDBOcto#660). Octo has no
+	 * statistics to tell which of the two reads fewer rows. A key column after this one that is already fixed is no
+	 * obstacle: it is reached through the table's global after the cross reference. Whether such a key was processed
+	 * before this one depends only on the order of the conditions.
 	 */
 	cur_key = lp_get_keys(plan);
 	do {
@@ -437,8 +440,7 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 	 */
 	index_expression_match = NULL;
 	if ((type == LP_BOOLEAN_EQUALS || type == LP_BOOLEAN_IN || (type == LP_BOOLEAN_IS && is_null)
-	     || type == LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX_ONLY || type == LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX
-	     || type == LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX || type == LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK)
+	     || IS_KEY_FIX_LIKE_PREFIX_TYPE(type))
 	    && left->type == LP_INDEX_EXPRESSION) {
 		index_expression_match = left->extra_detail.lp_index_expression.match;
 		left = left->extra_detail.lp_index_expression.lp_column_alias;
@@ -758,13 +760,8 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 	    = index_expression_match == NULL && LP_COLUMN_ALIAS == left->type && is_transformed_key_column(left);
 	assert((LP_BOOLEAN_EQUALS == type) || (LP_BOOLEAN_LESS_THAN == type) || (LP_BOOLEAN_GREATER_THAN == type)
 	       || (LP_BOOLEAN_LESS_THAN_OR_EQUALS == type) || (LP_BOOLEAN_GREATER_THAN_OR_EQUALS == type) || (LP_BOOLEAN_IN == type)
-	       || (LP_BOOLEAN_IS == type) || (LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX_ONLY == type)
-	       || (LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX == type) || (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX == type)
-	       || (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK == type));
-	assert(!operands_swapped
-	       || ((LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX_ONLY != type) && (LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX != type)
-		   && (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX != type)
-		   && (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK != type)));
+	       || (LP_BOOLEAN_IS == type) || IS_KEY_FIX_LIKE_PREFIX_TYPE(type));
+	assert(!operands_swapped || !IS_KEY_FIX_LIKE_PREFIX_TYPE(type));
 	right_table_alias = (SqlTableAlias *)ptr;
 	if (NULL != right_table_alias) {
 		/* This is part of a JOIN ON clause (`right_table_alias` variable non-NULL). In this case, we cannot fix the key
@@ -840,9 +837,7 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 		break;
 	}
 	boolean_t is_like_prefix;
-	is_like_prefix
-	    = ((LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX_ONLY == type) || (LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX == type)
-	       || (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX == type) || (LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK == type));
+	is_like_prefix = IS_KEY_FIX_LIKE_PREFIX_TYPE(type);
 	key = lp_get_key(plan, left, index_expression_match);
 	/* A condition on a primary key column after the first one, or a LIKE prefix on a string primary key column, is served
 	 * by a cross reference on that column when "use_key_column_xref()" says so (YDBOcto#660). The new cross reference key
@@ -897,10 +892,11 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 		if (TRUE == table->has_iterator) {
 			return where;
 		}
-		/* An expression index on a key column after the first, e.g. "upper(b)" with keys (a, b). A condition that may
-		 * fix an earlier key column makes the loops before this key run once, so fixing it is the cheaper plan, as in
-		 * "use_key_column_xref()". The expression is then checked on each row. This keeps the plan the same whichever
-		 * order the conditions come in, as "a = 1" may come after the expression's condition and not be processed yet.
+		/* An expression index on a key column after the first, e.g. "upper(b)" with keys (a, b). If a condition may
+		 * fix an earlier key column, that key is fixed instead, and the expression is checked on each row. This is the
+		 * rule that "use_key_column_xref()" applies to a plain key column (YDBOcto#660). Octo has no statistics to tell
+		 * which plan reads fewer rows. The rule keeps the plan the same whichever order the conditions come in, as
+		 * "a = 1" may come after the expression's condition and not be processed yet.
 		 */
 		if (index_expression_match != NULL && IS_KEY_COLUMN(column) && lp_get_key_num(column) > 0
 		    && is_earlier_key_column_compared(plan, table_alias, lp_get_key_num(column), key_unique_id_array))

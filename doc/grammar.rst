@@ -1272,16 +1272,12 @@ Primary keys and column mapping
 Indexes
 ^^^^^^^
 
-  Octo automatically indexes the columns that queries search, sort or aggregate on, so that a query reads only the rows it needs instead of every row of the table. These indexes (cross references) are maintained by the `YDBAIM <https://docs.yottadb.com/Plugins/ydbaim.html>`_ plugin. The first query that can use the index of a column builds that index, and so runs more slowly. Later queries use the built index and run a lot faster. Triggers keep each index up to date as the data changes, whether through Octo or through M code.
+  Octo by default creates indexes for queries that could benefit from them (see :ref:`config-autoindex`; the default is true). The first query runs slower as it creates the index, but subsequent queries run faster. Such an index is known as an "Automatic Index", and is created by queries that use:
 
-  While a query builds an index, which can take a long time on a large table, other processes keep running. Queries on any table, and DDL on other tables, run meanwhile. A new query on the same table scans it, rather than use the unfinished index. A query whose plan already reads that index waits for the build to end, then uses it. DISCARD XREFS, DISCARD ALL, DROP FUNCTION, and DDL on the table being indexed all wait up to 10 seconds for the build to end, then fail with :code:`ERR_INDEX_BUILD_IN_PROGRESS`, naming the column and the process building its index. Once the index is built, queries that scanned the table meanwhile plan again, and use it. An :code:`octo` or :code:`rocto` session that ran such a query before, and runs it again only after another process made its new plan, keeps its old plan for that query, and so keeps scanning in it, until the session ends. With an auto-relink enabled plan directory (a :code:`*` after it in :code:`ydb_routines`), the session runs the new plan instead. If DDL discards the plan of the building query meanwhile, e.g. a DROP TABLE of another table that it joins, the query fails with :code:`ERR_AUTOINDEX_PLAN_DISCARDED` once the build ends. Rerun it. This holds only if :code:`rocto` and :code:`octo` run without :code:`ydb_link=RECURSIVE`. See :ref:`ydb_link in ROcto <rocto-ydb-link>`.
-
-  An index of a column serves:
-
-  * a :code:`WHERE` or :code:`ON` condition that compares the column with :code:`=`, :code:`IN`, :code:`<`, :code:`>`, :code:`<=`, :code:`>=`, :code:`BETWEEN` or :code:`IS NULL`, in a :code:`SELECT`, :code:`UPDATE` or :code:`DELETE`;
-  * a :code:`LIKE` whose pattern starts with literal text, such as :code:`'Roo%'` (for :code:`ILIKE`, see the details below);
-  * an :code:`ORDER BY` of the column: the rows are read in the order of the index, and :code:`LIMIT` stops as soon as it has that many rows;
-  * :code:`MIN` and :code:`MAX` of the column: they are the first and the last value of the index, so the query reads only those two values.
+  * :code:`=`, :code:`IN`, :code:`<`, :code:`>`, :code:`<=`, :code:`>=`, :code:`BETWEEN` and :code:`IS NULL` in a :code:`WHERE` or :code:`ON` clause;
+  * :code:`LIKE` with a pattern that starts with literal text, such as :code:`'Roo%'`;
+  * :code:`ORDER BY` the column, with or without :code:`LIMIT`;
+  * :code:`MIN` and :code:`MAX` of the column.
 
   .. code-block:: SQL
 
@@ -1291,23 +1287,34 @@ Indexes
      SELECT * FROM USPresidents ORDER BY BirthYear DESC LIMIT 3;
      SELECT MIN(DeathYear), MAX(DeathYear) FROM USPresidents;
 
-  Some details:
+  Octo builds no automatic index for an expression, such as :code:`upper(LastName)`. Use `CREATE INDEX`_ for that.
 
-  * A query needs no index when the table's global variable already gives it the rows in the right order. For example, :code:`WHERE FirstYear = 1933` goes straight to :code:`^USPresidents(1933)`.
-  * A query uses at most one index per table. Its other conditions on that table are checked on each row that the index gives.
-  * :code:`MIN` and :code:`MAX` are read from the index this way only if the query reads one table and has no :code:`WHERE`, :code:`JOIN`, :code:`GROUP BY` or :code:`HAVING`, and no other aggregate function such as :code:`COUNT`. In a query that has a :code:`WHERE`, an index can still find the rows that the :code:`WHERE` asks for, and :code:`MIN` and :code:`MAX` are then computed from those rows.
-  * :code:`LIKE` uses the index for the literal text at the start of its pattern, which is the text before the first :code:`%` or :code:`_`: :code:`LIKE 'Roo%'` reads only the values that start with :code:`Roo`. A pattern that starts with :code:`%` or :code:`_` checks every row. :code:`NOT LIKE` also checks every row.
-  * :code:`ILIKE` ignores case, but an index holds each value in the case it is stored in: :code:`ILIKE 'smi%'` matches :code:`Smith`, :code:`SMITH` and :code:`smith`, which are in three different places of the index. So :code:`ILIKE` uses the index only for the text before the first letter (or non-ASCII character) of its pattern, as that text is the same in either case: :code:`ILIKE '12A%'` reads only the values that start with :code:`12`; :code:`ILIKE 'smi%'` checks every row.
-  * A column computed by :code:`EXTRACT`, and a table kept in a local variable, have no index.
-  * An expression has no automatic index, whatever :code:`autoindex` is: :code:`WHERE upper(LastName) = 'ROOSEVELT'` checks every row. A query reads an index on an expression only once `CREATE INDEX`_ has made one.
-  * A column with its own :code:`GLOBAL` has no index unless that :code:`GLOBAL` starts with the table's first key columns, in key order. See `CREATE INDEX`_.
-  * A table with an :code:`ITERATOR` has no index on any of its columns: the :code:`ITERATOR` function decides which rows the table has, and an index is built without calling it.
+  To build indexes only on request, set :code:`autoindex = false` in :code:`octo.conf` (see :ref:`config-autoindex`) and use `CREATE INDEX`_.
 
-  :code:`DISCARD XREFS table_name` removes the indexes of one table, and :code:`DISCARD XREFS` those of every table. Octo builds the automatic ones again as queries need them, so the first query to use each one runs more slowly again. An index made by `CREATE INDEX`_ is dropped as DROP INDEX drops it, and exists again only once its CREATE INDEX statement is run again. This frees the space the indexes take in the database, and is how to recover if an index gets out of sync with the data. See `DISCARD XREFS`_.
+  ``\d`` lists the indexes of a table. Octo names an automatic index :code:`<table>_<column>_autoindex`:
 
-  With :code:`autoindex = false` in :code:`octo.conf`, queries build no new index. They use only the indexes that already exist. `CREATE INDEX`_ builds an index ahead of time, and gives it a name. ``\d table_name`` lists the indexes of a table, both automatic and named ones. An automatic index is listed as :code:`<table>_<column>_autoindex`, e.g. :code:`names_firstname_autoindex`. If a table, a view or another index already has that name, a number follows it, e.g. :code:`names_firstname_autoindex1`.
+  .. code-block:: none
 
-  To see which indexes a query uses, run it with :code:`octo -v`. For each index that the plan of the query reads, Octo issues :code:`INFO_INDEX_USE` with the index, the table, the column or expression and the AIM global, e.g. :code:`Using existing index [names_firstname_autoindex] for table [names] and column [firstname] in global [^%ydbAIMDXTIlxwLhDMDgDyahUM0VL0(1)]`. If the query builds the cross reference of the index when it runs, Octo issues :code:`INFO_XREF_BUILD` instead. A query that issues neither reads no index of a user table. Each generated M routine that builds a cross reference (:code:`_ydboctoX*.m`) names its table and column in its header. So does each routine that computes the expression of an index (:code:`_ydboctoT*.m`), with the expression.
+     OCTO> \d names
+     Table "names" stored in Global: ^names(id) : Type = READWRITE
+     Column|Type|Collation|Nullable|Default
+     id|INTEGER||NOT NULL|
+     firstname|VARCHAR(30)|||
+     lastname|VARCHAR(30)|||
+     Indexes:
+         "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+         "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+
+  :code:`octo -v` shows which index a query uses:
+
+  .. code-block:: none
+
+     $ octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero';"
+     [ INFO] ... INFO_INDEX_USE: Using existing index [names_firstname_autoindex] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]
+
+  To remove an index, use `DROP INDEX`_. To remove every index of a table, use `DISCARD XREFS`_.
+
+  Building an index of a large table can take a while. Meanwhile, other queries keep running, and queries on that table read every row until the index is done building. However, DDL changes on that table will wait for up to 10 seconds for the indexing to end, and give up with :code:`ERR_INDEX_BUILD_IN_PROGRESS`.
 
 Extracting a nested piece (DELIMS / PIECES)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1672,123 +1679,84 @@ CREATE INDEX
 
   .. code-block:: SQL
 
-     CREATE INDEX index_name ON table_name (column_name [, column_name ...]);
+     CREATE INDEX index_name ON table_name (column_name_or_expression [, ...]);
 
-  The CREATE INDEX statement adds a persistent, named index on one or more columns of an existing table, and gives them a permanent, catalog-tracked identity (unlike Octo's automatic indexes, which are lazily built the first time a matching query needs them). An index of a column serves the same queries as its automatic index would, as `Indexes`_ describes. Octo builds each index as an AIM cross reference. Index names share the same namespace as table and view names, so an index cannot have the same name as an existing table, view, or another index; doing so raises :code:`ERR_CANNOT_CREATE_INDEX`.
+  CREATE INDEX builds an index ahead of time. A query can then use it. The index is kept until `DROP INDEX`_, `DROP TABLE`_, `DISCARD XREFS`_ or `DISCARD ALL`_ drops it.
 
-  When more than one column is listed, CREATE INDEX builds a separate, independent cross reference for each column. YottaDB's AIM plugin, which Octo's cross references are built on, has no native multi-column index primitive. So :code:`CREATE INDEX i ON t (a, b)` works like two indexes, one on :code:`a` and one on :code:`b`. Yet ``\d`` and :code:`pg_get_indexdef()` show it as :code:`btree (a, b)`. It has none of the leading-column benefits of a PostgreSQL composite index. A WHERE clause that ANDs predicates on several indexed columns uses the cross reference of the first such column. Octo uses it even if another would narrow the scan more, and checks the remaining predicates on each row.
+  An index name cannot be the name of an existing table, view or index, as they all share the same namespace.
 
-  An index built by CREATE INDEX precludes any subsequent lazy creation of the underlying cross reference(s). DROP INDEX and DROP TABLE drop it. So do DISCARD XREFS and DISCARD ALL, which discard every index, automatic or not. After one of them, run the CREATE INDEX statement again. An Octo upgrade keeps every index, automatic or not. CREATE INDEX may be used multiple times on the same table and column. A column's underlying cross reference is not discarded until the last index referencing that column is dropped.
-
-  If a column already has an automatic cross reference, CREATE INDEX adopts it rather than rebuilding it, and ``\d`` then lists only the new index. DROP INDEX does not hand an adopted cross reference back: dropping the last index on the column discards the cross reference. So the next query that qualifies for one, if :code:`autoindex` is on, rebuilds it as an automatic cross reference. A session that ran a query that read the dropped index, and runs it again only after another process made its new plan, keeps its old plan for that query, unless the plan directory is auto-relink enabled. That plan rebuilds the cross reference as an automatic one, whatever :code:`autoindex` is.
-
-  An index's definition is stored with Octo's other definitions, but its cross references live in the AIM database region. That region can be recreated empty, e.g. after a crash if it is not journaled, or by a restore of only Octo's regions. Then the next Octo or ROcto process start rebuilds every index: each CREATE INDEX index, plain or expression, from its stored definition, and each automatic index that existed, whatever the :code:`autoindex` setting is. It first issues :code:`WARN_INDEX_REBUILD`, since a rebuild of a large table can take a while. Then it logs :code:`INFO_INDEX_REBUILDING` for each index. The rebuild first waits up to 10 seconds for concurrently running queries to finish, and fails on a timeout. It can then be restarted. It holds no lock on other tables while it builds, so other processes that start meanwhile, and their queries, keep running. Queries on a table being rebuilt scan the table rather than use its unfinished indexes. DISCARD XREFS, DISCARD ALL, DROP FUNCTION, and DDL on such a table all wait up to 10 seconds for the rebuild, then fail with :code:`ERR_INDEX_BUILD_IN_PROGRESS`. A table whose index a CREATE INDEX is building is not rebuilt then, but at a later start. An index that cannot be rebuilt is dropped. For a CREATE INDEX index, :code:`WARN_INDEX_NOT_REBUILT` names it and has its CREATE INDEX statement. Once the cause is fixed, run that statement again. For an automatic index, :code:`WARN_AUTOINDEX_NOT_REBUILT` names it, and the next query that qualifies for it builds it, if :code:`autoindex` is on. If the AIM region's database file is missing while an index exists, Octo does not start, and reports the YottaDB error.
-
-  An upgrade to a version of Octo that builds cross references differently has a similar effect. The first Octo or ROcto process of the new version discards every cross reference, as one that the older version built may give wrong results. It then rebuilds every index in the same way, after the same warning.
-
-  Example:
+  Examples:
 
   .. code-block:: SQL
 
-     CREATE INDEX names_firstName ON names (firstName);
-     CREATE INDEX names_fullName ON names (firstName, lastName);
-
-  A column name may not appear more than once in the column list; doing so raises :code:`ERR_DUPLICATE_COLUMN`.
-
-  A column may be a primary key column. Plain indexes on the key columns of one table share their storage when the columns have the same type. So DROP INDEX on one of them frees no space and speeds no writes while another remains. This does not apply to expression indexes on key columns which have storage of their own.
-
-  The table's global holds the values of a numeric first key column in SQL order. So :code:`=`, ranges and :code:`ORDER BY` on it need no index. An index on it helps only :code:`MIN` and :code:`MAX`, and only when the table has more than one key column. A string first key column is different: M puts canonical numbers such as :code:`12` before all other strings, such as :code:`12a`. So its index serves :code:`LIKE 'prefix%'`, :code:`ORDER BY`, :code:`MIN` and :code:`MAX`. An index on a later key column serves every query that `Indexes`_ lists.
-
-  Example:
+     CREATE INDEX names_firstname ON names (firstName);
+     SELECT * FROM names WHERE firstName = 'Zero';
 
   .. code-block:: SQL
 
-     CREATE TABLE kb (a INTEGER, b INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kb";
-     CREATE INDEX kb_b ON kb (b);
-     SELECT * FROM kb WHERE b = 2;
+     CREATE INDEX names_upper ON names (upper(firstName));
+     SELECT * FROM names WHERE upper(firstName) = 'ZERO';
 
-  A column list element may also be an expression rather than a plain column name, as long as the expression reads exactly one column of the table (YottaDB's AIM plugin, which the index is built on, watches a single column's raw value per cross reference). The expression is recomputed automatically on every :code:`INSERT`, :code:`UPDATE`, or :code:`DELETE`, via AIM's own trigger maintenance, so the index stays correct with no separate maintenance step. Aggregate functions, subqueries and pattern matches (:code:`LIKE`, :code:`ILIKE`, :code:`SIMILAR TO`, :code:`~` and :code:`~*`) may not appear in the expression. Errors for these conditions are: :code:`ERR_EXPRESSION_ONE_COLUMN_ONLY`, :code:`ERR_EXPRESSION_NO_AGGREGATE`, :code:`ERR_EXPRESSION_NO_SUBQUERY`, and :code:`ERR_EXPRESSION_NO_PATTERN_MATCH`.
+  ``\d`` shows the index:
 
-  The expression may call a function made with :code:`CREATE FUNCTION`. The M code of that function then runs inside a YottaDB transaction, when the index is built and each time a row of the table changes. On a busy database such a transaction can restart many times, and YottaDB then fails with a :code:`TPNOTACID` error what it does not allow in a transaction. So the M code must not make an external call (:code:`$&`), unless the entry of the external call table has the keyword :code:`TPACIDSAFE`, and must not wait: no :code:`ZSYSTEM`, and no :code:`HANG`, or :code:`LOCK`, :code:`READ`, :code:`OPEN` or :code:`JOB` timeout, of more than the value of :code:`ydb_tpnotacidtime`. Octo does not check this.
+  .. code-block:: none
 
-  A query never builds an index on an expression, even with :code:`autoindex = true`. Until a CREATE INDEX statement makes one, a query that compares the expression checks every row.
-
-  Example:
-
-  .. code-block:: SQL
-
-     CREATE INDEX names_upperFirstName ON names (upper(firstName));
-
-  This is what psql sees over ROcto's wire protocol, using ``\d``:
-
-  .. code-block:: bash
-
-     psql> \d names
-                     Table "public.names"
-       Column   |    Type     | Collation | Nullable | Default
-     ------------+-------------+-----------+----------+---------
-      id         | integer     |           | not null |
-      firstname  | varchar(30) |           |          |
-      lastname   | varchar(30) |           |          |
-      age        | integer     |           |          |
+     OCTO> \d names
+     ...
      Indexes:
-         "names_upperfirstname" btree (upper(firstname))
+         "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+         "names_firstname" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+         "names_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
 
-  ``\d`` shows an expression in a canonical form, rebuilt by Octo, rather than as it was typed. Unquoted names are lowercase, extra spaces and table qualifiers are dropped, and each binary operation is wrapped in parentheses. A name keeps its double quotes only if it needs them, e.g. :code:`"MixedCase"`. For example, :code:`UPPER( names.firstName )` and :code:`upper("firstname")` both show as :code:`upper(firstname)`, and :code:`firstName || '!'` shows as :code:`(firstname || '!')`, as in PostgreSQL.
++++++++++++++++++++++++++
+Indexes on Expressions
++++++++++++++++++++++++++
 
-  A query makes use of an expression index when its WHERE or ON clause compares the indexed expression with a literal or parameter using :code:`=` or with a list of them using :code:`IN (...)`, or tests the expression with :code:`IS NULL`. With :code:`=`, the literal or parameter may have a sign before it, e.g. :code:`WHERE coalesce(n, 0) = -0.25`; a query whose :code:`IN (...)` list has a signed number does not make use of the index. "The indexed expression" means any expression with the same canonical form, as ``\d`` shows it. So :code:`WHERE UPPER( n.firstName ) = 'ZERO'` makes use of the index above, and so does :code:`WHERE 'ZERO' = upper(firstName)`. But :code:`WHERE substring(firstName,1,4) = 'Zero'` does not make use of an index on :code:`substring(firstName,1,3)`. Two indexes on expressions with the same canonical form share one cross reference, however each was typed. So DROP INDEX on one of them frees no space and speeds no writes while the other remains.
-
-  Expressions on primary key columns are also supported. Without such an index, a query on the expression reads every row, as the table's global holds the column's values in order, not the expression's values. For example, this finds the rows whose key is :code:`abc`, :code:`ABC` or :code:`aBc` without reading every row:
-
-  .. code-block:: SQL
-
-     CREATE TABLE ks (s VARCHAR PRIMARY KEY, v INTEGER) GLOBAL "^ks";
-     CREATE INDEX ks_upper ON ks (upper(s));
-     SELECT * FROM ks WHERE upper(s) = 'ABC';
-
-  Expressions on a column that uses the chained (piece-of-piece) :code:`DELIMS (..) PIECES (..)` form or the :code:`SUBSTR` keyword are also supported. For example, if a table stores a unit of measure with any capitalization (:code:`mg/dL`, :code:`MG/DL`, :code:`mg/dl`) as the 7th :code:`!` piece of the 5th :code:`^` piece of its node, this finds every spelling without reading every row:
+  An index on an expression makes a search on that expression fast. For example, a case-insensitive search:
 
   .. code-block:: SQL
 
-     CREATE TABLE results (id INTEGER PRIMARY KEY, units VARCHAR DELIMS ("^","!") PIECES (5,7)) GLOBAL "^results(keys(""id""))" READONLY;
-     CREATE INDEX results_upper_units ON results (upper(units));
-     SELECT * FROM results WHERE upper(units) = 'MG/DL';
+     CREATE INDEX names_upper_last ON names (upper(lastName));
+     SELECT * FROM names WHERE upper(lastName) = 'COOL';
+     SELECT * FROM names WHERE upper(lastName) LIKE 'CO%';
 
-  :code:`CREATE INDEX` has the following limitations:
+  A query uses an expression index for :code:`=`, :code:`IN`, :code:`IS NULL`, and for :code:`LIKE` with a pattern that starts with literal text.
 
-  - The :code:`GLOBAL` clause (custom storage location for the index's data) is not supported and raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
-  - Tables backed by a YDB local variable rather than a global variable (for example the :code:`pg_catalog` system
-    tables such as :code:`pg_settings`) are not supported, since these use a structurally different cross-reference
-    mechanism that :code:`CREATE INDEX`'s AIM-based build cannot target; this raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
-  - A table with an :code:`ITERATOR` is not supported and raises :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
-    The :code:`ITERATOR` decides which rows the table has, and an index is built without calling it.
-  - Columns computed by :code:`EXTRACT` are not supported and raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`. An expression index may be an alternative.
-  - A column with its own :code:`GLOBAL` is supported only if that :code:`GLOBAL` starts with the table's first key columns, in key order.
-    For example, with :code:`PRIMARY KEY (a, b)`, :code:`GLOBAL "^v(keys(""a""))"` is supported.
-    But :code:`GLOBAL "^v"` and :code:`GLOBAL "^v(keys(""b""),keys(""a""))"` raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`, as no query could use their index.
-  - Expression length (in ``\d tablename`` and in :code:`pg_get_indexdef()`) is limited to 511 characters; exceeding it raises :code:`ERR_INDEX_EXPRESSION_TOO_LONG`.
-  - An expression must return a string or a number. Date/time and boolean results raise :code:`ERR_FEATURE_NOT_IMPLEMENTED`.
-  - An expression index stores a NULL result and an empty string result the same way, following `SQL NULL Values`_.
-    But a function like :code:`substring(firstname,9,1)` may return an empty string that Octo does not correctly treat as NULL (issue #1174).
-    So an :code:`IS NULL` search via an expression index will find rows whose firstname is shorter than 9 characters, whereas a full table scan would not.
-  - Queries make use of an expression index only for :code:`=`, :code:`IN (...)`, :code:`IS NULL`, and a :code:`LIKE` or :code:`ILIKE` whose pattern starts with a literal prefix.
-    For example, :code:`upper(lastname) LIKE 'SMI%'` reads only the index entries that start with :code:`SMI`, which gives a case-insensitive prefix search.
-    A pattern with no prefix, such as :code:`'%SMI'`, reads every row, as it does for a plain column. Ranges such as :code:`>` do not use an index yet.
-    An index on a plain column serves every query that `Indexes`_ lists.
-  - A query never makes use of an expression index whose expression holds a date/time literal, e.g. :code:`DATE '01/02/2023'`.
-    Its meaning depends on ``datestyle``, which the canonical form cannot show.
-  - A query makes use of an expression index only on a table named in the query itself, not on one read through a view.
-  - If a query has an outer join, its WHERE clause might not make use of an expression index. To make use of one, list the indexed table before the first LEFT JOIN, join it using :code:`JOIN ... ON` rather than CROSS JOIN, and avoid RIGHT JOIN and FULL JOIN. For example, :code:`a LEFT JOIN b ON ... WHERE upper(a.c) = 'X'` uses an index on :code:`upper(c)` of :code:`a`. An ON clause can still use one for the right side table of its join.
-  - Octo cannot detect edits to the M routine of a function that an index calls. After editing one, DROP and re-CREATE the index to rebuild it.
+  Octo never builds an expression index automatically, even when :code:`autoindex` is :code:`true`. Octo builds an index on an expression only through CREATE INDEX.
 
-.. _create-index-error:
+  The expression must operate on exactly one column of the table, and must return a string or a number. It may not hold an aggregate function, a subquery, or a pattern match such as :code:`LIKE`.
 
-+++++++++++++
-Error Case
-+++++++++++++
+  It may call a function made with `CREATE FUNCTION`_. That function then runs each time a row of the table changes, inside a YottaDB transaction. Its M code must not wait (:code:`HANG`, :code:`LOCK`, :code:`READ`, :code:`JOB`, :code:`ZSYSTEM`), and may make an external call (:code:`$&`) only if the external call table declares it :code:`TPACIDSAFE`. After a change to the M code of the function, drop the index and create it again in order to update the index with the new function.
+
+++++++++++++++++++++++++++
+Indexes on Several Columns
+++++++++++++++++++++++++++
+
+  .. code-block:: SQL
+
+     CREATE INDEX names_both ON names (firstName, lastName);
+
+  Octo indexes each listed column on its own, as if each had its own CREATE INDEX.
+
++++++++++++++++++++++++++
+Indexes after an Upgrade
++++++++++++++++++++++++++
+
+  Indexes survive an upgrade of Octo. If the new Octo stores indexes differently, its first process builds every index again, and issues :code:`WARN_INDEX_FORMAT_UPGRADE` first. If the AIM database region is recreated, e.g. after a crash, Octo builds the indexes again too, and issues :code:`WARN_INDEX_REBUILD`. An index that cannot be built again is dropped, with a warning that gives its CREATE INDEX statement.
+
++++++++++++++++++++++++++
+CREATE INDEX Limitations
++++++++++++++++++++++++++
+
+  CREATE INDEX does not support:
+
+  * a :code:`GLOBAL` clause;
+  * a column computed by :code:`EXTRACT`: index an expression instead;
+  * a table with an :code:`ITERATOR`, or a table kept in a local variable;
+  * a column with its own :code:`GLOBAL` that does not start with the key columns of the table.
 
   .. note::
-     A CREATE INDEX waits for all other concurrently running queries (e.g. SELECT, INSERT or any DDL) to finish, so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the CREATE INDEX statement. It releases that lock while it builds the index, which can take a long time on a large table. Meanwhile, queries on any table, and DDL on other tables, keep running. Queries on the table being indexed scan the table, rather than use the unfinished index. DISCARD XREFS, DISCARD ALL, DROP FUNCTION, and DDL on that table all wait up to 10 seconds for the build to end, then fail with :code:`ERR_INDEX_BUILD_IN_PROGRESS`, naming the index and the process building it. Once the index is built, CREATE INDEX enables it for use by queries that start after that. A query that is already running keeps scanning the table. This holds only if :code:`rocto` and :code:`octo` run without :code:`ydb_link=RECURSIVE`. See :ref:`ydb_link in ROcto <rocto-ydb-link>`.
+     A CREATE INDEX waits for all other concurrently running queries (e.g. SELECT, INSERT or any DDL) to finish, so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the CREATE INDEX statement. While it builds the index, other queries keep running.
 
 ---------------
 CREATE VIEW
@@ -1875,11 +1843,7 @@ DISCARD ALL
 
   The DISCARD ALL command is safe to run at any time. As running a DISCARD command will cause subsequent commands to run slowly as Octo recreates required artifacts, use it when you need to minimize the size of an Octo environment, for example, to distribute it or archive it.
 
-  DISCARD ALL also drops the indexes created by CREATE INDEX, with their cross references, triggers and generated M routines, as DROP INDEX does. Octo does not create those indexes again. Run each CREATE INDEX statement again to get them back. DISCARD ALL names each index right before it discards it, in an INFO message: :code:`INFO_DISCARDING_INDEX` for one created by CREATE INDEX, and :code:`INFO_DISCARDING_AUTOINDEX` for an automatic one. These are shown only if the verbosity includes INFO messages (e.g. :code:`octo -v`). ``\d table_name`` lists the indexes of a table, so it shows beforehand which ones that will be.
-
-  The discard that Octo does by itself after an upgrade is different: it deletes the generated query plans, and keeps every index, automatic or created by CREATE INDEX, with its cross references and triggers. For example, after :code:`CREATE INDEX idx ON names (upper(firstname))`, an upgrade keeps the routine that computes :code:`upper(firstname)`, because the index's trigger needs it on every write to :code:`names`. Octo regenerates such a routine if the new version generates different code for it. Only an upgrade that changes the format of cross references discards them, and it then rebuilds every index at once, automatic or created by CREATE INDEX (see :code:`WARN_INDEX_REBUILD`).
-
-  ROcto runs DISCARD ALL only if it was started with :code:`-a`/:code:`--allowschemachanges`, and only for a user who has the :code:`allowschemachanges` permission. Otherwise it issues :code:`ERR_ROCTO_NO_SCHEMA` or :code:`ERR_ROCTO_NOSCHEMA_USER`, and discards nothing.
+  DISCARD ALL also drops every index. Octo builds automatic indexes again as queries need them. To get back an index made by `CREATE INDEX`_, run its CREATE INDEX statement again.
 
 ---------------
 DISCARD XREFS
@@ -1890,11 +1854,9 @@ DISCARD XREFS
      DISCARD XREFS;
      DISCARD XREFS table_name;
 
-  :code:`DISCARD XREFS` removes all metadata (cross references and statistics). :code:`DISCARD XREFS table_name` does the same but for a specific table. Octo automatically recreates the metadata as needed. Note however, that recreating metadata causes the first query that needs it to run more slowly. It also discards the cached query plans of each table that lost a cross reference, so each query replans on next use. With :code:`autoindex = false` in :code:`octo.conf`, the new plans do not recreate those cross references. See `Indexes`_.
+  DISCARD XREFS drops every index, and :code:`DISCARD XREFS table_name` every index of one table. Octo builds automatic indexes again as queries need them, so the first query to use each one runs more slowly. To get back an index made by `CREATE INDEX`_, run its CREATE INDEX statement again.
 
-  DISCARD XREFS also drops each index created via CREATE INDEX on those tables, as DROP INDEX does, with its triggers and generated M routines. Octo does not create such an index again. Run its CREATE INDEX statement again to get it back. DISCARD XREFS names each index right before it discards it, in an INFO message: :code:`INFO_DISCARDING_INDEX` for one created by CREATE INDEX, and :code:`INFO_DISCARDING_AUTOINDEX` for an automatic one. These are shown only if the verbosity includes INFO messages (e.g. :code:`octo -v`). ``\d table_name`` lists the indexes of a table, so it shows beforehand which ones that will be.
-
-  ROcto runs DISCARD XREFS only if it was started with :code:`-a`/:code:`--allowschemachanges`, and only for a user who has the :code:`allowschemachanges` permission. Otherwise it issues :code:`ERR_ROCTO_NO_SCHEMA` or :code:`ERR_ROCTO_NOSCHEMA_USER`, and discards nothing.
+  Use DISCARD XREFS to free the space that indexes take, or if an index gets out of sync with its data. See `Indexes`_.
 
 -----------------
 DROP TABLE
@@ -1916,9 +1878,7 @@ DROP TABLE
 
   By default, a :code:`DROP TABLE` statement for a :code:`READWRITE` table drops the table and also kills all underlying global nodes that stored the table data. The optional parameter :code:`KEEPDATA` overrides this behavior, preserving the underlying global nodes regardless of table writability type. :code:`DROP TABLE` statements for :code:`READONLY` tables always preserve the underlying global nodes whether :code:`KEEPDATA` is explicitly specified or not.
 
-.. _drop-table-cascades-to-indexes:
-
-  DROP TABLE cascades to every index of that table, automatic or created via CREATE INDEX: each dependent index is silently dropped along with the table (an :code:`INFO_INDEX_DROPPED_WITH_TABLE` message is emitted at :code:`INFO` log severity level for each one), rather than blocking the DROP TABLE the way a dependent view does. See :ref:`DROP INDEX <drop-index-section>`.
+  DROP TABLE also drops every index of the table.
 
 .. _drop-table-error:
 
@@ -1958,7 +1918,7 @@ DROP FUNCTION
 
      DROP FUNCTION userfuncwithargs (VARCHAR, INTEGER);
 
-  DROP FUNCTION fails with :code:`ERR_DROP_FUNCTION_DEPENDS` if an index created by CREATE INDEX is using the function in an expression. Drop the index first (or its table).
+  A function that an index calls cannot be dropped. Drop the index first.
 
 .. _drop-function-error:
 
@@ -1969,8 +1929,6 @@ Error Case
   .. note::
      A DROP FUNCTION waits for all other concurrently running queries (e.g. SELECT, INSERT, UPDATE, DELETE or any DDL) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the DROP FUNCTION statement.
 
-.. _drop-index-section:
-
 --------------
 DROP INDEX
 --------------
@@ -1979,26 +1937,19 @@ DROP INDEX
 
      DROP INDEX [IF EXISTS] index_name;
 
-  The DROP INDEX statement removes an index previously created with :code:`CREATE INDEX`, tearing down its underlying cross-reference data (and trigger) along with its catalog entry. It removes an automatic index in the same way, by the name that ``\d table_name`` lists for it, e.g. :code:`names_firstname_autoindex`. If :code:`autoindex` is on, the next query that needs that automatic index builds it again.
+  DROP INDEX removes an index. It removes an automatic index too, by the name that ``\d`` lists; a later query that needs it builds it again.
 
-  Where IF EXISTS is supplied to a DROP INDEX statement and the index does not exist, the result is a no-op with no errors. In this case, error type :code:`INFO_INDEX_DOES_NOT_EXIST` is emitted at :code:`INFO` log severity level. Without :code:`IF EXISTS`, dropping an index that does not exist raises :code:`ERR_CANNOT_DROP_INDEX` instead.
+  With :code:`IF EXISTS`, dropping an index that does not exist is not an error.
 
-  Example:
+  Examples:
 
   .. code-block:: SQL
 
-     DROP INDEX names_firstName;
-
-  Dropping the underlying table with DROP TABLE also removes any indexes on it; see :ref:`DROP TABLE <drop-table-cascades-to-indexes>`.
-
-.. _drop-index-error:
-
-+++++++++++++
-Error Case
-+++++++++++++
+     DROP INDEX names_firstname;
+     DROP INDEX IF EXISTS names_lastname_autoindex;
 
   .. note::
-     DROP INDEX waits for all other concurrently running queries (e.g. SELECT, INSERT, UPDATE, DELETE or any DDL) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the DROP INDEX statement. While a CREATE INDEX builds an index on the same table, DROP INDEX waits for it too, then fails with :code:`ERR_INDEX_BUILD_IN_PROGRESS` after 10 seconds.
+     DROP INDEX waits for all other concurrently running queries (e.g. SELECT, INSERT, UPDATE, DELETE or any DDL) to finish so it can safely make DDL changes. It waits for an exclusive lock with a timeout of 10 seconds. If it fails due to a timeout, the user needs to stop all concurrently running queries and reattempt the DROP INDEX statement.
 
 --------------
 DROP VIEW

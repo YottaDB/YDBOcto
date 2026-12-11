@@ -49,7 +49,7 @@ Command Line Flags
 
   	  The :code:`-a/--allowschemachanges` option is off by default and must be explicitly enabled since normal users will not need to change the schema. When using this option, implement security measures appropriate to the environment, e.g. network controls to restrict access to the listening TCP port to a specific host or subnet.
 
-      Allows users with the allowschemachanges permission to make changes to the schema (CREATE and DROP of a table, view, function or index, for example CREATE INDEX and DROP INDEX, and DISCARD ALL and DISCARD XREFS). This option does not allow INSERT, UPDATE, and DELETE: those need the :code:`-w/--readwrite` option.
+      Allows users with the allowschemachanges permission to run CREATE, DROP and DISCARD statements. INSERT, UPDATE and DELETE need the :code:`-w/--readwrite` option.
 
   #. **-c,  \-\-config-file=<filepath>**
 
@@ -150,11 +150,8 @@ Here are the contents of the matching environment file, in this case ``/extra3/v
 .. note::
 
    Do not set :code:`ydb_link=RECURSIVE` for :code:`rocto` or :code:`octo`, even when the M application uses it, as VistA
-   does. With an auto-relink (:code:`*`) plan directory, as above, a query that runs while a CREATE INDEX on its table
-   finishes could call a newer version of its own plan, and return wrong rows. The same goes for a query that runs while
-   another query finishes building an automatic index of its table. :code:`ydb_link` affects only the process
-   that sets it, so the M application's own processes can keep :code:`ydb_link=RECURSIVE`. Leaving it out of
-   :code:`rocto` and :code:`octo` costs no query speed: the next query still uses the new index.
+   does. With it, a query that runs while an index of its table is being built can return wrong rows. :code:`ydb_link`
+   affects only the process that sets it, so the M application's own processes can keep it.
 
 
 -------------------------------------

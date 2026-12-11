@@ -58,14 +58,14 @@ Add
       yottadb -r %ydboctoAdmin add user OctoUser --readwrite
       yottadb -r %ydboctoAdmin add user OctoUser -w
 
-  To grant a user permission to modify schemas (:code:`CREATE` and :code:`DROP` of a table, view, function or index, for example :code:`CREATE INDEX` and :code:`DROP INDEX`, and :code:`DISCARD ALL` and :code:`DISCARD XREFS`), use the :code:`-a`/:code:`--allowschemachanges` flag:
+  To grant a user permission to run :code:`CREATE`, :code:`DROP` and :code:`DISCARD` statements, use the :code:`-a`/:code:`--allowschemachanges` flag:
 
    .. code-block:: bash
 
       yottadb -r %ydboctoAdmin add user OctoUser --allowschemachanges
       yottadb -r %ydboctoAdmin add user OctoUser -a
 
-  This flag does not grant read-write permissions. To grant a user both, use both flags:
+  To also grant read-write permissions, add the :code:`-w`/:code:`--readwrite` flag:
 
    .. code-block:: bash
 

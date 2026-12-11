@@ -136,7 +136,7 @@ ERR_AUTOINDEX_PLAN_DISCARDED
 
   Text: DDL discarded the plan while the query built an index
 
-  Description/Action: This error is generated when a query built an automatic index before it read any row, and meanwhile DDL on a table that the query reads discarded its plan, e.g. a DROP TABLE. The query stops, as its plan may read a table or an index that is gone. The index is built anyway. Rerun the query. PSQL Error Code: 42P01
+  Description/Action: This error is generated when a query was building an index and, meanwhile, DDL such as a DROP TABLE changed a table that the query reads. The index is built. Rerun the query. PSQL Error Code: 42P01
 
 +++++++++++++++++++++
 ERR_AUTO_UPGRADE
@@ -200,7 +200,7 @@ ERR_CANNOT_CREATE_INDEX
 
   Text: Index, Table or View "xxx" already exists
 
-  Description/Action: This error indicates an attempt to create an index whose name is already in use by an existing index, table, or view. PSQL Error Code: 42710
+  Description/Action: This error indicates an attempt to create an index with the name of an existing index, table or view. Choose another name. PSQL Error Code: 42710
 
 ++++++++++++++++++++++++++++
 ERR_CANNOT_CREATE_TABLE
@@ -232,7 +232,7 @@ ERR_CANNOT_DROP_INDEX
 
   Text: Cannot DROP index "xxx" as it does not exist
 
-  Description/Action: This error indicates an attempt to drop a non-existent index. PSQL Error Code: 42704
+  Description/Action: This error indicates an attempt to drop an index that does not exist. Use :code:`DROP INDEX IF EXISTS` to skip such an index. PSQL Error Code: 42704
 
 +++++++++++++++++++++++++
 ERR_CANNOT_DROP_TABLE
@@ -384,7 +384,7 @@ INFO_DISCARD_COUNTS
 
   Text: Discarded xxx generated routines, xxx cross references and xxx AIM globals with their triggers
 
-  Description/Action: This message is issued by :code:`DISCARD XREFS` and :code:`DISCARD ALL`. It counts what the command discarded: the generated M routines it deleted (query plans, cross reference plans and the routines of expression indexes), the cross references it discarded, and the AIM globals it removed along with the triggers that maintained them. More than one cross reference can share an AIM global, so the last count can be the smaller one. PSQL Error Code: 00000
+  Description/Action: This message is issued by :code:`DISCARD XREFS` and :code:`DISCARD ALL`. It counts what the command removed. No action is needed. PSQL Error Code: 00000
 
 +++++++++++++++++++++++++
 INFO_DISCARDING_AUTOINDEX
@@ -392,7 +392,7 @@ INFO_DISCARDING_AUTOINDEX
 
   Text: Discarding automatic index on "xxx" of table "xxx"; a query that needs it builds it again
 
-  Description/Action: This message is issued by :code:`DISCARD XREFS` and :code:`DISCARD ALL`, once for each automatic index, right before the command discards it. Removing the index of a large table can take a while. Queries still return the same rows without the index. The first query that needs it builds it again, and runs more slowly for that, unless :code:`autoindex = false` is set in :code:`octo.conf`. PSQL Error Code: 00000
+  Description/Action: This message is issued by :code:`DISCARD XREFS` and :code:`DISCARD ALL` for each automatic index that they remove. The next query that needs the index builds it again. No action is needed. PSQL Error Code: 00000
 
 +++++++++++++++++++++
 INFO_DISCARDING_INDEX
@@ -400,7 +400,7 @@ INFO_DISCARDING_INDEX
 
   Text: Dropping index "xxx" on table "xxx"; run its CREATE INDEX statement again to create it
 
-  Description/Action: This message is issued by :code:`DISCARD XREFS` and :code:`DISCARD ALL`, once for each index created by :code:`CREATE INDEX`, right before the command drops it. Both commands discard every index, and Octo builds only the automatic ones again as queries need them. Queries still return the same rows without the index, but may run more slowly. To get the index back, run its :code:`CREATE INDEX` statement again. PSQL Error Code: 00000
+  Description/Action: This message is issued by :code:`DISCARD XREFS` and :code:`DISCARD ALL` for each index made by :code:`CREATE INDEX` that they drop. To get the index back, run its :code:`CREATE INDEX` statement again. PSQL Error Code: 00000
 
 ++++++++++++++++++++++++
 ERR_DOLLAR_SYNTAX
@@ -416,7 +416,7 @@ ERR_DROP_FUNCTION_DEPENDS
 
   Text: Cannot DROP function xxx because other objects (xxx "xxx" on table "xxx") depend on it
 
-  Description/Action: This error indicates an attempt to drop a function that is still being relied upon by at least one CHECK constraint or EXTRACT column in a table, or by an index created by CREATE INDEX. This function cannot be removed until all such tables and indexes are dropped. PSQL Error Code: 2BP01
+  Description/Action: This error indicates an attempt to drop a function that a CHECK constraint, an EXTRACT column or an index uses. Drop the table or the index first. PSQL Error Code: 2BP01
 
 +++++++++++++++++++++++++++++++++
 ERR_DROP_FUNCTION_DEPENDS_ON_VIEW
@@ -448,7 +448,7 @@ ERR_DUPLICATE_COLUMN
 
   Text: Column "xxx" specified more than once
 
-  Description/Action: This error is generated when the :code:`CREATE TABLE` or :code:`INSERT INTO` command specifies more than one column with the same column name, or when :code:`CREATE INDEX` lists the same column more than once in its column list. Additionally, this error is generated if a :code:`CREATE TABLE` command specifies no columns with the :code:`PRIMARY KEY` or :code:`KEY NUM` keywords and specifies at least one column with the special name :code:`%YO_KEYCOL` which would then collide with the name of the hidden primary key column that Octo internally creates. PSQL Error Code: 42701
+  Description/Action: This error is generated when :code:`CREATE TABLE`, :code:`INSERT INTO` or :code:`CREATE INDEX` names the same column more than once. :code:`CREATE TABLE` also issues it for a column named :code:`%YO_KEYCOL` in a table with no :code:`PRIMARY KEY` or :code:`KEY NUM` column, as Octo uses that name for the hidden key column of such a table. PSQL Error Code: 42701
 
 ++++++++++++++++++++++++
 ERR_DUPLICATE_CONSTRAINT
@@ -600,7 +600,7 @@ INFO_GENERATING_XREF
 
   Text: Generating helper cross reference M file [xxx] for table [xxx] and column [xxx]
 
-  Description/Action: This message indicates that the M routine that builds a cross reference is being generated for the given table and column as an optimization. :code:`INFO_XREF_BUILD` follows it, as the query or :code:`CREATE INDEX` statement then builds the cross reference. For the cross reference of a :code:`CREATE INDEX` expression, the name of the transform routine that computes the expression follows the column, e.g. :code:`firstname (transform routine %ydboctoTzK3...)`. The header of that routine shows the expression. PSQL Error Code: XX000
+  Description/Action: This message indicates that Octo is generating the M routine that builds the index of the given table and column. :code:`INFO_XREF_BUILD` follows it. No action is needed. PSQL Error Code: XX000
 
 +++++++++++++++++++++++++
 ERR_GLOBAL_KEY_COLS_ORDER
@@ -696,7 +696,7 @@ ERR_EXPRESSION_ONE_COLUMN_ONLY
 
   Text: An index expression must reference exactly one column
 
-  Description/Action: This error is generated when a :code:`CREATE INDEX` list element is an expression that reads either no column (e.g. a constant) or two or more distinct columns of the target table. YottaDB's AIM plugin builds an index by watching a single column's raw value, so an expression column must read exactly one column. PSQL Error Code: 42704
+  Description/Action: This error is generated when an expression in :code:`CREATE INDEX` reads no column, such as a constant, or reads more than one column. An index expression must read exactly one column of the table, e.g. :code:`upper(firstName)`. PSQL Error Code: 42704
 
 ++++++++++++++++++++++++++++
 ERR_EXPRESSION_NO_AGGREGATE
@@ -704,7 +704,7 @@ ERR_EXPRESSION_NO_AGGREGATE
 
   Text: Aggregate functions are not allowed in an index expression
 
-  Description/Action: This error is generated when a :code:`CREATE INDEX` list element expression uses an aggregate function to access more than one row. Aggregate functions are not valid in an index expression. PSQL Error Code: 42704
+  Description/Action: This error is generated when an expression in :code:`CREATE INDEX` uses an aggregate function, such as :code:`MAX(age)`. PSQL Error Code: 42704
 
 +++++++++++++++++++++++++++++++
 ERR_EXPRESSION_NO_PATTERN_MATCH
@@ -712,7 +712,7 @@ ERR_EXPRESSION_NO_PATTERN_MATCH
 
   Text: LIKE, ILIKE, SIMILAR TO and regular expression matches are not allowed in an index expression
 
-  Description/Action: This error is generated when a :code:`CREATE INDEX` list element expression contains a pattern match: :code:`LIKE`, :code:`ILIKE`, :code:`SIMILAR TO`, :code:`~` or :code:`~*`, with or without :code:`NOT`. Pattern matches are not valid in an index expression. A query can still use them on an indexed column or expression, e.g. :code:`upper(firstName) LIKE 'ZE%'` with an index on :code:`upper(firstName)`. PSQL Error Code: 0A000
+  Description/Action: This error is generated when an expression in :code:`CREATE INDEX` uses :code:`LIKE`, :code:`ILIKE`, :code:`SIMILAR TO`, :code:`~` or :code:`~*`. A query can still use them with an index: :code:`WHERE upper(firstName) LIKE 'ZE%'` uses an index on :code:`upper(firstName)`. PSQL Error Code: 0A000
 
 ++++++++++++++++++++++++++
 ERR_EXPRESSION_NO_SUBQUERY
@@ -720,7 +720,7 @@ ERR_EXPRESSION_NO_SUBQUERY
 
   Text: Subqueries are not allowed in an index expression
 
-  Description/Action: This error is generated when a :code:`CREATE INDEX` list element expression contains a subquery. Subqueries are not valid in an index expression. PSQL Error Code: 42704
+  Description/Action: This error is generated when an expression in :code:`CREATE INDEX` contains a subquery. PSQL Error Code: 42704
 
 ++++++++++++++++++++++++++++
 ERR_INDEX_BUILD_IN_PROGRESS
@@ -728,7 +728,7 @@ ERR_INDEX_BUILD_IN_PROGRESS
 
   Text: Timed out waiting for the DDL lock, as xxx
 
-  Description/Action: This error is generated when a DDL statement waited 10 seconds for an index build to end. The text names the index, its table and the process building it, the column whose automatic index a query is building, or the table whose indexes a process rebuilds at startup. DISCARD XREFS, DISCARD ALL, DROP FUNCTION, and DDL on the table being indexed all wait for such a build. Rerun the statement once the build ends. PSQL Error Code: 55P03
+  Description/Action: This error is generated when a statement waited 10 seconds for an index of a table to be built. The text names the index or column, and the process that builds it. Rerun the statement once the build ends. PSQL Error Code: 55P03
 
 +++++++++++++++++++++++++++++++
 ERR_INDEX_EXPRESSION_TOO_LONG
@@ -736,7 +736,7 @@ ERR_INDEX_EXPRESSION_TOO_LONG
 
   Text: Index expression length xxx exceeds max (xxx)
 
-  Description/Action: This error is generated when a :code:`CREATE INDEX` column expression's own source text is longer than 511 characters. Shorten the expression. PSQL Error Code: 42601
+  Description/Action: This error is generated when an expression in :code:`CREATE INDEX` is longer than 511 characters. Shorten the expression. PSQL Error Code: 42601
 
 ++++++++++++++++++++++++++
 ERR_INDEX_UNDO_INCOMPLETE
@@ -744,7 +744,7 @@ ERR_INDEX_UNDO_INCOMPLETE
 
   Text: Undo left cross reference xxx of table xxx. Run DISCARD XREFS
 
-  Description/Action: This error is generated when a :code:`CREATE INDEX` failed or was canceled, and could not remove a cross reference it had built. M code outside Octo held that cross reference's lock for 10 seconds. Run :code:`DISCARD XREFS` to remove it. PSQL Error Code: 55P03
+  Description/Action: This error is generated when a :code:`CREATE INDEX` failed or was canceled, and could not remove the part of the index that it had built, as M code outside Octo held it. Run :code:`DISCARD XREFS` on the table. PSQL Error Code: 55P03
 
 ++++++++++++++++++++++++++
 INFO_INDEX_DOES_NOT_EXIST
@@ -752,7 +752,7 @@ INFO_INDEX_DOES_NOT_EXIST
 
   Text: Index "xxx" does not exist, skipping
 
-  Description/Action: This message lets the user know that Octo is skipping the action since the specified index does not exist. PSQL Error Code: 00000
+  Description/Action: This message is issued by :code:`DROP INDEX IF EXISTS` for an index that does not exist. No action is needed. PSQL Error Code: 00000
 
 ++++++++++++++++++++++++++++++
 INFO_INDEX_DROPPED_WITH_TABLE
@@ -760,7 +760,7 @@ INFO_INDEX_DROPPED_WITH_TABLE
 
   Text: Index "xxx" on table "xxx" dropped along with the table
 
-  Description/Action: This message lets the user know that :code:`DROP TABLE` also dropped an index of the table, either an automatic one or one that was created via :code:`CREATE INDEX`. PSQL Error Code: 00000
+  Description/Action: This message is issued by :code:`DROP TABLE` for each index of the table, which it drops too. No action is needed. PSQL Error Code: 00000
 
 +++++++++++++++++++++
 INFO_INDEX_REBUILDING
@@ -768,7 +768,7 @@ INFO_INDEX_REBUILDING
 
   Text: Rebuilding index xxx on table xxx
 
-  Description/Action: This message is issued at Octo startup for each index whose cross reference Octo rebuilds, automatic or created by :code:`CREATE INDEX`. The index definition is stored in Octo's regions, but its cross reference lives in the AIM region, which crash recovery or a restore may recreate empty. An Octo upgrade that changes the format of cross references discards them too. After such an upgrade, :code:`WARN_INDEX_FORMAT_UPGRADE` comes before the first message, and after a recreated AIM region, :code:`WARN_INDEX_REBUILD` does. An Octo upgrade that changes the routine that computes the expression of an index rebuilds that index too, with no warning. A rebuild of a large table can take a while. No action is needed. PSQL Error Code: 00000
+  Description/Action: This message is issued when Octo starts, for each index that it builds again after an upgrade, or after the AIM database region was recreated empty. :code:`WARN_INDEX_FORMAT_UPGRADE` or :code:`WARN_INDEX_REBUILD` comes first. No action is needed. PSQL Error Code: 00000
 
 ++++++++++++++
 INFO_INDEX_USE
@@ -776,7 +776,7 @@ INFO_INDEX_USE
 
   Text: Using existing index [xxx] for table [xxx] and column [xxx] in global [xxx]
 
-  Description/Action: This message is issued for each index that the plan of a query reads, when the plan is generated and each time it is reused. :code:`CREATE INDEX` issues it too, for a column or expression whose cross reference already exists. It names the index, the table and the indexed column, or the indexed expression as ``\d`` shows it, followed by the name of the transform routine that computes the expression, e.g. :code:`upper(firstname) (transform routine %ydboctoTzK3...)`. It then names the AIM global that holds the cross reference, as ``\d`` shows it. If more than one index lists the column or expression, they share one cross reference, and the message names them all. If the names take more room than the message has for them, the list ends with :code:`...` in place of the names that do not fit. If no index record names the cross reference, e.g. one that an older Octo left, the message has :code:`no index record` in place of a name. A query that issues neither this message nor :code:`INFO_XREF_BUILD` reads no index of a user table: the cross references of Octo's own catalog tables are not reported. No action is needed. PSQL Error Code: 00000
+  Description/Action: This message is issued for each index that a query uses, e.g. :code:`Using existing index [names_firstname_autoindex] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]`. For an index on an expression, the expression takes the place of the column. :code:`CREATE INDEX` issues it too, when the index it creates already exists under another name. No action is needed. PSQL Error Code: 00000
 
 +++++++++++++++++
 ERR_INIT_SCANNER
@@ -1368,7 +1368,7 @@ WARN_AUTOINDEX_NOT_REBUILT
 
   Text: Cannot rebuild automatic index xxx on table xxx; the index was dropped; a query that needs it builds it again
 
-  Description/Action: This warning is issued at Octo startup when Octo cannot rebuild the cross reference of an automatic index, after the AIM region was recreated empty or the index format changed (see :code:`INFO_INDEX_REBUILDING`). A preceding error message usually gives the reason, e.g. a row's value that is not valid for the type of the column. Octo drops the index and does not try to rebuild it at the next startup, since it would fail in the same way. The next query that qualifies for the index builds it, if :code:`autoindex` is on, and fails with the same error until the cause is fixed. PSQL Error Code: 00000
+  Description/Action: This warning is issued when Octo starts and cannot build an automatic index again (see :code:`WARN_INDEX_FORMAT_UPGRADE` and :code:`WARN_INDEX_REBUILD`). The message before it gives the reason. Octo drops the index. The next query that needs it builds it again, once the cause is fixed. PSQL Error Code: 00000
 
 ++++++++++++++++++++++++++++
 WARN_FEATURE_NOT_IMPLEMENTED
@@ -1384,7 +1384,7 @@ WARN_INDEX_FORMAT_UPGRADE
 
   Text: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
 
-  Description/Action: This warning is issued at Octo startup, by the first process of a version of Octo that builds cross references differently from the version that built those of the database, if the database has any cross reference. It is also issued after an upgrade of AIM to a new major version, which stores cross references differently. That process discards every cross reference, as one that the older version built may give wrong results. On a large database this can take a while, and other Octo processes that start meanwhile wait for it. Octo then rebuilds the indexes, and issues :code:`INFO_INDEX_REBUILDING` for each one, with no :code:`WARN_INDEX_REBUILD`. No action is needed. PSQL Error Code: 00000
+  Description/Action: This warning is issued when Octo starts for the first time after an upgrade that changes how it stores indexes. Octo removes every index, then builds them again, and issues :code:`INFO_INDEX_REBUILDING` for each one. On a large database this can take a while. No action is needed. PSQL Error Code: 00000
 
 ++++++++++++++++++++++
 WARN_INDEX_NOT_DROPPED
@@ -1392,7 +1392,7 @@ WARN_INDEX_NOT_DROPPED
 
   Text: Cannot rebuild index xxx on table xxx, and cannot drop it; the next start of Octo tries to rebuild it again
 
-  Description/Action: This warning is issued at Octo startup when Octo can neither rebuild the cross reference of an index, automatic or created by :code:`CREATE INDEX`, nor drop the index (see :code:`WARN_INDEX_NOT_REBUILT`). The two preceding error messages give the reasons, e.g. a database region that is full. The index stays listed, but no query reads it, and Octo still starts. Each start of Octo tries to rebuild it again, until the rebuild or the drop succeeds. Fix the reported cause, e.g. give the AIM region more room. PSQL Error Code: 00000
+  Description/Action: This warning is issued when Octo starts and can neither build an index again nor drop it. The two messages before it give the reasons, e.g. a full database region. No query uses the index, and the next start of Octo tries again. Fix the reported cause. PSQL Error Code: 00000
 
 ++++++++++++++++++++++
 WARN_INDEX_NOT_REBUILT
@@ -1400,7 +1400,7 @@ WARN_INDEX_NOT_REBUILT
 
   Text: Cannot rebuild index xxx on table xxx; the index was dropped; to create it again run: xxx
 
-  Description/Action: This warning is issued at Octo startup when Octo cannot rebuild the cross reference of an index created by :code:`CREATE INDEX`, after the AIM region was recreated empty or the index format changed (see :code:`INFO_INDEX_REBUILDING`). A preceding error message usually gives the reason, e.g. a row's value on which the index expression fails. Octo drops the index, as :code:`DROP INDEX` does, and does not try to rebuild it at the next startup, since it would fail in the same way. The message ends with the :code:`CREATE INDEX` statement of the index. Fix the reported cause, then run that statement again. PSQL Error Code: 00000
+  Description/Action: This warning is issued when Octo starts and cannot build an index made by :code:`CREATE INDEX` again (see :code:`WARN_INDEX_FORMAT_UPGRADE` and :code:`WARN_INDEX_REBUILD`). The message before it gives the reason. Octo drops the index. The message ends with its :code:`CREATE INDEX` statement: fix the cause, then run that statement. PSQL Error Code: 00000
 
 ++++++++++++++++++++++++++
 WARN_INDEX_NOT_REGENERATED
@@ -1408,7 +1408,7 @@ WARN_INDEX_NOT_REGENERATED
 
   Text: Cannot regenerate the routine of index xxx on table xxx
 
-  Description/Action: This warning is issued at Octo startup when Octo cannot regenerate the generated M routine of an expression index, for example :code:`CREATE INDEX idx ON names (upper(firstname))`. Octo regenerates such a routine when its file is missing, or after an Octo upgrade that may generate different code for it. A preceding error message usually gives the reason. Until it is fixed, writes to the table may fail, or the index may hold stale values. If the error concerns the index definition, e.g. a column that no longer exists, run DROP INDEX and then CREATE INDEX for the named index. Otherwise fix the reported cause, e.g. file permissions in the plan directory. Octo issues this warning at every startup until the routine is regenerated. PSQL Error Code: 00000
+  Description/Action: This warning is issued when Octo starts and cannot generate the M routine of an index on an expression, such as :code:`upper(firstname)`. The message before it gives the reason. Until it is fixed, writes to the table may fail. Fix the cause, or drop the index and create it again. PSQL Error Code: 00000
 
 ++++++++++++++++++
 WARN_INDEX_REBUILD
@@ -1416,7 +1416,7 @@ WARN_INDEX_REBUILD
 
   Text: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
 
-  Description/Action: This warning is issued once at Octo startup, before Octo rebuilds indexes whose cross references are missing, automatic or created by :code:`CREATE INDEX`, even if :code:`autoindex` is off. There are two causes. One is a recreated AIM region: index definitions are stored in Octo's regions, but their cross references live in the AIM region, which crash recovery or a restore may recreate empty. The other is an index format upgrade (see :code:`WARN_INDEX_FORMAT_UPGRADE`) that a previous start began and did not finish. The start that does the upgrade itself issues only :code:`WARN_INDEX_FORMAT_UPGRADE`. Octo logs :code:`INFO_INDEX_REBUILDING` for each index, if the verbosity includes INFO messages. Other processes that start meanwhile, and their queries, keep running. DISCARD XREFS, DISCARD ALL, DROP FUNCTION, and DDL on a table being rebuilt all wait up to 10 seconds for the rebuild, then fail with :code:`ERR_INDEX_BUILD_IN_PROGRESS`. They can be rerun once it ends. If the rebuild is stopped, e.g. by a Ctrl-C, the next startup issues this warning again and rebuilds the indexes that are left. No action is needed, but if Octo was not upgraded, check why the AIM region was recreated. PSQL Error Code: 00000
+  Description/Action: This warning is issued when Octo starts and finds indexes with no data, so it builds them again: after the AIM database region was recreated empty, e.g. by a crash or a restore, or when an earlier start was stopped during an index format upgrade (see :code:`WARN_INDEX_FORMAT_UPGRADE`). On a large database this can take a while. Other processes keep running meanwhile. No action is needed. If Octo was not upgraded, check why the AIM region was recreated. PSQL Error Code: 00000
 
 ++++++++++++++++++
 ERR_QUERY_CANCELED
@@ -1858,7 +1858,7 @@ ERR_TYPE_SCHEMA_UNKNOWN
 
   Text: Unknown schema "xxx"; only "pg_catalog" is accepted
 
-  Description/Action: This error is generated when the schema-qualified :code:`::schema_name.typename` CAST syntax, or a :code:`schema_name.unnest(...)` table reference, names a schema other than :code:`pg_catalog` (implemented only for psql \d query support). This catalog is where PostgreSQL keeps its built-in pseudo-types such as :code:`regclass`/:code:`regproc`/:code:`regtype`. Octo has no type catalog, so it cannot resolve a type in any other schema. Remove the schema name, or replace it with :code:`pg_catalog`. PSQL Error Code: 42601
+  Description/Action: This error is generated when a type in a cast, such as :code:`::myschema.regclass`, or a table function, such as :code:`myschema.unnest(...)`, names a schema other than :code:`pg_catalog`. Remove the schema name, or use :code:`pg_catalog`. PSQL Error Code: 42601
 
 +++++++++++++++++++++++++++++++++
 ERR_UNGROUPED_OUTER_QUERY_COLUMN
@@ -1986,7 +1986,7 @@ ERR_WRONG_TYPE
 
   Text: "xxx" is not xxx
 
-  Description/Action: This error indicates that the query names an existing object of the wrong type. For example, it names an index where a table is required. The second argument gives the type of object required. PSQL Error Code: 42809
+  Description/Action: This error indicates that the query names an object of the wrong kind, e.g. an index where it needs a table. The second argument gives the kind of object needed. PSQL Error Code: 42809
 
 +++++++++++++++
 INFO_XREF_BUILD
@@ -1994,7 +1994,7 @@ INFO_XREF_BUILD
 
   Text: Building cross reference for table [xxx] and column [xxx] in global [xxx] with routine [xxx]
 
-  Description/Action: This message is issued in place of :code:`INFO_INDEX_USE` when the plan of a query reads an index whose cross reference does not exist, or is not complete. The query builds the cross reference when it runs, which can take a while for a large table. :code:`CREATE INDEX` issues it too, for a column or expression whose cross reference it builds. The message names the table, the column, the AIM global that is to hold the cross reference, and the M routine that builds it. If that routine does not exist either, :code:`INFO_GENERATING_XREF` comes before this message. For the cross reference of a :code:`CREATE INDEX` expression, the name of the transform routine that computes the expression follows the column. No action is needed. PSQL Error Code: 00000
+  Description/Action: This message is issued in place of :code:`INFO_INDEX_USE` when a query, or :code:`CREATE INDEX`, builds the index that it uses. On a large table this can take a while. No action is needed. PSQL Error Code: 00000
 
 +++++++++++++++++++++++
 ERR_YOTTADB
@@ -2216,7 +2216,7 @@ ERR_ROCTO_NO_SCHEMA
 
   Text: Rocto is not allowed to make schema changes without startup flag --allowschemachanges
 
-  Description/Action: This error indicates that Rocto is not allowed to make schema changes without the startup flag set to :code:`--allowschemachanges`. Schema changes are :code:`CREATE` and :code:`DROP` of a table, view, function or index, for example :code:`CREATE INDEX` and :code:`DROP INDEX`, and :code:`DISCARD ALL` and :code:`DISCARD XREFS`. PSQL Error Code: XX000
+  Description/Action: This error indicates that ROcto was started without :code:`--allowschemachanges`, and thus cannot run :code:`CREATE`, :code:`DROP` or :code:`DISCARD` statements. PSQL Error Code: XX000
 
 +++++++++++++++++++++++
 ERR_ROCTO_NOSCHEMA_USER
@@ -2224,7 +2224,7 @@ ERR_ROCTO_NOSCHEMA_USER
 
   Text: Cannot modify schema: user 'xxx' not allowed to change schema
 
-  Description/Action: This error indicates that a user attempted to change a schema using :code:`CREATE`, :code:`DROP`, :code:`DISCARD ALL` or :code:`DISCARD XREFS`, but lacks permission to do so. To give a user permission to modify schemas, recreate the user using :code:`ydboctoAdmin` with the :code:`--allowschemachanges` option. PSQL Error Code: 42601
+  Description/Action: This error indicates that a user without permission to change the schema ran a :code:`CREATE`, :code:`DROP` or :code:`DISCARD` statement. To give a user that permission, recreate the user using :code:`ydboctoAdmin` with the :code:`--allowschemachanges` option. PSQL Error Code: 42601
 
 +++++++++++++++++++++++++++++++++++++
 ERR_ROCTO_NO_SUCH_PARAMETER

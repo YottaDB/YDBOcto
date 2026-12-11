@@ -117,17 +117,21 @@ tabletype
 
   A :code:`DROP TABLE` command on a :code:`READWRITE` table drops the table as well as kills all underlying global nodes that stored the table data. On the other hand, a :code:`DROP TABLE` command on a :code:`READONLY` table only drops the table and leaves the underlying global nodes that stored the table data untouched.
 
+.. _config-autoindex:
+
 ~~~~~~~~~~~~~~~
 autoindex
 ~~~~~~~~~~~~~~~
 
-  The :code:`autoindex` configuration setting, if set to :code:`true` (the default), allows Octo to automatically build an AIM cross reference the first time a qualifying :code:`WHERE` clause is seen on a column that has none yet. Setting it to :code:`false` prevents automatic creation of cross references.
+  By default, :code:`autoindex = true`, which means that the first time Octo runs a query that could use an index that does not exist yet, it creates that index, so that subsequent runs are faster. With :code:`autoindex = false`, Octo does not build indexes automatically anymore. Set it to false when you want to explicitly control which indexes get built in Octo using :code:`CREATE INDEX` and :code:`DROP INDEX`.
 
-  This applies to a column only. Octo never builds an index on an expression, such as :code:`upper(firstName)`, automatically, whatever the value of :code:`autoindex`. A query on an expression checks every row until a :code:`CREATE INDEX` statement makes an index on that expression.
+  .. code-block:: none
 
-  Setting :code:`autoindex` to :code:`false` does not delete cross references already created; use :code:`DISCARD XREFS` for that. :code:`DISCARD XREFS` also drops the indexes made by :code:`CREATE INDEX`, which then need to be created again. This setting has no effect on explicit :code:`CREATE INDEX` / :code:`DROP INDEX` commands, which continue to work regardless of its value.
+     autoindex = false
 
-  Octo reads :code:`autoindex` when it plans a query, and reuses that plan each time the same query runs. So a change of the setting does not affect a query that already has a plan. For example, after a change from :code:`false` to :code:`true`, a query that ran before still scans its table and builds no cross reference, while a new query on the same column builds one. Once that cross reference is built, the query that ran before gets a new plan, which reads it: a query that builds a cross reference flags for a new plan each query whose plan found that cross reference not built. A query also gets a new plan once the plans of its table are discarded. :code:`CREATE INDEX`, :code:`DROP INDEX` and :code:`DISCARD XREFS` do that for a table when they build or remove a cross reference of that table, and :code:`DROP TABLE` does it for the table that it drops. Octo also does it when it starts: for every table after an upgrade to an Octo release that generates plans or builds indexes in a different way, and for each table whose indexes it has to build again, e.g. after the AIM database region is recreated. To make every query use the new setting at once, run :code:`DISCARD ALL`, which discards every plan. Note that it also drops every index, as :code:`DISCARD XREFS` does.
+  .. note::
+
+     If you change the setting to the non-default :code:`false`, keep in mind that existing plans and indexes are not automatically discarded and will continue to be used. To ensure that you are starting from a clean slate, run :code:`DISCARD ALL`, which removes every plan and index.
 
 ~~~~~~~~~~~~~
 verbosity

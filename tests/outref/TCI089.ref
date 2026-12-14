@@ -1,71 +1,53 @@
-# TCI089 : DISCARD XREFS on one of two tables that map one global keeps the cross reference they share
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI089 : writes keep an expression index on a later key column current
 
-# The fixture's names and namesWithAges both map firstName to piece 1 of ^names(id).
-# So AIM gives their two cache entries one AIM global. A query on firstName of each builds it.
-OCTO> SELECT id FROM names WHERE firstName = 'Zero';
-id
-0
-5
-(2 rows)
-OCTO> SELECT id FROM namesWithAges WHERE firstName = 'Zero';
-id
-0
-5
-(2 rows)
+# Make table kv, with key columns (a, b), where b holds strings that differ only in case
+OCTO> CREATE TABLE kv (a INTEGER, b VARCHAR, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kv";
+CREATE TABLE
+OCTO> INSERT INTO kv VALUES (1, 'p', 1), (1, 'Q', 2), (2, 'P', 3), (3, 'q', 4), (3, 'r', 5);
+INSERT 0 5
 OCTO> 
+# Source data: ^kv
+^kv(1,"Q")=2
+^kv(1,"p")=1
+^kv(2,"P")=3
+^kv(3,"q")=4
+^kv(3,"r")=5
 
-# Expect both cache entries to name the same AIM global
-^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
-^%ydbAIMOctoCache("nameswithages","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
-
-# Discard the cross references of names
-OCTO> DISCARD XREFS names;
-DISCARD XREFS
-OCTO> 
-
-# Expect only the cache entry of names to be gone
-^%ydbAIMOctoCache("names") exists: false
-^%ydbAIMOctoCache("nameswithages") exists: true
-
-# Expect the AIM global to keep its index entries
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Acid",1)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Cereal",2)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Joey",4)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Lord",3)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",0)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
-
-# Insert a row of names. Expect the trigger to still keep the AIM global current, and namesWithAges to find the row.
-OCTO> INSERT INTO names VALUES (6, 'Zero', 'New');
+# Index upper(b). Expect the query to find rows (1, p) and (2, P).
+# Then insert (4, P), delete (1, p), and change (2, P) to (2, Pz).
+# Expect upper(b) = 'P' to find only the new row 4, and upper(b) = 'PZ' to find row 2.
+OCTO> CREATE INDEX kv_upper ON kv (upper(b));
+CREATE INDEX
+OCTO> SELECT * FROM kv WHERE upper(b) = 'P' ORDER BY a;
+a|b|c
+1|p|1
+2|P|3
+(2 rows)
+OCTO> INSERT INTO kv VALUES (4, 'P', 6);
 INSERT 0 1
-OCTO> SELECT id FROM namesWithAges WHERE firstName = 'Zero';
-id
-0
-5
-6
-(3 rows)
+OCTO> DELETE FROM kv WHERE a = 1 AND b = 'p';
+DELETE 1
+OCTO> UPDATE kv SET b = 'Pz' WHERE a = 2 AND b = 'P';
+UPDATE 1
+OCTO> SELECT * FROM kv WHERE upper(b) = 'P' ORDER BY a;
+a|b|c
+4|P|6
+(1 row)
+OCTO> SELECT * FROM kv WHERE upper(b) = 'PZ' ORDER BY a;
+a|b|c
+2|Pz|3
+(1 row)
 OCTO> 
 
-# Expect the query plan to read the index, and the AIM global to hold the new row
-AIM:  SELECT id FROM namesWithAges WHERE firstName = 'Zero';
-scan: INSERT INTO names VALUES (6, 'Zero', 'New');
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Acid",1)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Cereal",2)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Joey",4)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Lord",3)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",0)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",6)=""
+# Expect the one plan of the two queries on upper(b) to read the index (AIM:), and the writes to scan
+AIM:  SELECT * FROM kv WHERE upper(b) = 'P' ORDER BY a;
+scan: DELETE FROM kv WHERE a = 1 AND b = 'p';
+scan: INSERT INTO kv VALUES (4, 'P', 6);
+scan: UPDATE kv SET b = 'Pz' WHERE a = 2 AND b = 'P';
 
-# Expect DISCARD XREFS on namesWithAges to remove the last cache entry, and with it the AIM global
-OCTO> DISCARD XREFS namesWithAges;
-DISCARD XREFS
-OCTO> 
-no AIM data
+# Expect the index to hold each row under its upper(b), behind a "#" that marks a string
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#P",4,"P")=""
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#PZ",2,"Pz")=""
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#Q",1,"Q")=""
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#Q",3,"q")=""
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#R",3,"r")=""

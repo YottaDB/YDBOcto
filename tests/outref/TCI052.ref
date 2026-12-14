@@ -1,0 +1,19 @@
+# TCI052 : DROP TABLE leaves no orphaned pg_class/pg_index for an auto-index
+
+# A query on lastName builds an automatic index. Expect it to find no rows.
+OCTO> SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+id|firstname|lastname
+(0 rows)
+OCTO> 
+
+# Before DROP TABLE. Expect the automatic index's pg_class and pg_index rows (unquoted identifiers fold to lowercase).
+^%ydboctoocto("tables","pg_catalog","pg_class",1091)="names_lastname_autoindex|2200|16388|0|16385|403|16386|0|0|0|0|16389|1|0|p|i|1|0|0|1|0|0|0|0|0|1|d|0|571|1||||1091"
+^%ydboctoocto("tables","pg_catalog","pg_index",1091)="1091|1081|1|1|0|0|0|1|0|1|0|1|1|0|3||||||1091"
+
+# Drop the table
+OCTO> DROP TABLE names;
+DROP TABLE
+OCTO> 
+
+# After DROP TABLE. Expect 0, the count of lines that name the index in an extract of the whole database.
+0

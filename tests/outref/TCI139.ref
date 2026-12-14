@@ -1,22 +1,42 @@
-# TCI139 : a computed column that reads a piece-of-piece column returns the value computed from it
-# Source data: ^tci139
-^tci139(1)="a^x!Alpha"
-^tci139(2)="b^y!beta"
-^tci139(3)="c^z"
+# TCI139 : a CREATE INDEX enables the index immediately even if its build ends during a long query on another table
 
-# Column name is piece 2 by "!" of piece 2 by "^". Column shout is computed from it by an EXTRACT.
-# Expect ALPHA and BETA for rows 1 and 2 and a NULL for row 3, then row 2.
-OCTO> CREATE TABLE tci139 (id INTEGER PRIMARY KEY, name VARCHAR DELIMS ("^","!") PIECES (2,2),
-  shout VARCHAR EXTRACT "$ZCONVERT(values(""name""),""U"")") GLOBAL "^tci139(keys(""id""))" READONLY;
-CREATE TABLE
-OCTO> SELECT id, name, shout FROM tci139 ORDER BY id;
-id|name|shout
-1|Alpha|ALPHA
-2|beta|BETA
-3||
-(3 rows)
-OCTO> SELECT id, name, shout FROM tci139 WHERE shout = 'BETA';
-id|name|shout
-2|beta|BETA
+# Start a query on another table that holds at its value 'Long', and so holds the shared DDL lock
+
+# Then let the build end. Expect CREATE INDEX to store the index while the query still holds, as it takes no DDL
+# lock to store it. So it does not wait the 10 s of a DDL lock timeout.
+Took 9 s or more: no
+Query still running: yes
+
+# Expect CREATE INDEX to succeed, and then the query to return its row
+OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+CREATE INDEX
+OCTO> 
+OCTO> SELECT tciwait(v) FROM other;
+tciwait
+Long
 (1 row)
 OCTO> 
+
+# Expect the build marker to be gone, and \d to list the index
+^%ydboctoocto("indexbuild") exists: false
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_hold" btree (tcibuild(lastname)), Global ^%ydbAIMDvKsE0TZYB1KzKCir2n0WKC(2)
+OCTO> 
+
+# Expect a query to read the index: rows 0 and 5 by "AIM:"
+OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+scan: INSERT INTO other VALUES (1, 'Long');
+scan: SELECT tciwait(v) FROM other;

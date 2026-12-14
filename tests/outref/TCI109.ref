@@ -1,42 +1,127 @@
-# TCI109 : a plain and an expression index on one key column have separate AIM globals
+# TCI109 : DISCARD XREFS with no table name drops the indexes of every table, and what depends on them
+# Source data: ^names,^GSIMPLE
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+^GSIMPLE(1)="BE000001B"
+^GSIMPLE(2)="BE000002X"
+^GSIMPLE(3)="BE000003D"
 
-# Make table kv, with key columns (a, b), where b holds strings that differ only in case
-OCTO> CREATE TABLE kv (a INTEGER, b VARCHAR, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kv";
-CREATE TABLE
-OCTO> INSERT INTO kv VALUES (1, 'p', 1), (1, 'Q', 2), (2, 'P', 3), (3, 'q', 4), (3, 'r', 5);
-INSERT 0 5
-OCTO> 
-# Source data: ^kv
-^kv(1,"Q")=2
-^kv(1,"p")=1
-^kv(2,"P")=3
-^kv(3,"q")=4
-^kv(3,"r")=5
-
-# Make a plain index and an expression index on b
-OCTO> CREATE INDEX kv_b ON kv (b);
+# gsimple.sql creates the table gsimple and the function ACNPAD(VARCHAR).
+# Make three indexes on two tables: on a column, on an expression, and on an expression that calls ACNPAD().
+OCTO> CREATE INDEX names_last ON names (lastName);
 CREATE INDEX
-OCTO> CREATE INDEX kv_upper ON kv (upper(b));
+OCTO> CREATE INDEX names_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> CREATE INDEX gsimple_pad ON gsimple (ACNPAD(accession));
 CREATE INDEX
 OCTO> 
 
-# Expect the two cache entries to name different AIM globals
-kv_b: ^%ydbAIMSvf4NVby3mrmlHd8G8HgbKG(2)
-kv_upper: ^%ydbAIMS1047fOBWxM6rLgOkifebDD(2)
-
-# Expect DROP INDEX of the plain index to keep the AIM global of the expression index
-OCTO> DROP INDEX kv_b;
-DROP INDEX
+# Before DISCARD XREFS. Expect \d to list the three indexes, and pg_class to have a row for each.
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+    "names_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+OCTO> \d gsimple;
+Table "gsimple" stored in Global: ^GSIMPLE(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+accession|VARCHAR|||
+Indexes:
+    "gsimple_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^GSIMPLE(id)
+    "gsimple_pad" btree (acnpad(accession)), Global ^%ydbAIMDQM7enBRMkClC493yFuTXGI(0)
+OCTO> SELECT relname FROM pg_class WHERE lower(relname) LIKE 'names%' OR lower(relname) LIKE 'gsimple%' ORDER BY 1;
+relname
+gsimple
+gsimple_pad
+names
+names_last
+names_upper
+nameswithages
+(6 rows)
 OCTO> 
-^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#P",1,"p")=""
-^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#P",2,"P")=""
-^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#Q",1,"Q")=""
-^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#Q",3,"q")=""
-^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#R",3,"r")=""
 
-# Expect DROP INDEX of the expression index to remove its cache entry and its AIM global
-OCTO> DROP INDEX kv_upper;
-DROP INDEX
+# Before DISCARD XREFS. Expect gsimple_pad to depend on the function ACNPAD().
+^%ydboctoocto("functionindexdependency","acnpad","%ydboctoFbZsj5ChMagsviwxe0fwYB3","gsimple_pad")="gsimple"
+
+# Run DISCARD XREFS with -v, which adds the INFO_DISCARD_COUNTS line.
+# Expect an INFO_DISCARDING_INDEX line for each of the three indexes.
+# Expect counts of 3 routines (those of names_upper and gsimple_pad, and the orphan that was registered by hand
+# for this test), 3 cross references, and 3 AIM globals.
+# Expect the command tag last.
+octo -v <<< 'DISCARD XREFS;'
+INFO_DISCARDING_INDEX: Dropping index "gsimple_pad" on table "gsimple"; run its CREATE INDEX statement again to create it
+INFO_DISCARDING_INDEX: Dropping index "names_last" on table "names"; run its CREATE INDEX statement again to create it
+INFO_DISCARDING_INDEX: Dropping index "names_upper" on table "names"; run its CREATE INDEX statement again to create it
+INFO_DISCARD_COUNTS: Discarded 3 generated routines, 3 cross references and 3 AIM globals with their triggers
+DISCARD XREFS
+
+# After DISCARD XREFS. Expect \d to list only the primary keys, and pg_class to have only the rows of the tables.
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> \d gsimple;
+Table "gsimple" stored in Global: ^GSIMPLE(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+accession|VARCHAR|||
+Indexes:
+    "gsimple_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^GSIMPLE(id)
+OCTO> SELECT relname FROM pg_class WHERE lower(relname) LIKE 'names%' OR lower(relname) LIKE 'gsimple%' ORDER BY 1;
+relname
+gsimple
+names
+nameswithages
+(3 rows)
 OCTO> 
-^%ydbAIMOctoCache("kv") exists: false
-no index entries
+
+# Expect no index record to be left
+^%ydboctoschema("names_last") exists: false
+^%ydboctoschema("names_upper") exists: false
+^%ydboctoschema("gsimple_pad") exists: false
+
+# Expect no AIM cache entry, and no AIM data
+^%ydbAIMOctoCache exists: false
+no AIM data
+
+# Expect no expression routine to be registered, and both routine files to be gone
+^%ydboctoocto("indexxformplans") exists: false
+routine of names_upper: gone
+orphan routine: gone
+
+# Expect no index to depend on a function any more
+^%ydboctoocto("functionindexdependency") exists: false
+^%ydboctoocto("indexdependency") exists: false
+
+# Expect DROP FUNCTION to succeed, as no index uses ACNPAD() now.
+# Expect the UPDATE to succeed, as the trigger that called the routine of names_upper is gone. Had the trigger
+# stayed without its routine, the UPDATE would fail with ZLINKFILE.
+# Expect the SELECT to return row 0, now with Neo.
+OCTO> DROP FUNCTION ACNPAD(VARCHAR);
+DROP FUNCTION
+OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
+UPDATE 1
+OCTO> SELECT * FROM names WHERE upper(firstName) = 'NEO';
+id|firstname|lastname
+0|Neo|Cool
+(1 row)
+OCTO> 
+
+# Expect a second DISCARD XREFS to find nothing: no warning, and counts of 0
+octo -v <<< 'DISCARD XREFS;'
+INFO_DISCARD_COUNTS: Discarded 0 generated routines, 0 cross references and 0 AIM globals with their triggers
+DISCARD XREFS

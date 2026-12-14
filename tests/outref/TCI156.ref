@@ -1,32 +1,31 @@
-# TCI156 : a start that needs an index-format upgrade during a CREATE INDEX build fails after 10 s, naming the build
+# TCI156 : a statement prepared through rocto, executed during an automatic index build, waits for the build
 
-# The upgrade discards every cross reference, the one being built too. So it waits for every build, and does not
-# skip a table as the repair does. Expect the start to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS.
-[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as index names_hold on table names is being built by pid <builder>
-# Took 9 s or more: yes
+# The Go program tests/go/src/TCI156 prepares a query on firstName through rocto, and executes it, which builds an
+# automatic index. It then waits for the file "held", and executes the statement again.
 
-# Expect the CREATE INDEX to succeed once released
-OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
-CREATE INDEX
-OCTO> 
+# Hold the next build of the cross reference, which a query in another process starts
 
-# Expect the next start to upgrade (WARN_INDEX_FORMAT_UPGRADE), and so to rebuild both indexes.
-# Then expect queries to read each index: rows 0
-# and 5 by "AIM:" each
-octo -v < /dev/null
-WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
-INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
-INFO_INDEX_REBUILDING: Rebuilding index names_hold on table names
+# An Execute of the extended protocol holds no DDL lock, so it has none to release. Expect it to wait for the build
+# lock of names, as a query of octo does.
+
+# Expect each execution, and the query of the other process, to return rows 0 and 5
+# Before the build, which this execution starts
+firstName = $1 bound to 'Zero'
+  -> [0,5]
+# During the build of another process
+firstName = $1 bound to 'Zero'
+  -> [0,5]
 OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
 id
 0
 5
 (2 rows)
-OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-id
-0
-5
-(2 rows)
 OCTO> 
+
+# Expect no M lock to be left on the build of names
+M locks of index builds: 0
+
+# Expect the plan of the octo query to read the cross reference. Expect the plan of the statement to be flagged
+# stale, as it found the cross reference incomplete. Its next Prepare gets a plan that reads it.
 AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+stale: SELECT id FROM names WHERE firstName = $1 ORDER BY id

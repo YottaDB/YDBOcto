@@ -430,7 +430,7 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 			 * e.g. psql's "\d", would add rows to the catalog and flag stale the plans of the catalog tables.
 			 * Only the record is skipped: the cross reference is built, used and discarded as any other is. No code
 			 * expects a cross reference to have a record. Startup does not rebuild it, but its "completed?" node is
-			 * in the AIM region too, so the next query rebuilds it. TCI188 tests this, and TCI189 tests CREATE INDEX
+			 * in the AIM region too, so the next query rebuilds it. TCI146 tests this, and TCI006 tests CREATE INDEX
 			 * on a catalog table, which makes an index as on any other table.
 			 * In the same transaction, "storeAutoIndex" marks the cross reference complete, so we won't try to build
 			 * it again, and flags stale the plans that found it incomplete. If Octo stops before it, the next query

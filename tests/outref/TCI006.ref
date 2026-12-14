@@ -1,53 +1,39 @@
-# TCI006 : CREATE INDEX with multiple columns builds one independent AIM cross reference per column
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI006 : CREATE INDEX on a catalog table makes an index, which DROP INDEX and DISCARD XREFS drop
 
-# Make one index on two columns
-OCTO> CREATE INDEX names_fullName ON names (firstName, lastName);
+# CREATE INDEX on relname of pg_class. Expect it to work as on any other table that keeps its rows in a global.
+OCTO> CREATE INDEX pg_class_relname ON pg_class (relname);
 CREATE INDEX
 OCTO> 
 
-# Expect an index record (unquoted identifiers fold to lowercase)
-^%ydboctoschema("names_fullname")="INDEX"
+# Expect the record of the index, and its pg_class row
+^%ydboctoschema("pg_class_relname") exists: true
+pg_class index row: pg_class_relname
+pg_index rows: 1
 
-# Expect each column to have its own AIM location. Here firstName and lastName are both pieces of the same
-# ^names(id) node, so AIM colocates their independent cross references as two fields (1 and 2) of
-# one shared destination global rather than two separate globals -- still two independent xrefs,
-# just sharing physical storage the way AIM does for same-node pieces.
-^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
-^%ydbAIMOctoCache("names","lastname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)"
+# Expect a query to read the index, and to find the pg_class row of the index itself
+octo -v <<< "SELECT relname FROM pg_class WHERE relname = 'pg_class_relname';"
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoX*.m] (to execute SQL query)
+OCTO> SELECT relname FROM pg_class WHERE relname = 'pg_class_relname';
+relname
+pg_class_relname
+(1 row)
+OCTO> 
 
-# Expect each field to map its own column's values to the table's ids. Then its metadata and triggers follow.
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7="^names"
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(0)="*YottaDB*"
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)=1
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Acid",1)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Cereal",2)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Joey",4)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Lord",3)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",0)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)="|"
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#",4)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#Burn",1)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#Cool",0)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#Cool",5)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#Killer",2)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#Nikon",3)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(3)="#11"
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(4)="#11"
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(5)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(6)="+^names(sub1=*) -command=set -name=%ydbERzGTIrQTVBoOhdanoKcC7S -xecute=<<"_$C(10)_" ; SET: for each cross referenced piece i, p and q are the old and the new value of that piece"_$C(10)_" ; a changed piece moves the key's entry from p to q; an unchanged EMPTY piece is a node created with that piece empty, so the key's empty-string entry for it is made here"_$C(10)_" for i=1,2 set p=""#""_$piece($ztoldval,""|"",i),q=""#""_$piece($ztvalue,""|"",i) do"_$C(10)_" . if p'=q zkill ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(i,p,sub1) set ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(i,q,sub1)="""""_$C(10)_" . else  set:'($zlength(q)-1) ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(i,""#"",sub1)="""""_$C(10)
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(7)="+^names(sub1=*) -command=kill -name=%ydbERzGTIrQTVBoOhdanoKcC7K -xecute=<<"_$C(10)_" ; KILL: turn the KILL into ZKILLs, so that the ZKILL triggers retire the entries of every node that goes"_$C(10)_" ; a node with no children ($ZTDATA under 10) is ZKILLed outright; a subtree is walked depth first by dft"_$C(10)_"  if '($ztdata\10) set var=$reference zkill:$ztdata @var quit"_$C(10)_" do dft($reference) quit"_$C(10)_" ; never reached: keeps the label below inside the trigger code (YDB#799)"_$C(10)_" if ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7"_$C(10)_"dft(var)"_$C(10)_" ; depth first: recurse into each child that has children, ZKILL each that has none, then ZKILL the node itself"_$C(10)_" new sub,vard,vars,varsd,vsroot"_$C(10)_" set vard=$data(@var)"_$C(10)_" do:vard\10"_$C(10)_" . if $qlength(var) set vsroot=$zextract(var,1,$zlength(var)-1)_"","""_$C(10)_" . else  set vsroot=var_""("""_$C(10)_" . set vars=vsroot_""sub)"""_$C(10)_" . set sub="""" for  do  set sub=$order(@vars) quit:'$zlength(sub)"_$C(10)_" . . set varsd=$data(@vars)"_$C(10)_" . . if varsd\10 do dft(vsroot_$zwrite(sub)_"")"")"_$C(10)_" . . else  zkill:varsd#10 @(vsroot_$zwrite(sub)_"")"")"_$C(10)_" zkill:vard#10 @var"_$C(10)_" quit"_$C(10)
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(8)="+^names(sub1=*) -command=zkill -name=%ydbERzGTIrQTVBoOhdanoKcC7Z -xecute=<<"_$C(10)_" ; ZKILL: for each cross referenced piece i, remove the key's entry for the value that is going"_$C(10)_" for i=1,2 zkill ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(i,""#""_$piece($ztoldval,""|"",i),sub1)"_$C(10)
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(9)=1
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(10)=0
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(11,1)="xref for table names column firstname"
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(11,2)="xref for table names column lastname"
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(12)="+^names -command=kill -name=%ydbERzGTIrQTVBoOhdanoKcC70 -xecute=<<"_$C(10)_" ; KILL: turn the KILL into ZKILLs, so that the ZKILL triggers retire the entries of every node that goes"_$C(10)_" ; a node with no children ($ZTDATA under 10) is ZKILLed outright; a subtree is walked depth first by dft"_$C(10)_"  if '($ztdata\10) set var=$reference zkill:$ztdata @var quit"_$C(10)_" do dft($reference) quit"_$C(10)_" ; never reached: keeps the label below inside the trigger code (YDB#799)"_$C(10)_" if ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7"_$C(10)_"dft(var)"_$C(10)_" ; depth first: recurse into each child that has children, ZKILL each that has none, then ZKILL the node itself"_$C(10)_" new sub,vard,vars,varsd,vsroot"_$C(10)_" set vard=$data(@var)"_$C(10)_" do:vard\10"_$C(10)_" . if $qlength(var) set vsroot=$zextract(var,1,$zlength(var)-1)_"","""_$C(10)_" . else  set vsroot=var_""("""_$C(10)_" . set vars=vsroot_""sub)"""_$C(10)_" . set sub="""" for  do  set sub=$order(@vars) quit:'$zlength(sub)"_$C(10)_" . . set varsd=$data(@vars)"_$C(10)_" . . if varsd\10 do dft(vsroot_$zwrite(sub)_"")"")"_$C(10)_" . . else  zkill:varsd#10 @(vsroot_$zwrite(sub)_"")"")"_$C(10)_" zkill:vard#10 @var"_$C(10)_" quit"_$C(10)
-^%ydbAIMDxref("^names","^%ydbAIMDERzGTIrQTVBoOhdanoKcC7")=""
+# Expect DROP INDEX to drop the index, with its record, its pg_class row and its cross reference
+OCTO> DROP INDEX pg_class_relname;
+DROP INDEX
+OCTO> 
+^%ydboctoschema("pg_class_relname") exists: false
+pg_index rows: 0
+^%ydbAIMOctoCache("pg_class","relname") exists: false
+
+# Make the index again. Expect DISCARD XREFS to drop it, as on any other table (see TCI105).
+OCTO> CREATE INDEX pg_class_relname ON pg_class (relname);
+CREATE INDEX
+OCTO> DISCARD XREFS pg_class;
+DISCARD XREFS
+OCTO> 
+^%ydboctoschema("pg_class_relname") exists: false
+pg_index rows: 0
+^%ydbAIMOctoCache("pg_class","relname") exists: false

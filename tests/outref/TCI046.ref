@@ -1,48 +1,78 @@
-# TCI046 : a plan-format upgrade rewrites a changed expression index routine and rebuilds its AIM data
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI046 : auto-index names longer than the identifier limit trim the table and column names, not the label
 
-# Make an index on an expression. Octo generates a routine for it.
-OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
-CREATE INDEX
-OCTO> 
-
-# Mark the AIM global. Simulate a code generator change: store a wrong body hash, and mark the routine file.
-# Then simulate a plan-format upgrade. The first start after it rewrites the routine and rebuilds the index.
-# Run that start with -v. Expect an INFO_INDEX_REBUILDING line that names idx_upper.
-INFO_INDEX_REBUILDING: Rebuilding index idx_upper on table names
-
-# Expect 0, the count of INFO_GENERATING_XREF and INFO_XREF_BUILD lines: a start that rebuilds an index names
-# the index, and not its cross reference
-0
-
-# Expect the writes after it to succeed
-OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
-UPDATE 1
-OCTO> INSERT INTO names VALUES (99, 'New', 'Row');
+# PART 1 : a table name of 55 characters, with the columns column_a, column_b and column_c.
+# "<table>_column_a_autoindex" would be 74 characters, and a name is at most 63.
+OCTO> CREATE TABLE xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx (id INTEGER PRIMARY KEY, column_a VARCHAR, column_b VARCHAR, column_c VARCHAR) GLOBAL "^tci046";
+CREATE TABLE
+OCTO> INSERT INTO xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx VALUES (1, 'x', 'x', 'x');
 INSERT 0 1
 OCTO> 
 
-# Expect 0, the count of marker lines in the routine file, as it was rewritten
-0
+# The row, as the INSERT stored it
+# Source data: ^tci046
+^tci046(1)="x|x|x"
 
-# Expect the correct body hash to be restored
-Body hash restored: yes
+# Each query builds an automatic index. Expect row 1 from all three.
+# Expect \d to list three indexes with distinct names of 63 characters: the table name, the longer of the two
+# names, is trimmed, and each name keeps its column and the label "_autoindex" whole.
+OCTO> SELECT * FROM xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx WHERE column_a = 'x';
+id|column_a|column_b|column_c
+1|x|x|x
+(1 row)
+OCTO> SELECT * FROM xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx WHERE column_b = 'x';
+id|column_a|column_b|column_c
+1|x|x|x
+(1 row)
+OCTO> SELECT * FROM xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx WHERE column_c = 'x';
+id|column_a|column_b|column_c
+1|x|x|x
+(1 row)
+OCTO> \d xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx;
+Table "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" stored in Global: ^tci046(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+column_a|VARCHAR|||
+column_b|VARCHAR|||
+column_c|VARCHAR|||
+Indexes:
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci046(id)
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_column_a_autoindex" btree (column_a), Global ^%ydbAIMDyHGnTCkABbMLEIOTrjs828(1)
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_column_b_autoindex" btree (column_b), Global ^%ydbAIMDyHGnTCkABbMLEIOTrjs828(2)
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_column_c_autoindex" btree (column_c), Global ^%ydbAIMDyHGnTCkABbMLEIOTrjs828(3)
+OCTO> 
 
-# Expect the marker to be gone, as the AIM data was rebuilt
-AIM marker present: no
+# PART 2 : a table name of 63 characters, with two columns of 63 characters that share their first 30 characters.
+# The table name and the column name are trimmed to 26 characters each, which gives both columns the same name.
+OCTO> CREATE TABLE ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt (id INTEGER PRIMARY KEY, ccccccccccccccccccccccccccccccaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa VARCHAR, ccccccccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb VARCHAR) GLOBAL "^tci046max";
+CREATE TABLE
+OCTO> INSERT INTO ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt VALUES (1, 'x', 'z');
+INSERT 0 1
+OCTO> 
 
-# Expect the AIM global to hold the upper-cased values of the updated and inserted rows
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)=1
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#ACID",1)=""
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#CEREAL",2)=""
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#JOEY",4)=""
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#LORD",3)=""
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#NEO",0)=""
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#NEW",99)=""
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#ZERO",5)=""
+# The row, as the INSERT stored it
+# Source data: ^tci046max
+^tci046max(1)="x|z"
+
+# Each query builds an automatic index. Expect row 1 from both.
+# Expect \d to list two indexes of 63 characters each. The first has the name as trimmed. The second has the next
+# free name: it ends in "_autoindex1", and has one "c" less before it to make room for the number.
+# The second used to get no name, so \d did not list it.
+OCTO> SELECT id FROM ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt WHERE ccccccccccccccccccccccccccccccaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = 'x';
+id
+1
+(1 row)
+OCTO> SELECT id FROM ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt WHERE ccccccccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb = 'z';
+id
+1
+(1 row)
+OCTO> \d ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt;
+Table "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt" stored in Global: ^tci046max(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+ccccccccccccccccccccccccccccccaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|VARCHAR|||
+ccccccccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|VARCHAR|||
+Indexes:
+    "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttt_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci046max(id)
+    "tttttttttttttttttttttttttt_ccccccccccccccccccccccccc_autoindex1" btree (ccccccccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb), Global ^%ydbAIMDPhEijb4flUNDii2IBeSb8F(2)
+    "tttttttttttttttttttttttttt_cccccccccccccccccccccccccc_autoindex" btree (ccccccccccccccccccccccccccccccaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa), Global ^%ydbAIMDPhEijb4flUNDii2IBeSb8F(1)
+OCTO> 

@@ -10,7 +10,7 @@
 #								#
 #################################################################
 
--- TCI114 : tables whose DELIMS (..) have a multi-byte UTF-8 delimiter. The data is that of TX15-G.zwr.
+-- TCI099 : tables whose DELIMS (..) have a multi-byte UTF-8 delimiter. The data is that of TX15-G.zwr.
 
 -- A multi-byte character as the outer (level 2) delimiter, which the routine of an expression index extracts.
 -- "䀀" is U+4000 (bytes E4.80.80). ^ppu1 nodes are "<v1>䀀<v2>|<v3>䀀<v4>".

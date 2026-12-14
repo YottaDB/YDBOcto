@@ -1,79 +1,28 @@
-# TCI119 : a view that stores a LIKE prefix on an expression gives the rows of the same query without a view
+# TCI119 : a plan made from an incomplete index, but listed only after CREATE INDEX ends, is flagged stale
 
-# Now that upper(c) LIKE 'SMI%' becomes a prefix operation at type check, CREATE VIEW stores it
-# in that form, as it does c LIKE 'SMI%' (YDBOcto#1158). This checks two things a view could break.
-# 1. The pattern of a stored view is a literal, not a plan parameter. So expect the plan to work out
-#    the prefix from the literal itself ([likeprefix("SMI%")]), not from a missing parameter.
-# 2. A scalar subquery in a view's select list is type checked again when the view is selected
-#    from, with its LIKE already a prefix operation. Expect it to keep its rows (the query that
-#    reopened YDBOcto#1158).
-# Make table lk
-OCTO> CREATE TABLE lk (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^lk";
-CREATE TABLE
-OCTO> INSERT INTO lk VALUES (1,'Smith'),(2,'SMITH'),(3,'smithson'),(4,'Smyth'),(5,'Smi'),(6,'sMi_th'),(7,'Smi%th');
-INSERT 0 7
-OCTO> INSERT INTO lk VALUES (8,'12'),(9,'120'),(10,'12a'),(11,'12A'),(12,'2'),(13,NULL),(14,''),(15,'Asmith');
-INSERT 0 8
-OCTO> INSERT INTO lk VALUES (20,'日本'),(21,'日'),(22,'日x'),(23,'本');
-INSERT 0 4
-OCTO> 
+# Hold a CREATE INDEX at lastName 'Burn'. Its first column, firstName, is then built, but not marked complete.
 
-# Make an index on upper(c), and two views on it
-OCTO> CREATE INDEX lk_upper ON lk (upper(c));
+# Start a query on firstName. Expect it to plan a table scan, as the index is not complete. A trigger holds it once
+# its plan is written, as it lists the plan under names. Until the trigger returns, other processes cannot see that
+# listing.
+
+# Then let the build end. Expect CREATE INDEX to succeed. It flags no plan stale, as the query's plan is not listed.
+OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
 CREATE INDEX
-OCTO> CREATE VIEW lkv AS SELECT id FROM lk WHERE upper(c) LIKE 'SMI%';
-CREATE VIEW
-OCTO> CREATE VIEW lkvsub AS SELECT id, (SELECT t.id FROM lk t WHERE upper(t.c) LIKE 'SMI%' ORDER BY t.id DESC LIMIT 1) AS x
-  FROM lk WHERE id < 3;
-CREATE VIEW
 OCTO> 
+Plans flagged stale: 0
 
-# Expect each view query and the same query after it without a view to give the same rows
-OCTO> SELECT id FROM lkv ORDER BY id;
+# Let the query go on. Expect it to list its plan, to find that the index is now complete, and so to flag its own
+# plan stale. Expect it to return rows 0 and 5, by its table scan.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
 id
-1
-2
-3
+0
 5
-6
-7
-(6 rows)
-OCTO> SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id;
-id
-1
-2
-3
-5
-6
-7
-(6 rows)
-OCTO> SELECT id, x FROM lkvsub ORDER BY id;
-id|x
-1|7
-2|7
-(2 rows)
-OCTO> SELECT id, (SELECT t.id FROM lk t WHERE upper(t.c) LIKE 'SMI%' ORDER BY t.id DESC LIMIT 1) AS x FROM lk WHERE id < 3 ORDER BY id;
-id|x
-1|7
-2|7
 (2 rows)
 OCTO> 
+Plans flagged stale: 1
 
-# The plan of each query. Expect only the queries without a view to read the index, as a query through a view
-# reads none.
-SELECT id FROM lkv ORDER BY id;
-  Plan A: no AIM cross reference
-    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers("SMI%")
-    $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
-SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id;
-  Plan B: walks index lk_upper
-    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
-    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
-SELECT id, x FROM lkvsub ORDER BY id;
-  Plan C: no AIM cross reference
-    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers("SMI%")
-    $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
-SELECT id, (SELECT t.id FROM lk t WHERE upper(t.c) LIKE 'SMI%' ORDER BY t.id DESC LIMIT 1) AS x FROM lk WHERE id < 3 ORDER BY id;
-  Plan D: walks index lk_upper
-    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
-    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+# Expect the next run of the query to regenerate its plan, and to read the index
+octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_INDEX_USE: Using existing index [names_both] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]

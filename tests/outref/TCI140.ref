@@ -1,67 +1,31 @@
-# TCI140 : two indexes on one expression that is typed in two ways share one cross reference, and DROP INDEX of one of them keeps it
+# TCI140 : a UNION over a view, running while CREATE INDEX ends and its plan is regenerated, returns its rows
 
-# PART 1 : two indexes on upper(firstname), typed in two ways.
-# Expect one AIM global for both in "\d", one routine, and three triggers on ^names, which is one cross reference.
-OCTO> CREATE INDEX names_upper1 ON names (upper(firstName));
+# Hold a CREATE INDEX at lastName 'Burn'. Its first column, firstName, is then built, but not marked complete.
+
+# Start a UNION over a view on names. Expect it to plan a table scan, as the index is not complete. Hold it at the
+# value 'Zero' of firstName.
+
+# Then let the build end. Expect CREATE INDEX to succeed, and to flag the plan of the query stale.
+OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
 CREATE INDEX
-OCTO> CREATE INDEX names_upper2 ON names (UPPER( names."firstname" ));
-CREATE INDEX
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_upper1" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
-    "names_upper2" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
 OCTO> 
-# upper(firstname) : AIM type 2 passes piece 1 by "|" to this routine
-XFORM(%ydboctoRawValue)
- SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
- SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(%ydboctoRawValue))
- QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
-Triggers on ^names: 3
+Plans flagged stale: 1
 
-# PART 2 : drop the first index, then insert a row. Expect the cross reference to stay, as the second index has it:
-# rows 0, 5 and 6 by "AIM:", the same AIM global in "\d", and three triggers.
-OCTO> DROP INDEX names_upper1;
-DROP INDEX
-OCTO> 
-OCTO> INSERT INTO names VALUES (6, 'zero', 'Six');
-INSERT 0 1
-OCTO> SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
-id
-0
-5
-6
-(3 rows)
-OCTO> 
-AIM:  SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
-scan: INSERT INTO names VALUES (6, 'zero', 'Six');
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_upper2" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
-OCTO> 
-Triggers on ^names: 3
+# Run the same query in another process. Expect it to regenerate the plan under the same name, which then reads the
+# index of firstName. It holds at 'Zero' too.
+Regenerated plan reads the index: yes
 
-# PART 3 : drop the second index. Expect the cross reference to go: no trigger, and rows 0, 5 and 6 by "scan:".
-OCTO> DROP INDEX names_upper2;
-DROP INDEX
+# Expect the output key of the regenerated plan to differ from that of the plan that the first query still runs
+Output key changed: yes
+
+# Let both queries end. Expect each to return Zero and Nikon. The first reads its rows from the output key that its
+# own plan returned, not from the metadata of the regenerated plan.
+OCTO> SELECT tciwait(firstName) FROM names_view UNION SELECT lastName FROM names WHERE id = 3;
+tciwait
+Zero
+Nikon
+(2 rows)
 OCTO> 
-OCTO> SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
-id
-0
-5
-6
-(3 rows)
-OCTO> 
-scan: SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
-Triggers on ^names: 0
+Zero
+Nikon
+(2 rows)

@@ -1,193 +1,41 @@
-# TCI121 : a row inserted or updated to the value that its expression has for NULL is in the expression index
+# TCI121 : another octo session runs the new plan of a query, made after an index build, only if the plan directory auto-relinks
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
 
-# Table rw has two columns that are not keys, so AIM cross references a piece of the node, and not the whole node.
-# Before YDBAIM#107, the trigger of such a cross reference made no entry for a row created with a value that the
-# expression maps to its value for NULL, unless that value is stored as an empty string:
-#   upper(name)             a NULL name                  stored as "#"
-#   coalesce(name, 'none')  a NULL name, or 'none'       stored as "#none"
-#   coalesce(n, 0)          a NULL n, or 0               stored as 0
-#   n + 0                   a NULL n                     stored as "", so this one always had its entry
-# Queries on the first three expressions then missed the row. Step 3 inserts such rows (5 and 6), and updates row 1
-# to NULL and row 2 from NULL. Expect each to be in the indexes.
+# Each part below does the same, on another column:
+#   1) With autoindex=false, one octo session runs a query on the column, whose plan scans names. It then waits
+#      for the file "go.<column>". An octo that waits for input holds the shared DDL lock, so no CREATE INDEX can
+#      run meanwhile, but a query can build an automatic index.
+#   2) With autoindex=true, another octo process runs another query on the column, which builds its index and
+#      flags the plan of the first query. It then runs the first query. That generates its plan again, under the
+#      same routine name, to read the index, and links it.
+#   3) The index entry of row 5 is deleted. A plan that reads the index then returns row 0 only, and one that
+#      scans rows 0 and 5.
+#   4) The first session runs its query again.
+# The output is that of the first session.
+# firstName = 'Zero', and the plan directory is not auto-relink enabled. Expect rows 0 and 5 from both runs of the
+# first session: it keeps the plan that it linked, which scans.
+id
+0
+5
+(2 rows)
+id
+0
+5
+(2 rows)
 
-# The table, and the data
-OCTO> CREATE TABLE rw (id INTEGER PRIMARY KEY, name VARCHAR, n INTEGER) GLOBAL "^rw(keys(""id""))" READWRITE;
-CREATE TABLE
-OCTO> INSERT INTO rw VALUES (1, 'b', 5), (2, NULL, NULL), (3, 'none', 0), (4, 'c', 6);
-INSERT 0 4
-OCTO> SELECT * FROM rw;
-id|name|n
-1|b|5
-2||
-3|none|0
-4|c|6
-(4 rows)
-OCTO> 
-^rw(1)="b|5"
-^rw(2)="|"
-^rw(3)="none|0"
-^rw(4)="c|6"
-
-# Step 1: run each query by a full scan, as there is no index yet
-OCTO> SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
-id|name
-1|b
+# lastName = 'Cool', and the plan directory is auto-relink enabled: "*" after the first directory of ydb_routines.
+# The link of the new plan by the other process then publishes it. Expect rows 0 and 5 from the first run of the
+# first session, and row 0 only from its second run: it runs the new plan.
+id
+0
+5
+(2 rows)
+id
+0
 (1 row)
-OCTO> SELECT id, name FROM rw WHERE upper(name) IS NULL ORDER BY id;
-id|name
-2|
-(1 row)
-OCTO> SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;
-id|name
-2|
-3|none
-(2 rows)
-OCTO> SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
-id|n
-2|
-3|0
-(2 rows)
-OCTO> SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;
-id|n
-2|
-(1 row)
-OCTO> 
-
-# Expect no plan so far to read an AIM cross reference
-scan: INSERT INTO rw VALUES (1, 'b', 5), (2, NULL, NULL), (3, 'none', 0), (4, 'c', 6);
-scan: SELECT * FROM rw;
-scan: SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
-scan: SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;
-scan: SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;
-scan: SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
-scan: SELECT id, name FROM rw WHERE upper(name) IS NULL ORDER BY id;
-
-# Step 2: create the indexes
-OCTO> CREATE INDEX rw_upper ON rw (upper(name));
-CREATE INDEX
-OCTO> CREATE INDEX rw_none ON rw (coalesce(name, 'none'));
-CREATE INDEX
-OCTO> CREATE INDEX rw_zero ON rw (coalesce(n, 0));
-CREATE INDEX
-OCTO> CREATE INDEX rw_plus ON rw (n + 0);
-CREATE INDEX
-OCTO> 
-
-# Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
-# says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
-# transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
-# column, the routine's first line extracts the column's value from %ydboctoRawValue.
-# (n + 0) : AIM type 2 passes piece 2 by "|" to this routine
-XFORM(%ydboctoRawValue)
- SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
- SET %ydboctoRawValue=(%ydboctoRawValue+0)
- QUIT $SELECT($ZYISSQLNULL(%ydboctoRawValue):"",""=%ydboctoRawValue:"",1:+%ydboctoRawValue)
-# COALESCE(n, 0) : AIM type 2 passes piece 2 by "|" to this routine
-XFORM(%ydboctoRawValue)
- SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
- SET %ydboctoRawValue=$SELECT('$ZYISSQLNULL(%ydboctoRawValue):%ydboctoRawValue,'$ZYISSQLNULL(0):0,1:$ZYSQLNULL)
- QUIT $SELECT($ZYISSQLNULL(%ydboctoRawValue):"",""=%ydboctoRawValue:"",1:+%ydboctoRawValue)
-# COALESCE(name, 'none') : AIM type 2 passes piece 1 by "|" to this routine
-XFORM(%ydboctoRawValue)
- SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
- SET %ydboctoRawValue=$SELECT('$ZYISSQLNULL(%ydboctoRawValue):%ydboctoRawValue,'$ZYISSQLNULL("none"):"none",1:$ZYSQLNULL)
- QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
-# upper(name) : AIM type 2 passes piece 1 by "|" to this routine
-XFORM(%ydboctoRawValue)
- SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
- SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(%ydboctoRawValue))
- QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
-
-# Expect each index to hold each row under the value of its expression
-^%ydbAIMDRCc4Jat3bgPSDHRWg1J3BC(1,"#b",1)=""
-^%ydbAIMDRCc4Jat3bgPSDHRWg1J3BC(1,"#c",4)=""
-^%ydbAIMDRCc4Jat3bgPSDHRWg1J3BC(1,"#none",2)=""
-^%ydbAIMDRCc4Jat3bgPSDHRWg1J3BC(1,"#none",3)=""
-^%ydbAIMDSqiNwdKCo7GwFlL6lwRe71(2,"",2)=""
-^%ydbAIMDSqiNwdKCo7GwFlL6lwRe71(2,0,3)=""
-^%ydbAIMDSqiNwdKCo7GwFlL6lwRe71(2,5,1)=""
-^%ydbAIMDSqiNwdKCo7GwFlL6lwRe71(2,6,4)=""
-^%ydbAIMDb7joVpPkpBH1TdVrTpS35C(2,0,2)=""
-^%ydbAIMDb7joVpPkpBH1TdVrTpS35C(2,0,3)=""
-^%ydbAIMDb7joVpPkpBH1TdVrTpS35C(2,5,1)=""
-^%ydbAIMDb7joVpPkpBH1TdVrTpS35C(2,6,4)=""
-^%ydbAIMDgYcd4tom9jg4UX9hEEf2DL(1,"#",2)=""
-^%ydbAIMDgYcd4tom9jg4UX9hEEf2DL(1,"#B",1)=""
-^%ydbAIMDgYcd4tom9jg4UX9hEEf2DL(1,"#C",4)=""
-^%ydbAIMDgYcd4tom9jg4UX9hEEf2DL(1,"#NONE",3)=""
-
-# Expect the same rows by the indexes as by the full scan of step 1, and every query plan to read an index
-Same rows by the indexes as by the full scan of step 1: yes
-AIM:  SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
-AIM:  SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;
-AIM:  SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;
-AIM:  SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
-AIM:  SELECT id, name FROM rw WHERE upper(name) IS NULL ORDER BY id;
-
-# Step 3: change the data with SQL
-OCTO> INSERT INTO rw VALUES (5, NULL, NULL);
-INSERT 0 1
-OCTO> INSERT INTO rw VALUES (6, 'none', 0);
-INSERT 0 1
-OCTO> INSERT INTO rw VALUES (7, 'B', 7);
-INSERT 0 1
-OCTO> UPDATE rw SET name = NULL, n = NULL WHERE id = 1;
-UPDATE 1
-OCTO> UPDATE rw SET name = 'b', n = 0 WHERE id = 2;
-UPDATE 1
-OCTO> DELETE FROM rw WHERE id = 4;
-DELETE 1
-OCTO> 
-
-# The data now
-^rw(1)="|"
-^rw(2)="b|0"
-^rw(3)="none|0"
-^rw(5)="|"
-^rw(6)="none|0"
-^rw(7)="B|7"
-
-# Step 4: run each query by the indexes. Expect the triggers of AIM to have kept them current.
-OCTO> SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
-id|name
-2|b
-7|B
-(2 rows)
-OCTO> SELECT id, name FROM rw WHERE upper(name) IS NULL ORDER BY id;
-id|name
-1|
-5|
-(2 rows)
-OCTO> SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;
-id|name
-1|
-3|none
-5|
-6|none
-(4 rows)
-OCTO> SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
-id|n
-1|
-2|0
-3|0
-5|
-6|0
-(5 rows)
-OCTO> SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;
-id|n
-1|
-5|
-(2 rows)
-OCTO> 
-
-# Drop the indexes. Expect a full scan to give the same rows, and no query plan to read an index.
-DROP INDEX
-DROP INDEX
-DROP INDEX
-DROP INDEX
-Same rows by a full scan, now that the indexes are dropped: yes
-scan: SELECT id, n FROM rw WHERE coalesce(n, 0) = 0 ORDER BY id;
-scan: SELECT id, n FROM rw WHERE n + 0 IS NULL ORDER BY id;
-scan: SELECT id, name FROM rw WHERE coalesce(name, 'none') = 'none' ORDER BY id;
-scan: SELECT id, name FROM rw WHERE upper(name) = 'B' ORDER BY id;
-scan: SELECT id, name FROM rw WHERE upper(name) IS NULL ORDER BY id;

@@ -1,45 +1,19 @@
-# TCI155 : a start that gets SIGINT during its startup rebuild keeps the indexes, and the next start finishes the rebuild
+# TCI155 : an M error during an automatic index build frees its build lock and marker, while the octo process goes on
 
-# Recreate the AIM region, so that the next start rebuilds both indexes. Hold its build of names_hold at row 2,
-# 'Killer'. With one AIM worker, which scans the rows in order, rows 0 and 1 are then indexed, and no later one.
+# As in TPP07, remove the cross reference and the routine that builds it, so that the next build fails with an M
+# error once it has its build lock and its marker
 
-# Send SIGINT, as a Ctrl-C does. The rebuild runs before octo installs its Ctrl-C handler.
+# In one octo process, run the query, then a query that holds at tciwait('held')
 
-# Expect the start to stop
-Stopped: yes
+# While that process lives, expect no marker on names, and its build lock to be free
+no marker
+Build lock of names free: yes
 
-# Expect it to have started the rebuild, and not to have dropped an index: no WARN_INDEX_NOT_REBUILT
-WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
-INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
-INFO_INDEX_REBUILDING: Rebuilding index names_hold on table names
-
-# Expect both index records to remain, and the repair not to be done
-^%ydboctoschema("names_first") exists: true
-^%ydboctoschema("names_hold") exists: true
-^%ydbAIMOctoGen exists: false
-
-# Expect the cross reference of names_hold to have only rows 0 and 1, which its worker indexed before the hold
-^%ydbAIMDvKsE0TZYB1KzKCir2n0WKC(2,"#Burn",1)=""
-^%ydbAIMDvKsE0TZYB1KzKCir2n0WKC(2,"#Cool",0)=""
-
-# Expect the next start to rebuild only names_hold, with WARN_INDEX_REBUILD, as the stopped start finished
-# names_first. Then expect it to mark the repair done.
-octo -v < /dev/null
-WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
-INFO_INDEX_REBUILDING: Rebuilding index names_hold on table names
-^%ydbAIMOctoGen exists: true
-
-# Expect queries to read each index: rows 0 and 5 by "AIM:" each
+# Expect the query to fail with the ZLINKFILE error, and the next query to run
 OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-id
-0
-5
-(2 rows)
-OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-id
-0
-5
-(2 rows)
+[ERROR]: ERR_YOTTADB: YottaDB error: 150373978,autoBuild+22^%ydboctoLock,%YDB-E-ZLINKFILE, Error while zlinking "%ydboctoX*",%YDB-E-FILENOTFND, File _ydboctoX*.m not found,%YDB-E-FILENOTFND, File _ydboctoX*.o not found
+OCTO> SELECT tciwait('held');
+tciwait
+held
+(1 row)
 OCTO> 
-AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;

@@ -1,29 +1,27 @@
-# TCI132 : a comparison that no expression index can serve is done by a full scan and returns the right rows
+# TCI132 : after a CREATE INDEX is stopped mid-build, DDL on its table does not wait, and the same CREATE INDEX succeeds
 
-# A table with an expression index, and three comparisons that Octo does not look up in an expression index:
-# one with NOT as the value, one on a CASE that reads two columns, and one with 33 function calls, one more
-# than the 32 that it checks an index for.
-# Expect rows 0 and 5 from each query.
-OCTO> CREATE INDEX names_upper ON names (upper(firstName));
+# Stop the CREATE INDEX, as a crash would. Its AIM worker then halts, as the process that started it is gone.
+# The index record is stored only at the end of the build, so no later process start rebuilds it.
+
+# Expect the build marker to stay, though the build lock went with the process
+index <stopped> names_hold
+
+# Expect the next start to rebuild nothing
+octo -v < /dev/null
+no index rebuild
+
+# Expect the same CREATE INDEX not to wait, and to succeed, and then a query to read it: rows 0 and 5 by "AIM:"
+OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
 CREATE INDEX
-OCTO> SELECT id FROM names WHERE (upper(firstName) = 'ZERO') = (NOT false) ORDER BY id;
-id
-0
-5
-(2 rows)
-OCTO> SELECT id FROM names WHERE CASE WHEN firstName = 'Zero' THEN lastName ELSE 'x' END = 'Cool' ORDER BY id;
-id
-0
-5
-(2 rows)
-OCTO> SELECT id FROM names WHERE upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(firstName))))))))))))))))))))))))))))))))) = 'ZERO' ORDER BY id;
+OCTO> 
+# Took 9 s or more: no
+OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
 id
 0
 5
 (2 rows)
 OCTO> 
+AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
 
-# Expect "scan:" before each query
-scan: SELECT id FROM names WHERE (upper(firstName) = 'ZERO') = (NOT false) ORDER BY id;
-scan: SELECT id FROM names WHERE CASE WHEN firstName = 'Zero' THEN lastName ELSE 'x' END = 'Cool' ORDER BY id;
-scan: SELECT id FROM names WHERE upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(upper(firstName))))))))))))))))))))))))))))))))) = 'ZERO' ORDER BY id;
+# Expect that CREATE INDEX to have removed the marker
+^%ydboctoocto("indexbuild") exists: false

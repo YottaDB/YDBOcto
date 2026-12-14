@@ -1,24 +1,20 @@
-# TCI160 : a statement prepared through rocto before CREATE INDEX returns the same rows after it
+# TCI160 : a plan-format upgrade keeps an unchanged expression index routine and its AIM data
 
-# autoindex=false so that the plan made before CREATE INDEX reads no index. The Go program tests/go/src/TCI160
-# prepares a query on firstName through rocto, and executes it. Then CREATE INDEX runs on firstName in another
-# process, and the program executes the same statement again.
-OCTO> CREATE INDEX names_first ON names (firstName);
+# Make an index on an expression. Octo generates a routine for it.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
 CREATE INDEX
 OCTO> 
 
-# Expect each execution to return the same rows: 0,5 for 'Zero' and 1 for 'Acid'
-# Before CREATE INDEX
-firstName = $1 bound to 'Zero'
-  -> [0,5]
-# After CREATE INDEX, the statement prepared before it
-firstName = $1 bound to 'Zero'
-  -> [0,5]
-firstName = $1 bound to 'Acid'
-  -> [1]
-# After CREATE INDEX, the same statement prepared again
-firstName = $1 bound to 'Zero'
-  -> [0,5]
+# Mark the AIM global (a node that only a rebuild of the AIM data removes), then simulate a plan-format upgrade.
+# Expect the writes after it to succeed.
+OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
+UPDATE 1
+OCTO> INSERT INTO names VALUES (99, 'New', 'Row');
+INSERT 0 1
+OCTO> 
 
-# Expect the plan of the statement prepared again to read the index
-AIM:  SELECT id FROM names WHERE firstName = $1 ORDER BY id
+# Expect the routine file to still exist
+routine of idx_upper: exists
+
+# Expect the marker to remain, as the routine is unchanged, so the AIM data was not rebuilt
+AIM marker present: yes

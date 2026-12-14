@@ -1,33 +1,27 @@
-# TCI039 : an auto-index name where a table or view is required issues ERR_WRONG_TYPE
+# TCI039 : DROP FUNCTION fails while function used by an index, and succeeds after DROP INDEX
 
-# A query on lastName builds an automatic index named names_lastname_autoindex.
-# Then use its name in each command that needs a table or view.
-# Expect each to fail with ERR_WRONG_TYPE, naming the type the command needs.
-# An error found while parsing, the one with a "LINE" pointer, shows above its statement's "OCTO>" line.
-OCTO> SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
-id|firstname|lastname
-(0 rows)
-OCTO> CREATE INDEX idx2 ON names_lastname_autoindex (firstName);
-[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a TABLE
-[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a TABLE or VIEW
-LINE 3:1: SELECT * FROM names_lastname_autoindex;
-                        ^^^^^^^^^^^^^^^^^^^^^^^^
-OCTO> SELECT * FROM names_lastname_autoindex;
-[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a TABLE
-LINE 4:1: INSERT INTO names_lastname_autoindex VALUES (9, 'a', 'b');
-                      ^^^^^^^^^^^^^^^^^^^^^^^^
-OCTO> INSERT INTO names_lastname_autoindex VALUES (9, 'a', 'b');
-OCTO> TRUNCATE names_lastname_autoindex;
-[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a TABLE
-OCTO> DROP TABLE IF EXISTS names_lastname_autoindex;
-[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a TABLE
-OCTO> DROP VIEW IF EXISTS names_lastname_autoindex;
-[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a VIEW
-OCTO> DISCARD XREFS names_lastname_autoindex;
-[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a TABLE
-OCTO> \d names_lastname_autoindex;
-[ERROR]: ERR_WRONG_TYPE: "names_lastname_autoindex" is not a TABLE or VIEW
+# Make an index on table gsimple with function ACNPAD(), and one on names with ACNPAD() inside lower().
+# The nested use must count too. Then drop the function after each DROP INDEX.
+# Expect DROP FUNCTION to fail with ERR_DROP_FUNCTION_DEPENDS until both indexes are gone.
+# The error line is split at "because" to keep the reference file within 132 columns.
+OCTO> CREATE INDEX gsimple_pad ON gsimple (ACNPAD(accession));
+CREATE INDEX
+OCTO> CREATE INDEX names_pad ON names (lower(ACNPAD(firstName)));
+CREATE INDEX
+OCTO> DROP FUNCTION ACNPAD(VARCHAR);
+[ERROR]: ERR_DROP_FUNCTION_DEPENDS: Cannot DROP function acnpad(VARCHAR)
+    because other objects (index "gsimple_pad" on table "gsimple") depend on it
+OCTO> DROP INDEX gsimple_pad;
+DROP INDEX
+OCTO> DROP FUNCTION ACNPAD(VARCHAR);
+[ERROR]: ERR_DROP_FUNCTION_DEPENDS: Cannot DROP function acnpad(VARCHAR)
+    because other objects (index "names_pad" on table "names") depend on it
+OCTO> DROP INDEX names_pad;
+DROP INDEX
+OCTO> DROP FUNCTION ACNPAD(VARCHAR);
+DROP FUNCTION
 OCTO> 
 
-# Expect the automatic index to survive all of them (unquoted identifiers fold to lowercase)
-^%ydboctoschema("names_lastname_autoindex")="AUTOINDEX"
+# Expect no index dependency nodes to be left
+^%ydboctoocto("functionindexdependency") exists: false
+^%ydboctoocto("indexdependency") exists: false

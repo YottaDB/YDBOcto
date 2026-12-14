@@ -1,43 +1,41 @@
-# TCI083 : an automatic index whose build stopped before its record is recorded by the next query
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI083 : ILIKE '12A%' on the first key column, a string, walks its cross reference over 12 only
 
-# A query on firstName builds an automatic index
-OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
-id|firstname|lastname
-0|Zero|Cool
-5|Zero|Cool
-(2 rows)
+# ILIKE '12A%' gets the operation that walks over the prefix 12, and compares the start of each value found with
+# 12a, in lower case (YDBOcto#1189). On the first key column, it walks the column's cross reference, as LIKE '12%'
+# does. The table's global keeps the values in M collation, where the canonical numbers 12, 120 and 13 come before
+# every other string, so the values that start with 12 are not together there.
+# Make table tk, whose only key column is a string
+OCTO> CREATE TABLE tk (id VARCHAR PRIMARY KEY, v VARCHAR) GLOBAL "^tk";
+CREATE TABLE
+OCTO> INSERT INTO tk VALUES ('12', 'a'), ('120', 'b'), ('13', 'c'), ('12a', 'd'), ('12AB', 'e'), ('12b', 'f'), ('2', 'g');
+INSERT 0 7
 OCTO> 
 
-# Simulate a stop after the build but before the record: delete the record and the completed flag.
-# Expect no pg_class index row.
-pg_index rows: 0
-
-# Expect the next query to rerun the cross reference's plan, which records the automatic index without a DISCARD.
-# Expect \d to list it.
-OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
-id|firstname|lastname
-0|Zero|Cool
-5|Zero|Cool
+# Expect 12AB and 12a, then the five values that start with 12
+OCTO> SELECT id FROM tk WHERE id ILIKE '12A%' ORDER BY id;
+id
+12AB
+12a
 (2 rows)
-OCTO> \d names
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> SELECT id FROM tk WHERE id LIKE '12%' ORDER BY id;
+id
+12
+120
+12AB
+12a
+12b
+(5 rows)
+OCTO> 
 
-# Expect the record to say AUTOINDEX, the completed flag to be back, and the pg_class row too
-^%ydboctoschema("names_firstname_autoindex")="AUTOINDEX"
-^%ydbAIMOctoCache("names","firstname","completed?")=1
-pg_class index row: names_firstname_autoindex
-pg_index rows: 1
+# Expect both queries to walk the cross reference of id from 12, and to quit at the first value that does not
+# start with 12
+SELECT id FROM tk WHERE id ILIKE '12A%' ORDER BY id;
+  Plan A: walks index tk_id_autoindex
+    SET %ydboctozlikeprefix(1)=$ZCONVERT($$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1)),"L")
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr,1)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+    $ZEXTRACT($ZCONVERT(%ydboctoexpr,"L"),1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
+SELECT id FROM tk WHERE id LIKE '12%' ORDER BY id;
+  Plan B: walks index tk_id_autoindex
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))

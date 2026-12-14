@@ -1,38 +1,55 @@
-# TCI105 : after the AIM region is recreated, the next start rebuilds a key column index
+# TCI105 : DISCARD XREFS drops a multi-column index, with the cross references of both columns
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
 
-# Turn autoindex off in octo.conf, so only the start can rebuild the index.
-# Make table kb, with key columns (a, b).
-OCTO> CREATE TABLE kb (a INTEGER, b INTEGER, c VARCHAR, PRIMARY KEY (a, b)) GLOBAL "^kb";
-CREATE TABLE
-OCTO> INSERT INTO kb VALUES (1, 1, 'x'), (1, 2, 'y'), (2, 2, 'z'), (3, 1, 'w');
-INSERT 0 4
-OCTO> 
-# Source data: ^kb
-^kb(1,1)="x"
-^kb(1,2)="y"
-^kb(2,2)="z"
-^kb(3,1)="w"
-
-# Make an index on the later key column b
-OCTO> CREATE INDEX kb_b ON kb (b);
+# Make one index on two columns. It gets a cross reference for each column.
+OCTO> CREATE INDEX names_fullName ON names (firstName, lastName);
 CREATE INDEX
 OCTO> 
 
-# Recreate the AIM region empty. Expect the next start to rebuild the index, and set its completed flag.
-octo -v < /dev/null
-WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
-INFO_INDEX_REBUILDING: Rebuilding index kb_b on table kb
-^%ydbAIMOctoCache("kb","b","completed?")=1
+# Before DISCARD XREFS. Expect an AIM cache entry for each column, both in one AIM global, as firstName and
+# lastName are pieces 1 and 2 of ^names(id). Expect an index entry for each column of each row.
+^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
+^%ydbAIMOctoCache("names","lastname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)"
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Acid",1)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Cereal",2)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Joey",4)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Lord",3)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",0)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#",4)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#Burn",1)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#Cool",0)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#Cool",5)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#Killer",2)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#Nikon",3)=""
 
-# Expect the query to find rows 1 and 2 by the index, and the index to hold every row
-OCTO> SELECT * FROM kb WHERE b = 2 ORDER BY a;
-a|b|c
-1|2|y
-2|2|z
-(2 rows)
+# Expect only the command tag (the INFO_DISCARDING_INDEX message of the index is shown only with -v)
+OCTO> DISCARD XREFS names;
+DISCARD XREFS
 OCTO> 
-AIM:  SELECT * FROM kb WHERE b = 2 ORDER BY a;
-^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,1)=""
-^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,3)=""
-^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,1)=""
-^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,2)=""
+
+# Expect the index record and the AIM cache entries of both columns to be gone
+# (unquoted identifiers fold to lowercase)
+^%ydboctoschema("names_fullname") exists: false
+^%ydbAIMOctoCache("names","firstname") exists: false
+^%ydbAIMOctoCache("names","lastname") exists: false
+
+# Expect no AIM data
+no AIM data
+
+# Expect \d to list only the primary key
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> 

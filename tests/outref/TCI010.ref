@@ -1,7 +1,8 @@
-# TCI010 : CREATE INDEX on a local-variable-backed table (pg_settings) is not supported
+# TCI010 : CREATE INDEX ON a nonexistent column fails
 
-# pg_settings keeps its rows in an M local variable, not a global, so AIM cannot index it.
-# Expect ERR_FEATURE_NOT_IMPLEMENTED.
-OCTO> CREATE INDEX idx1 ON pg_settings (name);
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a local-variable-backed table
+# Expect ERR_TABLE_UNKNOWN_COLUMN_NAME
+OCTO> CREATE INDEX idx1 ON names (nosuchcolumn);
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcolumn" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx1 ON names (nosuchcolumn);
+                                      ^^^^^^^^^^^^
 OCTO> 

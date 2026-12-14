@@ -1,4 +1,4 @@
-# TCI044 : every octo start recreates deleted expression index routines, with no plan-format upgrade
+# TCI044 : an automatic index whose name a table already has gets the next free name, so \d lists it
 # Source data: ^names
 ^names(0)="Zero|Cool"
 ^names(1)="Acid|Burn"
@@ -7,36 +7,51 @@
 ^names(4)="Joey|"
 ^names(5)="Zero|Cool"
 
-# Make two indexes on expressions. Octo generates a routine for each.
-OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
-CREATE INDEX
-OCTO> CREATE INDEX idx_lower ON names (lower(lastName));
-CREATE INDEX
+# A table takes the name that the automatic index on names.lastName would get
+OCTO> CREATE TABLE names_lastname_autoindex (id INTEGER PRIMARY KEY);
+CREATE TABLE
 OCTO> 
 
-# Mark the AIM global of idx_upper, then delete both routines' .m and .o files outside Octo.
-# The repair takes the DDL lock at the first routine it finds missing.
-# The second one then exercises the path that is already holding the lock.
-# Expect the next octo start to recreate both routines, so the writes succeed.
-OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
-UPDATE 1
-OCTO> INSERT INTO names VALUES (99, 'New', 'Row');
-INSERT 0 1
+# The query builds an automatic index on lastName. Expect rows 0 and 5.
+# Expect \d to list the index as names_lastname_autoindex1, the next free name.
+# \d used to list no index here: the index was built and used, but was given no record.
+OCTO> SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_lastname_autoindex1" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
 OCTO> 
 
-# Expect both routine files to exist again, with no plan-format upgrade
-routine of idx_upper: exists
-routine of idx_lower: exists
+# Expect "AIM:" before the query: its plan reads the index
+AIM:  SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
 
-# Expect the marker to remain, as only the files were missing, so the AIM data was not rebuilt
-AIM marker present: yes
+# Expect the table that has the plain name to be as it was created
+OCTO> \d names_lastname_autoindex;
+Table "names_lastname_autoindex" stored in Global: ^%ydboctoDmqICTSPMcjugneBWwnTnDG(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+Indexes:
+    "names_lastname_autoindex_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^%ydboctoDmqICTSPMcjugneBWwnTnDG(id)
+OCTO> 
 
-# Expect the AIM global of idx_upper to hold the upper-cased values of the updated and inserted rows
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)=1
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#ACID",1)=""
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#CEREAL",2)=""
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#JOEY",4)=""
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#LORD",3)=""
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#NEO",0)=""
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#NEW",99)=""
-^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#ZERO",5)=""
+# Expect DROP INDEX to drop the index by the name that \d listed, and \d to then list only the primary key
+OCTO> DROP INDEX names_lastname_autoindex1;
+DROP INDEX
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> 

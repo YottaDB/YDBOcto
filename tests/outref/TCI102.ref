@@ -1,31 +1,72 @@
-# TCI102 : CREATE INDEX on a first VARCHAR primary key column serves LIKE prefixes and ORDER BY
+# TCI102 : an expression index on a piece-of-piece column, and on a SUBSTR column of its own node, serves LIKE
 
-# Autoindex is off, so only CREATE INDEX makes an index.
-# The global holds the canonical numbers '12' and '120' before every other string, '12a' among them.
-# So only the index keeps the values that start with '12' together, in order.
-# Expect LIKE '12%' to find 12, 120 and 12a, and ORDER BY s to list all five rows in string order.
-OCTO> CREATE TABLE ks (s VARCHAR PRIMARY KEY, v INTEGER) GLOBAL "^ks";
+# pp is piece 1 of piece 2 of ^lp(id). sb is characters 3 to 10 of ^lp(id,1).
+# Source data: ^lp
+^lp(1)="x^Smith!a"
+^lp(1,1)="__Smithers__"
+^lp(2)="x^smithy!b"
+^lp(2,1)="__SMI__"
+^lp(3)="x^Jones!c"
+^lp(3,1)="__jones__"
+^lp(4)="x^!d"
+^lp(4,1)=""
+^lp(5)="x^SMI"
+^lp(5,1)="__smith"
+OCTO> CREATE TABLE lp (id INTEGER PRIMARY KEY, pp VARCHAR DELIMS ("^","!") PIECES (2,1),
+  sb VARCHAR SUBSTR 3-10 GLOBAL "^lp(keys(""id""),1)") GLOBAL "^lp(keys(""id""))" READONLY;
 CREATE TABLE
-OCTO> INSERT INTO ks VALUES ('12', 1), ('120', 2), ('12a', 3), ('2', 4), ('abc', 5);
-INSERT 0 5
-OCTO> CREATE INDEX ks_s ON ks (s);
-CREATE INDEX
-OCTO> SELECT * FROM ks WHERE s LIKE '12%' ORDER BY s;
-s|v
-12|1
-120|2
-12a|3
-(3 rows)
-OCTO> SELECT * FROM ks ORDER BY s;
-s|v
-12|1
-120|2
-12a|3
-2|4
-abc|5
-(5 rows)
 OCTO> 
 
-# Expect the plans of both queries to read the index (AIM:)
-AIM:  SELECT * FROM ks ORDER BY s;
-AIM:  SELECT * FROM ks WHERE s LIKE '12%' ORDER BY s;
+# Run each query by a full scan. Then make an index on upper(pp) and one on lower(sb).
+OCTO> CREATE INDEX lp_upper ON lp (upper(pp));
+CREATE INDEX
+OCTO> CREATE INDEX lp_lower ON lp (lower(sb));
+CREATE INDEX
+OCTO> 
+
+# Expect the same rows by the indexes as by the full scan, and as by a regex on every row
+Same rows as by a regex on every row: yes
+Same rows by the indexes as by the full scan: yes
+
+# The rows of each query
+OCTO> SELECT id, pp FROM lp WHERE upper(pp) LIKE 'SMI%' ORDER BY id;
+id|pp
+1|Smith
+2|smithy
+5|SMI
+(3 rows)
+OCTO> SELECT id, pp FROM lp WHERE upper(pp) LIKE 'SMI%TH' ORDER BY id;
+id|pp
+1|Smith
+(1 row)
+OCTO> SELECT id, sb FROM lp WHERE lower(sb) LIKE 'smi%' ORDER BY id;
+id|sb
+1|Smithers
+2|SMI__
+5|smith
+(3 rows)
+OCTO> SELECT id, sb FROM lp WHERE lower(sb) LIKE 'smi%s' ORDER BY id;
+id|sb
+1|Smithers
+(1 row)
+OCTO> 
+
+# Expect each query to walk its index
+SELECT id, pp FROM lp WHERE upper(pp) LIKE 'SMI%' ORDER BY id;
+  Plan A: walks index lp_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+SELECT id, pp FROM lp WHERE upper(pp) LIKE 'SMI%TH' ORDER BY id;
+  Plan B: walks index lp_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+    $$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(1),%ydboctoexpr,1,0)
+SELECT id, sb FROM lp WHERE lower(sb) LIKE 'smi%' ORDER BY id;
+  Plan C: walks index lp_lower
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+SELECT id, sb FROM lp WHERE lower(sb) LIKE 'smi%s' ORDER BY id;
+  Plan D: walks index lp_lower
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+    $$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(1),%ydboctoexpr,1,0)

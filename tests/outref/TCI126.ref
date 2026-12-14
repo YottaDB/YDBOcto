@@ -1,61 +1,49 @@
-# TCI126 : INFO_DISCARD_COUNTS counts the plan of a join once and a plan whose .m file is gone, and DISCARD names no index for an AIM cache entry that has no cross reference
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI126 : a write that makes a built expression index fail stores nothing
 
-# The first two queries build an automatic index each: on names.firstName and on namesWithAges.lastName.
-# The third query joins the two tables, so its plan is a plan of both.
-# Expect rows 0 and 5 from all three queries.
-OCTO> SELECT id FROM names WHERE firstName = 'Zero';
-id
-0
-5
-(2 rows)
-OCTO> SELECT id FROM namesWithAges WHERE lastName = 'Cool';
-id
-0
-5
-(2 rows)
-OCTO> SELECT n.id FROM names n INNER JOIN namesWithAges a ON n.id = a.id WHERE n.firstName = 'Zero';
-id
-0
-5
-(2 rows)
+# Make an index on cast(c AS INTEGER). Expect the INSERT and UPDATE of values that are not integers to fail.
+# Expect neither write to be stored. Expect an ordinary cast error outside any index to be reported as usual.
+# Then make an index on 10 / n. Expect the INSERT of n = 0 to fail with DIVZERO, and the table to keep one row.
+OCTO> CREATE TABLE t86 (id INTEGER PRIMARY KEY, c VARCHAR, n INTEGER);
+CREATE TABLE
+OCTO> INSERT INTO t86 VALUES (1, '1', 1);
+INSERT 0 1
+OCTO> CREATE INDEX t86_ix ON t86 ((cast(c AS INTEGER)));
+CREATE INDEX
+OCTO> INSERT INTO t86 VALUES (2, 'abc', 1);
+[ERROR]: ERR_YOTTADB: YottaDB error: 150373850,IssueInvalidInputSyntaxError+5^%ydboctoplanhelpers,%YDB-E-LVUNDEF, Undefined local variable: %ydboctoerror("INVALIDINTEGERSYNTAX")
+OCTO> UPDATE t86 SET c = 'x''y"z' WHERE id = 1;
+[ERROR]: ERR_YOTTADB: YottaDB error: 150373850,IssueInvalidInputSyntaxError+5^%ydboctoplanhelpers,%YDB-E-LVUNDEF, Undefined local variable: %ydboctoerror("INVALIDINTEGERSYNTAX")
+OCTO> SELECT 'Neither write was stored', * FROM t86 ORDER BY id;
+???|id|c|n
+Neither write was stored|1|1|1
+(1 row)
+OCTO> SELECT 'An ordinary error, outside any index', cast('pqr' AS INTEGER);
+[ERROR]: ERR_INVALID_INTEGER_SYNTAX: Invalid input syntax for type integer: 'pqr'
+OCTO> CREATE INDEX t86_div ON t86 ((10 / n));
+CREATE INDEX
+OCTO> INSERT INTO t86 VALUES (3, '3', 0);
+[ERROR]: ERR_YOTTADB: YottaDB error: 150373210,XFORM+2^%ydboctoT...,%YDB-E-DIVZERO, Attempt to divide by zero
+OCTO> SELECT 'Still one row', count(*) FROM t86;
+???|count(*)
+Still one row|1
+(1 row)
 OCTO> 
 
-# Expect three query plans
-query plans (_ydboctoP*.m): 3
-cross reference plans (_ydboctoX*.m): 2
-expression index routines (_ydboctoT*.m): 0
+# Drop that index, set n to 0, and make the index again.
+# Expect the DIVZERO in a worker of the index build to be reported too.
+OCTO> DROP INDEX t86_div;
+DROP INDEX
+OCTO> UPDATE t86 SET n = 0;
+UPDATE 1
+OCTO> CREATE INDEX t86_div ON t86 ((10 / n));
+Error occurred: 150373210,XFORM+2^%ydboctoT...,%YDB-E-DIVZERO, Attempt to divide by zero
+[ERROR]: ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^%ydboctoDWHDnTuXfhbtd23RkEWL74H; cross reference is incomplete
+OCTO> SELECT 'After the failed build', count(*) FROM t86;
+???|count(*)
+After the failed build|1
+(1 row)
+OCTO> 
 
-# The .m file of the plan of the second query is now deleted by hand. Its object file and its nodes stay.
-# Expect two query plans
-query plans (_ydboctoP*.m): 2
-cross reference plans (_ydboctoX*.m): 2
-expression index routines (_ydboctoT*.m): 0
-
-# Add an AIM cache entry with no "location" node for names.lastName: an entry of a cross reference that was never built
-^%ydbAIMOctoCache("names","lastname","completed?")=0
-
-# DISCARD XREFS, run with -v, which shows the INFO lines.
-# Expect an INFO_DISCARDING_AUTOINDEX line for each of the two cross references, and none for the entry with no
-# "location" node, which had no cross reference.
-# Expect a count of 3 routines: the plan of the join is a plan of both tables, and is counted once. The plan whose
-# .m file was deleted by hand is counted too, as its object file and its nodes are discarded.
-# Expect a count of 2 cross references, as many as the INFO_DISCARDING_AUTOINDEX lines.
-# Expect a count of 1 AIM global: both cross references are of pieces of ^names(id), so AIM keeps them in one.
-octo -v <<< 'DISCARD XREFS;'
-INFO_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "names"; a query that needs it builds it again
-INFO_DISCARDING_AUTOINDEX: Discarding automatic index on "lastname" of table "nameswithages"; a query that needs it builds it again
-INFO_DISCARD_COUNTS: Discarded 3 generated routines, 2 cross references and 1 AIM globals with their triggers
-DISCARD XREFS
-
-# Expect no query plan and no AIM cache entry to be left
-query plans (_ydboctoP*.m): 0
-cross reference plans (_ydboctoX*.m): 2
-expression index routines (_ydboctoT*.m): 0
-^%ydbAIMOctoCache exists: false
+# Expect only t86_ix to remain
+indexxformplans 10, AIM cache 10, AIM scan 0
+AIM triggers: 4

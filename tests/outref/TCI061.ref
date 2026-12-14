@@ -1,19 +1,42 @@
-# TCI061 : \d tablename shows parentheses around a binary operation and keeps a needed quote on a column name
+# TCI061 : a query uses an expression index whatever its spelling, qualifier or operand order
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
 
-# Make two indexes on one expression, spelled two ways, on a column whose name needs quotes.
-# Expect \d to show both as ("MixedCase" || '!'): in parentheses, and with the quotes kept.
-OCTO> CREATE TABLE tci61 (id INTEGER PRIMARY KEY, "MixedCase" VARCHAR) GLOBAL "^tci61";
-CREATE TABLE
-OCTO> CREATE INDEX idx1 ON tci61 ("MixedCase"   ||   '!');
+# Make an index on upper(firstName). Then query it with other spellings, a table alias, and the operands swapped.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
 CREATE INDEX
-OCTO> CREATE INDEX idx2 ON tci61 (tci61."MixedCase" || '!');
-CREATE INDEX
-OCTO> \d tci61
-Table "tci61" stored in Global: ^tci61(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-MixedCase|VARCHAR|||
-Indexes:
-    "tci61_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci61(id)
-    "idx1" btree (("MixedCase" || '!')), Global ^%ydbAIMDJSJBaQ8xej5tlUGkfLuTLH(0)
-    "idx2" btree (("MixedCase" || '!')), Global ^%ydbAIMDJSJBaQ8xej5tlUGkfLuTLH(0)
+OCTO> SELECT * FROM names WHERE upper(firstname) = 'ZERO';
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT firstName FROM names WHERE UPPER( firstname ) = 'ACID';
+firstname
+Acid
+(1 row)
+OCTO> SELECT n.id FROM names n WHERE upper(n.firstname) = 'ZERO';
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE 'LORD' = upper(firstName);
+id
+3
+(1 row)
+OCTO> SELECT id, firstName FROM names WHERE upper(firstName) = 'ZERO' AND id > 0;
+id|firstname
+5|Zero
+(1 row)
+OCTO> 
+
+# Expect every query plan to read the index
+AIM:  SELECT * FROM names WHERE upper(firstname) = 'ZERO';
+AIM:  SELECT firstName FROM names WHERE UPPER( firstname ) = 'ACID';
+AIM:  SELECT id FROM names WHERE 'LORD' = upper(firstName);
+AIM:  SELECT id, firstName FROM names WHERE upper(firstName) = 'ZERO' AND id > 0;
+AIM:  SELECT n.id FROM names n WHERE upper(n.firstname) = 'ZERO';

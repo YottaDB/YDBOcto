@@ -1,35 +1,92 @@
-# TCI111 : a plan-format upgrade rebuilds a changed expression index on a key column
+# TCI111 : a DISCARD XREFS or DISCARD ALL that fails partway discards the plans of the indexes it discarded before the failure
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
 
-# Make table kv, with key columns (a, b), where b holds strings that differ only in case
-OCTO> CREATE TABLE kv (a INTEGER, b VARCHAR, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kv";
-CREATE TABLE
-OCTO> INSERT INTO kv VALUES (1, 'p', 1), (1, 'Q', 2), (2, 'P', 3), (3, 'q', 4), (3, 'r', 5);
-INSERT 0 5
+# Two queries build an automatic index each, on firstName and on lastName. Expect rows 0 and 5 from both.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero';
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE lastName = 'Cool';
+id
+0
+5
+(2 rows)
 OCTO> 
-# Source data: ^kv
-^kv(1,"Q")=2
-^kv(1,"p")=1
-^kv(2,"P")=3
-^kv(3,"q")=4
-^kv(3,"r")=5
 
-# Make an index on upper(b)
-OCTO> CREATE INDEX kv_upper ON kv (upper(b));
-CREATE INDEX
+# Expect a plan for each query, and a cross reference plan for each index
+query plans (_ydboctoP*.m): 2
+cross reference plans (_ydboctoX*.m): 2
+expression index routines (_ydboctoT*.m): 0
+
+# Point the AIM cache entry of the index on lastName at a global directory that does not exist.
+# A discard of that index then fails with a ZGBLDIRACC error.
+^%ydbAIMOctoCache("names","lastname","location")="^|""nosuch.gld""|x(1)"
+
+# PART 1 : DISCARD XREFS, run with -v, which adds the INFO_DISCARD_COUNTS line.
+# It discards the index on firstName, and then fails on the index on lastName.
+# Expect an INFO_DISCARDING_AUTOINDEX line for each of the two, and then the ZGBLDIRACC error.
+# Expect counts of 2 routines, 1 cross reference and 1 AIM global: the plans of both queries are discarded after
+# the failure, as they are plans of the table that lost the index on firstName.
+# Expect no command tag.
+octo -v <<< 'DISCARD XREFS;'
+INFO_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "names"; a query that needs it builds it again
+INFO_DISCARDING_AUTOINDEX: Discarding automatic index on "lastname" of table "names"; a query that needs it builds it again
+ERR_YOTTADB: %YDB-E-ZGBLDIRACC
+INFO_DISCARD_COUNTS: Discarded 2 generated routines, 1 cross references and 1 AIM globals with their triggers
+
+# Expect the AIM cache entry of the index on firstName to be gone, and that of the index on lastName to be left
+^%ydbAIMOctoCache("names","firstname") exists: false
+^%ydbAIMOctoCache("names","lastname") exists: true
+
+# Expect no query plan to be left. A plan of the query on firstName would build the discarded index again.
+query plans (_ydboctoP*.m): 0
+cross reference plans (_ydboctoX*.m): 2
+expression index routines (_ydboctoT*.m): 0
+
+# Run the query on firstName again. Expect rows 0 and 5, and "AIM:" before the query: its new plan built the
+# automatic index again, as "autoindex" is on.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero';
+id
+0
+5
+(2 rows)
 OCTO> 
+AIM:  SELECT id FROM names WHERE firstName = 'Zero';
 
-# Mark the AIM global: a rebuild of its AIM data deletes the mark.
-# Simulate a code generator change: store a wrong body hash. Then simulate a plan-format upgrade.
-# Expect the next octo process to rebuild the index, so the INSERT succeeds and the mark is gone.
-OCTO> INSERT INTO kv VALUES (4, 'R', 6);
-INSERT 0 1
+# PART 2 : DISCARD ALL, run with -v. It fails as DISCARD XREFS did.
+# Expect the same lines, with a count of 3 routines: the plan of the query, and the two cross reference plans.
+octo -v <<< 'DISCARD ALL;'
+INFO_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "names"; a query that needs it builds it again
+INFO_DISCARDING_AUTOINDEX: Discarding automatic index on "lastname" of table "names"; a query that needs it builds it again
+ERR_YOTTADB: %YDB-E-ZGBLDIRACC
+INFO_DISCARD_COUNTS: Discarded 3 generated routines, 1 cross references and 1 AIM globals with their triggers
+
+# Expect the AIM cache entry of the index on firstName to be gone, and that of the index on lastName to be left
+^%ydbAIMOctoCache("names","firstname") exists: false
+^%ydbAIMOctoCache("names","lastname") exists: true
+
+# Expect no generated routine to be left: DISCARD ALL discards every plan after the failure
+query plans (_ydboctoP*.m): 0
+cross reference plans (_ydboctoX*.m): 0
+expression index routines (_ydboctoT*.m): 0
+
+# Now with "autoindex = false" in octo.conf. Run the query on firstName again.
+# Expect rows 0 and 5, and "scan:" before the query: no plan was left to build the index again.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero';
+id
+0
+5
+(2 rows)
 OCTO> 
-AIM marker present: no
+scan: SELECT id FROM names WHERE firstName = 'Zero';
 
-# Expect the rebuilt index to hold every row, the new one too
-^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#P",1,"p")=""
-^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#P",2,"P")=""
-^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#Q",1,"Q")=""
-^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#Q",3,"q")=""
-^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#R",3,"r")=""
-^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#R",4,"R")=""
+# Expect no AIM cache entry and no record of an automatic index on firstName
+^%ydbAIMOctoCache("names","firstname") exists: false
+^%ydboctoschema("names_firstname_autoindex") exists: false

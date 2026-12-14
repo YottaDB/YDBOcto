@@ -1,45 +1,20 @@
-# TCI154 : a startup repair skips a table while a CREATE INDEX builds on it, and the next start repairs it
+# TCI154 : a query canceled during its automatic index build frees its build lock, and a later query builds the index
 
-# names has an index made by CREATE INDEX and an automatic index on lastName. t154 has an index too.
-
-# During the build, make the indexes of both tables need a repair: unmark their cross references complete, and
-# kill ^%ydbAIMOctoGen, which says that the repair is done
-
-# Expect a start to rebuild only t154_v, as the build lock of names is held, and to leave the repair not done
-octo -v < /dev/null
-WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
-INFO_INDEX_REBUILDING: Rebuilding index t154_v on table t154
-^%ydbAIMOctoGen exists: false
-
-# Expect the CREATE INDEX to succeed once released
-OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
-CREATE INDEX
+# Cancel the query while its build waits. Expect it to report the cancel.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+[ERROR]: ERR_QUERY_CANCELED: canceling statement due to user request
 OCTO> 
 
-# Expect the next start to rebuild the two indexes of names, though not names_hold, which is complete. Then expect
-# the repair to be done.
-octo -v < /dev/null
-WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
-INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
-INFO_INDEX_REBUILDING: Rebuilding index names_lastname_autoindex on table names
-^%ydbAIMOctoGen exists: true
+# Expect its marker to be gone, and its build lock to be free, though M code still holds the AIM global's lock
+no marker
+Build lock of names free: yes
 
-# Expect queries to read each index: rows 0 and 5, rows 0 and 5, and row 1, each by "AIM:"
+# Expect the next run of the query to build the cross reference, and to return rows 0 and 5
 OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
 id
 0
 5
 (2 rows)
-OCTO> SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;
-id
-0
-5
-(2 rows)
-OCTO> SELECT id FROM t154 WHERE v = 'one';
-id
-1
-(1 row)
 OCTO> 
+1
 AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-AIM:  SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;
-AIM:  SELECT id FROM t154 WHERE v = 'one';

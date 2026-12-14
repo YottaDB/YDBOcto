@@ -1,35 +1,45 @@
-# TCI184 : a plan that is generated but not run, or a CREATE INDEX that adopts a cross reference, leaves it complete
+# TCI184 : a startup repair skips a table while a CREATE INDEX builds on it, and the next start repairs it
 
-# autoindex=false, so that a plan reads the cross reference on firstName only if it is complete
-OCTO> CREATE INDEX names_first ON names (firstName);
+# names has an index made by CREATE INDEX and an automatic index on lastName. t154 has an index too.
+
+# During the build, make the indexes of both tables need a repair: unmark their cross references complete, and
+# kill ^%ydbAIMOctoGen, which says that the repair is done
+
+# Expect a start to rebuild only t154_v, as the build lock of names is held, and to leave the repair not done
+octo -v < /dev/null
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
+INFO_INDEX_REBUILDING: Rebuilding index t154_v on table t154
+^%ydbAIMOctoGen exists: false
+
+# Expect the CREATE INDEX to succeed once released
+OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
 CREATE INDEX
 OCTO> 
 
-# The Go program tests/go/src/TCI184 prepares a query on firstName through rocto, but never executes it. The Parse
-# generates a plan that reads the cross reference, and the plan never runs.
+# Expect the next start to rebuild the two indexes of names, though not names_hold, which is complete. Then expect
+# the repair to be done.
+octo -v < /dev/null
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_lastname_autoindex on table names
+^%ydbAIMOctoGen exists: true
 
-# Expect the cross reference to stay complete, so that a new plan in another process reads it.
-# Before the fix, each new plan marked it incomplete until the plan ran, so this plan scanned names.
-completed?: 1
-octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
-INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
-INFO_INDEX_USE: Using existing index [names_first] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]
-
-# A second CREATE INDEX on firstName adopts the complete cross reference. Hold it before its build, at the M lock
-# of the AIM global, as in TCI150.
-
-# Expect the cross reference to stay complete meanwhile, so that a new plan in another process reads it
-completed?: 1
-octo -v <<< "SELECT firstName FROM names WHERE firstName = 'Acid';"
-INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
-INFO_INDEX_USE: Using existing index [names_first] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]
-OCTO> CREATE INDEX names_first2 ON names (firstName);
-CREATE INDEX
+# Expect queries to read each index: rows 0 and 5, rows 0 and 5, and row 1, each by "AIM:"
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM t154 WHERE v = 'one';
+id
+1
+(1 row)
 OCTO> 
-# Prepared, not executed
-
-# Expect the CREATE INDEX to flag each plan stale, but to discard none, as it builds no cross reference. Before the
-# fix, it found the cross reference incomplete, so it discarded the plans of the prepared statement and the first query.
-stale: SELECT firstName FROM names WHERE firstName = 'Acid';
-stale: SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-stale: SELECT id, lastName FROM names WHERE firstName = $1
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;
+AIM:  SELECT id FROM t154 WHERE v = 'one';

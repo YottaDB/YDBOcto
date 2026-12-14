@@ -1,26 +1,59 @@
-# TCI020 : DROP INDEX removes the corresponding line from a subsequent \d tablename
+# TCI020 : expression indexes store string results with a # prefix, numbers bare, and NULL as AIM's NULL
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
 
-# Make an index. Expect \d to list it.
-OCTO> CREATE INDEX names_firstName ON names (firstName);
+# Row 4 has a NULL lastName. No lastName has 9 characters, so substring() returns an empty string, which is NULL.
+# Octo has no built-in length(). M's $LENGTH returns 0 for NULL, so nullif() turns that back into NULL.
+# Make an index on each of four expressions.
+OCTO> CREATE FUNCTION length(VARCHAR) RETURNS INTEGER AS $L;
+CREATE FUNCTION
+OCTO> CREATE INDEX idx_len ON names (nullif(length(lastName), 0));
 CREATE INDEX
-OCTO> \d names
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_firstname" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> CREATE INDEX idx_coalesce ON names (coalesce(lastName, 'none'));
+CREATE INDEX
+OCTO> CREATE INDEX idx_substring ON names (substring(lastName, 9, 1));
+CREATE INDEX
+OCTO> CREATE INDEX idx_concat ON names (lastName || '!');
+CREATE INDEX
+OCTO> 
 
-# Drop the index, in a new octo process. Expect \d to list only the primary key under "Indexes:".
-OCTO> DROP INDEX names_firstName;
-DROP INDEX
-OCTO> \d names
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+# length(). Expect bare integers, and NULL as the empty subscript.
+^%ydbAIMDobLCw0b12CJjhxZTR2yt93(2)="|"
+^%ydbAIMDobLCw0b12CJjhxZTR2yt93(2,"",4)=""
+^%ydbAIMDobLCw0b12CJjhxZTR2yt93(2,4,0)=""
+^%ydbAIMDobLCw0b12CJjhxZTR2yt93(2,4,1)=""
+^%ydbAIMDobLCw0b12CJjhxZTR2yt93(2,4,5)=""
+^%ydbAIMDobLCw0b12CJjhxZTR2yt93(2,5,3)=""
+^%ydbAIMDobLCw0b12CJjhxZTR2yt93(2,6,2)=""
+
+# coalesce(). Expect row 4's NULL lastName to reach the function as NULL, so it indexes 'none'.
+^%ydbAIMDEyn1lSB9FKaABuChRkTL8C(2)="|"
+^%ydbAIMDEyn1lSB9FKaABuChRkTL8C(2,"#Burn",1)=""
+^%ydbAIMDEyn1lSB9FKaABuChRkTL8C(2,"#Cool",0)=""
+^%ydbAIMDEyn1lSB9FKaABuChRkTL8C(2,"#Cool",5)=""
+^%ydbAIMDEyn1lSB9FKaABuChRkTL8C(2,"#Killer",2)=""
+^%ydbAIMDEyn1lSB9FKaABuChRkTL8C(2,"#Nikon",3)=""
+^%ydbAIMDEyn1lSB9FKaABuChRkTL8C(2,"#none",4)=""
+
+# substring(). Expect its empty string to be NULL (YDBOcto#1174), stored as #.
+^%ydbAIMDPsSx8tclrWgHaMzIq02AA0(2)="|"
+^%ydbAIMDPsSx8tclrWgHaMzIq02AA0(2,"#",0)=""
+^%ydbAIMDPsSx8tclrWgHaMzIq02AA0(2,"#",1)=""
+^%ydbAIMDPsSx8tclrWgHaMzIq02AA0(2,"#",2)=""
+^%ydbAIMDPsSx8tclrWgHaMzIq02AA0(2,"#",3)=""
+^%ydbAIMDPsSx8tclrWgHaMzIq02AA0(2,"#",4)=""
+^%ydbAIMDPsSx8tclrWgHaMzIq02AA0(2,"#",5)=""
+
+# ||. Expect the literal to be part of the routine. Expect NULL || '!' to be '!', as || takes a NULL operand as ''.
+^%ydbAIMDP0kCXhbjaVHtZadcSUeC22(2)="|"
+^%ydbAIMDP0kCXhbjaVHtZadcSUeC22(2,"#!",4)=""
+^%ydbAIMDP0kCXhbjaVHtZadcSUeC22(2,"#Burn!",1)=""
+^%ydbAIMDP0kCXhbjaVHtZadcSUeC22(2,"#Cool!",0)=""
+^%ydbAIMDP0kCXhbjaVHtZadcSUeC22(2,"#Cool!",5)=""
+^%ydbAIMDP0kCXhbjaVHtZadcSUeC22(2,"#Killer!",2)=""
+^%ydbAIMDP0kCXhbjaVHtZadcSUeC22(2,"#Nikon!",3)=""

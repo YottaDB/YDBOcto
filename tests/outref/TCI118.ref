@@ -1,100 +1,46 @@
-# TCI118 : an expression index on a key column serves LIKE with a literal prefix and =, with the rows of a full scan
+# TCI118 : an octo session that ran a query before a CREATE INDEX or a DROP INDEX runs the query's new plan after it
 
-# ks has the only key column s. kv has the key columns (a, b), and the index is on upper(b).
-# Whether a = 1 comes before or after the LIKE, it fixes the first key, and the LIKE is checked
-# on each row of that key. Expect the index not to be walked, as a is fixed instead (the rule of YDBOcto#660).
-# Expect both orders to give the same rows. The same goes for upper(b) = 'P' in either order. A range
-# a > 0 also keeps the index from being walked, as it may constrain the first key.
-# Make tables ks and kv
-OCTO> CREATE TABLE ks (s VARCHAR PRIMARY KEY, v INTEGER) GLOBAL "^ks";
-CREATE TABLE
-OCTO> INSERT INTO ks VALUES ('abc', 1), ('ABC', 2), ('Abd', 3), ('x', 4);
-INSERT 0 4
-OCTO> 
-OCTO> CREATE TABLE kv (a INTEGER, b VARCHAR, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kv";
-CREATE TABLE
-OCTO> INSERT INTO kv VALUES (1, 'p', 1), (1, 'Q', 2), (2, 'P', 3), (3, 'q', 4), (3, 'r', 5);
-INSERT 0 5
-OCTO> 
-# Source data: ^ks,^kv
-^ks("ABC")=2
-^ks("Abd")=3
-^ks("abc")=1
-^ks("x")=4
-^kv(1,"Q")=2
-^kv(1,"p")=1
-^kv(2,"P")=3
-^kv(3,"q")=4
-^kv(3,"r")=5
+# autoindex=false, so that the first plan scans names. One octo process runs a query on names.firstName, and
+# CREATE INDEX on that column, which discards the plan. It then waits for the file "go" before it runs the query
+# again, which generates the plan again, under the same routine name, to read the index.
 
-# Run each query by a full scan. Then make an index on upper(s) and one on upper(b).
-OCTO> CREATE INDEX ks_upper ON ks (upper(s));
-CREATE INDEX
-OCTO> CREATE INDEX kv_upper ON kv (upper(b));
-CREATE INDEX
-OCTO> 
+# Delete the index entry of row 5. A plan that reads the index then returns row 0 only, and one that scans rows 0 and 5.
 
-# Expect the same rows by the indexes as by the full scan
-Same rows by the indexes as by the full scan: yes
-s|v
-abc|1
-ABC|2
-Abd|3
-(3 rows)
-s|v
-Abd|3
-(1 row)
-a|b|c
-1|Q|2
-3|q|4
+# Expect the first query to return rows 0 and 5 by a scan, and the second to run the new plan, so row 0 only.
+# A process that ran its old plan would return rows 0 and 5.
+id
+0
+5
 (2 rows)
-a|b|c
-1|p|1
+CREATE INDEX
+id
+0
 (1 row)
-a|b|c
-1|p|1
-(1 row)
-a|b|c
-3|q|4
-(1 row)
-a|b|c
-1|p|1
-(1 row)
-a|b|c
-1|p|1
-(1 row)
-a|b|c
-1|p|1
-2|P|3
-(2 rows)
 
-# The plan of each query
-SELECT * FROM ks WHERE upper(s) LIKE 'AB%' ORDER BY v;
-  Plan A: walks index ks_upper
-    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
-    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
-SELECT * FROM ks WHERE upper(s) LIKE 'AB%D' ORDER BY v;
-  Plan B: walks index ks_upper
-    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
-    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
-    $$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(1),%ydboctoexpr,1,0)
-SELECT * FROM kv WHERE upper(b) LIKE 'Q%' ORDER BY c;
-  Plan C: walks index kv_upper
-    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
-    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
-SELECT * FROM kv WHERE a = 1 AND upper(b) LIKE 'P%' ORDER BY c;
-  Plan D: no AIM cross reference
-    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",2))
-    $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
-SELECT * FROM kv WHERE upper(b) LIKE 'P%' AND a = 1 ORDER BY c;
-  Plan E: no AIM cross reference
-    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1))
-    $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
-SELECT * FROM kv WHERE a = 3 AND upper(b) LIKE 'Q%' ORDER BY c;
-  Plan D (same plan as above)
-SELECT * FROM kv WHERE a = 1 AND upper(b) = 'P' ORDER BY c;
-  Plan F: no AIM cross reference
-SELECT * FROM kv WHERE upper(b) = 'P' AND a = 1 ORDER BY c;
-  Plan G: no AIM cross reference
-SELECT * FROM kv WHERE a > 0 AND upper(b) = 'P' ORDER BY c;
-  Plan H: no AIM cross reference
+# Another octo process runs the query, whose plan reads the index, then DROP INDEX, then the query again, which
+# generates the plan again, to scan. Expect row 0 before the DROP INDEX, as the index still lacks row 5, and rows
+# 0 and 5 after it.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+(1 row)
+OCTO> DROP INDEX names_first;
+DROP INDEX
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# Expect no index on firstName. A process that ran its old plan would have found the cross reference gone, and
+# built it again as the automatic index names_firstname_autoindex, though autoindex is false.
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> 

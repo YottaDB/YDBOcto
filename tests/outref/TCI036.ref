@@ -1,33 +1,29 @@
-# TCI036 : CREATE TABLE/VIEW/INDEX whose name collides with an auto-index fails, until DISCARD XREFS
+# TCI036 : a rejected CREATE INDEX leaves no transform routine of its valid elements behind
 
-# A query on lastName builds an automatic index named names_lastname_autoindex.
-# Then make a table, a view and an index with that name. Expect each to fail, as the name is taken.
-# Expect \d to still list the automatic index.
-OCTO> SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
-id|firstname|lastname
-(0 rows)
-OCTO> CREATE TABLE names_lastname_autoindex (id INTEGER PRIMARY KEY);
-[ERROR]: ERR_CANNOT_CREATE_TABLE: Table or View "names_lastname_autoindex" already exists
-OCTO> CREATE VIEW names_lastname_autoindex AS SELECT 1;
-[ERROR]: ERR_CANNOT_CREATE_VIEW: View or Table "names_lastname_autoindex" already exists
-OCTO> CREATE INDEX names_lastname_autoindex ON names (firstName);
-[ERROR]: ERR_CANNOT_CREATE_INDEX: Index, Table or View "names_lastname_autoindex" already exists
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_lastname_autoindex" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+# Two CREATE INDEX statements, each with a valid first element and a bad second one.
+# The first statement's second element fails while it is qualified.
+# The second statement's second element fails while its transform routine is generated.
+OCTO> CREATE INDEX idx_bad_column ON names (upper(firstName), nosuchcolumn);
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcolumn" of table "names" does not exist
+LINE 1:1: ... INDEX idx_bad_column ON names (upper(firstName), nosuchcolumn);
+                                                               ^^^^^^^^^^^^
+OCTO> CREATE INDEX idx_bad_type ON names (upper(firstName), firstName = 'Zero');
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on an expression of type BOOLEAN
+LINE 2:1: ...EX idx_bad_type ON names (upper(firstName), firstName = 'Zero');
+                                                         ^^^^^^^^^^^^^^^^^^
 OCTO> 
 
-# DISCARD XREFS removes the automatic index, which frees its name. Expect CREATE TABLE with it to work.
-OCTO> DISCARD XREFS;
-DISCARD XREFS
-OCTO> CREATE TABLE names_lastname_autoindex (id INTEGER PRIMARY KEY);
-CREATE TABLE
-OCTO> DROP TABLE names_lastname_autoindex;
-DROP TABLE
+# Expect no transform routine or cross reference routine files, and no transform routine registrations
+Transform routines (_ydboctoT*.m files): 0
+Cross reference routines (_ydboctoX*.m files): 0
+^%ydboctoocto("indexxformplans") exists: false
+
+# Expect the same valid element alone to still create its index
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
 OCTO> 
+
+# Expect one file of each, and a registration
+Transform routines (_ydboctoT*.m files): 1
+Cross reference routines (_ydboctoX*.m files): 1
+^%ydboctoocto("indexxformplans") exists: true

@@ -1,8 +1,50 @@
-# TCI162 : a process that keeps checking for a build on names makes no CREATE INDEX fail, and no plan skip its index
+# TCI162 : an upgrade whose code generator changed the routine of an expression index rewrites it and rebuilds the index
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
 
-# M code checks in a loop whether a build of names runs, as DDL does after its wait for a lock times out.
-# Meanwhile CREATE INDEX runs 10 times, and a query that builds an automatic index is planned 10 times.
+# Make an index on an expression. Octo generates a routine for it.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> 
 
-# Expect no CREATE INDEX to fail, and every plan to read the cross reference
-Failed CREATE INDEX: 0 of 10
-Plans that read the cross reference: 10 of 10
+# Mark the AIM global (a node that only a rebuild of the AIM data removes). Simulate a newer Octo whose code
+# generator writes different M code for the expression: store a wrong hash of the routine's body, and add a
+# marker line to the routine file, which a rewrite removes. Then simulate a plan-format upgrade. The first start
+# after it finds that the routine changed, rewrites it, and rebuilds the index.
+# Run that start with -v. Expect an INFO_INDEX_REBUILDING line that names idx_upper.
+INFO_INDEX_REBUILDING: Rebuilding index idx_upper on table names
+
+# Expect 0, the count of INFO_GENERATING_XREF and INFO_XREF_BUILD lines: a start that rebuilds an index names
+# the index, and not its cross reference
+0
+
+# Expect the writes after it to succeed
+OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
+UPDATE 1
+OCTO> INSERT INTO names VALUES (99, 'New', 'Row');
+INSERT 0 1
+OCTO> 
+
+# Expect 0, the count of marker lines in the routine file, as it was rewritten
+0
+
+# Expect the correct body hash to be restored
+Body hash restored: yes
+
+# Expect the marker to be gone, as the AIM data was rebuilt
+AIM marker present: no
+
+# Expect the AIM global to hold the upper-cased values of the updated and inserted rows
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)=1
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#ACID",1)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#CEREAL",2)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#JOEY",4)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#LORD",3)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#NEO",0)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#NEW",99)=""
+^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1,"#ZERO",5)=""

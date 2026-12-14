@@ -1,38 +1,45 @@
-# TCI149 : a canceled CREATE INDEX keeps a cross reference that another table shares, and does not wait for its lock
+# TCI149 : during an automatic index build, DDL on its table waits for it, other DDL runs, and CREATE INDEX then adopts it
 
-# The fixture's names and namesWithAges both map firstName to piece 1 of ^names(id), so their cross references
-# share one AIM global. This query on namesWithAges builds its automatic index on firstName: rows 0 and 5.
-OCTO> SELECT id FROM namesWithAges WHERE firstName = 'Zero' ORDER BY id;
+# Hold the build of the cross reference on firstName at 'Acid'. Start a query on firstName. Expect its build to hold.
+
+# A query releases the shared DDL lock while it builds an automatic index, and holds the build lock of names. So
+# expect DDL on names to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS, naming the build, and DDL on another
+# table to run at once.
+OCTO> CREATE INDEX names_last ON names (lastName);
+[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as automatic index on column firstname of table names is being built by pid <builder>
+OCTO> 
+# Took 9 s or more: yes
+OCTO> CREATE TABLE t174 (id INTEGER PRIMARY KEY, v VARCHAR);
+CREATE TABLE
+OCTO> 
+# Took 9 s or more: no
+
+# Start a CREATE INDEX on firstName, and wait until it waits for the build lock of names. Then let the build end.
+
+# Expect the query to return rows 0 and 5, and the CREATE INDEX then to succeed
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
 id
 0
 5
 (2 rows)
 OCTO> 
-
-# CREATE INDEX on names adopts that AIM global for firstName, and then holds in the build of the expression
-
-# M code takes the M lock of the shared AIM global, as AIM does while it builds or removes it
-
-# Cancel the CREATE INDEX, as a Ctrl-C or a CancelRequest does. The AIM global still has a user, namesWithAges.
-# So expect the undo not to wait for the lock, and the CREATE INDEX to report the cancel.
-Took under 9 s: yes
-OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
-[ERROR]: ERR_QUERY_CANCELED: canceling statement due to user request
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
 OCTO> 
 
-# Expect the AIM cache entries of names to be gone, and that of namesWithAges to stay
-^%ydbAIMOctoCache("names") exists: false
-^%ydbAIMOctoCache("nameswithages","firstname") exists: true
-
-# Expect the shared cross reference to stay current, and namesWithAges still to read it: rows 0, 5 and 6 by "AIM:"
-OCTO> INSERT INTO names VALUES (6, 'Zero', 'New');
-INSERT 0 1
-OCTO> SELECT id FROM namesWithAges WHERE firstName = 'Zero' ORDER BY id;
-id
-0
-5
-6
-(3 rows)
+# Expect \d to list names_first, which took over the cross reference from the automatic index
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
 OCTO> 
-AIM:  SELECT id FROM namesWithAges WHERE firstName = 'Zero' ORDER BY id;
-scan: INSERT INTO names VALUES (6, 'Zero', 'New');
+
+# Expect the query to read the index: INFO_INDEX_USE of names_first
+octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_INDEX_USE: Using existing index [names_first] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]

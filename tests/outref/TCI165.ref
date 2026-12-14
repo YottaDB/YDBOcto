@@ -1,116 +1,58 @@
-# TCI165 : indexes work in a database of one region, which has no region of its own for the AIM globals
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI165 : an expression index whose routine cannot be regenerated gets a warning, and octo still starts
 
-# The database of this subtest has one region, DEFAULT, with null subscripts enabled. It holds the table,
-# Octo's globals and the AIM globals. Expect DEFAULT as the region of each of these three globals.
-^names : DEFAULT
-^%ydboctoocto : DEFAULT
-^%ydbAIMOctoCache : DEFAULT
-
-# Make an index on a column and one on an expression
-[ WARN] Global ^%ydboctoocto maps to default region DEFAULT. Recommended mapping for ^%ydbocto* is to a separate region
-OCTO> CREATE INDEX names_last ON names (lastName);
-CREATE INDEX
-OCTO> CREATE INDEX names_upper ON names (upper(firstName));
+# Make an index on an expression. Octo generates a routine for it.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
 CREATE INDEX
 OCTO> 
 
-# A query on each index, and one on firstName, which builds an automatic index.
-# Expect rows 0 and 5 from each query, and \d to list the three indexes after the primary key.
-[ WARN] Global ^%ydboctoocto maps to default region DEFAULT. Recommended mapping for ^%ydbocto* is to a separate region
-OCTO> SELECT id FROM names WHERE lastName = 'Cool';
-id
-0
-5
-(2 rows)
-OCTO> SELECT id FROM names WHERE upper(firstName) = 'ZERO';
-id
-0
-5
-(2 rows)
-OCTO> SELECT id FROM names WHERE firstName = 'Zero';
-id
-0
-5
-(2 rows)
-OCTO> \d names
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
-    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
-    "names_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
-
-# Expect "AIM" for each plan: each reads a cross reference
-AIM:  SELECT id FROM names WHERE firstName = 'Zero';
-AIM:  SELECT id FROM names WHERE lastName = 'Cool';
-AIM:  SELECT id FROM names WHERE upper(firstName) = 'ZERO';
-
-# Add row 6, which runs the triggers of the cross references. Expect row 6 from each query.
-[ WARN] Global ^%ydboctoocto maps to default region DEFAULT. Recommended mapping for ^%ydbocto* is to a separate region
-OCTO> INSERT INTO names VALUES (6, 'Kate', 'Libby');
-INSERT 0 1
-OCTO> SELECT id FROM names WHERE lastName = 'Libby';
-id
-6
-(1 row)
-OCTO> SELECT id FROM names WHERE upper(firstName) = 'KATE';
-id
-6
-(1 row)
-OCTO> SELECT id FROM names WHERE firstName = 'Kate';
-id
+# Break the stored CREATE INDEX text, so it no longer qualifies. Then simulate a plan-format upgrade.
+# Expect octo to show the error of the stored text, and warn that it cannot regenerate the routine.
+# Expect it to still run the query, and count the 6 rows.
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcol" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+                                                 ^^^^^^^^^
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+OCTO> SELECT COUNT(*) FROM names;
+count(*)
 6
 (1 row)
 OCTO> 
 
-# Simulate an Octo upgrade that changes the index format. The next start discards every cross reference.
-# Expect WARN_INDEX_FORMAT_UPGRADE for that, and then the rebuild of the three indexes.
-octo -v < /dev/null
-WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
-INFO_INDEX_REBUILDING: Rebuilding index names_firstname_autoindex on table names
-INFO_INDEX_REBUILDING: Rebuilding index names_last on table names
-INFO_INDEX_REBUILDING: Rebuilding index names_upper on table names
-
-# Simulate an Octo upgrade that changes the plan format too. Expect row 6 from each query again.
-[ WARN] Global ^%ydboctoocto maps to default region DEFAULT. Recommended mapping for ^%ydbocto* is to a separate region
-OCTO> SELECT id FROM names WHERE lastName = 'Libby';
-id
-6
-(1 row)
-OCTO> SELECT id FROM names WHERE upper(firstName) = 'KATE';
-id
-6
-(1 row)
-OCTO> SELECT id FROM names WHERE firstName = 'Kate';
-id
+# Expect the check to stay pending, so the next start warns again
+Check for changed routines pending: yes
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcol" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+                                                 ^^^^^^^^^
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+OCTO> SELECT COUNT(*) FROM names;
+count(*)
 6
 (1 row)
 OCTO> 
 
-# Expect "AIM" for each plan
-AIM:  SELECT id FROM names WHERE firstName = 'Kate';
-AIM:  SELECT id FROM names WHERE lastName = 'Libby';
-AIM:  SELECT id FROM names WHERE upper(firstName) = 'KATE';
+# Clear the pending check, and delete the routine file. Expect the missing file to also get the warning.
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcol" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+                                                 ^^^^^^^^^
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+OCTO> SELECT COUNT(*) FROM names;
+count(*)
+6
+(1 row)
+OCTO> 
 
-# Drop one index, then discard the rest with DISCARD XREFS
-[ WARN] Global ^%ydboctoocto maps to default region DEFAULT. Recommended mapping for ^%ydbocto* is to a separate region
-OCTO> DROP INDEX names_upper;
+# Expect DROP INDEX to still work, though the start warns once more
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcol" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+                                                 ^^^^^^^^^
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+OCTO> DROP INDEX idx_upper;
 DROP INDEX
-OCTO> DISCARD XREFS;
-DISCARD XREFS
 OCTO> 
 
-# Expect no AIM cache entry and no trigger on ^names to be left
-^%ydbAIMOctoCache exists: false
-Triggers on ^names: 0
+# Expect no warning, now that the index is gone
+OCTO> SELECT COUNT(*) FROM names;
+count(*)
+6
+(1 row)
+OCTO> 

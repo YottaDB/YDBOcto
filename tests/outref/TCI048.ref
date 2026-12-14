@@ -1,23 +1,14 @@
-# TCI048 : a staleness check left pending by an interrupted upgrade runs at the next octo start
+# TCI048 : \d tablename shows an expression index's canonical text as its column
 
-# Make an index on an expression. Octo generates a routine for it.
-OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+# Make an index on an expression. Expect \d to list the expression where a column name would be.
+OCTO> CREATE INDEX idx1 ON names (concat(firstName, '!'));
 CREATE INDEX
-OCTO> 
-
-# Mark the AIM global. Simulate a plan-format upgrade that died after it discarded the plans but before checking a
-# changed routine: store a wrong body hash, leave the check pending, and mark the routine file.
-# Expect the next octo start to run the check, and the write to succeed.
-OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
-UPDATE 1
-OCTO> 
-
-# Expect 0, the count of marker lines in the routine file, as it was rewritten
-0
-
-# Expect the correct body hash to be restored
-Body hash restored: yes
-
-# Expect the marker to be gone, as the AIM data was rebuilt, and the check to no longer be pending
-AIM marker present: no
-Staleness check pending: no
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "idx1" btree (concat(firstname, '!')), Global ^%ydbAIMDtWsXwAz7xj4YMP97NVwRG3(1)

@@ -1,45 +1,236 @@
-# TCI099 : a start stopped during a rebuild rebuilds only the incomplete column at the next start
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI099 : an expression index on a piece-of-piece column with a multi-byte UTF-8 delimiter has the rows of a full scan
 
-# Make an index on firstName and upper(lastName)
-OCTO> CREATE INDEX names_both ON names (firstName, (upper(lastName)));
+# The routine of an expression index has the outer delimiters as literals, as a query plan has. So expect a
+# delimiter of several bytes to give the same pieces in M mode and in UTF-8 mode. This test runs in either mode, at
+# random. The name of the AIM global of table mbinner differs between the modes, so each AIM global is shown by
+# its index. The tables are in tests/fixtures/TCI099.sql, as only a fixture may hold multi-byte characters.
+
+# The data, and the tables
+^ppu1(1)="a䀀b|c䀀d"
+^ppu1(2)="A䀀B|C䀀D"
+^ppu2(1)="p上下q|r上下s"
+^ppu2(2)="P上下Q|R上下S"
+^ppu3(1)="mY上n|oY上p"
+^ppu3(2)="MY上N|OY上P"
+^ppu3(4)="k|l"
+OCTO> -- TCI099 : tables whose DELIMS (..) have a multi-byte UTF-8 delimiter. The data is that of TX15-G.zwr.
+
+-- A multi-byte character as the outer (level 2) delimiter, which the routine of an expression index extracts.
+-- "䀀" is U+4000 (bytes E4.80.80). ^ppu1 nodes are "<v1>䀀<v2>|<v3>䀀<v4>".
+CREATE TABLE mbchar (id INTEGER PRIMARY KEY, v2 VARCHAR DELIMS ("|","䀀") PIECES (1,2), v4 VARCHAR DELIMS ("|","䀀") PIECES (2,2))
+  GLOBAL "^ppu1(keys(""id""))";
+CREATE TABLE
+OCTO> SELECT * FROM mbchar;
+id|v2|v4
+1|b|d
+2|B|D
+(2 rows)
+OCTO> -- The same character as the inner (level 1) delimiter, which AIM extracts. The routine extracts the "|" piece.
+CREATE TABLE mbinner (id INTEGER PRIMARY KEY, w2 VARCHAR DELIMS ("䀀","|") PIECES (2,1)) GLOBAL "^ppu1(keys(""id""))";
+CREATE TABLE
+OCTO> SELECT * FROM mbinner;
+id|w2
+1|b
+2|B
+(2 rows)
+OCTO> -- A string of two multi-byte characters as the outer delimiter.
+-- "上下" is U+4E0A U+4E0B (bytes E4.B8.8A E4.B8.8B). ^ppu2 nodes are "<a>上下<b>|<c>上下<d>".
+CREATE TABLE mbstr (id INTEGER PRIMARY KEY, d VARCHAR DELIMS ("|","上下") PIECES (2,2)) GLOBAL "^ppu2(keys(""id""))";
+CREATE TABLE
+OCTO> SELECT * FROM mbstr;
+id|d
+1|s
+2|S
+(2 rows)
+OCTO> -- An ASCII character and a multi-byte character in one outer delimiter. ^ppu3 nodes are "<c>Y上<d>|<e>Y上<f>".
+CREATE TABLE mbmix (id INTEGER PRIMARY KEY, n VARCHAR DELIMS ("|","Y上") PIECES (1,2)) GLOBAL "^ppu3(keys(""id""))";
+CREATE TABLE
+OCTO> SELECT * FROM mbmix;
+id|n
+1|n
+2|N
+4|
+(3 rows)
+OCTO> 
+
+# Step 1: run each query by a full scan, as there is no index yet
+OCTO> SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
+id|v2
+1|b
+2|B
+(2 rows)
+OCTO> SELECT id, v4 FROM mbchar WHERE lower(v4) IN ('d', 'x') ORDER BY id;
+id|v4
+1|d
+2|D
+(2 rows)
+OCTO> SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;
+id|w2
+1|b
+2|B
+(2 rows)
+OCTO> SELECT id, d FROM mbstr WHERE upper(d) = 'S' ORDER BY id;
+id|d
+1|s
+2|S
+(2 rows)
+OCTO> SELECT id, n FROM mbmix WHERE upper(n) = 'N' ORDER BY id;
+id|n
+1|n
+2|N
+(2 rows)
+OCTO> SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;
+id|n
+4|
+(1 row)
+OCTO> 
+
+# Expect no plan so far to read an AIM cross reference
+scan: SELECT * FROM mbchar;
+scan: SELECT * FROM mbinner;
+scan: SELECT * FROM mbmix;
+scan: SELECT * FROM mbstr;
+scan: SELECT id, d FROM mbstr WHERE upper(d) = 'S' ORDER BY id;
+scan: SELECT id, n FROM mbmix WHERE upper(n) = 'N' ORDER BY id;
+scan: SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;
+scan: SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
+scan: SELECT id, v4 FROM mbchar WHERE lower(v4) IN ('d', 'x') ORDER BY id;
+scan: SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;
+
+# Step 2: create the indexes
+OCTO> CREATE INDEX mbchar_v2 ON mbchar (upper(v2));
+CREATE INDEX
+OCTO> CREATE INDEX mbchar_v4 ON mbchar (lower(v4));
+CREATE INDEX
+OCTO> CREATE INDEX mbinner_w2 ON mbinner (upper(w2));
+CREATE INDEX
+OCTO> CREATE INDEX mbstr_d ON mbstr (upper(d));
+CREATE INDEX
+OCTO> CREATE INDEX mbmix_n ON mbmix (upper(n));
 CREATE INDEX
 OCTO> 
 
-# Recreate the AIM region empty. Expect the next start to rebuild the index.
-octo -v < /dev/null
-WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
-INFO_INDEX_REBUILDING: Rebuilding index names_both on table names
+# Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
+# says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
+# transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
+# column, the routine's first line extracts the column's value from %ydboctoRawValue.
+# lower(v4) : AIM type 2 passes piece 2 by "|" to this routine
+XFORM(%ydboctoRawValue)
+ SET %ydboctoRawValue=$PIECE(%ydboctoRawValue,"䀀",2)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$LOWER^%ydboctosqlfunctions(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
+# upper(d) : AIM type 2 passes piece 2 by "|" to this routine
+XFORM(%ydboctoRawValue)
+ SET %ydboctoRawValue=$PIECE(%ydboctoRawValue,"上下",2)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
+# upper(n) : AIM type 2 passes piece 1 by "|" to this routine
+XFORM(%ydboctoRawValue)
+ SET %ydboctoRawValue=$PIECE(%ydboctoRawValue,"Y上",2)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
+# upper(v2) : AIM type 2 passes piece 1 by "|" to this routine
+XFORM(%ydboctoRawValue)
+ SET %ydboctoRawValue=$PIECE(%ydboctoRawValue,"䀀",2)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
+# upper(w2) : AIM type 2 passes piece 2 by "䀀" to this routine
+XFORM(%ydboctoRawValue)
+ SET %ydboctoRawValue=$PIECE(%ydboctoRawValue,"|",1)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
 
-# Simulate a stop during the build of upper(lastName), after that of firstName. The routines that build
-# the cross references are discarded too, as an index-format upgrade discards them. Expect none to be left.
-Cross reference routines before the start: 0
+# Expect each index to hold each row under the value of its expression
+<AIM global of mbchar_v2>(1,"#B",1)=""
+<AIM global of mbchar_v2>(1,"#B",2)=""
+<AIM global of mbchar_v4>(2,"#d",1)=""
+<AIM global of mbchar_v4>(2,"#d",2)=""
+<AIM global of mbinner_w2>(2,"#B",1)=""
+<AIM global of mbinner_w2>(2,"#B",2)=""
+<AIM global of mbmix_n>(1,"#",4)=""
+<AIM global of mbmix_n>(1,"#N",1)=""
+<AIM global of mbmix_n>(1,"#N",2)=""
+<AIM global of mbstr_d>(2,"#S",1)=""
+<AIM global of mbstr_d>(2,"#S",2)=""
 
-# Expect the next start to rebuild the index
-octo -v < /dev/null
-WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
-INFO_INDEX_REBUILDING: Rebuilding index names_both on table names
+# Expect the same rows by the indexes as by the full scan of step 1, and every query plan to read an index
+Same rows by the indexes as by the full scan of step 1: yes
+AIM:  SELECT id, d FROM mbstr WHERE upper(d) = 'S' ORDER BY id;
+AIM:  SELECT id, n FROM mbmix WHERE upper(n) = 'N' ORDER BY id;
+AIM:  SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;
+AIM:  SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
+AIM:  SELECT id, v4 FROM mbchar WHERE lower(v4) IN ('d', 'x') ORDER BY id;
+AIM:  SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;
 
-# Expect the start to name the index once, and to issue no message for each cross reference
-Messages for a cross reference: 0
+# Step 3: change the data in M, outside Octo, with this code
+change	;
+ set ^ppu1(3)="a"_$zchar(228,128,128)_"b|c"_$zchar(228,128,128)_"D"						; a new row
+ kill ^ppu1(1)													; a row removed
+ set ^ppu2(3)="p"_$zchar(228,184,138,228,184,139)_"q|r"_$zchar(228,184,138,228,184,139)_"s"			; a new row
+ set ^ppu3(1)="mY"_$zchar(228,184,138)										; n had a value, and is now NULL
+ set ^ppu3(5)="q|r"												; a new row with n NULL
+ quit
 
-# Expect one cross reference routine, for the one cross reference built: that of upper(lastName)
-Cross reference routines after the start: 1
+# The data now
+^ppu1(2)="A䀀B|C䀀D"
+^ppu1(3)="a䀀b|c䀀D"
+^ppu2(1)="p上下q|r上下s"
+^ppu2(2)="P上下Q|R上下S"
+^ppu2(3)="p上下q|r上下s"
+^ppu3(1)="mY上"
+^ppu3(2)="MY上N|OY上P"
+^ppu3(4)="k|l"
+^ppu3(5)="q|r"
 
-# Expect the completed flags of firstName and upper(lastName) to be set
-Completed: 1 1
-
-# Expect a query to find rows 0 and 5 by the index
-OCTO> SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
-id
-0
-5
+# Step 4: run each query by the indexes. Expect the triggers of AIM to have kept them current.
+OCTO> SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
+id|v2
+2|B
+3|b
 (2 rows)
+OCTO> SELECT id, v4 FROM mbchar WHERE lower(v4) IN ('d', 'x') ORDER BY id;
+id|v4
+2|D
+3|D
+(2 rows)
+OCTO> SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;
+id|w2
+2|B
+3|b
+(2 rows)
+OCTO> SELECT id, d FROM mbstr WHERE upper(d) = 'S' ORDER BY id;
+id|d
+1|s
+2|S
+3|s
+(3 rows)
+OCTO> SELECT id, n FROM mbmix WHERE upper(n) = 'N' ORDER BY id;
+id|n
+2|N
+(1 row)
+OCTO> SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;
+id|n
+1|
+4|
+5|
+(3 rows)
 OCTO> 
-AIM:  SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+
+# Drop the indexes. Expect a full scan to give the same rows, and no query plan to read an index.
+DROP INDEX
+DROP INDEX
+DROP INDEX
+DROP INDEX
+DROP INDEX
+Same rows by a full scan, now that the indexes are dropped: yes
+scan: SELECT id, d FROM mbstr WHERE upper(d) = 'S' ORDER BY id;
+scan: SELECT id, n FROM mbmix WHERE upper(n) = 'N' ORDER BY id;
+scan: SELECT id, n FROM mbmix WHERE upper(n) IS NULL ORDER BY id;
+scan: SELECT id, v2 FROM mbchar WHERE upper(v2) = 'B' ORDER BY id;
+scan: SELECT id, v4 FROM mbchar WHERE lower(v4) IN ('d', 'x') ORDER BY id;
+scan: SELECT id, w2 FROM mbinner WHERE upper(w2) = 'B' ORDER BY id;

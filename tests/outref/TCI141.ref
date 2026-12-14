@@ -1,56 +1,8 @@
-# TCI141 : while CREATE INDEX builds, queries and writes on its table and on others run, and the index then has every row
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI141 : a process that keeps checking for a build on names makes no CREATE INDEX fail, and no plan skip its index
 
-# Hold the build of an expression index at lastName 'Burn', which is row 1
+# M code checks in a loop whether a build of names runs, as DDL does after its wait for a lock times out.
+# Meanwhile CREATE INDEX runs 10 times, and a query that builds an automatic index is planned 10 times.
 
-# During the build, a query on another table, and queries and an INSERT on the indexed table.
-# Expect each to run at once, with no lock timeout: row 1 of other, rows 0 and 5 of names, and then 7 rows.
-OCTO> SELECT * FROM other;
-id|v
-1|one
-(1 row)
-OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-id
-0
-5
-(2 rows)
-OCTO> INSERT INTO names VALUES (6, 'Six', 'Cool');
-INSERT 0 1
-OCTO> SELECT count(*) FROM names;
-count(*)
-7
-(1 row)
-OCTO> 
-
-# Expect the query on names to scan it, as the index is not stored yet
-scan: INSERT INTO names VALUES (6, 'Six', 'Cool');
-scan: INSERT INTO other VALUES (1, 'one');
-scan: SELECT * FROM other;
-scan: SELECT count(*) FROM names;
-scan: SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-
-# Expect the CREATE INDEX to succeed once released
-OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
-CREATE INDEX
-OCTO> 
-
-# Expect a query by the index to read it, and to find the row inserted during the build: rows 0, 5 and 6 by "AIM:"
-OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-id
-0
-5
-6
-(3 rows)
-OCTO> 
-AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-scan: INSERT INTO other VALUES (1, 'one');
-scan: SELECT * FROM other;
-stale: INSERT INTO names VALUES (6, 'Six', 'Cool');
-stale: SELECT count(*) FROM names;
-stale: SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+# Expect no CREATE INDEX to fail, and every plan to read the cross reference
+Failed CREATE INDEX: 0 of 10
+Plans that read the cross reference: 10 of 10

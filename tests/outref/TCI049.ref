@@ -1,18 +1,25 @@
-# TCI049 : an octo start deletes the registration of a routine that no index uses and whose file is missing
+# TCI049 : \d tablename shows an expression index in canonical form, not as typed
 
-# Make an index on an expression. Octo generates a routine for it.
-OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+# Make four indexes on one expression, spelled four ways.
+# Expect \d to show all four as "upper(firstname)": spaces, keyword case, table qualifier and unneeded quotes go.
+# Expect all four to have one AIM global: the routine name is a hash of the canonical text, not the text as typed.
+OCTO> CREATE INDEX idx1 ON names (UPPER( firstName ));
 CREATE INDEX
-OCTO> 
-
-# Register an orphan routine, as left by a CREATE INDEX that stopped before it removed it, with no file. Expect the
-# write to succeed.
-OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
-UPDATE 1
-OCTO> 
-
-# Expect the octo start to have deleted the orphan's registration
-^%ydboctoocto("indexxformplans","names","%ydboctoTorphan") exists: false
-
-# Expect the live index's routine file to still exist
-routine of idx_upper: exists
+OCTO> CREATE INDEX idx2 ON names (upper(names.firstName));
+CREATE INDEX
+OCTO> CREATE INDEX idx3 ON names (upper("firstname"));
+CREATE INDEX
+OCTO> CREATE INDEX idx4 ON names ("upper"(firstName));
+CREATE INDEX
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "idx1" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+    "idx2" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+    "idx3" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+    "idx4" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)

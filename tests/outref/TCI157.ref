@@ -1,31 +1,38 @@
-# TCI157 : a UNION over a view, running while CREATE INDEX ends and its plan is regenerated, returns its rows
+# TCI157 : an automatic index does not take the name of an index that CREATE INDEX is building on another table
 
-# Hold a CREATE INDEX at lastName 'Burn'. Its first column, firstName, is then built, but not marked complete.
+# CREATE INDEX names_firstname_autoindex, the name an automatic index on names.firstName would get, on another
+# table. Hold its build at lastName 'Burn'.
 
-# Start a UNION over a view on names. Expect it to plan a table scan, as the index is not complete. Hold it at the
-# value 'Zero' of firstName.
+# During the build, a query on names.firstName builds an automatic index. Expect rows 0 and 5.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
 
-# Then let the build end. Expect CREATE INDEX to succeed, and to flag the plan of the query stale.
-OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
+# Expect the CREATE INDEX to succeed, and the automatic index to have the next free name
+OCTO> CREATE INDEX names_firstname_autoindex ON namesWithAges ((tcibuild(lastName)));
 CREATE INDEX
 OCTO> 
-Plans flagged stale: 1
-
-# Run the same query in another process. Expect it to regenerate the plan under the same name, which then reads the
-# index of firstName. It holds at 'Zero' too.
-Regenerated plan reads the index: yes
-
-# Expect the output key of the regenerated plan to differ from that of the plan that the first query still runs
-Output key changed: yes
-
-# Let both queries end. Expect each to return Zero and Nikon. The first reads its rows from the output key that its
-# own plan returned, not from the metadata of the regenerated plan.
-OCTO> SELECT tciwait(firstName) FROM names_view UNION SELECT lastName FROM names WHERE id = 3;
-tciwait
-Zero
-Nikon
-(2 rows)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex1" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> \d namesWithAges;
+Table "nameswithages" stored in Global: ^names(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+age|INTEGER|||
+datetime|TIMESTAMP|||
+Indexes:
+    "nameswithages_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (tcibuild(lastname)), Global ^%ydbAIMDfqxNR7Iw2IGH3Cbp628rJ9(2)
 OCTO> 
-Zero
-Nikon
-(2 rows)

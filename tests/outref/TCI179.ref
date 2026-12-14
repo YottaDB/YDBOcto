@@ -1,20 +1,67 @@
-# TCI179 : a query canceled during its automatic index build frees its build lock, and a later query builds the index
+# TCI179 : an index that can be neither rebuilt nor dropped at process start is kept with a warning, Octo still starts, and the next start rebuilds it
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
 
-# Cancel the query while its build waits. Expect it to report the cancel.
-OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-[ERROR]: ERR_QUERY_CANCELED: canceling statement due to user request
+# The M function behind tci179() returns its argument, and fails with DIVZERO while ^tci179fail is set.
+# Make an index on tci179(lastName) and one on a plain column.
+OCTO> CREATE FUNCTION tci179(VARCHAR) RETURNS VARCHAR AS $$fail^tci179;
+CREATE FUNCTION
+OCTO> CREATE INDEX names_f ON names ((tci179(lastName)));
+CREATE INDEX
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
 OCTO> 
 
-# Expect its marker to be gone, and its build lock to be free, though M code still holds the AIM global's lock
-no marker
-Build lock of names free: yes
+# The AIM region is recreated empty, and tci179() now fails, so names_f cannot be rebuilt.
+# An M trigger that fails when the record of names_f is deleted stands for a database error during the
+# drop of the index, e.g. a region that is full.
 
-# Expect the next run of the query to build the cross reference, and to return rows 0 and 5
-OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+# Start Octo with -v and a query.
+# Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the two indexes.
+# After that of names_f, expect the SCANINCOMPLETE error of AIM for the rebuild, the DIVZERO error of the
+# drop, and then WARN_INDEX_NOT_DROPPED, and not a warning that says the index was dropped.
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
+ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^names; cross reference is incomplete
+ERR_YOTTADB: YottaDB error: 150373210,+1^tci179drop#,%YDB-E-DIVZERO, Attempt to divide by zero
+WARN_INDEX_NOT_DROPPED: Cannot rebuild index names_f on table names, and cannot drop it; the next start of Octo tries to rebuild it again
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+
+# Expect Octo to start all the same: exit status 0, and the row "Acid" from the query
+exit status: 0
+firstname
+Acid
+(1 row)
+
+# Expect the record of names_f to be there still, and the AIM region not to be marked as repaired
+^%ydboctoschema("names_f") exists: true
+^%ydbAIMOctoGen exists: false
+
+# Now tci179() works again, and the trigger is removed.
+# Expect the next start to try again, and to rebuild names_f with no error.
+octo -v < /dev/null
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
+
+# Expect the AIM region to be marked as repaired, and both queries to return rows 0 and 5
+^%ydbAIMOctoGen exists: true
+OCTO> SELECT id FROM names WHERE tci179(lastName) = 'Cool';
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE firstName = 'Zero';
 id
 0
 5
 (2 rows)
 OCTO> 
-1
-AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+
+# Expect "AIM" for each plan: each reads a cross reference
+AIM:  SELECT id FROM names WHERE firstName = 'Zero';
+AIM:  SELECT id FROM names WHERE tci179(lastName) = 'Cool';

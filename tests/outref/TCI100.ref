@@ -1,169 +1,116 @@
-# TCI100 : an index that cannot be rebuilt at process start is dropped with a warning, and the next start does not try it again
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
-# Source data: ^tci100t
-^tci100t(1)=3240115
-^tci100t(2)=3240220
+# TCI100 : an expression index on a SUBSTR column extracts characters, not bytes, from multi-byte UTF-8 values
 
-# The M function behind tci100() returns its argument, and fails with DIVZERO while ^tci100fail is set.
-# Make an index on tci100(lastName) and one on a plain column. Table tci100t has a Fileman date column "d".
-# The query on "d" makes Octo build an automatic index for it.
-# Expect \d to list two indexes after the primary key of names, and one after that of tci100t.
-OCTO> CREATE FUNCTION tci100(VARCHAR) RETURNS VARCHAR AS $$fail^tci100;
-CREATE FUNCTION
-OCTO> CREATE INDEX names_f ON names ((tci100(lastName)));
-CREATE INDEX
-OCTO> CREATE INDEX names_first ON names (firstName);
-CREATE INDEX
-OCTO> CREATE TABLE tci100t (id INTEGER PRIMARY KEY, d DATE(FILEMAN)) GLOBAL "^tci100t(keys(""id""))" READONLY;
+# The routine of the expression index runs $EXTRACT in the mode of the process, as a query plan does. In UTF-8
+# mode, expect both to take 3 characters. An index entry of 3 bytes would hold part of a character, and match no
+# query. The queries are in tests/fixtures/TCI100.sql, as only a fixture may hold multi-byte characters.
+# Rows 1 and 5 have characters of 1, 2 and 3 bytes, and the same first 3. Row 2 has characters of 3 bytes, and
+# row 3 is ASCII.
+
+# The data, and the table
+^ux(1)="Xé日Y|mixed"
+^ux(2)="日本語|cjk"
+^ux(3)="abcdef|ascii"
+^ux(4)="|empty"
+^ux(5)="Xé日Z|mixed2"
+OCTO> CREATE TABLE ux (id INTEGER PRIMARY KEY, label VARCHAR PIECE 2, head3 VARCHAR PIECE 1 SUBSTR 1-3)
+  GLOBAL "^ux(keys(""id""))" READONLY;
 CREATE TABLE
-OCTO> SELECT id FROM tci100t WHERE d = DATE(FILEMAN)'3240220';
-id
-2
+OCTO> SELECT * FROM ux;
+id|label|head3
+1|mixed|Xé日
+2|cjk|日本語
+3|ascii|abc
+4|empty|
+5|mixed2|Xé日
+(5 rows)
+OCTO> 
+
+# Step 1: run each query by a full scan, as there is no index yet
+OCTO> SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
+label|head3
+mixed|Xé日
+mixed2|Xé日
+(2 rows)
+OCTO> SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;
+label|head3
+ascii|abc
+cjk|日本語
+(2 rows)
+OCTO> SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;
+label|head3
+empty|
 (1 row)
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_f" btree (tci100(lastname)), Global ^%ydbAIMDz2kqe3aPKBQ7XrQl165CB7(2)
-    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
-OCTO> \d tci100t;
-Table "tci100t" stored in Global: ^tci100t(id) : Type = READONLY
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-d|DATE(FILEMAN)|||
-Indexes:
-    "tci100t_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci100t(id)
-    "tci100t_d_autoindex" btree (d), Global ^%ydbAIMDN2bdUrC8yaG6NkTThDad3J(0)
 OCTO> 
 
-# PART 1 : the AIM region is recreated empty, and tci100() now fails.
+# Expect no plan so far to read an AIM cross reference
+scan: SELECT * FROM ux;
+scan: SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
+scan: SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;
+scan: SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;
 
-# Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the three indexes: the automatic
-# one is rebuilt too. Expect the SCANINCOMPLETE error of AIM and WARN_INDEX_NOT_REBUILT after that of names_f:
-# the DIVZERO is in a worker process of AIM, and AIM reports that the worker did not complete its scan.
-octo -v < /dev/null
-WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
-INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
-ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^names; cross reference is incomplete
-WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_f on table names; the index was dropped; to create it again run: CREATE INDEX names_f ON names ((tci100(lastName)));
-INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
-INFO_INDEX_REBUILDING: Rebuilding index tci100t_d_autoindex on table tci100t
-
-# Expect \d to list only names_first after the primary key: names_f was dropped
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
-OCTO> 
-
-# Expect the AIM region to be marked as repaired, though one rebuild failed
-^%ydbAIMOctoGen exists: true
-
-# Expect no rebuild at the next start, and so no error
-octo -v < /dev/null
-no index rebuild
-
-# Now tci100() works again. Make the index again. Expect rows 0 and 5, and "AIM:" before the query.
-OCTO> CREATE INDEX names_f ON names ((tci100(lastName)));
+# Step 2: create the indexes
+OCTO> CREATE INDEX ux_head3 ON ux (upper(head3));
 CREATE INDEX
-OCTO> SELECT id FROM names WHERE tci100(lastName) = 'Cool' ORDER BY id;
-id
-0
-5
+OCTO> 
+
+# Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
+# says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
+# transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
+# column, the routine's first line extracts the column's value from %ydboctoRawValue.
+# upper(head3) : AIM type 2 passes piece 1 by "|" to this routine
+XFORM(%ydboctoRawValue)
+ SET %ydboctoRawValue=$EXTRACT(%ydboctoRawValue,1,3)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
+
+# Expect each index to hold each row under the value of its expression
+^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#",4)=""
+^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#ABC",3)=""
+^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#XÉ日",1)=""
+^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#XÉ日",5)=""
+^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#日本語",2)=""
+
+# Expect the same rows by the indexes as by the full scan of step 1, and every query plan to read an index
+Same rows by the indexes as by the full scan of step 1: yes
+AIM:  SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
+AIM:  SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;
+AIM:  SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;
+
+# Step 3: change the data in M, outside Octo, with this code
+change	;
+ set ^ux(1)=$zchar(230,157,177,228,186,172,233,131,189)_"|mixed"	; a value of other characters
+ zkill ^ux(2)								; a row removed
+ set ^ux(6)="|empty2"							; a new row with head3 NULL
+ quit
+
+# The data now
+^ux(1)="東京都|mixed"
+^ux(3)="abcdef|ascii"
+^ux(4)="|empty"
+^ux(5)="Xé日Z|mixed2"
+^ux(6)="|empty2"
+
+# Step 4: run each query by the indexes. Expect the triggers of AIM to have kept them current.
+OCTO> SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
+label|head3
+mixed2|Xé日
+(1 row)
+OCTO> SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;
+label|head3
+ascii|abc
+mixed|東京都
+(2 rows)
+OCTO> SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;
+label|head3
+empty|
+empty2|
 (2 rows)
 OCTO> 
-AIM:  SELECT id FROM names WHERE tci100(lastName) = 'Cool' ORDER BY id;
 
-# PART 2 : an index-format upgrade, and tci100() fails again. The automatic index on "d" is still there, as the
-# start after the AIM region was recreated rebuilt it. Expect the query to return row 2, and \d to list the index.
-OCTO> SELECT id FROM tci100t WHERE d = DATE(FILEMAN)'3240220';
-id
-2
-(1 row)
-OCTO> \d tci100t;
-Table "tci100t" stored in Global: ^tci100t(id) : Type = READONLY
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-d|DATE(FILEMAN)|||
-Indexes:
-    "tci100t_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci100t(id)
-    "tci100t_d_autoindex" btree (d), Global ^%ydbAIMDN2bdUrC8yaG6NkTThDad3J(0)
-OCTO> 
-
-# Row 3 of tci100t now has a value with a time, which is not a valid Fileman date
-# Source data: ^tci100t
-^tci100t(1)=3240115
-^tci100t(2)=3240220
-^tci100t(3)=2931019.00006
-
-# Expect WARN_INDEX_FORMAT_UPGRADE first, as the upgrade discards the cross references.
-# Expect no WARN_INDEX_REBUILD, and an INFO_INDEX_REBUILDING line for each of the three indexes.
-# Expect the SCANINCOMPLETE error of AIM and WARN_INDEX_NOT_REBUILT after that of names_f.
-# Expect the SCANINCOMPLETE error of AIM and WARN_AUTOINDEX_NOT_REBUILT after that of the automatic index:
-# a worker process of AIM fails on the value of row 3.
-octo -v < /dev/null
-WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
-INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
-ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^names; cross reference is incomplete
-WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_f on table names; the index was dropped; to create it again run: CREATE INDEX names_f ON names ((tci100(lastName)));
-INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
-INFO_INDEX_REBUILDING: Rebuilding index tci100t_d_autoindex on table tci100t
-ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^tci100t; cross reference is incomplete
-WARN_AUTOINDEX_NOT_REBUILT: Cannot rebuild automatic index tci100t_d_autoindex on table tci100t; the index was dropped; a query that needs it builds it again
-
-# Expect \d to list only names_first after the primary key of names, and no index after that of tci100t
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
-OCTO> \d tci100t;
-Table "tci100t" stored in Global: ^tci100t(id) : Type = READONLY
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-d|DATE(FILEMAN)|||
-Indexes:
-    "tci100t_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci100t(id)
-OCTO> 
-
-# Expect nothing to be left of the automatic index: no record, and no AIM cache entry of its table
-^%ydboctoschema("tci100t_d_autoindex") exists: false
-^%ydbAIMOctoCache("tci100t") exists: false
-
-# Expect no rebuild at the next start, and so no error
-octo -v < /dev/null
-no index rebuild
-
-# Now row 3 is gone. Expect row 2 from the query, which builds the automatic index again, and \d to list it.
-OCTO> SELECT id FROM tci100t WHERE d = DATE(FILEMAN)'3240220';
-id
-2
-(1 row)
-OCTO> \d tci100t;
-Table "tci100t" stored in Global: ^tci100t(id) : Type = READONLY
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-d|DATE(FILEMAN)|||
-Indexes:
-    "tci100t_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci100t(id)
-    "tci100t_d_autoindex" btree (d), Global ^%ydbAIMDN2bdUrC8yaG6NkTThDad3J(0)
-OCTO> 
+# Drop the indexes. Expect a full scan to give the same rows, and no query plan to read an index.
+DROP INDEX
+Same rows by a full scan, now that the indexes are dropped: yes
+scan: SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
+scan: SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;
+scan: SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;

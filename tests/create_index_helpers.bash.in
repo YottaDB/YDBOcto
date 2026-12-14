@@ -481,3 +481,255 @@ wait_until_held_count() {
 	done
 	echo "TIMED OUT waiting for $2 processes to hold at $1"
 }
+
+# Prints the full path of the routine's first ".o" file
+xform_object_file() {
+	yottadb -run %XCMD "write \$order(^%ydboctoocto(\"plandirs\",\"$(xform_routine_file $1)\",\"\")),!"
+}
+
+# Prints the stored hash of the routine body
+xform_body_hash() {
+	yottadb -run %XCMD 'write ^%ydboctoocto("indexxformplans","names",^%ydboctoschema("idx_upper","cachekeys",1),"bodyhash"),!'
+}
+
+# Prints whether the check for changed expression index routines is still pending. A plan-format upgrade sets
+# ^%ydboctoocto("indexxformcheck"). The first start after it then compares each routine with the one that this Octo
+# generates, rewrites a changed one and rebuilds its index, and kills the node once all is done.
+print_check_pending() {
+	yottadb -run %XCMD 'write "Check for changed routines pending: ",$select($data(^%ydboctoocto("indexxformcheck")):"yes",1:"no"),!'
+}
+
+# Stores a wrong body hash for the routine of index "$1" (default idx_upper), as if a newer Octo generated different
+# code for it
+store_stale_body_hash() {
+	local key
+	key=$(yottadb -run %XCMD "write ^%ydboctoschema(\"${1:-idx_upper}\",\"cachekeys\",1),!")
+	yottadb -run %XCMD "set ^%ydboctoocto(\"indexxformplans\",\"names\",\"$key\",\"bodyhash\")=\"stale\""
+}
+
+# Prints what pg_get_indexdef() returns for index $1
+print_indexdef() {
+	yottadb -run %XCMD "write \$\$pgGetIndexDef^%ydboctopgfunctions(^%ydboctoschema(\"$1\",\"pg_class\"),0,0),!"
+}
+
+# Runs "octo -p" on stdin, and splits each line at " because " in two
+octo_split_because() {
+	octo -p 2>&1 | sed 's/ because /\n    because /'
+}
+
+# Prints every index function dependency node, with each function's hash masked
+print_index_function_dependencies() {
+	yottadb -run %XCMD 'zwrite ^%ydboctoocto("functionindexdependency",*),^%ydboctoocto("indexdependency",*)' \
+		| sed 's/%ydboctoF[A-Za-z0-9]*/%ydboctoF.../'
+}
+
+# Checks the expression indexes that "indexes.sql" creates against the queries of "queries.sql", and appends the result
+# to "output.txt". $1 is the list of globals that hold the data, e.g. '^a,^b'. $2 is what changes the data: an M entryref, or
+# a file of SQL statements, whose name ends in ".sql". The rest are the names of the indexes. The steps:
+#   1. Run the queries with no index, so by a full scan.
+#   2. Create the indexes and run the queries again. The rows must be the same, and every plan must read an index.
+#   3. Change the data: in M, outside Octo, or with the SQL statements. The triggers of AIM must keep the indexes current.
+#   4. Run the queries by the indexes, drop the indexes, and run the queries by a full scan. The rows must be the same.
+check_expression_indexes_against_scan() {
+	local globals=$1 change_entryref=$2 index
+	shift 2
+	#: Step 1: run each query by a full scan, as there is no index yet
+	octo -p -f queries.sql > scan.txt 2>&1
+	log cat scan.txt
+	#: Expect no plan so far to read an AIM cross reference
+	log print_plan_aim_use
+	#: Step 2: create the indexes
+	log octo -p -f indexes.sql
+	#: Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
+	#: says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
+	#: transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
+	#: column, the routine's first line extracts the column's value from %ydboctoRawValue.
+	log print_index_routines
+	#: Expect each index to hold each row under the value of its expression
+	log print_index_entries "$@"
+	# CREATE INDEX discarded the plans of the full scan, so the queries now get plans that read the indexes
+	octo -p -f queries.sql > indexed.txt 2>&1
+	#: Expect the same rows by the indexes as by the full scan of step 1, and every query plan to read an index
+	log echo "Same rows by the indexes as by the full scan of step 1: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
+	log print_plan_aim_use
+	# Each way of changing the data is a helper of its own, as a "#:" line here would be logged even in a branch that
+	# does not run
+	if [[ $change_entryref == *.sql ]]; then
+		change_data_with_sql "$change_entryref"
+	else
+		change_data_in_m "$change_entryref"
+	fi
+	#: The data now
+	log zwrite_in_utf8_mode "$globals"
+	#: Step 4: run each query by the indexes. Expect the triggers of AIM to have kept them current.
+	octo -p -f queries.sql > indexed.txt 2>&1
+	log cat indexed.txt
+	for index in "$@"; do
+		echo "DROP INDEX $index;"
+	done > drops.sql
+	#: Drop the indexes. Expect a full scan to give the same rows, and no query plan to read an index.
+	log octo -f drops.sql
+	octo -p -f queries.sql > scan.txt 2>&1
+	log echo "Same rows by a full scan, now that the indexes are dropped: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
+	log print_plan_aim_use
+}
+
+# Step 3 of check_expression_indexes_against_scan: changes the data with the SQL statements of the file "$1"
+change_data_with_sql() {
+	#: Step 3: change the data with SQL
+	log octo -p -f "$1"
+}
+
+# Step 3 of check_expression_indexes_against_scan: changes the data in M, by the entryref "$1", e.g. change^tci097.
+# It logs the M code from that label to the end of its routine.
+change_data_in_m() {
+	#: Step 3: change the data in M, outside Octo, with this code
+	log sed -n "/^${1%%^*}/,\$p" "${1##*^}.m"
+	yottadb -run "$1"
+}
+
+# Runs the DISCARD command "$1" with "octo -v", and prints the command and then what it reported, without the
+# "[ INFO]" prefix: the line that names each index it discarded (INFO_DISCARDING_INDEX, INFO_DISCARDING_AUTOINDEX),
+# the INFO_DISCARD_COUNTS line, and the command tag.
+# "octo -v" prints many other INFO lines, with paths and times in them, which are left out.
+# If the command fails with a YottaDB error, prints "ERR_YOTTADB: " and the name of that error. The rest of the error
+# line is left out: it has an error number, an M line number and, for some errors, a path.
+discard_verbose() {
+	echo "octo -v <<< '$1'"
+	# "|| true": bats ends a test function at a command that fails, and a DISCARD that fails still has lines to print
+	octo -v <<< "$1" > discard_verbose.txt 2>&1 || true
+	grep -E "INFO_DISCARDING_|INFO_DISCARD_COUNTS|ERR_YOTTADB|^DISCARD" discard_verbose.txt \
+		| sed 's/^.*\(INFO_\)/\1/;s/^.*\(ERR_YOTTADB\).*\(%YDB-E-[A-Z0-9]*\).*/\1: \2/'
+}
+
+# Prints how many generated routines of each kind are in the test directory: query plans (_ydboctoP*.m), cross
+# reference plans (_ydboctoX*.m) and expression index routines (_ydboctoT*.m)
+show_generated_routine_counts() {
+	echo "query plans (_ydboctoP*.m): $(find . -maxdepth 1 -name '_ydboctoP*.m' | wc -l)"
+	echo "cross reference plans (_ydboctoX*.m): $(find . -maxdepth 1 -name '_ydboctoX*.m' | wc -l)"
+	echo "expression index routines (_ydboctoT*.m): $(find . -maxdepth 1 -name '_ydboctoT*.m' | wc -l)"
+}
+
+# Adds an entry for row 3 under the value "Cool" to the cross reference on lastName of table "names", whose last name
+# is "Nikon". It stands for an entry that an older Octo built in a way that is wrong for this one.
+# A cross reference holds a string after a "#".
+add_wrong_lastname_entry() {
+	yottadb -run %XCMD 'set location=^%ydbAIMOctoCache("names","lastname","location")'`
+		`' set @($extract(location,1,$length(location)-1)_",""#Cool"",3)")=""'
+}
+
+# Prints the lines of the header of each cross reference routine and each transform routine that name the table and the
+# column, without the hash in a routine name
+print_routine_headers() {
+	grep -h "^;; Generated M code\|^;; Transform routine" _ydboctoX*.m _ydboctoT*.m \
+		| sed 's/ydbocto\([XT]\)[A-Za-z0-9]*/ydbocto\1*/g'
+}
+
+# Prints the "QUIT <key>" line that ends the "octoPlan0" label of the plan file "$1". The key holds the rows of the query.
+print_plan_output_key() {
+	awk '/^octoPlan0/ { in_label = 1 } in_label && /^    QUIT/ { print; exit }' "$1"
+}
+
+# Waits up to 10 s until no plan is flagged stale. On a timeout, prints a line that the reference lacks.
+wait_until_no_stale_plan() {
+	local i
+	for ((i = 0; i < 100; i++)); do
+		[[ $(print_stale_plan_count) == "Plans flagged stale: 0" ]] && return 0
+		sleep 0.1
+	done
+	echo "TIMED OUT waiting for no plan to be flagged stale"
+}
+
+# Prints the build marker of each table, with "<pid>" for the number of the process that builds
+print_build_markers() {
+	local markers
+	markers=$(yottadb -run %XCMD 'zwrite:$data(^%ydboctoocto("indexbuild")) ^%ydboctoocto("indexbuild",*)')
+	sed 's/="\(index\|repair\|autoindex\) [0-9]*/="\1 <pid>/' <<< "${markers:-no build marker}"
+}
+
+# Prints what a query that ran with "octo -v" into the file "$1" reported about its plan and its index, and its rows
+print_verbose_query() {
+	grep -E "INFO_(M_PLAN|REUSE_M_PLAN|GENERATING_XREF|INDEX_USE|XREF_BUILD)|^[^[]" "$1" \
+		| sed 's/^.*\(INFO_[A-Z_]*: \)/\1/; s,\[/[^]]*/,[,; s/ydbocto\([PXT]\)[A-Za-z0-9]*/ydbocto\1*/g'
+}
+
+# Runs the queries in file "$1" into indexed.txt, and the same queries with each LIKE or ILIKE pattern in
+# concat(..., ''), which is not a literal, so that no index serves it (as in TCI076). Writes whether both give the same
+# rows. The caller shows the rows with "octo -p -f", which writes each query above its rows.
+compare_like_rows() {
+	sed -E "s/(I?LIKE) ('[^']*')/\1 concat(\2, '')/g" "$1" > regex_queries.sql
+	octo -f "$1" > indexed.txt 2>&1
+	octo -f regex_queries.sql > regex.txt 2>&1
+	echo "Same rows as by a regex on every row: $(cmp -s regex.txt indexed.txt && echo yes || echo no)"
+}
+
+# Writes one line for each plan of the prepared statement of TCI123: whether it walks an index, and how it checks the LIKE
+print_prepared_like_plans() {
+	local plan how checks
+	for plan in $(grep -l 'upper(c) LIKE \$1' _ydboctoP*.m 2>/dev/null); do
+		how="reads every row"
+		grep -q '%ydbAIM' "$plan" && how="walks an index"
+		checks=$(grep -oE 'regexmatch|likeprefix' "$plan" | sort -u | paste -sd ' ')
+		echo "  Plan that $how, with: $checks"
+	done | sort
+}
+
+# Removes the cross reference of column "$2" of table "$1", which a query built, but keeps the plan of that query. The
+# next run of the query then builds the cross reference again, in the prologue of its plan, as an automatic index build.
+# Then M code takes the M lock of the AIM global, as in TCI130, so that the build waits for it once it starts.
+# Sets auto_gbl to the name of the AIM global, and lock_pid to the process that holds its lock. Needs setup_holds.
+hold_auto_build() {
+	auto_gbl=$(aim_global_of "$1" "$2")
+	yottadb -run %XCMD "do UNXREFDATA^%YDBAIM(\"$auto_gbl\") kill ^%ydbAIMOctoCache(\"$1\",\"$2\")"
+	hold_at lock
+	yottadb -run %XCMD "do lock^tcihold(\"$auto_gbl\")" &
+	lock_pid=$!
+	wait_until_held lock
+}
+
+# Prints the build marker of table "$1", with the pid of the builder "$2" replaced by "<builder>", or "no marker"
+print_build_marker() {
+	yottadb -run %XCMD "write \$get(^%ydboctoocto(\"indexbuild\",\"$1\"),\"no marker\"),!" | sed "s/ $2 / <builder> /"
+}
+
+# Prints the number of M locks of index builds that LKE shows, held or waited for
+count_build_locks() {
+	echo "M locks of index builds: $("$ydb_dist/lke" show -all 2>&1 | grep -c 'indexbuild')"
+}
+
+# Prints whether the build lock of table "$1" is free, as a process other than the builder sees it
+print_build_lock_state() {
+	local free='$select($test:"yes",1:"no")'
+	yottadb -run %XCMD "lock +^%ydboctoocto(\"indexbuild\",\"$1\"):0 write \"Build lock of $1 free: \",$free,!"
+}
+
+# Runs the four steps of TCI121 for a query on the column "$1" with the value "$2", and prints what the first session
+# got. "$3" is the other column that the second query of the other process selects.
+two_sessions() {
+	local i column=$1 value=$2 other=$3 query location session_pid
+
+	query="SELECT id FROM names WHERE $column = '$value' ORDER BY id;"
+	echo 'autoindex = false' > octo.conf
+	# Create the output file of the session here. The loop below can run before the background job has created it.
+	: > "session.$column.txt"
+	{
+		echo "$query"
+		until [[ -e go.$column ]]; do sleep 0.1; done
+		echo "$query"
+	} | octo >> "session.$column.txt" 2>&1 &
+	session_pid=$!
+	for ((i = 0; i < 100; i++)); do
+		grep -q "^(2 rows)" "session.$column.txt" && break
+		sleep 0.1
+	done
+	echo 'autoindex = true' > octo.conf
+	octo >> "other.$column.txt" 2>&1 <<-OCTO
+		SELECT id, $other FROM names WHERE $column = '$value' ORDER BY id;
+		$query
+	OCTO
+	location=$(yottadb -run %XCMD "write ^%ydbAIMOctoCache(\"names\",\"${column,,}\",\"location\"),!")
+	yottadb -run %XCMD "kill ${location%)},\"#$value\",5)" || true
+	touch "go.$column"
+	wait $session_pid
+	cat "session.$column.txt"
+}

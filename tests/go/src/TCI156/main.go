@@ -11,7 +11,7 @@
 //////////////////////////////////////////////////////////////////
 
 // YDBOcto#141 : a statement prepared through rocto is executed during an automatic index build of another process (see
-// TCI181 in create_index6.bats.in). Each execution prints the ids of its rows or its error.
+// TCI156 in create_index6.bats.in). Each execution prints the ids of its rows or its error.
 // The program creates the file "prepared" once the statement has run the first time. It then waits until the test creates
 // the file "held", once the other process holds its build, to run the statement again.
 // Argument: the port of rocto.

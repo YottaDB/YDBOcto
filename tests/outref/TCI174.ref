@@ -1,45 +1,12 @@
-# TCI174 : during an automatic index build, DDL on its table waits for it, other DDL runs, and CREATE INDEX then adopts it
+# TCI174 : a start with indexes and an intact AIM region rebuilds nothing
 
-# Hold the build of the cross reference on firstName at 'Acid'. Start a query on firstName. Expect its build to hold.
-
-# A query releases the shared DDL lock while it builds an automatic index, and holds the build lock of names. So
-# expect DDL on names to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS, naming the build, and DDL on another
-# table to run at once.
-OCTO> CREATE INDEX names_last ON names (lastName);
-[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as automatic index on column firstname of table names is being built by pid <builder>
-OCTO> 
-# Took 9 s or more: yes
-OCTO> CREATE TABLE t174 (id INTEGER PRIMARY KEY, v VARCHAR);
-CREATE TABLE
-OCTO> 
-# Took 9 s or more: no
-
-# Start a CREATE INDEX on firstName, and wait until it waits for the build lock of names. Then let the build end.
-
-# Expect the query to return rows 0 and 5, and the CREATE INDEX then to succeed
-OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-id
-0
-5
-(2 rows)
-OCTO> 
+# Make an index on a plain column and one on an expression
 OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> CREATE INDEX names_upper ON names (upper(lastName));
 CREATE INDEX
 OCTO> 
 
-# Expect \d to list names_first, which took over the cross reference from the automatic index
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
-OCTO> 
-
-# Expect the query to read the index: INFO_INDEX_USE of names_first
-octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
-INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
-INFO_INDEX_USE: Using existing index [names_first] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]
+# Expect the next start to rebuild nothing
+octo -v < /dev/null
+no index rebuild

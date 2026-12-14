@@ -1,4 +1,4 @@
-# TCI043 : DISCARD ALL drops an expression index with its trigger and transform routine, so writes to its table still succeed
+# TCI043 : \d tablename lists both indexes by CREATE INDEX and auto-xref, header printed once
 # Source data: ^names
 ^names(0)="Zero|Cool"
 ^names(1)="Acid|Burn"
@@ -7,39 +7,20 @@
 ^names(4)="Joey|"
 ^names(5)="Zero|Cool"
 
-# Make an index on an expression. Octo generates a routine that computes upper(firstName). The trigger of the
-# cross reference calls that routine on every write to names.
-OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+# Make an index on firstName. Then a query on lastName builds an automatic index. Expect it to find no rows.
+# Expect \d to list both indexes under one "Indexes:" header: names_firstname and names_lastname_autoindex.
+OCTO> CREATE INDEX names_firstName ON names (firstName);
 CREATE INDEX
-OCTO> 
-
-# Before DISCARD ALL. Expect the routine to be registered, and its file to exist.
-^%ydboctoocto("indexxformplans","names") exists: true
-routine of idx_upper: exists
-
-# Expect only the command tag (the INFO_DISCARDING_INDEX message of the index is shown only with -v)
-OCTO> DISCARD ALL;
-DISCARD ALL
-OCTO> 
-
-# Expect the index record, the registration of the routine and the routine file to be gone
-^%ydboctoschema("idx_upper") exists: false
-^%ydboctoocto("indexxformplans","names") exists: false
-routine of idx_upper: gone
-
-# Expect the UPDATE and the INSERT, run in a new octo process, to succeed: the trigger that called the routine is
-# gone too. Had the trigger stayed without its routine, they would fail with ZLINKFILE.
-# Expect the SELECT to return row 0, now with Neo, and the new row 99.
-OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
-UPDATE 1
-OCTO> INSERT INTO names VALUES (99, 'New', 'Row');
-INSERT 0 1
-OCTO> SELECT * FROM names WHERE upper(firstName) IN ('NEO', 'NEW') ORDER BY id;
+OCTO> SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
 id|firstname|lastname
-0|Neo|Cool
-99|New|Row
-(2 rows)
-OCTO> 
-
-# Expect no AIM data: the index is gone, and a query builds no automatic index for an expression
-no AIM data
+(0 rows)
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+    "names_lastname_autoindex" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)

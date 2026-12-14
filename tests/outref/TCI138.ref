@@ -1,55 +1,24 @@
-# TCI138 : a query that compares two indexed expressions of one column reads one of the indexes, and an index on an expression whose value is 't' or 'f'
+# TCI138 : a TRUNCATE during a CREATE INDEX build runs, and the index then matches the empty table
 
-# PART 1 : two expression indexes on lastName, and a query that compares both expressions.
-# Expect one INFO_INDEX_USE: a query reads at most one index of a table. Expect rows 0 and 5.
-OCTO> CREATE INDEX names_upper ON names (upper(lastName));
-CREATE INDEX
-OCTO> CREATE INDEX names_lower ON names (lower(lastName));
-CREATE INDEX
-OCTO> 
-octo -v <<< "SELECT id FROM names WHERE upper(lastName) = 'COOL' AND lower(lastName) = 'cool' ORDER BY id;"
-INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
-INFO_INDEX_USE: Using existing index [names_upper] for table [names] and column [upper(lastname) (transform routine %ydboctoT*)] in global [^%ydbAIMDu7xrq4u7lW9OquXwTM42FH(2)]
-OCTO> SELECT id FROM names WHERE upper(lastName) = 'COOL' AND lower(lastName) = 'cool' ORDER BY id;
-id
+# TRUNCATE takes only the shared DDL lock, as DELETE does. So expect it to run at once, and then 0 rows.
+OCTO> TRUNCATE names;
+TRUNCATE TABLE
+OCTO> SELECT count(*) FROM names;
+count(*)
 0
-5
-(2 rows)
+(1 row)
 OCTO> 
 
-# PART 2 : an index on a CASE whose value is 't' or 'f'. Octo takes each as a string here, and not as a boolean.
-# Expect row 3, and "AIM:" for that query.
-OCTO> CREATE INDEX names_case ON names ((CASE WHEN firstName = 'Lord' THEN 't' ELSE 'f' END));
+# Expect the CREATE INDEX to succeed once released
+OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
 CREATE INDEX
-OCTO> SELECT id FROM names WHERE CASE WHEN firstName = 'Lord' THEN 't' ELSE 'f' END = 't' ORDER BY id;
-id
-3
-(1 row)
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_case" btree (CASE WHEN (firstname = 'Lord') THEN 't' ELSE 'f' END), Global ^%ydbAIMDiCOyaDK5NE5UIbyA0cNLC6(1)
-    "names_lower" btree (lower(lastname)), Global ^%ydbAIMDp59G99jOjtVEcIxPtYXTK2(2)
-    "names_upper" btree (upper(lastname)), Global ^%ydbAIMDu7xrq4u7lW9OquXwTM42FH(2)
 OCTO> 
-AIM:  SELECT id FROM names WHERE CASE WHEN firstName = 'Lord' THEN 't' ELSE 'f' END = 't' ORDER BY id;
-# CASE WHEN (firstname = 'Lord') THEN 't' ELSE 'f' END : AIM type 2 passes piece 1 by "|" to this routine
-XFORM(%ydboctoRawValue)
- SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
- SET %ydboctoRawValue=$SELECT(((%ydboctoRawValue="Lord"))=(1):("t"),1:"f")
- QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
-# lower(lastname) : AIM type 2 passes piece 2 by "|" to this routine
-XFORM(%ydboctoRawValue)
- SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
- SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$LOWER^%ydboctosqlfunctions(%ydboctoRawValue))
- QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
-# upper(lastname) : AIM type 2 passes piece 2 by "|" to this routine
-XFORM(%ydboctoRawValue)
- SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
- SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(%ydboctoRawValue))
- QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
+
+# Expect the index to have no entries, and a query by it to return no row, by "AIM:"
+no index entries
+OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool';
+id
+(0 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool';
+stale: SELECT count(*) FROM names;

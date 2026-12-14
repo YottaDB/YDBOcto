@@ -1,65 +1,18 @@
-# TCI103 : two key column indexes share one ^%ydbAIMS global, and it stays until the last of them is dropped
+# TCI103 : DROP INDEX on an expression index releases its AIM cross reference
 
-# Make table kb, with key columns (a, b)
-OCTO> CREATE TABLE kb (a INTEGER, b INTEGER, c VARCHAR, PRIMARY KEY (a, b)) GLOBAL "^kb";
-CREATE TABLE
-OCTO> INSERT INTO kb VALUES (1, 1, 'x'), (1, 2, 'y'), (2, 2, 'z'), (3, 1, 'w');
-INSERT 0 4
-OCTO> 
-# Source data: ^kb
-^kb(1,1)="x"
-^kb(1,2)="y"
-^kb(2,2)="z"
-^kb(3,1)="w"
-
-# Make an index on each key column
-OCTO> CREATE INDEX kb_a ON kb (a);
+# Make an index on an expression, then drop it. Expect \d to list only the primary key.
+OCTO> CREATE INDEX idx1 ON names (concat(firstName, '!'));
 CREATE INDEX
-OCTO> CREATE INDEX kb_b ON kb (b);
-CREATE INDEX
-OCTO> 
-
-# Expect both cache entries to name the same AIM global
-^%ydbAIMOctoCache("kb","a","location")="^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(1)"
-^%ydbAIMOctoCache("kb","b","location")="^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2)"
-
-# Drop the index on a
-OCTO> DROP INDEX kb_a;
+OCTO> DROP INDEX idx1;
 DROP INDEX
-OCTO> 
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
 
-# Expect only the cache entry of a to be gone
-^%ydbAIMOctoCache("kb","a") exists: false
-^%ydbAIMOctoCache("kb","b") exists: true
-
-# Insert row (4, 2). Expect the query on b to find it.
-OCTO> INSERT INTO kb VALUES (4, 2, 'v');
-INSERT 0 1
-OCTO> SELECT * FROM kb WHERE b = 2 ORDER BY a;
-a|b|c
-1|2|y
-2|2|z
-4|2|v
-(3 rows)
-OCTO> 
-
-# The AIM global holds the entries of both key columns, under subscripts 1 (a) and 2 (b).
-# UNXREFSUB^%YDBAIM removes the whole global, so the entries of a stay until both indexes are dropped.
-# Expect the trigger to have added row 4 under both.
-^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(1,1,1)=""
-^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(1,1,2)=""
-^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(1,2,2)=""
-^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(1,3,1)=""
-^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(1,4,2)=""
-^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,1)=""
-^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,3)=""
-^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,1)=""
-^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,2)=""
-^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,4)=""
-
-# Expect DROP INDEX of the last one to remove its cache entry and the AIM global
-OCTO> DROP INDEX kb_b;
-DROP INDEX
-OCTO> 
-^%ydbAIMOctoCache("kb") exists: false
-no index entries
+# Expect the AIM cache entry, keyed by the transform routine name, to be gone: DROP INDEX discarded it
+^%ydbAIMOctoCache("names") exists: false

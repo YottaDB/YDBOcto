@@ -1,81 +1,42 @@
-# TCI090 : columns whose cross references share an AIM global keep it until the last of them goes
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI090 : a plain and an expression index on one key column have separate AIM globals
 
-# firstName and lastName are pieces 1 and 2 of ^names(id). So AIM puts the cross references of both columns in
-# one AIM global, which then has two users.
-# PART 1 : two automatic indexes, each built by its query, and then DISCARD XREFS.
-# Expect rows 0 and 5 from both queries, and then the command tag. DISCARD XREFS names each index it discards in
-# an INFO message, which octo shows only with -v.
-OCTO> SELECT id FROM names WHERE firstName = 'Zero';
-id
-0
-5
-(2 rows)
-OCTO> SELECT id FROM names WHERE lastName = 'Cool';
-id
-0
-5
-(2 rows)
-OCTO> DISCARD XREFS names;
-DISCARD XREFS
+# Make table kv, with key columns (a, b), where b holds strings that differ only in case
+OCTO> CREATE TABLE kv (a INTEGER, b VARCHAR, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kv";
+CREATE TABLE
+OCTO> INSERT INTO kv VALUES (1, 'p', 1), (1, 'Q', 2), (2, 'P', 3), (3, 'q', 4), (3, 'r', 5);
+INSERT 0 5
 OCTO> 
+# Source data: ^kv
+^kv(1,"Q")=2
+^kv(1,"p")=1
+^kv(2,"P")=3
+^kv(3,"q")=4
+^kv(3,"r")=5
 
-# Expect no AIM cache entry, and no AIM data: the AIM global went with its last user
-^%ydbAIMOctoCache("names") exists: false
-no AIM data
-
-# PART 2 : an index on firstName made by CREATE INDEX, and an automatic index on lastName, built by the query.
-# Expect rows 0 and 5.
-OCTO> CREATE INDEX names_first ON names (firstName);
+# Make a plain index and an expression index on b
+OCTO> CREATE INDEX kv_b ON kv (b);
 CREATE INDEX
-OCTO> SELECT id FROM names WHERE lastName = 'Cool';
-id
-0
-5
-(2 rows)
+OCTO> CREATE INDEX kv_upper ON kv (upper(b));
+CREATE INDEX
 OCTO> 
 
-# Expect the AIM cache entries of both columns to name the same AIM global
-^%ydbAIMOctoCache("names","firstname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)"
-^%ydbAIMOctoCache("names","lastname","location")="^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)"
+# Expect the two cache entries to name different AIM globals
+kv_b: ^%ydbAIMSvf4NVby3mrmlHd8G8HgbKG(2)
+kv_upper: ^%ydbAIMS1047fOBWxM6rLgOkifebDD(2)
 
-# DROP INDEX takes away one of the two users of the AIM global
-OCTO> DROP INDEX names_first;
+# Expect DROP INDEX of the plain index to keep the AIM global of the expression index
+OCTO> DROP INDEX kv_b;
 DROP INDEX
 OCTO> 
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#P",1,"p")=""
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#P",2,"P")=""
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#Q",1,"Q")=""
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#Q",3,"q")=""
+^%ydbAIMS1047fOBWxM6rLgOkifebDD(2,"#R",3,"r")=""
 
-# Expect the AIM cache entry of firstName to be gone, and that of lastName to still exist
-^%ydbAIMOctoCache("names","firstname") exists: false
-^%ydbAIMOctoCache("names","lastname") exists: true
-
-# Expect the AIM global to still serve the query on lastName: rows 0 and 5
-OCTO> SELECT id FROM names WHERE lastName = 'Cool';
-id
-0
-5
-(2 rows)
+# Expect DROP INDEX of the expression index to remove its cache entry and its AIM global
+OCTO> DROP INDEX kv_upper;
+DROP INDEX
 OCTO> 
-
-# Expect "AIM:" before the query: its plan reads the AIM global
-AIM:  SELECT id FROM names WHERE lastName = 'Cool';
-
-# PART 3 : make the index again, and then DISCARD XREFS, which takes away both users.
-# Expect the two command tags
-OCTO> CREATE INDEX names_first ON names (firstName);
-CREATE INDEX
-OCTO> DISCARD XREFS names;
-DISCARD XREFS
-OCTO> 
-
-# Expect the index record and both AIM cache entries to be gone
-^%ydboctoschema("names_first") exists: false
-^%ydbAIMOctoCache("names") exists: false
-
-# Expect no AIM data: the AIM global went with its last user
-no AIM data
+^%ydbAIMOctoCache("kv") exists: false
+no index entries

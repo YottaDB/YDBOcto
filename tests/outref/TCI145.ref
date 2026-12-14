@@ -1,21 +1,32 @@
-# TCI145 : DDL that waits for a CREATE INDEX build that ends within 10 s then runs, and queries run meanwhile
+# TCI145 : an automatic index whose build stopped before its record is recorded by the next query
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
 
-# While the CREATE INDEX on lastName waits for the build, expect a query to run at once: rows 0 and 5
-OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-id
-0
-5
+# A query on firstName builds an automatic index
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
 (2 rows)
 OCTO> 
 
-# Expect both CREATE INDEX statements to succeed, and \d to list both indexes
-OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
-CREATE INDEX
-OCTO> 
-OCTO> CREATE INDEX names_last ON names (lastName);
-CREATE INDEX
-OCTO> 
-OCTO> \d names;
+# Simulate a stop after the build but before the record: delete the record and the completed flag.
+# Expect no pg_class index row.
+pg_index rows: 0
+
+# Expect the next query to rerun the cross reference's plan, which records the automatic index without a DISCARD.
+# Expect \d to list it.
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> \d names
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
 id|INTEGER||NOT NULL|
@@ -23,6 +34,10 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_hold" btree (tcibuild(lastname)), Global ^%ydbAIMDvKsE0TZYB1KzKCir2n0WKC(2)
-    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
-OCTO> 
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+
+# Expect the record to say AUTOINDEX, the completed flag to be back, and the pg_class row too
+^%ydboctoschema("names_firstname_autoindex")="AUTOINDEX"
+^%ydbAIMOctoCache("names","firstname","completed?")=1
+pg_class index row: names_firstname_autoindex
+pg_index rows: 1

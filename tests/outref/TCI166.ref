@@ -1,4 +1,4 @@
-# TCI166 : a start on a database with no stored index format and a moved-away AIM database file succeeds, and the index-format upgrade runs once the file is back
+# TCI166 : an expression index whose changed routine cannot be rebuilt is dropped with a warning, and is not tried again
 # Source data: ^names
 ^names(0)="Zero|Cool"
 ^names(1)="Acid|Burn"
@@ -7,30 +7,37 @@
 ^names(4)="Joey|"
 ^names(5)="Zero|Cool"
 
-# Make the database look like one that an Octo from before index formats made: add an AIM cache entry with
-# no index record, for a cross reference on names.firstName, and delete the stored index format.
-^%ydbAIMOctoCache("names","firstname","completed?")=0
-
-# Then move the AIM database file away. The index-format upgrade discards the cross references of the AIM
-# region, which now has no file. Octo has no indexes, so it does not need the AIM region.
-# Expect the query to return row 1, with no error or warning.
-OCTO> SELECT id, firstName FROM names WHERE id = 1;
-id|firstname
-1|Acid
-(1 row)
+# The M function behind tci166() returns its argument, and fails with DIVZERO while ^tci166fail is set.
+# Make an index on tci166(firstName). Octo generates a routine for it.
+OCTO> CREATE FUNCTION tci166(VARCHAR) RETURNS VARCHAR AS $$fail^tci166;
+CREATE FUNCTION
+OCTO> CREATE INDEX idx_f ON names ((tci166(firstName)));
+CREATE INDEX
 OCTO> 
 
-# Expect no index format to be stored: the upgrade is not done yet
-^%ydboctoocto("indexfmt") exists: false
+# Now tci166() fails. Simulate an upgrade that changed the routine of idx_f: store a wrong hash of its body, and
+# leave the check for changed routines pending. The next start rewrites the routine and rebuilds the index.
+# Expect INFO_INDEX_REBUILDING, then the SCANINCOMPLETE error of AIM, as a worker process of AIM fails with
+# DIVZERO, then WARN_INDEX_NOT_REBUILT: the start drops the index, as it drops one that it cannot rebuild after
+# the AIM region was recreated (see TCI178).
+octo -v < /dev/null
+INFO_INDEX_REBUILDING: Rebuilding index idx_f on table names
+ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^names; cross reference is incomplete
+WARN_INDEX_NOT_REBUILT: Cannot rebuild index idx_f on table names; the index was dropped; to create it again run: CREATE INDEX idx_f ON names ((tci166(firstName)));
 
-# Move the AIM database file back. Expect the next start to do the upgrade: WARN_INDEX_FORMAT_UPGRADE, as
-# there is an AIM cache entry to discard, and the same row 1. Then expect an index format that is stored and
-# no AIM cache entry.
-[ WARN]: WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
-OCTO> SELECT id, firstName FROM names WHERE id = 1;
-id|firstname
-1|Acid
-(1 row)
+# Expect \d to list only the primary key, the check to no longer be pending, and the routine of idx_f to be gone
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
 OCTO> 
-^%ydboctoocto("indexfmt") exists: true
-^%ydbAIMOctoCache exists: false
+Check for changed routines pending: no
+^%ydboctoocto("indexxformplans","names") exists: false
+
+# Expect no rebuild at the next start, and so no error
+octo -v < /dev/null
+no index rebuild

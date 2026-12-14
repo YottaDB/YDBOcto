@@ -1,15 +1,24 @@
-# TCI163 : the marker of a dead builder on names makes no CREATE INDEX fail, and no plan skip its index
+# TCI163 : a check for changed expression routines that an interrupted upgrade left pending runs at the next octo start
 
-# A builder that died leaves its marker behind. Here the marker names a process that has exited.
+# Make an index on an expression. Octo generates a routine for it.
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> 
 
-# M code checks in a loop whether a build of names runs, as DDL does after its wait for a lock times out.
-# Meanwhile CREATE INDEX runs 30 times, each after the dead builder's marker is set again. The check must not
-# probe the build lock, as CREATE INDEX takes it with no wait.
+# Mark the AIM global (a node that only a rebuild of the AIM data removes). Simulate a plan-format upgrade that
+# died after it discarded the plans but before it checked for a changed routine: store a wrong hash of the
+# routine's body, leave the check pending, and add a marker line to the routine file, which a rewrite removes.
+# Expect the next octo start to run the check, and the write to succeed.
+OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
+UPDATE 1
+OCTO> 
 
-# Then M code probes the build lock of names in a loop, as a query planned at the same time may.
-# Meanwhile a query that builds an automatic index is planned 10 times, with the dead builder's marker set.
-# The planner must not probe the build lock, or it sees the other probe as a build, and scans.
+# Expect 0, the count of marker lines in the routine file, as it was rewritten
+0
 
-# Expect no CREATE INDEX to fail, and every plan to read the cross reference
-Failed CREATE INDEX: 0 of 30
-Plans that read the cross reference: 10 of 10
+# Expect the correct body hash to be restored
+Body hash restored: yes
+
+# Expect the marker to be gone, as the AIM data was rebuilt, and the check to no longer be pending
+AIM marker present: no
+Check for changed routines pending: no

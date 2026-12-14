@@ -2117,7 +2117,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			char *xref_routines[OCTO_MAX_INDEX_COLUMNS];
 			for (col_i = 0; col_i < num_columns; col_i++) {
 				/* Run the following regardless of "needs_build[]" because it does its own already_built
-				 * check and outputs INFO_INDEX_USE message which test TCI011 uses
+				 * check and outputs INFO_INDEX_USE message which test TCI004 uses
 				 */
 				if (prepare_index_xref(idx_table, columns[col_i], is_expression[col_i] ? cache_keys[col_i] : NULL,
 						       FALSE, &xref_routines[col_i])) {

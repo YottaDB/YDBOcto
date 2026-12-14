@@ -287,6 +287,43 @@ static int reparse_create_index(char *table_name, char *index_name, ParseContext
 	return 0;
 }
 
+/* What "reparse_and_regenerate()" returns when it dropped an index whose rebuild failed */
+#define REGENERATE_INDEX_DROPPED 2
+
+/* Drop index "index_name" of "table_name", whose rebuild failed, as a process start drops an index that it cannot rebuild.
+ *
+ * The caller holds the DDL lock. Issues WARN_INDEX_NOT_REBUILT with the CREATE INDEX statement, or WARN_INDEX_NOT_DROPPED
+ * if the drop fails.
+ * Returns REGENERATE_INDEX_DROPPED once the index is dropped, or 1 on failure.
+ */
+static int drop_index_not_rebuilt(char *table_name, char *index_name) {
+	ydb_buffer_t index_buff;
+	ydb_string_t ci_index;
+	char	    *create_index_text;
+	int	     status;
+
+	/* Get the statement before the drop deletes it, for the warning. If it cannot be read, an error was issued. */
+	YDB_STRING_TO_BUFFER(index_name, &index_buff);
+	if (get_table_or_view_text_definition(&index_buff, &create_index_text))
+		create_index_text = NULL;
+
+	ci_index.address = index_name;
+	ci_index.length = strlen(index_name);
+	status = ydb_ci("_ydboctoDropFailedIndexRebuild", &ci_index);
+	YDB_ERROR_CHECK(status);
+
+	/* The warning comes after the drop, so that it says what was done */
+	if (YDB_OK != status) {
+		WARNING(WARN_INDEX_NOT_DROPPED, index_name, table_name);
+		free(create_index_text);
+		return 1;
+	}
+
+	WARNING(WARN_INDEX_NOT_REBUILT, index_name, table_name, (NULL != create_index_text) ? create_index_text : "(unknown)");
+	free(create_index_text);
+	return REGENERATE_INDEX_DROPPED;
+}
+
 /* Regenerates the transform routine registered under ^%ydboctoocto("indexxformplans",table_name,cache_key), if stale.
  *
  * Re-parses the CREATE INDEX text of one live index that uses "cache_key", without executing it.
@@ -295,12 +332,14 @@ static int reparse_create_index(char *table_name, char *index_name, ParseContext
  * Rewrites the routine if the hashes differ or its ".m" file is missing. The missing-file check is separate
  * because equal hashes cannot reveal a file deleted outside Octo, e.g. by clearing the plan directory.
  * If the hashes differ, also rebuilds the AIM data, because the old routine computed its subscripts.
+ * If that rebuild fails, drops the index with WARN_INDEX_NOT_REBUILT, as a process start does with an index that it
+ * cannot rebuild (see "rebuild_listed_indexes()"). The next start would fail on it the same way.
  * If no index uses the routine and its ".m" file is missing, deletes its registration instead.
  *
  * Expects "memory_chunks" to be allocated and "parse_context" to hold a cursor.
  * Sets "index_name" (OCTO_MAX_IDENT + 1 bytes) to the name of the index that uses the routine, once found.
- * Returns 0 on success or 1 on failure. Any ERROR issued here may not name the index, so the caller
- * should then issue WARN_INDEX_NOT_REGENERATED.
+ * Returns 0 on success, REGENERATE_INDEX_DROPPED if it dropped the index, or 1 on failure. Any ERROR issued here may
+ * not name the index, so on a failure the caller should then issue WARN_INDEX_NOT_REGENERATED.
  */
 static int reparse_and_regenerate(char *table_name, char *cache_key, char *index_name, IndexDefinition *index_defn,
 				  ParseContext *parse_context) {
@@ -403,8 +442,8 @@ static int reparse_and_regenerate(char *table_name, char *cache_key, char *index
 	}
 
 	/* Delete the old ".m" and every ".o" file of the routine, then write the new one.
-	 * If the AIM data needs a rebuild, store an empty hash until that rebuild succeeds. Then a rebuild that fails
-	 * or is interrupted still counts as changed, so the next check retries it.
+	 * If the AIM data needs a rebuild, store an empty hash until that rebuild succeeds. Then a rebuild that is
+	 * interrupted, e.g. as the process is killed, still counts as changed, so the next check retries it.
 	 */
 	if (discard_routine(table_name, cache_key)) {
 		free(routine_text);
@@ -431,8 +470,11 @@ static int reparse_and_regenerate(char *table_name, char *cache_key, char *index
 	if (mark_index_xref_incomplete(table_name, cache_key) || !release_ddl())
 		return 1;
 	status = rebuild_index_via_aim(table, column, cache_key);
-	if (!lock_ddl() || status)
+	if (!lock_ddl())
 		return 1;
+	if (status)
+		return drop_index_not_rebuilt(table_name, index_name);
+
 	YDB_STRING_TO_BUFFER(body_hash, &value_buff);
 	status = ydb_set_s(&octo_global, 4, &subs[0], &value_buff);
 	YDB_ERROR_CHECK(status);
@@ -477,16 +519,21 @@ static int run_with_parse_state(reparse_fn_t reparse_fn, char *table_name, char 
 }
 
 /* Runs "reparse_and_regenerate()" for the routine registered under ^%ydboctoocto("indexxformplans",table_name,cache_key).
+ *
  * On failure, issues WARN_INDEX_NOT_REGENERATED. The caller carries on with the other routines,
  * because one index that cannot be regenerated must not stop Octo from starting.
+ * If it dropped an index whose rebuild failed, runs it again: another index on the same expression shares the routine
+ * and the cross reference, which the drop kept, and which are still not rebuilt.
  * Returns 0 on success or 1 on failure.
  */
 static int regenerate_routine(char *table_name, char *cache_key) {
 	char index_name[OCTO_MAX_IDENT + 1];
 	int  status;
 
-	index_name[0] = '\0';
-	status = run_with_parse_state(reparse_and_regenerate, table_name, cache_key, index_name);
+	do {
+		index_name[0] = '\0';
+		status = run_with_parse_state(reparse_and_regenerate, table_name, cache_key, index_name);
+	} while (REGENERATE_INDEX_DROPPED == status);
 	if (status)
 		WARNING(WARN_INDEX_NOT_REGENERATED, index_name[0] ? index_name : "(unknown)", table_name);
 	return status;
@@ -560,7 +607,7 @@ static int routine_file_missing(ydb_buffer_t *octo_global, ydb_buffer_t *subs, b
 /* Regenerates the stale transform routines of all expression indexes, after a plan-format upgrade.
  * A newer Octo may generate different code for the same expression, so compare the body hash of every routine
  * to see if it's stale. Regenerates each routine once, even when several indexes share it.
- * Stale check is necessary because the upgrade keeps these routines (see "discardAllPlans^%ydboctoDiscard"), since AIM's
+ * The check is necessary because the upgrade keeps these routines (see "discardAllPlans^%ydboctoDiscard"), since AIM's
  * trigger on the table needs them on every write (see comments on OCTOLIT_INDEXXFORMPLANS in octo.h).
  *
  * Kills ^%ydboctoocto(OCTOLIT_INDEXXFORMCHECK) only if every routine was regenerated. Otherwise the next process

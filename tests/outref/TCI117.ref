@@ -1,206 +1,30 @@
-# TCI117 : an expression index serves LIKE and ILIKE with a literal prefix, with the rows of a full scan
+# TCI117 : CREATE INDEX discards a previously-cached M plan to make it replan with the new xref
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
 
-# upper(c) LIKE 'SMI%' walks the index on upper(c) over SMI, as c LIKE 'SMI%' walks the
-# cross reference of c (YDBOcto#1158). The index stores each value as "#"_value, which keeps
-# the values that share a prefix together. Each query is run before CREATE INDEX (a full scan
-# that compares the start of each value with the prefix) and after it. Expect its rows to also match
-# those of a regex on every row: the same query with its pattern in concat(..., ''), which is
-# not a literal, so it is never looked at for a prefix. Rows 20 to 22 start with a multi-byte
-# character, and row 23 with another one. So the queries show only ids.
-# Make table lk
-OCTO> CREATE TABLE lk (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^lk";
-CREATE TABLE
-OCTO> INSERT INTO lk VALUES (1,'Smith'),(2,'SMITH'),(3,'smithson'),(4,'Smyth'),(5,'Smi'),(6,'sMi_th'),(7,'Smi%th');
-INSERT 0 7
-OCTO> INSERT INTO lk VALUES (8,'12'),(9,'120'),(10,'12a'),(11,'12A'),(12,'2'),(13,NULL),(14,''),(15,'Asmith');
-INSERT 0 8
-OCTO> INSERT INTO lk VALUES (20,'日本'),(21,'日'),(22,'日x'),(23,'本');
-INSERT 0 4
-OCTO> 
-
-# The rows without multi-byte characters
-OCTO> SELECT * FROM lk WHERE id < 20 ORDER BY id;
-id|c
-1|Smith
-2|SMITH
-3|smithson
-4|Smyth
-5|Smi
-6|sMi_th
-7|Smi%th
-8|12
-9|120
-10|12a
-11|12A
-12|2
-13|
-14|
-15|Asmith
-(15 rows)
-OCTO> 
-
-# Run each query by a full scan, and by a regex on every row. Then make an index on upper(c) and one on lower(c).
-OCTO> CREATE INDEX lk_upper ON lk (upper(c));
-CREATE INDEX
-OCTO> CREATE INDEX lk_lower ON lk (lower(c));
-CREATE INDEX
-OCTO> 
-
-# Expect the same rows by the indexes as by the full scan, and as by the regex
-Same rows by the indexes as by the full scan: yes
-Same rows by the indexes as by a regex on every row: yes
-
-# The rows of each query, in the order of the plans below, then the query with a multi-byte prefix
-id
-1
-2
-3
-5
-6
-7
-(6 rows)
-id
-8
-9
-10
-11
-(4 rows)
-id
-1
-2
-3
-(3 rows)
-id
-7
-(1 row)
-id
-6
-(1 row)
-id
-8
-9
-10
-11
-(4 rows)
-id
-1
-2
-6
-7
-(4 rows)
-id
-10
-11
+# Autoindex is off, so the plan of this query reads no index. Expect rows 0 and 5.
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
 (2 rows)
-id
-5
-(1 row)
-id
-1
-2
-3
-5
-6
-7
-(6 rows)
-id
-4
-8
-9
-10
-11
-12
-15
-20
-21
-22
-23
-(11 rows)
-id
-1
-2
-3
-5
-6
-7
-(6 rows)
-id
-2
-5
-7
-1
-6
-3
-(6 rows)
-id
-1
-2
-3
-5
-6
-7
-(6 rows)
-id
-20
-21
-22
-(3 rows)
+OCTO> 
 
-# The plan of each query. Expect a pattern that is only a prefix followed by % (e.g. 'SMI%', '12%',
-# 'SMI\%%', and the ILIKE '12%', whose prefix has no letter) to walk the index and need no other
-# check. Queries that differ only in such a prefix share a plan, as the pattern is a plan
-# parameter. 'SMI%TH' walks the index and matches the regex on each row found. ILIKE '12A%'
-# walks over 12, and compares the start of each value found, in lower case, with 12a.
-# '%SMI' and '_MI%' have no prefix, a NOT LIKE cannot walk over its prefix, and ILIKE 'smi%'
-# has no prefix as its first character has case: they read every row. ORDER BY c gets its own
-# plan, which sorts the rows, as the index is in upper(c) order. lower(c) LIKE 'smi%' walks
-# the other index, so it gets another plan too.
-SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id;
-  Plan A: walks index lk_upper
-    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
-    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
-SELECT id FROM lk WHERE upper(c) LIKE '12%' ORDER BY id;
-  Plan A (same plan as above)
-SELECT id FROM lk WHERE upper(c) LIKE 'SMITH%' ORDER BY id;
-  Plan A (same plan as above)
-SELECT id FROM lk WHERE upper(c) LIKE 'SMI\%%' ORDER BY id;
-  Plan A (same plan as above)
-SELECT id FROM lk WHERE upper(c) LIKE 'SMI\_%' ORDER BY id;
-  Plan A (same plan as above)
-SELECT id FROM lk WHERE upper(c) ILIKE '12%' ORDER BY id;
-  Plan A (same plan as above)
-SELECT id FROM lk WHERE upper(c) LIKE 'SMI%TH' ORDER BY id;
-  Plan B: walks index lk_upper
-    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
-    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
-    $$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(1),%ydboctoexpr,1,0)
-SELECT id FROM lk WHERE upper(c) ILIKE '12A%' ORDER BY id;
-  Plan C: walks index lk_upper
-    SET %ydboctozlikeprefix(1)=$ZCONVERT($$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1)),"L")
-    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr,1)
-    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
-    $ZEXTRACT($ZCONVERT(%ydboctoexpr,"L"),1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
-SELECT id FROM lk WHERE upper(c) LIKE '%SMI' ORDER BY id;
-  Plan D: no AIM cross reference
-    $$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(1),%ydboctoexpr,1,0)
-SELECT id FROM lk WHERE upper(c) LIKE '_MI%' ORDER BY id;
-  Plan D (same plan as above)
-SELECT id FROM lk WHERE upper(c) NOT LIKE 'SMI%' ORDER BY id;
-  Plan E: no AIM cross reference
-    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1))
-    $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
-SELECT id FROM lk WHERE upper(c) ILIKE 'smi%' ORDER BY id;
-  Plan F: no AIM cross reference
-    SET %ydboctozlikeprefix(1)=$ZCONVERT($$likeprefix^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1)),"L")
-    $ZEXTRACT($ZCONVERT(%ydboctoexpr,"L"),1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
-SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY c;
-  Plan G: walks index lk_upper
-    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
-    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
-SELECT id FROM lk WHERE lower(c) LIKE 'smi%' ORDER BY id;
-  Plan H: walks index lk_lower
-    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
-    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+# Make an index on the column the query filters on
+OCTO> CREATE INDEX names_firstName ON names (firstName);
+CREATE INDEX
+OCTO> 
 
-# Expect the query with a multi-byte prefix to walk the index too, with the plan of 'SMI%'
-  Plan A (same plan as above)
+# Run the query again, with octo -vv. Expect the same rows.
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+
+# Expect -vv not to report reuse of the first plan, a _ydboctoP*.m file, so nothing shows here.
+# CREATE INDEX discarded that plan, so the query made a fresh one that reads the new index.
+# A reused _ydboctoX*.m file is fine: it is the cross reference routine that CREATE INDEX just made.

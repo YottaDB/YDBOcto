@@ -1,156 +1,38 @@
-# TCI123 : a plan-format upgrade keeps every index, automatic or made by CREATE INDEX, and DISCARD ALL drops them all
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI123 : a statement prepared before CREATE INDEX walks the index for its LIKE from the next execution
 
-# Make an index on a column and one on an expression, and run a query that each index serves.
-# The third query is on firstName, which has no index, so Octo builds an automatic index for it.
-# Expect rows 0 and 5 from all three queries, and \d to list the three indexes after the primary key.
-OCTO> CREATE INDEX names_last ON names (lastName);
+# Make table lk
+OCTO> CREATE TABLE lk (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^lk";
+CREATE TABLE
+OCTO> INSERT INTO lk VALUES (1,'Smith'),(2,'SMITH'),(3,'smithson'),(4,'Smyth'),(5,'Smi'),(6,'sMi_th'),(7,'Smi%th');
+INSERT 0 7
+OCTO> INSERT INTO lk VALUES (8,'12'),(9,'120'),(10,'12a'),(11,'12A'),(12,'2'),(13,NULL),(14,''),(15,'Asmith');
+INSERT 0 8
+OCTO> INSERT INTO lk VALUES (20,'日本'),(21,'日'),(22,'日x'),(23,'本');
+INSERT 0 4
+OCTO> 
+
+# The Go program tests/go/src/TCI123 prepares "upper(c) LIKE $1" through rocto, and executes it with SMI%. Then
+# CREATE INDEX makes an index on upper(c), and the program executes the same prepared statement again. Each
+# execution plans the query again, as its plan depends on the bound pattern.
+
+# Before CREATE INDEX, expect two plans of the prepared statement, both reading every row: the plan of Parse, which
+# checks the LIKE with a regex, and the plan of the Bind of SMI%, which compares the start of each value with SMI
+  Plan that reads every row, with: likeprefix
+  Plan that reads every row, with: regexmatch
+OCTO> CREATE INDEX lk_upper ON lk (upper(c));
 CREATE INDEX
-OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
-CREATE INDEX
-OCTO> SELECT * FROM names WHERE lastName = 'Cool';
-id|firstname|lastname
-0|Zero|Cool
-5|Zero|Cool
-(2 rows)
-OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
-id|firstname|lastname
-0|Zero|Cool
-5|Zero|Cool
-(2 rows)
-OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
-id|firstname|lastname
-0|Zero|Cool
-5|Zero|Cool
-(2 rows)
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
-    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
-    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
 OCTO> 
 
-# PART 1 : a plan-format upgrade. The next octo process sees an older plan format and discards every plan.
-# Expect \d to still list the three indexes: the upgrade keeps every index. No query ran in between, so none of
-# them was built again.
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
-    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
-    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
-OCTO> 
+# Expect the rows of each pattern, the same for SMI% before and after CREATE INDEX
+# Before CREATE INDEX
+SMI%: 1 2 3 5 6 7
+# After CREATE INDEX, with the same prepared statement
+SMI%: 1 2 3 5 6 7
+12%: 8 9 10 11
+SMI%TH: 1 2 6 7
 
-# Expect the record and the AIM cache entry of each of the three indexes to still exist
-^%ydboctoschema("names_last") exists: true
-^%ydbAIMOctoCache("names","lastname") exists: true
-^%ydboctoschema("idx_upper") exists: true
-^%ydbAIMOctoCache("names","%ydboctoThwD3ZiqGA4oWRTdJPelxC4") exists: true
-^%ydboctoschema("names_firstname_autoindex") exists: true
-^%ydbAIMOctoCache("names","firstname") exists: true
-
-# Expect the routine that computes upper(firstName) to still exist, as the trigger of idx_upper calls it
-routine of idx_upper: exists
-
-# Expect the upgrade to have deleted every plan, those that build a cross reference included: only the routine of
-# idx_upper is left
-query plans (_ydboctoP*.m): 0
-cross reference plans (_ydboctoX*.m): 0
-expression index routines (_ydboctoT*.m): 1
-
-# Expect the three queries to still return rows 0 and 5
-OCTO> SELECT * FROM names WHERE lastName = 'Cool';
-id|firstname|lastname
-0|Zero|Cool
-5|Zero|Cool
-(2 rows)
-OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
-id|firstname|lastname
-0|Zero|Cool
-5|Zero|Cool
-(2 rows)
-OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
-id|firstname|lastname
-0|Zero|Cool
-5|Zero|Cool
-(2 rows)
-OCTO> 
-
-# Expect "AIM:" before the three queries: the plans made after the upgrade read the indexes
-AIM:  SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
-AIM:  SELECT * FROM names WHERE lastName = 'Cool';
-AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
-
-# The generated routines that DISCARD ALL is about to delete
-query plans (_ydboctoP*.m): 3
-cross reference plans (_ydboctoX*.m): 3
-expression index routines (_ydboctoT*.m): 1
-
-# PART 2 : DISCARD ALL, run with -v, which adds the INFO_DISCARD_COUNTS line.
-# Expect an INFO_DISCARDING_INDEX line for each of the two indexes that CREATE INDEX made, and an
-# INFO_DISCARDING_AUTOINDEX line for the automatic one.
-# Expect counts of as many routines as were listed just above, 3 cross references, and 2 AIM globals: the cross
-# references on firstName and lastName are in one AIM global, as these are pieces 1 and 2 of ^names(id).
-# Expect the command tag last.
-octo -v <<< 'DISCARD ALL;'
-INFO_DISCARDING_INDEX: Dropping index "idx_upper" on table "names"; run its CREATE INDEX statement again to create it
-INFO_DISCARDING_INDEX: Dropping index "names_last" on table "names"; run its CREATE INDEX statement again to create it
-INFO_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "names"; a query that needs it builds it again
-INFO_DISCARD_COUNTS: Discarded 7 generated routines, 3 cross references and 2 AIM globals with their triggers
-DISCARD ALL
-
-# Now with "autoindex = false" in octo.conf, so that a query builds no automatic index in place of a dropped one.
-# Expect \d to list only the primary key, and the three queries to still return rows 0 and 5.
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-OCTO> SELECT * FROM names WHERE lastName = 'Cool';
-id|firstname|lastname
-0|Zero|Cool
-5|Zero|Cool
-(2 rows)
-OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
-id|firstname|lastname
-0|Zero|Cool
-5|Zero|Cool
-(2 rows)
-OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
-id|firstname|lastname
-0|Zero|Cool
-5|Zero|Cool
-(2 rows)
-OCTO> 
-
-# Expect "scan:" before the three queries: there is no index left to read
-scan: SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
-scan: SELECT * FROM names WHERE lastName = 'Cool';
-scan: SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
-
-# Expect the routine, the three index records and every AIM cache entry to be gone
-routine of idx_upper: gone
-^%ydboctoschema("names_last") exists: false
-^%ydboctoschema("idx_upper") exists: false
-^%ydboctoschema("names_firstname_autoindex") exists: false
-^%ydbAIMOctoCache exists: false
+# Expect CREATE INDEX to have discarded both plans, as it does every plan of the table when it builds a cross
+# reference. Expect two new plans, both walking the index: one for SMI% and 12%, which differ only in the prefix,
+# and one for SMI%TH, which also checks the regex on each row found.
+  Plan that walks an index, with: likeprefix
+  Plan that walks an index, with: likeprefix regexmatch

@@ -1,41 +1,32 @@
-# TCI186 : another octo session runs the new plan of a query, made after an index build, only if the plan directory auto-relinks
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI186 : a start that needs an index-format upgrade during a CREATE INDEX build fails after 10 s, naming the build
 
-# Each part below does the same, on another column:
-#   1) With autoindex=false, one octo session runs a query on the column, whose plan scans names. It then waits
-#      for the file "go.<column>". An octo that waits for input holds the shared DDL lock, so no CREATE INDEX can
-#      run meanwhile, but a query can build an automatic index.
-#   2) With autoindex=true, another octo process runs another query on the column, which builds its index and
-#      flags the plan of the first query. It then runs the first query. That generates its plan again, under the
-#      same routine name, to read the index, and links it.
-#   3) The index entry of row 5 is deleted. A plan that reads the index then returns row 0 only, and one that
-#      scans rows 0 and 5.
-#   4) The first session runs its query again.
-# The output is that of the first session.
-# firstName = 'Zero', and the plan directory is not auto-relink enabled. Expect rows 0 and 5 from both runs of the
-# first session: it keeps the plan that it linked, which scans.
-id
-0
-5
-(2 rows)
-id
-0
-5
-(2 rows)
+# The upgrade discards every cross reference, the one being built too. So it waits for every build, and does not
+# skip a table as the repair does. Expect the start to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS.
+[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as index names_hold on table names is being built by pid <builder>
+# Took 9 s or more: yes
 
-# lastName = 'Cool', and the plan directory is auto-relink enabled: "*" after the first directory of ydb_routines.
-# The link of the new plan by the other process then publishes it. Expect rows 0 and 5 from the first run of the
-# first session, and row 0 only from its second run: it runs the new plan.
+# Expect the CREATE INDEX to succeed once released
+OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+CREATE INDEX
+OCTO> 
+
+# Expect the next start to upgrade (WARN_INDEX_FORMAT_UPGRADE), and so to rebuild both indexes.
+# Then expect queries to read each index: rows 0
+# and 5 by "AIM:" each
+octo -v < /dev/null
+WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_hold on table names
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
 id
 0
 5
 (2 rows)
+OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
 id
 0
-(1 row)
+5
+(2 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;

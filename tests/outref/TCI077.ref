@@ -1,35 +1,79 @@
-# TCI077 : an expression index on a sized cast stores values of that size
+# TCI077 : a view that stores a LIKE prefix on an expression gives the rows of the same query without a view
 
-# Make indexes on a cast to varchar(2) and to numeric(3,1). Expect the queries on them to find row 1:
-# 'abcd' cut to 'ab', and 1.26 rounded to 1.3. Expect the query on varchar(3) to find row 1 too, by a scan.
-OCTO> CREATE TABLE sized (id INTEGER PRIMARY KEY, c VARCHAR, d VARCHAR);
+# Now that upper(c) LIKE 'SMI%' becomes a prefix operation at type check, CREATE VIEW stores it
+# in that form, as it does c LIKE 'SMI%' (YDBOcto#1158). This checks two things a view could break.
+# 1. The pattern of a stored view is a literal, not a plan parameter. So expect the plan to work out
+#    the prefix from the literal itself ([likeprefix("SMI%")]), not from a missing parameter.
+# 2. A scalar subquery in a view's select list is type checked again when the view is selected
+#    from, with its LIKE already a prefix operation. Expect it to keep its rows (the query that
+#    reopened YDBOcto#1158).
+# Make table lk
+OCTO> CREATE TABLE lk (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^lk";
 CREATE TABLE
-OCTO> INSERT INTO sized VALUES (1, 'abcd', '1.26'), (2, 'xyzw', '2.34');
-INSERT 0 2
-OCTO> CREATE INDEX sized_varchar ON sized (cast(c as varchar(2)));
-CREATE INDEX
-OCTO> CREATE INDEX sized_numeric ON sized (cast(d as numeric(3,1)));
-CREATE INDEX
-OCTO> SELECT id FROM sized WHERE cast(c as varchar(2)) = 'ab';
-id
-1
-(1 row)
-OCTO> SELECT id FROM sized WHERE cast(d as numeric(3,1)) = 1.3;
-id
-1
-(1 row)
-OCTO> SELECT id FROM sized WHERE cast(c as varchar(3)) = 'abc';
-id
-1
-(1 row)
+OCTO> INSERT INTO lk VALUES (1,'Smith'),(2,'SMITH'),(3,'smithson'),(4,'Smyth'),(5,'Smi'),(6,'sMi_th'),(7,'Smi%th');
+INSERT 0 7
+OCTO> INSERT INTO lk VALUES (8,'12'),(9,'120'),(10,'12a'),(11,'12A'),(12,'2'),(13,NULL),(14,''),(15,'Asmith');
+INSERT 0 8
+OCTO> INSERT INTO lk VALUES (20,'日本'),(21,'日'),(22,'日x'),(23,'本');
+INSERT 0 4
 OCTO> 
 
-# Expect the first two SELECT plans to read an index. The other has a different size, so it scans.
-# The INSERT plan is not shown.
-AIM:  SELECT id FROM sized WHERE cast(c as varchar(2)) = 'ab';
-AIM:  SELECT id FROM sized WHERE cast(d as numeric(3,1)) = 1.3;
-scan: SELECT id FROM sized WHERE cast(c as varchar(3)) = 'abc';
+# Make an index on upper(c), and two views on it
+OCTO> CREATE INDEX lk_upper ON lk (upper(c));
+CREATE INDEX
+OCTO> CREATE VIEW lkv AS SELECT id FROM lk WHERE upper(c) LIKE 'SMI%';
+CREATE VIEW
+OCTO> CREATE VIEW lkvsub AS SELECT id, (SELECT t.id FROM lk t WHERE upper(t.c) LIKE 'SMI%' ORDER BY t.id DESC LIMIT 1) AS x
+  FROM lk WHERE id < 3;
+CREATE VIEW
+OCTO> 
 
-# Expect the transform routines to hold each size inline
- SET %ydboctoRawValue=$$Cast2VARCHAR^%ydboctoplanhelpers((%ydboctoRawValue),2)
- SET %ydboctoRawValue=$$String2NUMERIC^%ydboctoplanhelpers((%ydboctoRawValue),3,1)
+# Expect each view query and the same query after it without a view to give the same rows
+OCTO> SELECT id FROM lkv ORDER BY id;
+id
+1
+2
+3
+5
+6
+7
+(6 rows)
+OCTO> SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id;
+id
+1
+2
+3
+5
+6
+7
+(6 rows)
+OCTO> SELECT id, x FROM lkvsub ORDER BY id;
+id|x
+1|7
+2|7
+(2 rows)
+OCTO> SELECT id, (SELECT t.id FROM lk t WHERE upper(t.c) LIKE 'SMI%' ORDER BY t.id DESC LIMIT 1) AS x FROM lk WHERE id < 3 ORDER BY id;
+id|x
+1|7
+2|7
+(2 rows)
+OCTO> 
+
+# The plan of each query. Expect only the queries without a view to read the index, as a query through a view
+# reads none.
+SELECT id FROM lkv ORDER BY id;
+  Plan A: no AIM cross reference
+    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers("SMI%")
+    $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
+SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id;
+  Plan B: walks index lk_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+SELECT id, x FROM lkvsub ORDER BY id;
+  Plan C: no AIM cross reference
+    SET %ydboctozlikeprefix(1)=$$likeprefix^%ydboctoplanhelpers("SMI%")
+    $ZEXTRACT(%ydboctoexpr,1,$ZLENGTH(%ydboctozlikeprefix(1)))=%ydboctozlikeprefix(1)
+SELECT id, (SELECT t.id FROM lk t WHERE upper(t.c) LIKE 'SMI%' ORDER BY t.id DESC LIMIT 1) AS x FROM lk WHERE id < 3 ORDER BY id;
+  Plan D: walks index lk_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))

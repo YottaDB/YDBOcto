@@ -1,49 +1,65 @@
-# TCI086 : a write that makes a built expression index fail stores nothing
+# TCI086 : two key column indexes share one ^%ydbAIMS global, and it stays until the last of them is dropped
 
-# Make an index on cast(c AS INTEGER). Expect the INSERT and UPDATE of values that are not integers to fail.
-# Expect neither write to be stored. Expect an ordinary cast error outside any index to be reported as usual.
-# Then make an index on 10 / n. Expect the INSERT of n = 0 to fail with DIVZERO, and the table to keep one row.
-OCTO> CREATE TABLE t86 (id INTEGER PRIMARY KEY, c VARCHAR, n INTEGER);
+# Make table kb, with key columns (a, b)
+OCTO> CREATE TABLE kb (a INTEGER, b INTEGER, c VARCHAR, PRIMARY KEY (a, b)) GLOBAL "^kb";
 CREATE TABLE
-OCTO> INSERT INTO t86 VALUES (1, '1', 1);
-INSERT 0 1
-OCTO> CREATE INDEX t86_ix ON t86 ((cast(c AS INTEGER)));
+OCTO> INSERT INTO kb VALUES (1, 1, 'x'), (1, 2, 'y'), (2, 2, 'z'), (3, 1, 'w');
+INSERT 0 4
+OCTO> 
+# Source data: ^kb
+^kb(1,1)="x"
+^kb(1,2)="y"
+^kb(2,2)="z"
+^kb(3,1)="w"
+
+# Make an index on each key column
+OCTO> CREATE INDEX kb_a ON kb (a);
 CREATE INDEX
-OCTO> INSERT INTO t86 VALUES (2, 'abc', 1);
-[ERROR]: ERR_YOTTADB: YottaDB error: 150373850,IssueInvalidInputSyntaxError+5^%ydboctoplanhelpers,%YDB-E-LVUNDEF, Undefined local variable: %ydboctoerror("INVALIDINTEGERSYNTAX")
-OCTO> UPDATE t86 SET c = 'x''y"z' WHERE id = 1;
-[ERROR]: ERR_YOTTADB: YottaDB error: 150373850,IssueInvalidInputSyntaxError+5^%ydboctoplanhelpers,%YDB-E-LVUNDEF, Undefined local variable: %ydboctoerror("INVALIDINTEGERSYNTAX")
-OCTO> SELECT 'Neither write was stored', * FROM t86 ORDER BY id;
-???|id|c|n
-Neither write was stored|1|1|1
-(1 row)
-OCTO> SELECT 'An ordinary error, outside any index', cast('pqr' AS INTEGER);
-[ERROR]: ERR_INVALID_INTEGER_SYNTAX: Invalid input syntax for type integer: 'pqr'
-OCTO> CREATE INDEX t86_div ON t86 ((10 / n));
+OCTO> CREATE INDEX kb_b ON kb (b);
 CREATE INDEX
-OCTO> INSERT INTO t86 VALUES (3, '3', 0);
-[ERROR]: ERR_YOTTADB: YottaDB error: 150373210,XFORM+2^%ydboctoT...,%YDB-E-DIVZERO, Attempt to divide by zero
-OCTO> SELECT 'Still one row', count(*) FROM t86;
-???|count(*)
-Still one row|1
-(1 row)
 OCTO> 
 
-# Drop that index, set n to 0, and make the index again.
-# Expect the DIVZERO in a worker of the index build to be reported too.
-OCTO> DROP INDEX t86_div;
+# Expect both cache entries to name the same AIM global
+^%ydbAIMOctoCache("kb","a","location")="^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(1)"
+^%ydbAIMOctoCache("kb","b","location")="^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2)"
+
+# Drop the index on a
+OCTO> DROP INDEX kb_a;
 DROP INDEX
-OCTO> UPDATE t86 SET n = 0;
-UPDATE 1
-OCTO> CREATE INDEX t86_div ON t86 ((10 / n));
-Error occurred: 150373210,XFORM+2^%ydboctoT...,%YDB-E-DIVZERO, Attempt to divide by zero
-[ERROR]: ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^%ydboctoDWHDnTuXfhbtd23RkEWL74H; cross reference is incomplete
-OCTO> SELECT 'After the failed build', count(*) FROM t86;
-???|count(*)
-After the failed build|1
-(1 row)
 OCTO> 
 
-# Expect only t86_ix to remain
-indexxformplans 10, AIM cache 10, AIM scan 0
-AIM triggers: 4
+# Expect only the cache entry of a to be gone
+^%ydbAIMOctoCache("kb","a") exists: false
+^%ydbAIMOctoCache("kb","b") exists: true
+
+# Insert row (4, 2). Expect the query on b to find it.
+OCTO> INSERT INTO kb VALUES (4, 2, 'v');
+INSERT 0 1
+OCTO> SELECT * FROM kb WHERE b = 2 ORDER BY a;
+a|b|c
+1|2|y
+2|2|z
+4|2|v
+(3 rows)
+OCTO> 
+
+# The AIM global holds the entries of both key columns, under subscripts 1 (a) and 2 (b).
+# UNXREFSUB^%YDBAIM removes the whole global, so the entries of a stay until both indexes are dropped.
+# Expect the trigger to have added row 4 under both.
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(1,1,1)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(1,1,2)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(1,2,2)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(1,3,1)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(1,4,2)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,1)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,3)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,1)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,2)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,4)=""
+
+# Expect DROP INDEX of the last one to remove its cache entry and the AIM global
+OCTO> DROP INDEX kb_b;
+DROP INDEX
+OCTO> 
+^%ydbAIMOctoCache("kb") exists: false
+no index entries

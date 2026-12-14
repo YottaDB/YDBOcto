@@ -1,39 +1,42 @@
-# TCI068 : IN and IS NULL on an expression use its index
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI068 : a query does not read an expression index that calls another function of the same name
 
-# Make indexes on upper(firstName) and upper(lastName). Expect IN to find rows 0, 4 and 5.
-# Expect IS NULL to find row 4, whose lastName is NULL, and IS NOT NULL to find the other five.
-OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+# A function that takes a NUMERIC, and an index on its value for the INTEGER column id. No function of that name
+# takes an INTEGER, so the index and the query both call this one.
+# Expect row 1 with "n1", and "AIM:" for the query.
+OCTO> CREATE FUNCTION tci068(NUMERIC) RETURNS VARCHAR AS $$numeric^tci068;
+CREATE FUNCTION
+OCTO> CREATE INDEX names_f ON names ((tci068(id)));
 CREATE INDEX
-OCTO> CREATE INDEX idx_upper_last ON names (upper(lastName));
-CREATE INDEX
-OCTO> SELECT * FROM names WHERE upper(firstName) IN ('ZERO', 'JOEY');
-id|firstname|lastname
-4|Joey|
-0|Zero|Cool
-5|Zero|Cool
-(3 rows)
-OCTO> SELECT * FROM names WHERE upper(lastName) IS NULL;
-id|firstname|lastname
-4|Joey|
+OCTO> SELECT id, tci068(id) FROM names WHERE tci068(id) = 'n1';
+id|tci068
+1|n1
 (1 row)
-OCTO> SELECT * FROM names WHERE upper(lastName) IS NOT NULL;
-id|firstname|lastname
-0|Zero|Cool
-1|Acid|Burn
-2|Cereal|Killer
-3|Lord|Nikon
-5|Zero|Cool
-(5 rows)
 OCTO> 
+AIM:  SELECT id, tci068(id) FROM names WHERE tci068(id) = 'n1';
 
-# Expect IN and IS NULL to read the index, and IS NOT NULL to scan the table
-AIM:  SELECT * FROM names WHERE upper(firstName) IN ('ZERO', 'JOEY');
-AIM:  SELECT * FROM names WHERE upper(lastName) IS NULL;
-scan: SELECT * FROM names WHERE upper(lastName) IS NOT NULL;
+# A second function of that name takes an INTEGER, so the same expression in a query now calls that one. The index
+# holds the values of the first function.
+# Expect row 1 with "i1", and "scan:" for the new query.
+OCTO> CREATE FUNCTION tci068(INTEGER) RETURNS VARCHAR AS $$integer^tci068;
+CREATE FUNCTION
+OCTO> SELECT id, tci068(id) FROM names WHERE tci068(id) = 'i1' ORDER BY id;
+id|tci068
+1|i1
+(1 row)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_f" btree (tci068(id)), Global ^%ydbAIMSQRm6qgrKhmQAieyPK5uZG8(1)
+OCTO> 
+AIM:  SELECT id, tci068(id) FROM names WHERE tci068(id) = 'n1';
+scan: SELECT id, tci068(id) FROM names WHERE tci068(id) = 'i1' ORDER BY id;
+# tci068(id) : AIM type 2 passes the key's subscript to this routine
+XFORM(%ydboctoRawValue)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$numeric^tci068(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)

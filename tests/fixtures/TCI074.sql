@@ -10,7 +10,7 @@
 #								#
 #################################################################
 
--- TCI072 : queries that use expression indexes return the same rows as PostgreSQL
+-- TCI074 : queries that use expression indexes return the same rows as PostgreSQL
 
 select * from names where upper(firstName) = 'ZERO' order by id;
 select id from names where 'ACID' = upper(firstName);

@@ -1,86 +1,30 @@
-# TCI042 : CREATE INDEX on a table with an ITERATOR, an EXTRACT column, or a column the planner can't use is prohibited
+# TCI042 : \d tablename lists an auto-index (AIM xref) under a synthesized name
 
-# Any column of a table with an ITERATOR: a key column, a non-key column and an expression.
-# Expect ERR_FEATURE_NOT_IMPLEMENTED for each.
-OCTO> CREATE TABLE iternames (id INTEGER PRIMARY KEY ITERATOR "$O(^names(keys(""id"")))", firstName VARCHAR(30))
-  GLOBAL "^names(keys(""id""))" READONLY;
-CREATE TABLE
-OCTO> CREATE INDEX idx8 ON iternames (id);
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a table with an ITERATOR
-OCTO> CREATE INDEX idx9 ON iternames (firstName);
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a table with an ITERATOR
-OCTO> CREATE INDEX idx10 ON iternames (upper(firstName));
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a table with an ITERATOR
-OCTO> 
+# A query on lastName builds an automatic index. Expect it to find no rows.
+# Expect \d to list the automatic index as names_lastname_autoindex.
+OCTO> SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+id|firstname|lastname
+(0 rows)
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_lastname_autoindex" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
 
-# A computed (EXTRACT) column, plain and inside an expression. Expect ERR_FEATURE_NOT_IMPLEMENTED for each.
-OCTO> CREATE TABLE extractnames (id INTEGER PRIMARY KEY, firstName VARCHAR(30), lastName VARCHAR(30),
-  fullname VARCHAR EXTRACT CONCAT(firstName, ' ', lastName)) GLOBAL "^names" READONLY;
-CREATE TABLE
-OCTO> CREATE INDEX idx5 ON extractnames (fullname);
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a computed (EXTRACT) column
-OCTO> CREATE INDEX idx6 ON extractnames (upper(fullname));
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a computed (EXTRACT) column
-OCTO> 
-
-# A rejected column listed after a valid one. Expect it to reject the whole statement.
-OCTO> CREATE INDEX idx7 ON extractnames (firstName, fullname);
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a computed (EXTRACT) column
-OCTO> 
-
-# Expect no index record
-^%ydboctoschema("idx7") exists: false
-
-# A column whose GLOBAL has no key subscript (YDBOcto#1191), plain and inside an expression
-# Source data: ^NK,^NKV
-^NK(1)=""
-^NK(2)=""
-^NKV="shared"
-
-# Expect ERR_FEATURE_NOT_IMPLEMENTED for each
-OCTO> CREATE TABLE nk (id INTEGER PRIMARY KEY, v VARCHAR GLOBAL "^NKV" PIECE 1) GLOBAL "^NK(keys(""id""))" READONLY;
-CREATE TABLE
-OCTO> CREATE INDEX nk_v ON nk (v);
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a column whose GLOBAL does not start with the table's first key columns, in key order
-OCTO> CREATE INDEX nk_upper_v ON nk (upper(v));
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a column whose GLOBAL does not start with the table's first key columns, in key order
-OCTO> 
-
-# A column whose GLOBAL lists the key columns in another order
-# Source data: ^RK,^RKV
-^RK(1,2)=""
-^RK(3,4)=""
-^RKV(2,1)="x"
-^RKV(4,3)="y"
-
-# Expect ERR_FEATURE_NOT_IMPLEMENTED
-OCTO> CREATE TABLE rk (a INTEGER, b INTEGER, v VARCHAR GLOBAL "^RKV(keys(""b""),keys(""a""))" PIECE 1, PRIMARY KEY (a, b))
-  GLOBAL "^RK(keys(""a""),keys(""b""))" READONLY;
-CREATE TABLE
-OCTO> CREATE INDEX rk_v ON rk (v);
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a column whose GLOBAL does not start with the table's first key columns, in key order
-OCTO> 
-
-# Expect neither to leave an index record or a cross reference plan behind
-^%ydboctoschema("nk_v") exists: false
-^%ydboctoschema("rk_v") exists: false
-^%ydboctoocto("tablexrefplans","nk") exists: false
-^%ydboctoocto("tablexrefplans","rk") exists: false
-
-# A column whose GLOBAL lists only the first of two key columns
-# Source data: ^PK,^PKV
-^PK(1,2)=""
-^PK(3,4)=""
-^PKV(1)="x"
-^PKV(3)="y"
-
-# Expect it to still be accepted
-OCTO> CREATE TABLE pk (a INTEGER, b INTEGER, v VARCHAR GLOBAL "^PKV(keys(""a""))" PIECE 1, PRIMARY KEY (a, b))
-  GLOBAL "^PK(keys(""a""),keys(""b""))" READONLY;
-CREATE TABLE
-OCTO> CREATE INDEX pk_v ON pk (v);
-CREATE INDEX
-OCTO> 
-
-# Expect an index record
-^%ydboctoschema("pk_v") exists: true
+# In a new octo process, a query on lastName again. Expect the same name, as it is stored, not derived again.
+OCTO> SELECT * FROM names WHERE lastName = 'One' ORDER BY id;
+id|firstname|lastname
+(0 rows)
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_lastname_autoindex" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)

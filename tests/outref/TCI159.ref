@@ -1,34 +1,36 @@
-# TCI159 : a startup rebuild that ends during a long query on another table finishes at once
+# TCI159 : a process start writes again the missing routine of the second expression of an index
 
-# Recreate the AIM region, so that the next start rebuilds names_hold. Hold that rebuild at 'Burn'.
-
-# Start a query on another table that holds at its value 'Long', and so holds the shared DDL lock. It skips the
-# repair, as the first start is doing it.
-
-# Then let the rebuild end. Expect the start to finish while the query still holds, as it takes no DDL lock to
-# finish. So it does not wait the 10 s of a DDL lock timeout.
-Took 9 s or more: no
-Query still running: yes
-
-# Expect the start to rebuild names_hold, with no error, and to mark the repair done. Expect the query to return
-# its row.
-WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
-INFO_INDEX_REBUILDING: Rebuilding index names_hold on table names
-^%ydbAIMOctoGen exists: true
-OCTO> SELECT tciwait(v) FROM other;
-tciwait
-Long
-(1 row)
+# An index on two expressions. Delete the routine file of the second one, lower(lastName).
+OCTO> CREATE INDEX names_two ON names (upper(firstName), lower(lastName));
+CREATE INDEX
 OCTO> 
 
-# Expect a query to read the index: rows 0 and 5 by "AIM:"
-OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+# Expect the next process to write the routine again before its query, and the query to return rows 0 and 5.
+# Expect the insert to succeed, as the trigger of the index calls the routine. Expect row 6.
+OCTO> SELECT id FROM names WHERE lower(lastName) = 'cool' ORDER BY id;
 id
 0
 5
 (2 rows)
+OCTO> INSERT INTO names VALUES (6, 'Kate', 'LIBBY');
+INSERT 0 1
+OCTO> SELECT id FROM names WHERE lower(lastName) = 'libby' ORDER BY id;
+id
+6
+(1 row)
 OCTO> 
-AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-scan: INSERT INTO other VALUES (1, 'Long');
-scan: SELECT 'started';
-scan: SELECT tciwait(v) FROM other;
+
+# Expect "AIM:" before the first query. The second one has the same plan, as they differ only in a literal.
+AIM:  SELECT id FROM names WHERE lower(lastName) = 'cool' ORDER BY id;
+
+# Expect both routines
+# lower(lastname) : AIM type 2 passes piece 2 by "|" to this routine
+XFORM(%ydboctoRawValue)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$LOWER^%ydboctosqlfunctions(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
+# upper(firstname) : AIM type 2 passes piece 1 by "|" to this routine
+XFORM(%ydboctoRawValue)
+ SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
+ SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(%ydboctoRawValue))
+ QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)

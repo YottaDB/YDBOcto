@@ -248,7 +248,7 @@
  */
 #define OCTOLIT_INDEXXFORMPLANS		    "indexxformplans"
 #define OCTOLIT_BODYHASH		    "bodyhash"
-/* ^%ydboctoocto("indexxformcheck") is set by a plan-format upgrade to request a staleness check of every routine
+/* ^%ydboctoocto("indexxformcheck") is set by a plan-format upgrade to request a check of every routine
  * under OCTOLIT_INDEXXFORMPLANS. It is killed only once every routine was checked, so a failed or interrupted
  * check is retried at the next process start (see "check_index_definitions()").
  * So while one routine keeps failing, every process start repeats the full check under the DDL lock. This is deliberate:

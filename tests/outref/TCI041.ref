@@ -1,78 +1,15 @@
-# TCI041 : auto-index names longer than the identifier limit trim the table and column names, not the label
+# TCI041 : \d tablename lists a multi-column index, both columns and locations
 
-# PART 1 : a table name of 55 characters, with the columns column_a, column_b and column_c.
-# "<table>_column_a_autoindex" would be 74 characters, and a name is at most 63.
-OCTO> CREATE TABLE xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx (id INTEGER PRIMARY KEY, column_a VARCHAR, column_b VARCHAR, column_c VARCHAR) GLOBAL "^tci41";
-CREATE TABLE
-OCTO> INSERT INTO xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx VALUES (1, 'x', 'x', 'x');
-INSERT 0 1
-OCTO> 
-
-# The row, as the INSERT stored it
-# Source data: ^tci41
-^tci41(1)="x|x|x"
-
-# Each query builds an automatic index. Expect row 1 from all three.
-# Expect \d to list three indexes with distinct names of 63 characters: the table name, the longer of the two
-# names, is trimmed, and each name keeps its column and the label "_autoindex" whole.
-OCTO> SELECT * FROM xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx WHERE column_a = 'x';
-id|column_a|column_b|column_c
-1|x|x|x
-(1 row)
-OCTO> SELECT * FROM xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx WHERE column_b = 'x';
-id|column_a|column_b|column_c
-1|x|x|x
-(1 row)
-OCTO> SELECT * FROM xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx WHERE column_c = 'x';
-id|column_a|column_b|column_c
-1|x|x|x
-(1 row)
-OCTO> \d xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx;
-Table "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" stored in Global: ^tci41(id) : Type = READWRITE
+# Make one index on two columns. It gets a cross reference for each column.
+# Expect \d to list it once, with both columns, and the global of each cross reference.
+OCTO> CREATE INDEX names_fullName ON names (firstName, lastName);
+CREATE INDEX
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
 id|INTEGER||NOT NULL|
-column_a|VARCHAR|||
-column_b|VARCHAR|||
-column_c|VARCHAR|||
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
 Indexes:
-    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci41(id)
-    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_column_a_autoindex" btree (column_a), Global ^%ydbAIMDJCSdUgoctfY8pDS3tIPuH6(1)
-    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_column_b_autoindex" btree (column_b), Global ^%ydbAIMDJCSdUgoctfY8pDS3tIPuH6(2)
-    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_column_c_autoindex" btree (column_c), Global ^%ydbAIMDJCSdUgoctfY8pDS3tIPuH6(3)
-OCTO> 
-
-# PART 2 : a table name of 63 characters, with two columns of 63 characters that share their first 30 characters.
-# The table name and the column name are trimmed to 26 characters each, which gives both columns the same name.
-OCTO> CREATE TABLE ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt (id INTEGER PRIMARY KEY, ccccccccccccccccccccccccccccccaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa VARCHAR, ccccccccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb VARCHAR) GLOBAL "^tci41max";
-CREATE TABLE
-OCTO> INSERT INTO ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt VALUES (1, 'x', 'z');
-INSERT 0 1
-OCTO> 
-
-# The row, as the INSERT stored it
-# Source data: ^tci41max
-^tci41max(1)="x|z"
-
-# Each query builds an automatic index. Expect row 1 from both.
-# Expect \d to list two indexes of 63 characters each. The first has the name as trimmed. The second has the next
-# free name: it ends in "_autoindex1", and has one "c" less before it to make room for the number.
-# The second used to get no name, so \d did not list it.
-OCTO> SELECT id FROM ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt WHERE ccccccccccccccccccccccccccccccaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = 'x';
-id
-1
-(1 row)
-OCTO> SELECT id FROM ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt WHERE ccccccccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb = 'z';
-id
-1
-(1 row)
-OCTO> \d ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt;
-Table "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt" stored in Global: ^tci41max(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-ccccccccccccccccccccccccccccccaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|VARCHAR|||
-ccccccccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|VARCHAR|||
-Indexes:
-    "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttt_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci41max(id)
-    "tttttttttttttttttttttttttt_ccccccccccccccccccccccccc_autoindex1" btree (ccccccccccccccccccccccccccccccbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb), Global ^%ydbAIMDbZQIzyq0dAOsvI9erHGc34(2)
-    "tttttttttttttttttttttttttt_cccccccccccccccccccccccccc_autoindex" btree (ccccccccccccccccccccccccccccccaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa), Global ^%ydbAIMDbZQIzyq0dAOsvI9erHGc34(1)
-OCTO> 
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_fullname" btree (firstname, lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1), ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)

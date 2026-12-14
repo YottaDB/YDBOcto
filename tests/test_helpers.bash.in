@@ -912,8 +912,8 @@ verify_aim_rebuild() {
 #	log octo -p <<OCTO
 #	SELECT * FROM names WHERE firstName = 'Zero';
 #	OCTO
-# A helper defined in the same .bats file may have "#:" lines too. A log call in the helper copies them, after the
-# "#:" lines of the test body before the helper call.
+# A helper defined in the same .bats file, or in a helper file it loads other than this one, may have "#:" lines too.
+# A log call in the helper copies them, after the "#:" lines of the test body before the helper call.
 # Call these directly from the test body or such a helper, not from inside a $(...) or a pipeline, which would lose
 # their place. A "#:" line is copied even if it is in an if branch that does not run.
 
@@ -953,7 +953,8 @@ log_title() {
 
 # Copies "#:" lines into output.txt as "# " lines, up to the line that called log, log_source_data, log_exists or
 # verify_output. Each block of consecutive "#:" lines gets a blank line above it.
-# The lines come from the test body, and from any helper on the call stack that is defined in the same .bats file.
+# The lines come from the test body, and from any helper on the call stack that is defined in the same .bats file, or
+# in a helper file that it loads, e.g. create_index_helpers.bash.
 # Each such function is read from after its previous log call up to the line that made this call, outer function first.
 # So a test body's "#:" lines before a helper call are logged before the helper's own "#:" lines.
 # Each call of a helper reads it from its start again, as a RETURN trap forgets where a helper was read to.
@@ -976,9 +977,10 @@ log_flush_comments() {
 	# RETURN trap at the start of each function, and puts it back at its end. A trap set here is kept up the stack only
 	# by the functions that started without one. So set it on each call, for the functions that started with one.
 	trap 'unset "log_last_line[${FUNCNAME[0]}]"' RETURN
-	# Read each function of the .bats file on the stack, from the test body inward
+	# Read each function of the .bats file or of a loaded helper file on the stack, from the test body inward
 	for ((i = t; i >= 1; i--)); do
-		[[ ${BASH_SOURCE[i]} == "$src" ]] || continue
+		[[ ${BASH_SOURCE[i]} == "$src" || (${BASH_SOURCE[i]} == *.bash && ${BASH_SOURCE[i]} != */test_helpers.bash) ]] \
+			|| continue
 		func=${FUNCNAME[i]}
 		# On the first read of this call of the function, start from the function's first line
 		if [[ -z ${log_last_line[$func]} ]]; then
@@ -999,7 +1001,7 @@ log_flush_comments() {
 				# Swap the indent, the "#:" and one space after it for "# "
 				sub(/^[[:space:]]*#: ?/, "# ")
 				print
-			}' "$src" >> output.txt
+			}' "${BASH_SOURCE[i]}" >> output.txt
 		log_last_line[$func]=$line
 	done
 }

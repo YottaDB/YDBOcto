@@ -1,23 +1,28 @@
-# TCI148 : a multi-column CREATE INDEX whose last column fails leaves no cross reference, and queries scan meanwhile
+# TCI148 : two queries that build automatic indexes on two tables at once do not wait for each other
 
-# The build of firstName comes first. Then the build of the expression holds at lastName 'Burn', and fails there.
+# Hold the build of the cross reference on names.firstName at 'Acid', and that on other.v at 'two'.
+# Start a query on each column. Expect each build to hold.
 
-# Expect the cross reference of firstName to be built, but not marked complete: 0
+# Let the build on other end first. Expect its query to return row 3 while the build on names still holds.
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_XREF_BUILD: Building cross reference for table [other] and column [v] in global [^%ydbAIMDudpS4zQZiZjVLP1EOXvnJF(0)] with routine [%ydboctoX*]
+id
+3
+(1 row)
+
+# Expect the automatic index of other to be marked complete, and that of names not: 1 and 0
+1
 0
 
-# Expect a query on firstName not to read that cross reference: INFO_M_PLAN, and no INFO_INDEX_USE
-octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+# Then let the build on names end. Expect its query to return rows 0 and 5.
 INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_XREF_BUILD: Building cross reference for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)] with routine [%ydboctoX*]
+id
+0
+5
+(2 rows)
 
-# Expect CREATE INDEX to fail with the M error of the expression in the AIM worker, then SCANINCOMPLETE
-OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
-Error occurred: 150373210,wait+12^tcihold,%YDB-E-DIVZERO, Attempt to divide by zero
-[ERROR]: ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^names; cross reference is incomplete
-OCTO> 
-
-# Expect nothing to remain: no transform routine, AIM cache entry or AIM trigger, and no automatic index in \d
-indexxformplans 0, AIM cache 0, AIM scan 0
-AIM triggers: 0
+# Expect \d to list an automatic index for each table
 OCTO> \d names;
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
@@ -26,12 +31,13 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-OCTO> 
-
-# Expect a query on firstName to give rows 0 and 5
-OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-id
-0
-5
-(2 rows)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> \d other;
+Table "other" stored in Global: ^%ydboctoD7j0ORMQaaPHD5sejCLIe2J(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+v|VARCHAR|||
+Indexes:
+    "other_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^%ydboctoD7j0ORMQaaPHD5sejCLIe2J(id)
+    "other_v_autoindex" btree (v), Global ^%ydbAIMDudpS4zQZiZjVLP1EOXvnJF(0)
 OCTO> 

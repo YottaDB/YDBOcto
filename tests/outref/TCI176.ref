@@ -1,35 +1,13 @@
-# TCI176 : during an automatic index build, the same query in another process waits for the build, then reads the index
+# TCI176 : a start with indexes and a moved-away AIM database file fails
 
-# Expect a query on names.firstName to build an automatic index, and to return rows 0 and 5
-OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-id
-0
-5
-(2 rows)
+# Make an index
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
 OCTO> 
 
-# Hold the next build of its cross reference. Then run the query again, which builds it again from its plan.
+# Move the AIM database file away, and start octo with a query. Octo needs the AIM region for the index.
+# Expect it to fail at startup with DBFILERR. Only the YottaDB error mnemonics are shown, as the rest names paths.
+%YDB-E-DBFILERR
 
-# Expect the build marker of names to name the automatic build of firstName
-autoindex <builder> firstname
-
-# Meanwhile, run the same query in another process. Its cached plan reads the cross reference. Expect it to wait
-# for the build lock of names.
-
-# Expect each query to return rows 0 and 5 once the build ends, and the marker to be gone
-OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-id
+# Expect 0, the count of the query's output lines, as octo stopped before the query ran
 0
-5
-(2 rows)
-OCTO> 
-OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-id
-0
-5
-(2 rows)
-OCTO> 
-no marker
-
-# Expect the plan to read the cross reference, and not to be flagged stale
-AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;

@@ -1,19 +1,47 @@
-# TCI045 : a plan-format upgrade keeps an unchanged expression index routine and its AIM data
+# TCI045 : of two automatic indexes whose names collide, the second gets the next free name
 
-# Make an index on an expression. Octo generates a routine for it.
-OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
-CREATE INDEX
-OCTO> 
-
-# Mark the AIM global, then simulate a plan-format upgrade. Expect the writes after it to succeed.
-OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
-UPDATE 1
-OCTO> INSERT INTO names VALUES (99, 'New', 'Row');
+# Table a_b with column c, and table a with column b_c. The automatic index of either column would be named
+# a_b_c_autoindex.
+OCTO> CREATE TABLE a_b (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^tci045ab";
+CREATE TABLE
+OCTO> CREATE TABLE a (id INTEGER PRIMARY KEY, b_c VARCHAR) GLOBAL "^tci045a";
+CREATE TABLE
+OCTO> INSERT INTO a_b VALUES (1, 'x');
+INSERT 0 1
+OCTO> INSERT INTO a VALUES (2, 'x');
 INSERT 0 1
 OCTO> 
 
-# Expect the routine file to still exist
-routine of idx_upper: exists
+# The rows, as the INSERTs stored them
+# Source data: ^tci045ab,^tci045a
+^tci045ab(1)="x"
+^tci045a(2)="x"
 
-# Expect the marker to remain, as the routine is unchanged, so the AIM data was not rebuilt
-AIM marker present: yes
+# Each query builds an automatic index. Expect row 1 from a_b and row 2 from a.
+# Expect \d to list a_b_c_autoindex for a_b, whose query ran first, and a_b_c_autoindex1 for a.
+# \d used to list no index for a: its index was built and used, but was given no record.
+OCTO> SELECT * FROM a_b WHERE c = 'x';
+id|c
+1|x
+(1 row)
+OCTO> SELECT * FROM a WHERE b_c = 'x';
+id|b_c
+2|x
+(1 row)
+OCTO> \d a_b;
+Table "a_b" stored in Global: ^tci045ab(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+c|VARCHAR|||
+Indexes:
+    "a_b_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci045ab(id)
+    "a_b_c_autoindex" btree (c), Global ^%ydbAIMDxtJFtJ6sdrZSZPysV4bp1J(0)
+OCTO> \d a;
+Table "a" stored in Global: ^tci045a(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+b_c|VARCHAR|||
+Indexes:
+    "a_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci045a(id)
+    "a_b_c_autoindex1" btree (b_c), Global ^%ydbAIMDTv4R0wOKpw2VpXy1dBpZCH(0)
+OCTO> 

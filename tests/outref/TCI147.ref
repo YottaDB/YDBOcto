@@ -1,24 +1,19 @@
-# TCI147 : a CREATE INDEX enables the index immediately even if its build ends during a long query on another table
+# TCI147 : of two queries that need the same automatic index at once, one builds it and the other waits for it
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
 
-# Start a query on another table that holds at its value 'Long', and so holds the shared DDL lock
+# Hold the build of the cross reference on firstName at 'Acid', which is row 1. Start a query on firstName. Expect its
+# build to hold there.
 
-# Then let the build end. Expect CREATE INDEX to store the index while the query still holds, as it takes no DDL
-# lock to store it. So it does not wait the 10 s of a DDL lock timeout.
-Took 9 s or more: no
-Query still running: yes
-
-# Expect CREATE INDEX to succeed, and then the query to return its row
-OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
-CREATE INDEX
-OCTO> 
-OCTO> SELECT tciwait(v) FROM other;
-tciwait
-Long
-(1 row)
-OCTO> 
-
-# Expect the build marker to be gone, and \d to list the index
-^%ydboctoocto("indexbuild") exists: false
+# Expect the build marker of names to name the automatic build, the cross reference not to be marked complete yet
+# (0), and \d to list no automatic index
+^%ydboctoocto("indexbuild","names")="autoindex <pid> firstname"
+0
 OCTO> \d names;
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
@@ -27,16 +22,45 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_hold" btree (tcibuild(lastname)), Global ^%ydbAIMDvKsE0TZYB1KzKCir2n0WKC(2)
 OCTO> 
 
-# Expect a query to read the index: rows 0 and 5 by "AIM:"
-OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+# Run a second query on firstName, which reuses the plan of the first. Expect it to wait for the build lock of names.
+
+# Expect the first query to report INFO_XREF_BUILD, and to return rows 0 and 5
+INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
+INFO_XREF_BUILD: Building cross reference for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)] with routine [%ydboctoX*]
 id
 0
 5
 (2 rows)
+
+# Expect the second query to reuse the plan, and to return row 3 from the index. It reports INFO_XREF_BUILD, as the
+# cross reference was incomplete when it started. But once the first build ends, it finds nothing left to build.
+INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoP*.m] (to execute SQL query)
+INFO_XREF_BUILD: Building cross reference for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)] with routine [%ydboctoX*]
+id
+3
+(1 row)
+
+# Expect one automatic index on firstName, with an entry for each row of ^names in its AIM global
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
 OCTO> 
-AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-scan: INSERT INTO other VALUES (1, 'Long');
-scan: SELECT tciwait(v) FROM other;
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Acid",1)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Cereal",2)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Joey",4)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Lord",3)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",0)=""
+^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
+
+# Expect the first query now to reuse the plan, which reads the automatic index: INFO_REUSE_M_PLAN
+octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoP*.m] (to execute SQL query)
+INFO_INDEX_USE: Using existing index [names_firstname_autoindex] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]

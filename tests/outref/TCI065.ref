@@ -1,27 +1,51 @@
-# TCI065 : DROP FUNCTION fails while function used by an index, and succeeds after DROP INDEX
+# TCI065 : a fixed key of an expression index is coerced by the expression's result type, not its column's type
 
-# Make an index on table gsimple with function ACNPAD(), and one on names with ACNPAD() inside lower().
-# The nested use must count too. Then drop the function after each DROP INDEX.
-# Expect DROP FUNCTION to fail with ERR_DROP_FUNCTION_DEPENDS until both indexes are gone.
-# The error line is split at "because" to keep the reference file within 132 columns.
-OCTO> CREATE INDEX gsimple_pad ON gsimple (ACNPAD(accession));
+# Make indexes on expressions whose result types differ from their columns' types.
+# Expect each fixed key to be compared as the expression's type: '5x' and 'big' as strings, 04 and 4.0 as numbers.
+OCTO> CREATE TABLE typed (id INTEGER PRIMARY KEY, n INTEGER, c VARCHAR);
+CREATE TABLE
+OCTO> INSERT INTO typed VALUES (1, 5, '4'), (2, 6, '44');
+INSERT 0 2
+OCTO> CREATE INDEX typed_str ON typed (concat(cast(n as varchar), 'x'));
 CREATE INDEX
-OCTO> CREATE INDEX names_pad ON names (lower(ACNPAD(firstName)));
+OCTO> CREATE INDEX typed_case ON typed (CASE WHEN n > 5 THEN 'big' ELSE 'small' END);
 CREATE INDEX
-OCTO> DROP FUNCTION ACNPAD(VARCHAR);
-[ERROR]: ERR_DROP_FUNCTION_DEPENDS: Cannot DROP function acnpad(VARCHAR)
-    because other objects (index "gsimple_pad" on table "gsimple") depend on it
-OCTO> DROP INDEX gsimple_pad;
-DROP INDEX
-OCTO> DROP FUNCTION ACNPAD(VARCHAR);
-[ERROR]: ERR_DROP_FUNCTION_DEPENDS: Cannot DROP function acnpad(VARCHAR)
-    because other objects (index "names_pad" on table "names") depend on it
-OCTO> DROP INDEX names_pad;
-DROP INDEX
-OCTO> DROP FUNCTION ACNPAD(VARCHAR);
-DROP FUNCTION
+OCTO> CREATE INDEX typed_int ON typed (cast(c as integer));
+CREATE INDEX
+OCTO> CREATE INDEX typed_num ON typed (cast(c as numeric));
+CREATE INDEX
+OCTO> SELECT id FROM typed WHERE concat(cast(n as varchar), 'x') = '5x';
+id
+1
+(1 row)
+OCTO> SELECT id FROM typed WHERE concat(cast(n as varchar), 'x') IN ('5x', '6x') ORDER BY id;
+id
+1
+2
+(2 rows)
+OCTO> SELECT id FROM typed WHERE CASE WHEN n > 5 THEN 'big' ELSE 'small' END = 'big';
+id
+2
+(1 row)
+OCTO> SELECT id FROM typed WHERE cast(c as integer) = 04;
+id
+1
+(1 row)
+OCTO> SELECT id FROM typed WHERE cast(c as numeric) = 4.0;
+id
+1
+(1 row)
+OCTO> SELECT id FROM typed WHERE cast(c as numeric) IN (4.00, 44) ORDER BY id;
+id
+1
+2
+(2 rows)
 OCTO> 
 
-# Expect no index dependency nodes to be left
-^%ydboctoocto("functionindexdependency") exists: false
-^%ydboctoocto("indexdependency") exists: false
+# Expect every SELECT plan to read an index. The INSERT plan is not shown.
+AIM:  SELECT id FROM typed WHERE CASE WHEN n > 5 THEN 'big' ELSE 'small' END = 'big';
+AIM:  SELECT id FROM typed WHERE cast(c as integer) = 04;
+AIM:  SELECT id FROM typed WHERE cast(c as numeric) = 4.0;
+AIM:  SELECT id FROM typed WHERE cast(c as numeric) IN (4.00, 44) ORDER BY id;
+AIM:  SELECT id FROM typed WHERE concat(cast(n as varchar), 'x') = '5x';
+AIM:  SELECT id FROM typed WHERE concat(cast(n as varchar), 'x') IN ('5x', '6x') ORDER BY id;

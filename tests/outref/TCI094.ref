@@ -1,16 +1,69 @@
-# TCI094 : a start with no indexes and a moved-away AIM database file succeeds, with no error or warning
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI094 : DISCARD XREFS drops a numeric expression index on a first key column; made again, the startup rebuild restores it
 
-# Move the AIM database file away. Octo has no indexes, so it does not need the AIM region.
-# Expect the query to return row 1, with no error or warning.
-OCTO> SELECT id, firstName FROM names WHERE id = 1;
-id|firstname
-1|Acid
-(1 row)
+# Table kn has a two-column primary key (a, b). The keys -2 and 2 of the first key column have the same abs(a).
+OCTO> CREATE TABLE kn (a INTEGER, b INTEGER, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kn";
+CREATE TABLE
+OCTO> INSERT INTO kn VALUES (-2, 1, 1), (2, 1, 2), (2, 5, 3), (3, 1, 4);
+INSERT 0 4
 OCTO> 
+
+# The four rows, as the INSERT stored them
+# Source data: ^kn
+^kn(-2,1)=1
+^kn(2,1)=2
+^kn(2,5)=3
+^kn(3,1)=4
+
+# PART 1 : DISCARD XREFS drops an index on a numeric expression of the first key column
+OCTO> CREATE INDEX kn_abs ON kn (abs(a));
+CREATE INDEX
+OCTO> 
+
+# Before DISCARD XREFS. Expect an index entry for each of the four rows. Its last three subscripts are abs(a), a and b.
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,-2,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,2,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,2,5)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,3,3,1)=""
+
+# Expect only the command tag (the INFO_DISCARDING_INDEX message of kn_abs is shown only with -v)
+OCTO> DISCARD XREFS kn;
+DISCARD XREFS
+OCTO> 
+
+# Expect the index record, the AIM cache entry and the index entries to be gone
+^%ydboctoschema("kn_abs") exists: false
+^%ydbAIMOctoCache("kn") exists: false
+no index entries
+
+# PART 2 : the index is made again, and is rebuilt at startup after the AIM region is lost
+OCTO> CREATE INDEX kn_abs ON kn (abs(a));
+CREATE INDEX
+OCTO> 
+
+# Expect the same four index entries as in part 1
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,-2,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,2,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,2,5)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,3,3,1)=""
+
+# The AIM region was recreated empty, and octo was started once. Expect it to say that it rebuilds kn_abs.
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
+INFO_INDEX_REBUILDING: Rebuilding index kn_abs on table kn
+
+# Expect the three rows with abs(a) = 2
+OCTO> SELECT * FROM kn WHERE abs(a) = 2 ORDER BY c;
+a|b|c
+-2|1|1
+2|1|2
+2|5|3
+(3 rows)
+OCTO> 
+
+# Expect "AIM:" before the query: its plan reads the rebuilt index
+AIM:  SELECT * FROM kn WHERE abs(a) = 2 ORDER BY c;
+
+# Expect the same four index entries again
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,-2,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,2,1)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,2,2,5)=""
+^%ydbAIMSkJH2BUmz4qNq88X8XH1FK5(1,3,3,1)=""

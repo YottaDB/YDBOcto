@@ -1,29 +1,70 @@
-# TCI078 : a rejected CREATE INDEX leaves no transform routine of its valid elements behind
+# TCI078 : a cached plan that walks an expression index for LIKE gives the right rows after the table changes
 
-# Two CREATE INDEX statements, each with a valid first element and a bad second one.
-# The first statement's second element fails while it is qualified.
-# The second statement's second element fails while its transform routine is generated.
-OCTO> CREATE INDEX idx_bad_column ON names (upper(firstName), nosuchcolumn);
-[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcolumn" of table "names" does not exist
-LINE 1:1: ... INDEX idx_bad_column ON names (upper(firstName), nosuchcolumn);
-                                                               ^^^^^^^^^^^^
-OCTO> CREATE INDEX idx_bad_type ON names (upper(firstName), firstName = 'Zero');
-[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on an expression of type BOOLEAN
-LINE 2:1: ...EX idx_bad_type ON names (upper(firstName), firstName = 'Zero');
-                                                         ^^^^^^^^^^^^^^^^^^
+# Make table lk, and an index on upper(c)
+OCTO> CREATE TABLE lk (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^lk";
+CREATE TABLE
+OCTO> INSERT INTO lk VALUES (1,'Smith'),(2,'SMITH'),(3,'smithson'),(4,'Smyth'),(5,'Smi'),(6,'sMi_th'),(7,'Smi%th');
+INSERT 0 7
+OCTO> INSERT INTO lk VALUES (8,'12'),(9,'120'),(10,'12a'),(11,'12A'),(12,'2'),(13,NULL),(14,''),(15,'Asmith');
+INSERT 0 8
+OCTO> INSERT INTO lk VALUES (20,'日本'),(21,'日'),(22,'日x'),(23,'本');
+INSERT 0 4
 OCTO> 
-
-# Expect no transform routine or cross reference routine files, and no transform routine registrations
-Transform routines (_ydboctoT*.m files): 0
-Cross reference routines (_ydboctoX*.m files): 0
-^%ydboctoocto("indexxformplans") exists: false
-
-# Expect the same valid element alone to still create its index
-OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+OCTO> CREATE INDEX lk_upper ON lk (upper(c));
 CREATE INDEX
 OCTO> 
 
-# Expect one file of each, and a registration
-Transform routines (_ydboctoT*.m files): 1
-Cross reference routines (_ydboctoX*.m files): 1
-^%ydboctoocto("indexxformplans") exists: true
+# Change the rows around the prefix SMI: insert a value in its range and one just before it, move a value into
+# it (Smyth), one out of it (Smi) and one within it (Smith), and delete one in it (SMITH).
+OCTO> INSERT INTO lk VALUES (30, 'smiley'), (31, 'Sma');
+INSERT 0 2
+OCTO> UPDATE lk SET c = 'SmiTH' WHERE id = 4;
+UPDATE 1
+OCTO> UPDATE lk SET c = 'Smoth' WHERE id = 5;
+UPDATE 1
+OCTO> UPDATE lk SET c = 'Smithy' WHERE id = 1;
+UPDATE 1
+OCTO> DELETE FROM lk WHERE id = 2;
+DELETE 1
+OCTO> 
+
+# Expect the cached plans to give the rows of a regex on every row, with the changes above
+Same rows as by a regex on every row: yes
+
+# The rows of each query
+OCTO> SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id;
+id|c
+1|Smithy
+3|smithson
+4|SmiTH
+6|sMi_th
+7|Smi%th
+30|smiley
+(6 rows)
+OCTO> SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%TH' ORDER BY id;
+id|c
+4|SmiTH
+6|sMi_th
+7|Smi%th
+(3 rows)
+OCTO> SELECT id, c FROM lk WHERE upper(c) LIKE '12%' ORDER BY id;
+id|c
+8|12
+9|120
+10|12a
+11|12A
+(4 rows)
+OCTO> 
+
+# Expect each query to walk the index
+SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id;
+  Plan A: walks index lk_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%TH' ORDER BY id;
+  Plan B: walks index lk_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+    $$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(1),%ydboctoexpr,1,0)
+SELECT id, c FROM lk WHERE upper(c) LIKE '12%' ORDER BY id;
+  Plan A (same plan as above)

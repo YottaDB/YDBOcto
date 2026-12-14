@@ -1,46 +1,22 @@
-# TCI074 : an expression index key never stands in for its column
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI074 : queries that use expression indexes return the same rows as PostgreSQL
 
-# Make indexes on upper(firstName) and on firstName, and add a row 'zero'.
-# With both indexes, each comparison reads its own cross reference.
-# Expect the column's value to still come from the table, e.g. in the select list and ORDER BY.
+# Define length() as M's $LENGTH, as in TCI020. Then make indexes on three expressions.
+OCTO> CREATE FUNCTION length(VARCHAR) RETURNS INTEGER AS $L;
+CREATE FUNCTION
 OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
 CREATE INDEX
-OCTO> CREATE INDEX idx_first ON names (firstName);
+OCTO> CREATE INDEX idx_upper_last ON names (upper(lastName));
 CREATE INDEX
-OCTO> INSERT INTO names VALUES (6, 'zero', 'Low');
-INSERT 0 1
-OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY firstName, id;
-id|firstname|lastname
-0|Zero|Cool
-5|Zero|Cool
-6|zero|Low
-(3 rows)
-OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' AND firstName = 'zero';
-id|firstname|lastname
-6|zero|Low
-(1 row)
-OCTO> SELECT * FROM names WHERE firstName = 'Zero' AND upper(firstName) = 'ZERO';
-id|firstname|lastname
-0|Zero|Cool
-5|Zero|Cool
-(2 rows)
-OCTO> SELECT firstName, count(*) FROM names WHERE upper(firstName) = 'ZERO' GROUP BY firstName ORDER BY firstName;
-firstname|count(*)
-Zero|2
-zero|1
-(2 rows)
+OCTO> CREATE INDEX idx_len ON names (length(firstName));
+CREATE INDEX
 OCTO> 
 
-# Expect every query plan to read an index, and the INSERT plan to read none
-AIM:  SELECT * FROM names WHERE firstName = 'Zero' AND upper(firstName) = 'ZERO';
-AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZERO' AND firstName = 'zero';
-AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY firstName, id;
-AIM:  SELECT firstName, count(*) FROM names WHERE upper(firstName) = 'ZERO' GROUP BY firstName ORDER BY firstName;
-scan: INSERT INTO names VALUES (6, 'zero', 'Low');
+# Run the queries of TCI074.sql in Octo and PostgreSQL. The test fails unless each returns the same rows in both.
+
+# Expect every query plan to read an index
+AIM:  select * from names where length(firstName) = 4 order by id;
+AIM:  select * from names where upper(firstName) = 'NOBODY';
+AIM:  select * from names where upper(firstName) = 'ZERO' order by id;
+AIM:  select * from names where upper(firstName) in ('ZERO', 'JOEY') order by id;
+AIM:  select * from names where upper(lastName) is null;
+AIM:  select id from names where 'ACID' = upper(firstName);

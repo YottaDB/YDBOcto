@@ -1,4 +1,4 @@
-# TCI170 : two CREATE INDEX builds on two tables run at once, and each index is stored when its own build ends
+# TCI170 : after the rebuild, writes update an expression index again
 # Source data: ^names
 ^names(0)="Zero|Cool"
 ^names(1)="Acid|Burn"
@@ -6,73 +6,32 @@
 ^names(3)="Lord|Nikon"
 ^names(4)="Joey|"
 ^names(5)="Zero|Cool"
-# Source data: SELECT * FROM other ORDER BY id;
-id|v
-1|one
-2|two
-3|three
+
+# Make an index on an expression
+OCTO> CREATE INDEX names_upper ON names (upper(lastName));
+CREATE INDEX
+OCTO> 
+
+# Recreate the AIM region empty, as crash recovery can. Expect the next octo to warn that it rebuilds the index.
+# Then insert a row with lastName 'Cool', change row 1 to 'Cool', and delete row 0, which is 'Cool'.
+# Expect the query to find rows 1, 5 and 6, so each write updated the rebuilt index.
+[ WARN]: WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
+OCTO> INSERT INTO names VALUES (6, 'Six', 'Cool');
+INSERT 0 1
+OCTO> UPDATE names SET lastName = 'Cool' WHERE id = 1;
+UPDATE 1
+OCTO> DELETE FROM names WHERE id = 0;
+DELETE 1
+OCTO> SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+id
+1
+5
+6
 (3 rows)
-
-# Hold a build on names at lastName 'Burn', and then a build on other at v 'two'
-
-# Expect a build marker for each table, which names its index
-^%ydboctoocto("indexbuild","names")="index <pid> names_hold"
-^%ydboctoocto("indexbuild","other")="index <pid> other_hold"
-
-# Expect a query on each table to run at once, and to scan: rows 0 and 5 of names, and row 1 of other
-OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-id
-0
-5
-(2 rows)
-OCTO> SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
-id
-1
-(1 row)
 OCTO> 
-scan: SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-scan: SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
 
-# Let the build on other end first. Expect its CREATE INDEX to succeed while the build on names still holds, and
-# only the marker of names to remain.
-OCTO> CREATE INDEX other_hold ON other ((tcibuild(v)));
-CREATE INDEX
-OCTO> 
-^%ydboctoocto("indexbuild","names")="index <pid> names_hold"
-
-# Expect the query on other now to read its index, by "AIM:", and the query on names still to scan
-OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-id
-0
-5
-(2 rows)
-OCTO> SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
-id
-1
-(1 row)
-OCTO> 
-AIM:  SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
-scan: SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-stale: SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
-
-# Then let the build on names end. Expect its CREATE INDEX to succeed, and no marker to remain.
-OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
-CREATE INDEX
-OCTO> 
-no build marker
-
-# Expect both queries to read their indexes, by "AIM:"
-OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-id
-0
-5
-(2 rows)
-OCTO> SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
-id
-1
-(1 row)
-OCTO> 
-AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-AIM:  SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
-stale: SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-stale: SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
+# Expect the plan of the query to read the index (AIM:), and the writes to scan
+AIM:  SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+scan: DELETE FROM names WHERE id = 0;
+scan: INSERT INTO names VALUES (6, 'Six', 'Cool');
+scan: UPDATE names SET lastName = 'Cool' WHERE id = 1;

@@ -1,92 +1,32 @@
-# TCI125 : a DISCARD XREFS or DISCARD ALL that fails partway discards the plans of the indexes it discarded before the failure
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI125 : a multi-column CREATE INDEX whose last column fails removes the other columns it built, but not one it adopted
 
-# Two queries build an automatic index each, on firstName and on lastName. Expect rows 0 and 5 from both.
-OCTO> SELECT id FROM names WHERE firstName = 'Zero';
-id
-0
-5
-(2 rows)
-OCTO> SELECT id FROM names WHERE lastName = 'Cool';
-id
-0
-5
-(2 rows)
+# Make an index on b. Then make an index on four columns, whose last fails on the value 'zzz'.
+# That one adopts the cross reference of b, and builds the others.
+OCTO> CREATE TABLE t85 (id INTEGER PRIMARY KEY, a INTEGER, b VARCHAR, c VARCHAR);
+CREATE TABLE
+OCTO> INSERT INTO t85 VALUES (1, 1, 'x', 'zzz');
+INSERT 0 1
+OCTO> CREATE INDEX t85_b ON t85 (b);
+CREATE INDEX
+OCTO> CREATE INDEX t85_ix ON t85 (a, (a + 1), b, (cast(c AS INTEGER)));
+Error occurred: 150373850,IssueInvalidInputSyntaxError+5^%ydboctoplanhelpers,%YDB-E-LVUNDEF, Undefined local variable: %ydboctoerror("INVALIDINTEGERSYNTAX")
+[ERROR]: ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^%ydboctoD2YgsIhrUj1oh1vDgIzFt5C; cross reference is incomplete
 OCTO> 
 
-# Expect a plan for each query, and a cross reference plan for each index
-query plans (_ydboctoP*.m): 2
-cross reference plans (_ydboctoX*.m): 2
-expression index routines (_ydboctoT*.m): 0
+# Expect only the cross reference of t85_b to remain, and only its record.
+# Expect no transform routine registrations, and the 4 AIM triggers of the cross reference of b.
+AIM cache entry: b
+^%ydboctoschema("t85_b") exists: true
+^%ydboctoschema("t85_ix") exists: false
+^%ydboctoschema("t85_a_autoindex") exists: false
+^%ydboctoocto("indexxformplans","t85") exists: false
+AIM triggers: 4
 
-# Point the AIM cache entry of the index on lastName at a global directory that does not exist.
-# A discard of that index then fails with a ZGBLDIRACC error.
-^%ydbAIMOctoCache("names","lastname","location")="^|""nosuch.gld""|x(1)"
-
-# PART 1 : DISCARD XREFS, run with -v, which adds the INFO_DISCARD_COUNTS line.
-# It discards the index on firstName, and then fails on the index on lastName.
-# Expect an INFO_DISCARDING_AUTOINDEX line for each of the two, and then the ZGBLDIRACC error.
-# Expect counts of 2 routines, 1 cross reference and 1 AIM global: the plans of both queries are discarded after
-# the failure, as they are plans of the table that lost the index on firstName.
-# Expect no command tag.
-octo -v <<< 'DISCARD XREFS;'
-INFO_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "names"; a query that needs it builds it again
-INFO_DISCARDING_AUTOINDEX: Discarding automatic index on "lastname" of table "names"; a query that needs it builds it again
-ERR_YOTTADB: %YDB-E-ZGBLDIRACC
-INFO_DISCARD_COUNTS: Discarded 2 generated routines, 1 cross references and 1 AIM globals with their triggers
-
-# Expect the AIM cache entry of the index on firstName to be gone, and that of the index on lastName to be left
-^%ydbAIMOctoCache("names","firstname") exists: false
-^%ydbAIMOctoCache("names","lastname") exists: true
-
-# Expect no query plan to be left. A plan of the query on firstName would build the discarded index again.
-query plans (_ydboctoP*.m): 0
-cross reference plans (_ydboctoX*.m): 2
-expression index routines (_ydboctoT*.m): 0
-
-# Run the query on firstName again. Expect rows 0 and 5, and "AIM:" before the query: its new plan built the
-# automatic index again, as "autoindex" is on.
-OCTO> SELECT id FROM names WHERE firstName = 'Zero';
+# Expect a write that the failed index would have rejected to succeed, and the index on b to find it
+OCTO> INSERT INTO t85 VALUES (2, 2, 'y', 'not a number');
+INSERT 0 1
+OCTO> SELECT id FROM t85 WHERE b = 'y';
 id
-0
-5
-(2 rows)
+2
+(1 row)
 OCTO> 
-AIM:  SELECT id FROM names WHERE firstName = 'Zero';
-
-# PART 2 : DISCARD ALL, run with -v. It fails as DISCARD XREFS did.
-# Expect the same lines, with a count of 3 routines: the plan of the query, and the two cross reference plans.
-octo -v <<< 'DISCARD ALL;'
-INFO_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "names"; a query that needs it builds it again
-INFO_DISCARDING_AUTOINDEX: Discarding automatic index on "lastname" of table "names"; a query that needs it builds it again
-ERR_YOTTADB: %YDB-E-ZGBLDIRACC
-INFO_DISCARD_COUNTS: Discarded 3 generated routines, 1 cross references and 1 AIM globals with their triggers
-
-# Expect the AIM cache entry of the index on firstName to be gone, and that of the index on lastName to be left
-^%ydbAIMOctoCache("names","firstname") exists: false
-^%ydbAIMOctoCache("names","lastname") exists: true
-
-# Expect no generated routine to be left: DISCARD ALL discards every plan after the failure
-query plans (_ydboctoP*.m): 0
-cross reference plans (_ydboctoX*.m): 0
-expression index routines (_ydboctoT*.m): 0
-
-# Now with "autoindex = false" in octo.conf. Run the query on firstName again.
-# Expect rows 0 and 5, and "scan:" before the query: no plan was left to build the index again.
-OCTO> SELECT id FROM names WHERE firstName = 'Zero';
-id
-0
-5
-(2 rows)
-OCTO> 
-scan: SELECT id FROM names WHERE firstName = 'Zero';
-
-# Expect no AIM cache entry and no record of an automatic index on firstName
-^%ydbAIMOctoCache("names","firstname") exists: false
-^%ydboctoschema("names_firstname_autoindex") exists: false

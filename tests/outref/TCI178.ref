@@ -1,23 +1,169 @@
-# TCI178 : a query whose plan DROP TABLE discards during its automatic index build fails once the build ends
+# TCI178 : an index that cannot be rebuilt at process start is dropped with a warning, and the next start does not try it again
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+# Source data: ^tci178t
+^tci178t(1)=3240115
+^tci178t(2)=3240220
 
-# Expect a join of names and namesWithAges to build an automatic index on names.firstName, and to return rows 0 and 5
-OCTO> SELECT n.id FROM names n JOIN namesWithAges a ON n.id = a.id WHERE n.firstName = 'Zero' ORDER BY n.id;
+# The M function behind tci178() returns its argument, and fails with DIVZERO while ^tci178fail is set.
+# Make an index on tci178(lastName) and one on a plain column. Table tci178t has a Fileman date column "d".
+# The query on "d" makes Octo build an automatic index for it.
+# Expect \d to list two indexes after the primary key of names, and one after that of tci178t.
+OCTO> CREATE FUNCTION tci178(VARCHAR) RETURNS VARCHAR AS $$fail^tci178;
+CREATE FUNCTION
+OCTO> CREATE INDEX names_f ON names ((tci178(lastName)));
+CREATE INDEX
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> CREATE TABLE tci178t (id INTEGER PRIMARY KEY, d DATE(FILEMAN)) GLOBAL "^tci178t(keys(""id""))" READONLY;
+CREATE TABLE
+OCTO> SELECT id FROM tci178t WHERE d = DATE(FILEMAN)'3240220';
+id
+2
+(1 row)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_f" btree (tci178(lastname)), Global ^%ydbAIMDs2ksJFXD1NKC3WJqOZ4RA8(2)
+    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> \d tci178t;
+Table "tci178t" stored in Global: ^tci178t(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+d|DATE(FILEMAN)|||
+Indexes:
+    "tci178t_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci178t(id)
+    "tci178t_d_autoindex" btree (d), Global ^%ydbAIMDqvYs5U91XrqTbz1pOkxDLH(0)
+OCTO> 
+
+# PART 1 : the AIM region is recreated empty, and tci178() now fails.
+
+# Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the three indexes: the automatic
+# one is rebuilt too. Expect the SCANINCOMPLETE error of AIM and WARN_INDEX_NOT_REBUILT after that of names_f:
+# the DIVZERO is in a worker process of AIM, and AIM reports that the worker did not complete its scan.
+octo -v < /dev/null
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
+ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^names; cross reference is incomplete
+WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_f on table names; the index was dropped; to create it again run: CREATE INDEX names_f ON names ((tci178(lastName)));
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+INFO_INDEX_REBUILDING: Rebuilding index tci178t_d_autoindex on table tci178t
+
+# Expect \d to list only names_first after the primary key: names_f was dropped
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> 
+
+# Expect the AIM region to be marked as repaired, though one rebuild failed
+^%ydbAIMOctoGen exists: true
+
+# Expect no rebuild at the next start, and so no error
+octo -v < /dev/null
+no index rebuild
+
+# Now tci178() works again. Make the index again. Expect rows 0 and 5, and "AIM:" before the query.
+OCTO> CREATE INDEX names_f ON names ((tci178(lastName)));
+CREATE INDEX
+OCTO> SELECT id FROM names WHERE tci178(lastName) = 'Cool' ORDER BY id;
 id
 0
 5
 (2 rows)
 OCTO> 
+AIM:  SELECT id FROM names WHERE tci178(lastName) = 'Cool' ORDER BY id;
 
-# During the build, drop the other table of the join. Expect it to run at once, and to discard the plan of the join.
-OCTO> DROP TABLE namesWithAges;
-DROP TABLE
+# PART 2 : an index-format upgrade, and tci178() fails again. The automatic index on "d" is still there, as the
+# start after the AIM region was recreated rebuilt it. Expect the query to return row 2, and \d to list the index.
+OCTO> SELECT id FROM tci178t WHERE d = DATE(FILEMAN)'3240220';
+id
+2
+(1 row)
+OCTO> \d tci178t;
+Table "tci178t" stored in Global: ^tci178t(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+d|DATE(FILEMAN)|||
+Indexes:
+    "tci178t_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci178t(id)
+    "tci178t_d_autoindex" btree (d), Global ^%ydbAIMDqvYs5U91XrqTbz1pOkxDLH(0)
 OCTO> 
 
-# Once the build ends, expect the query to fail with ERR_AUTOINDEX_PLAN_DISCARDED, and to return no row
-OCTO> SELECT n.id FROM names n JOIN namesWithAges a ON n.id = a.id WHERE n.firstName = 'Zero' ORDER BY n.id;
-[ERROR]: ERR_AUTOINDEX_PLAN_DISCARDED: DDL discarded the plan while the query built an index
+# Row 3 of tci178t now has a value with a time, which is not a valid Fileman date
+# Source data: ^tci178t
+^tci178t(1)=3240115
+^tci178t(2)=3240220
+^tci178t(3)=2931019.00006
+
+# Expect WARN_INDEX_FORMAT_UPGRADE first, as the upgrade discards the cross references.
+# Expect no WARN_INDEX_REBUILD, and an INFO_INDEX_REBUILDING line for each of the three indexes.
+# Expect the SCANINCOMPLETE error of AIM and WARN_INDEX_NOT_REBUILT after that of names_f.
+# Expect the SCANINCOMPLETE error of AIM and WARN_AUTOINDEX_NOT_REBUILT after that of the automatic index:
+# a worker process of AIM fails on the value of row 3.
+octo -v < /dev/null
+WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_f on table names
+ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^names; cross reference is incomplete
+WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_f on table names; the index was dropped; to create it again run: CREATE INDEX names_f ON names ((tci178(lastName)));
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+INFO_INDEX_REBUILDING: Rebuilding index tci178t_d_autoindex on table tci178t
+ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^tci178t; cross reference is incomplete
+WARN_AUTOINDEX_NOT_REBUILT: Cannot rebuild automatic index tci178t_d_autoindex on table tci178t; the index was dropped; a query that needs it builds it again
+
+# Expect \d to list only names_first after the primary key of names, and no index after that of tci178t
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> \d tci178t;
+Table "tci178t" stored in Global: ^tci178t(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+d|DATE(FILEMAN)|||
+Indexes:
+    "tci178t_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci178t(id)
 OCTO> 
 
-# Expect the cross reference to be complete anyway, and the marker to be gone
-1
-no marker
+# Expect nothing to be left of the automatic index: no record, and no AIM cache entry of its table
+^%ydboctoschema("tci178t_d_autoindex") exists: false
+^%ydbAIMOctoCache("tci178t") exists: false
+
+# Expect no rebuild at the next start, and so no error
+octo -v < /dev/null
+no index rebuild
+
+# Now row 3 is gone. Expect row 2 from the query, which builds the automatic index again, and \d to list it.
+OCTO> SELECT id FROM tci178t WHERE d = DATE(FILEMAN)'3240220';
+id
+2
+(1 row)
+OCTO> \d tci178t;
+Table "tci178t" stored in Global: ^tci178t(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+d|DATE(FILEMAN)|||
+Indexes:
+    "tci178t_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci178t(id)
+    "tci178t_d_autoindex" btree (d), Global ^%ydbAIMDqvYs5U91XrqTbz1pOkxDLH(0)
+OCTO> 

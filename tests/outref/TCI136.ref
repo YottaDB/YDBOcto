@@ -1,28 +1,47 @@
-# TCI136 : a query does not read an expression index that calls another function of the same name
+# TCI136 : during a CREATE INDEX build, DDL on its table, DISCARD and DROP FUNCTION fail after 10 s, naming the build
 
-# A function that takes a NUMERIC, and an index on its value for the INTEGER column id. No function of that name
-# takes an INTEGER, so the index and the query both call this one.
-# Expect row 1 with "n1", and "AIM:" for the query.
-OCTO> CREATE FUNCTION tci136(NUMERIC) RETURNS VARCHAR AS $$numeric^tci136;
-CREATE FUNCTION
-OCTO> CREATE INDEX names_f ON names ((tci136(id)));
-CREATE INDEX
-OCTO> SELECT id, tci136(id) FROM names WHERE tci136(id) = 'n1';
-id|tci136
-1|n1
-(1 row)
+# Name the table with its schema, public.names. Expect the build still to lock names, as DDL names it either way.
+
+# Expect each to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS, which names the index, its table and the
+# process that builds it: DROP TABLE of names and of public.names, CREATE INDEX and DROP INDEX on names,
+# DISCARD XREFS of names, DISCARD XREFS, DISCARD ALL, and DROP FUNCTION of a function that the index does not use
+OCTO> DROP TABLE names;
+[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as index names_hold on table names is being built by pid <builder>
 OCTO> 
-AIM:  SELECT id, tci136(id) FROM names WHERE tci136(id) = 'n1';
+# Took 9 s or more: yes
+OCTO> DROP TABLE public.names;
+[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as index names_hold on table names is being built by pid <builder>
+OCTO> 
+# Took 9 s or more: yes
+OCTO> CREATE INDEX names_last ON names (lastName);
+[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as index names_hold on table names is being built by pid <builder>
+OCTO> 
+# Took 9 s or more: yes
+OCTO> DROP INDEX names_first;
+[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as index names_hold on table names is being built by pid <builder>
+OCTO> 
+# Took 9 s or more: yes
+OCTO> DISCARD XREFS names;
+[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as index names_hold on table names is being built by pid <builder>
+OCTO> 
+# Took 9 s or more: yes
+OCTO> DISCARD XREFS;
+[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as index names_hold on table names is being built by pid <builder>
+OCTO> 
+# Took 9 s or more: yes
+OCTO> DISCARD ALL;
+[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as index names_hold on table names is being built by pid <builder>
+OCTO> 
+# Took 9 s or more: yes
+OCTO> DROP FUNCTION tciwait(VARCHAR);
+[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as index names_hold on table names is being built by pid <builder>
+OCTO> 
+# Took 9 s or more: yes
 
-# A second function of that name takes an INTEGER, so the same expression in a query now calls that one. The index
-# holds the values of the first function.
-# Expect row 1 with "i1", and "scan:" for the new query.
-OCTO> CREATE FUNCTION tci136(INTEGER) RETURNS VARCHAR AS $$integer^tci136;
-CREATE FUNCTION
-OCTO> SELECT id, tci136(id) FROM names WHERE tci136(id) = 'i1' ORDER BY id;
-id|tci136
-1|i1
-(1 row)
+# Expect the CREATE INDEX to succeed once released, and \d then to list both indexes
+OCTO> CREATE INDEX names_hold ON public.names ((tcibuild(lastName)));
+CREATE INDEX
+OCTO> 
 OCTO> \d names;
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
@@ -31,12 +50,6 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_f" btree (tci136(id)), Global ^%ydbAIMSptXEmGHk0osYbjfRwoGVBJ(1)
+    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+    "names_hold" btree (tcibuild(lastname)), Global ^%ydbAIMDvKsE0TZYB1KzKCir2n0WKC(2)
 OCTO> 
-AIM:  SELECT id, tci136(id) FROM names WHERE tci136(id) = 'n1';
-scan: SELECT id, tci136(id) FROM names WHERE tci136(id) = 'i1' ORDER BY id;
-# tci136(id) : AIM type 2 passes the key's subscript to this routine
-XFORM(%ydboctoRawValue)
- SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
- SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$numeric^tci136(%ydboctoRawValue))
- QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)

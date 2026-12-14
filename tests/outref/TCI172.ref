@@ -1,4 +1,4 @@
-# TCI172 : of two queries that need the same automatic index at once, one builds it and the other waits for it
+# TCI172 : with autoindex off, a new plan reads a repaired plain CREATE INDEX column
 # Source data: ^names
 ^names(0)="Zero|Cool"
 ^names(1)="Acid|Burn"
@@ -7,60 +7,19 @@
 ^names(4)="Joey|"
 ^names(5)="Zero|Cool"
 
-# Hold the build of the cross reference on firstName at 'Acid', which is row 1. Start a query on firstName. Expect its
-# build to hold there.
-
-# Expect the build marker of names to name the automatic build, the cross reference not to be marked complete yet
-# (0), and \d to list no automatic index
-^%ydboctoocto("indexbuild","names")="autoindex <pid> firstname"
-0
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+# Turn autoindex off in octo.conf, and make an index on firstName
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
 OCTO> 
 
-# Run a second query on firstName, which reuses the plan of the first. Expect it to wait for the build lock of names.
-
-# Expect the first query to report INFO_XREF_BUILD, and to return rows 0 and 5
-INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
-INFO_XREF_BUILD: Building cross reference for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)] with routine [%ydboctoX*]
+# Recreate the AIM region empty. Expect the next start to warn that it rebuilds the index.
+# Expect a new plan to find rows 0 and 5 by the rebuilt index.
+# Without the repair, the plan would not read the index, as its cross reference would not be built.
+[ WARN]: WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
 id
 0
 5
 (2 rows)
-
-# Expect the second query to reuse the plan, and to return row 3 from the index. It reports INFO_XREF_BUILD, as the
-# cross reference was incomplete when it started. But once the first build ends, it finds nothing left to build.
-INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoP*.m] (to execute SQL query)
-INFO_XREF_BUILD: Building cross reference for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)] with routine [%ydboctoX*]
-id
-3
-(1 row)
-
-# Expect one automatic index on firstName, with an entry for each row of ^names in its AIM global
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
 OCTO> 
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Acid",1)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Cereal",2)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Joey",4)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Lord",3)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",0)=""
-^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#Zero",5)=""
-
-# Expect the first query now to reuse the plan, which reads the automatic index: INFO_REUSE_M_PLAN
-octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
-INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoP*.m] (to execute SQL query)
-INFO_INDEX_USE: Using existing index [names_firstname_autoindex] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;

@@ -1,31 +1,36 @@
-# TCI181 : a statement prepared through rocto, executed during an automatic index build, waits for the build
+# TCI181 : a start on a database with no stored index format and a moved-away AIM database file succeeds, and the index-format upgrade runs once the file is back
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
 
-# The Go program tests/go/src/TCI181 prepares a query on firstName through rocto, and executes it, which builds an
-# automatic index. It then waits for the file "held", and executes the statement again.
+# Make the database look like one that an Octo from before index formats made: add an AIM cache entry with
+# no index record, for a cross reference on names.firstName, and delete the stored index format.
+^%ydbAIMOctoCache("names","firstname","completed?")=0
 
-# Hold the next build of the cross reference, which a query in another process starts
-
-# An Execute of the extended protocol holds no DDL lock, so it has none to release. Expect it to wait for the build
-# lock of names, as a query of octo does.
-
-# Expect each execution, and the query of the other process, to return rows 0 and 5
-# Before the build, which this execution starts
-firstName = $1 bound to 'Zero'
-  -> [0,5]
-# During the build of another process
-firstName = $1 bound to 'Zero'
-  -> [0,5]
-OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-id
-0
-5
-(2 rows)
+# Then move the AIM database file away. The index-format upgrade discards the cross references of the AIM
+# region, which now has no file. Octo has no indexes, so it does not need the AIM region.
+# Expect the query to return row 1, with no error or warning.
+OCTO> SELECT id, firstName FROM names WHERE id = 1;
+id|firstname
+1|Acid
+(1 row)
 OCTO> 
 
-# Expect no M lock to be left on the build of names
-M locks of index builds: 0
+# Expect no index format to be stored: the upgrade is not done yet
+^%ydboctoocto("indexfmt") exists: false
 
-# Expect the plan of the octo query to read the cross reference. Expect the plan of the statement to be flagged
-# stale, as it found the cross reference incomplete. Its next Prepare gets a plan that reads it.
-AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-stale: SELECT id FROM names WHERE firstName = $1 ORDER BY id
+# Move the AIM database file back. Expect the next start to do the upgrade: WARN_INDEX_FORMAT_UPGRADE, as
+# there is an AIM cache entry to discard, and the same row 1. Then expect an index format that is stored and
+# no AIM cache entry.
+[ WARN]: WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
+OCTO> SELECT id, firstName FROM names WHERE id = 1;
+id|firstname
+1|Acid
+(1 row)
+OCTO> 
+^%ydboctoocto("indexfmt") exists: true
+^%ydbAIMOctoCache exists: false

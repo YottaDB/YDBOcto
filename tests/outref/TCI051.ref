@@ -1,37 +1,26 @@
-# TCI051 : a failed AIM rebuild keeps the staleness check pending, and the next octo start redoes the rebuild
+# TCI051 : DROP INDEX removes the corresponding line from a subsequent \d tablename
 
-# Make an index on an expression. Octo generates a routine for it.
-OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+# Make an index. Expect \d to list it.
+OCTO> CREATE INDEX names_firstName ON names (firstName);
 CREATE INDEX
-OCTO> 
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_firstname" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
 
-# Mark the AIM global. Simulate an upgrade that changed the routine, and make its AIM rebuild fail.
-# Expect ERR_YOTTADB (its text is cut, as it varies) and a warning, but the query to still count 6 rows.
-[ERROR]: ERR_YOTTADB: ...
-[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
-OCTO> SELECT COUNT(*) FROM names;
-count(*)
-6
-(1 row)
-OCTO> 
-
-# Put the location back. Expect the body hash to stay empty until a rebuild succeeds.
-Body hash empty: yes
-
-# Expect the marker to remain, as the rebuild failed before AIM tore anything down, and the check to stay pending
-AIM marker present: yes
-Staleness check pending: yes
-
-# Expect the rebuild to succeed at the next start
-OCTO> SELECT COUNT(*) FROM names;
-count(*)
-6
-(1 row)
-OCTO> 
-
-# Expect the correct body hash to be restored
-Body hash restored: yes
-
-# Expect the marker to be gone, as the AIM data was rebuilt, and the check to no longer be pending
-AIM marker present: no
-Staleness check pending: no
+# Drop the index, in a new octo process. Expect \d to list only the primary key under "Indexes:".
+OCTO> DROP INDEX names_firstName;
+DROP INDEX
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)

@@ -1,12 +1,38 @@
-# TCI095 : a start with indexes and an intact AIM region rebuilds nothing
+# TCI095 : after the AIM region is recreated, the next start rebuilds a key column index
 
-# Make an index on a plain column and one on an expression
-OCTO> CREATE INDEX names_first ON names (firstName);
-CREATE INDEX
-OCTO> CREATE INDEX names_upper ON names (upper(lastName));
+# Turn autoindex off in octo.conf, so only the start can rebuild the index.
+# Make table kb, with key columns (a, b).
+OCTO> CREATE TABLE kb (a INTEGER, b INTEGER, c VARCHAR, PRIMARY KEY (a, b)) GLOBAL "^kb";
+CREATE TABLE
+OCTO> INSERT INTO kb VALUES (1, 1, 'x'), (1, 2, 'y'), (2, 2, 'z'), (3, 1, 'w');
+INSERT 0 4
+OCTO> 
+# Source data: ^kb
+^kb(1,1)="x"
+^kb(1,2)="y"
+^kb(2,2)="z"
+^kb(3,1)="w"
+
+# Make an index on the later key column b
+OCTO> CREATE INDEX kb_b ON kb (b);
 CREATE INDEX
 OCTO> 
 
-# Expect the next start to rebuild nothing
+# Recreate the AIM region empty. Expect the next start to rebuild the index, and set its completed flag.
 octo -v < /dev/null
-no index rebuild
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
+INFO_INDEX_REBUILDING: Rebuilding index kb_b on table kb
+^%ydbAIMOctoCache("kb","b","completed?")=1
+
+# Expect the query to find rows 1 and 2 by the index, and the index to hold every row
+OCTO> SELECT * FROM kb WHERE b = 2 ORDER BY a;
+a|b|c
+1|2|y
+2|2|z
+(2 rows)
+OCTO> 
+AIM:  SELECT * FROM kb WHERE b = 2 ORDER BY a;
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,1)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,3)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,1)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,2)=""

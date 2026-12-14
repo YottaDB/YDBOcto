@@ -1,63 +1,20 @@
-# TCI137 : octo -v and \d say (not set) for a cross reference that is gone from the AIM cache, and a new query on its expression does a full scan
+# TCI137 : DDL that waits for a CREATE INDEX build that ends within 10 s then runs, and queries run meanwhile
 
-# PART 1 : a query builds an automatic index on lastName. Expect INFO_XREF_BUILD with the AIM global.
-octo -v <<< "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
-INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
-INFO_GENERATING_XREF: Generating helper cross reference M file [_ydboctoX*.m] for table [names] and column [lastname]
-INFO_XREF_BUILD: Building cross reference for table [names] and column [lastname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)] with routine [%ydboctoX*]
-
-# The same query, with the AIM cache entry of that cross reference deleted outside Octo, as it is for a plan
-# that was kept when the AIM region was recreated.
-# Expect INFO_REUSE_M_PLAN, then INFO_XREF_BUILD with "(not set)" in place of the AIM global: the plan
-# builds the cross reference again when it runs.
-octo -v <<< "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
-INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoP*.m] (to execute SQL query)
-INFO_XREF_BUILD: Building cross reference for table [names] and column [lastname] in global [(not set)] with routine [%ydboctoX*]
-
-# The same query again. Expect INFO_INDEX_USE with the AIM global.
-octo -v <<< "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
-INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoP*.m] (to execute SQL query)
-INFO_INDEX_USE: Using existing index [names_lastname_autoindex] for table [names] and column [lastname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)]
-
-# PART 2 : an index on an expression, and a query that reads it. Expect rows 0 and 5, and "AIM:" for the query.
-OCTO> CREATE INDEX names_upper ON names (upper(firstName));
-CREATE INDEX
-OCTO> SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+# While the CREATE INDEX on lastName waits for the build, expect a query to run at once: rows 0 and 5
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
 id
 0
 5
 (2 rows)
 OCTO> 
-AIM:  SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
 
-# The AIM cache entry of the index is deleted outside Octo. A query never builds the cross reference of an
-# expression, so a new query on the expression must not read the index.
-# Expect rows 0 and 5, "scan:" for the query, and \d to list the index with "(not set)" in place of its AIM
-# global, with no error.
-OCTO> SELECT id, firstName FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
-id|firstname
-0|Zero
-5|Zero
-(2 rows)
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_lastname_autoindex" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
-    "names_upper" btree (upper(firstname)), Global (not set)
-OCTO> 
-scan: SELECT id, firstName FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
-
-# Expect DROP INDEX and CREATE INDEX to build the index again: \d lists its AIM global, and the query has the
-# same rows and "AIM:".
-OCTO> DROP INDEX names_upper;
-DROP INDEX
-OCTO> CREATE INDEX names_upper ON names (upper(firstName));
+# Expect both CREATE INDEX statements to succeed, and \d to list both indexes
+OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
 CREATE INDEX
+OCTO> 
+OCTO> CREATE INDEX names_last ON names (lastName);
+CREATE INDEX
+OCTO> 
 OCTO> \d names;
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
@@ -66,12 +23,6 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_lastname_autoindex" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
-    "names_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
-OCTO> SELECT id, firstName FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
-id|firstname
-0|Zero
-5|Zero
-(2 rows)
+    "names_hold" btree (tcibuild(lastname)), Global ^%ydbAIMDvKsE0TZYB1KzKCir2n0WKC(2)
+    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
 OCTO> 
-AIM:  SELECT id, firstName FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;

@@ -1,18 +1,8 @@
-# TCI031 : DROP INDEX on an expression index releases its AIM cross reference
+# TCI031 : CREATE INDEX on an expression containing an aggregate function fails
 
-# Make an index on an expression, then drop it. Expect \d to list only the primary key.
-OCTO> CREATE INDEX idx1 ON names (concat(firstName, '!'));
-CREATE INDEX
-OCTO> DROP INDEX idx1;
-DROP INDEX
-OCTO> \d names
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-
-# Expect the AIM cache entry, keyed by the transform routine name, to be gone: DROP INDEX discarded it
-^%ydbAIMOctoCache("names") exists: false
+# Expect ERR_EXPRESSION_NO_AGGREGATE, as an index expression must give a value for each row
+OCTO> CREATE INDEX idx1 ON names (COUNT(firstName));
+[ERROR]: ERR_EXPRESSION_NO_AGGREGATE: Aggregate functions are not allowed in an index expression
+LINE 1:1: CREATE INDEX idx1 ON names (COUNT(firstName));
+                                      ^^^^^
+OCTO> 

@@ -1,55 +1,62 @@
-# TCI093 : after the AIM region is recreated, the next start rebuilds an automatic index too, and \d still lists it
-# Source data: ^names
-^names(0)="Zero|Cool"
-^names(1)="Acid|Burn"
-^names(2)="Cereal|Killer"
-^names(3)="Lord|Nikon"
-^names(4)="Joey|"
-^names(5)="Zero|Cool"
+# TCI093 : DISCARD XREFS drops a CREATE INDEX key column index, as it discards an automatic one
 
-# Make an index on firstName. A query on lastName builds an automatic index. Expect \d to list both.
-OCTO> CREATE INDEX names_first ON names (firstName);
+# Table kb has a two-column primary key (a, b). Not every "a" has every "b".
+OCTO> CREATE TABLE kb (a INTEGER, b INTEGER, c VARCHAR, PRIMARY KEY (a, b)) GLOBAL "^kb";
+CREATE TABLE
+OCTO> INSERT INTO kb VALUES (1, 1, 'x'), (1, 2, 'y'), (2, 2, 'z'), (3, 1, 'w');
+INSERT 0 4
+OCTO> 
+
+# The four rows, as the INSERT stored them
+# Source data: ^kb
+^kb(1,1)="x"
+^kb(1,2)="y"
+^kb(2,2)="z"
+^kb(3,1)="w"
+
+# PART 1 : an index on the key column b, made by CREATE INDEX
+OCTO> CREATE INDEX kb_b ON kb (b);
 CREATE INDEX
-OCTO> SELECT id FROM names WHERE lastName = 'Cool';
-id
-0
-5
+OCTO> 
+
+# Before DISCARD XREFS. Expect an index entry for each of the four rows. Its last two subscripts are b and a.
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,1)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,3)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,1)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,2)=""
+
+# Expect only the command tag (the INFO_DISCARDING_INDEX message of kb_b is shown only with -v)
+OCTO> DISCARD XREFS kb;
+DISCARD XREFS
+OCTO> 
+
+# Expect the index record, the AIM cache entry and the index entries to be gone
+^%ydboctoschema("kb_b") exists: false
+^%ydbAIMOctoCache("kb") exists: false
+no index entries
+
+# PART 2 : an automatic index on the same column. With kb_b gone, the query builds one.
+# Expect the two rows with b = 2.
+OCTO> SELECT * FROM kb WHERE b = 2 ORDER BY a;
+a|b|c
+1|2|y
+2|2|z
 (2 rows)
-OCTO> \d names
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
-    "names_lastname_autoindex" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+OCTO> 
 
-# Recreate the AIM region empty.
-# Expect the next start to rebuild both indexes: the automatic one as well as the CREATE INDEX one.
-octo -v < /dev/null
-WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
-INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
-INFO_INDEX_REBUILDING: Rebuilding index names_lastname_autoindex on table names
+# Expect the record of the automatic index, and the same four index entries as in part 1
+^%ydboctoschema("kb_b_autoindex") exists: true
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,1)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,1,3)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,1)=""
+^%ydbAIMS7lfaG61PmT9RSLPk8axeLF(2,2,2)=""
 
-# Expect the completed flags of firstName and lastName to be set
-^%ydbAIMOctoCache("names","firstname","completed?")=1
-^%ydbAIMOctoCache("names","lastname","completed?")=1
+# Expect only the command tag (the INFO_DISCARDING_AUTOINDEX message of column b is shown only with -v)
+OCTO> DISCARD XREFS kb;
+DISCARD XREFS
+OCTO> 
 
-# Expect the query to return the same rows, and \d to still list the automatic index under its name
-OCTO> SELECT id FROM names WHERE lastName = 'Cool';
-id
-0
-5
-(2 rows)
-OCTO> \d names
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
-    "names_lastname_autoindex" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+# Expect the record, the AIM cache entry and the index entries to be gone
+^%ydboctoschema("kb_b_autoindex") exists: false
+^%ydbAIMOctoCache("kb") exists: false
+no index entries

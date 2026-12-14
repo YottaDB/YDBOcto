@@ -1,47 +1,23 @@
-# TCI037 : of two automatic indexes whose names collide, the second gets the next free name
+# TCI037 : an index using two functions stores a pair of dependency nodes for each, and DROP INDEX deletes all four
 
-# Table a_b with column c, and table a with column b_c. The automatic index of either column would be named
-# a_b_c_autoindex.
-OCTO> CREATE TABLE a_b (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^tci37ab";
-CREATE TABLE
-OCTO> CREATE TABLE a (id INTEGER PRIMARY KEY, b_c VARCHAR) GLOBAL "^tci37a";
-CREATE TABLE
-OCTO> INSERT INTO a_b VALUES (1, 'x');
-INSERT 0 1
-OCTO> INSERT INTO a VALUES (2, 'x');
-INSERT 0 1
+# Make a second function like ACNPAD(), and an index on an expression that uses both
+OCTO> CREATE FUNCTION ACNPAD2(VARCHAR) RETURNS VARCHAR AS $$PAD^acn;
+CREATE FUNCTION
+OCTO> CREATE INDEX names_two ON names (ACNPAD2(ACNPAD(firstName)));
+CREATE INDEX
 OCTO> 
 
-# The rows, as the INSERTs stored them
-# Source data: ^tci37ab,^tci37a
-^tci37ab(1)="x"
-^tci37a(2)="x"
+# Expect a pair of dependency nodes for each function, with the hash of each masked
+^%ydboctoocto("functionindexdependency","acnpad","%ydboctoF...","names_two")="names"
+^%ydboctoocto("functionindexdependency","acnpad2","%ydboctoF...","names_two")="names"
+^%ydboctoocto("indexdependency","names_two","functions","acnpad","%ydboctoF...")=""
+^%ydboctoocto("indexdependency","names_two","functions","acnpad2","%ydboctoF...")=""
 
-# Each query builds an automatic index. Expect row 1 from a_b and row 2 from a.
-# Expect \d to list a_b_c_autoindex for a_b, whose query ran first, and a_b_c_autoindex1 for a.
-# \d used to list no index for a: its index was built and used, but was given no record.
-OCTO> SELECT * FROM a_b WHERE c = 'x';
-id|c
-1|x
-(1 row)
-OCTO> SELECT * FROM a WHERE b_c = 'x';
-id|b_c
-2|x
-(1 row)
-OCTO> \d a_b;
-Table "a_b" stored in Global: ^tci37ab(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-c|VARCHAR|||
-Indexes:
-    "a_b_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci37ab(id)
-    "a_b_c_autoindex" btree (c), Global ^%ydbAIMDZn0bNOW3o77EoaBl6oHnE0(0)
-OCTO> \d a;
-Table "a" stored in Global: ^tci37a(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-b_c|VARCHAR|||
-Indexes:
-    "a_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^tci37a(id)
-    "a_b_c_autoindex1" btree (b_c), Global ^%ydbAIMDjWRrS96SD8GgkWRpvb6O9C(0)
+# Drop the index
+OCTO> DROP INDEX names_two;
+DROP INDEX
 OCTO> 
+
+# Expect no index dependency nodes to be left
+^%ydboctoocto("functionindexdependency") exists: false
+^%ydboctoocto("indexdependency") exists: false

@@ -1,14 +1,8 @@
-# TCI030 : \d tablename shows an expression index's canonical text as its column
+# TCI030 : CREATE INDEX on a constant expression with no column reference fails
 
-# Make an index on an expression. Expect \d to list the expression where a column name would be.
-OCTO> CREATE INDEX idx1 ON names (concat(firstName, '!'));
-CREATE INDEX
-OCTO> \d names
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "idx1" btree (concat(firstname, '!')), Global ^%ydbAIMDtWsXwAz7xj4YMP97NVwRG3(1)
+# Expect ERR_EXPRESSION_ONE_COLUMN_ONLY, as the expression must use exactly one column
+OCTO> CREATE INDEX idx1 ON names ('constant');
+[ERROR]: ERR_EXPRESSION_ONE_COLUMN_ONLY: An index expression must reference exactly one column
+LINE 1:1: CREATE INDEX idx1 ON names ('constant');
+                                      ^^^^^^^^^^
+OCTO> 

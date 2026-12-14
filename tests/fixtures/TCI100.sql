@@ -10,7 +10,7 @@
 #								#
 #################################################################
 
--- TCI115 : queries on an expression of a SUBSTR column whose values have multi-byte UTF-8 characters.
+-- TCI100 : queries on an expression of a SUBSTR column whose values have multi-byte UTF-8 characters.
 -- "head3" is the first 3 CHARACTERS of piece 1. An index entry built from 3 BYTES would match none of these.
 
 -- "Xé日Y" and "Xé日Z": 1-, 2- and 3-byte characters. Their first 3 characters in upper case are "XÉ日".

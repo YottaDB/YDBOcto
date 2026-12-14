@@ -1,22 +1,84 @@
-# TCI035 : CREATE TABLE/VIEW whose name collides with an existing index fails, and leaves the index intact
+# TCI035 : CREATE INDEX on an expression with LIKE, ILIKE, SIMILAR TO, ~ or ~* fails, and a query can still match a pattern on an indexed expression
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
 
-# Make an index, then a table and a view with its name.
-# Expect CREATE TABLE and CREATE VIEW to fail with ERR_CANNOT_CREATE_TABLE and ERR_CANNOT_CREATE_VIEW.
-# Expect CREATE TABLE IF NOT EXISTS to do nothing, and report success.
-OCTO> CREATE INDEX names_firstName ON names (firstName);
+# Make an index on upper(firstName), for the query at the end
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
 CREATE INDEX
-OCTO> CREATE TABLE names_firstName (id INTEGER PRIMARY KEY);
-[ERROR]: ERR_CANNOT_CREATE_TABLE: Table or View "names_firstname" already exists
-OCTO> CREATE TABLE IF NOT EXISTS names_firstName (id INTEGER PRIMARY KEY);
-CREATE TABLE
-OCTO> CREATE VIEW names_firstName AS SELECT 1;
-[ERROR]: ERR_CANNOT_CREATE_VIEW: View or Table "names_firstname" already exists
 OCTO> 
 
-# Expect the index's record to still say INDEX (unquoted identifiers fold to lowercase)
-^%ydboctoschema("names_firstname")="INDEX"
-
-# Expect DROP INDEX to still find the index
-OCTO> DROP INDEX names_firstName;
-DROP INDEX
+# Expect ERR_EXPRESSION_NO_PATTERN_MATCH from each CREATE INDEX below: a pattern match calls the regular
+# expression routines of YDBPosix, and YottaDB can fail such a call with TPNOTACID in the transaction in which
+# YDBAIM computes an index expression.
+# LIKE as the whole expression
+OCTO> CREATE INDEX idx_like ON names ((firstName LIKE 'Z%'));
+[ERROR]: ERR_EXPRESSION_NO_PATTERN_MATCH: LIKE, ILIKE, SIMILAR TO and regular expression matches are not allowed in an index expression
+LINE 1:1: CREATE INDEX idx_like ON names ((firstName LIKE 'Z%'));
+                                                          ^^^^
 OCTO> 
+
+# NOT LIKE, in a CASE
+OCTO> CREATE INDEX idx_notlike ON names ((CASE WHEN firstName NOT LIKE 'Z%' THEN 'other' ELSE 'z' END));
+[ERROR]: ERR_EXPRESSION_NO_PATTERN_MATCH: LIKE, ILIKE, SIMILAR TO and regular expression matches are not allowed in an index expression
+LINE 1:1: ...((CASE WHEN firstName NOT LIKE 'Z%' THEN 'other' ELSE 'z' END));
+                                            ^^^^
+OCTO> 
+
+# ILIKE, as an argument of a function
+OCTO> CREATE INDEX idx_ilike ON names (concat((firstName ILIKE 'z%')::VARCHAR, '!'));
+[ERROR]: ERR_EXPRESSION_NO_PATTERN_MATCH: LIKE, ILIKE, SIMILAR TO and regular expression matches are not allowed in an index expression
+LINE 1:1: ...x_ilike ON names (concat((firstName ILIKE 'z%')::VARCHAR, '!'));
+                                                       ^^^^
+OCTO> 
+
+# SIMILAR TO
+OCTO> CREATE INDEX idx_similar ON names ((CASE WHEN firstName SIMILAR TO 'Z%' THEN 'z' ELSE 'other' END));
+[ERROR]: ERR_EXPRESSION_NO_PATTERN_MATCH: LIKE, ILIKE, SIMILAR TO and regular expression matches are not allowed in an index expression
+LINE 1:1: ...CASE WHEN firstName SIMILAR TO 'Z%' THEN 'z' ELSE 'other' END));
+                                            ^^^^
+OCTO> 
+
+# ~ and ~*
+OCTO> CREATE INDEX idx_regex ON names ((CASE WHEN firstName ~ '^Z' THEN 'z' ELSE 'other' END));
+[ERROR]: ERR_EXPRESSION_NO_PATTERN_MATCH: LIKE, ILIKE, SIMILAR TO and regular expression matches are not allowed in an index expression
+LINE 1:1: ... names ((CASE WHEN firstName ~ '^Z' THEN 'z' ELSE 'other' END));
+                                            ^^^^
+OCTO> 
+OCTO> CREATE INDEX idx_iregex ON names ((CASE WHEN firstName ~* '^z' THEN 'z' ELSE 'other' END));
+[ERROR]: ERR_EXPRESSION_NO_PATTERN_MATCH: LIKE, ILIKE, SIMILAR TO and regular expression matches are not allowed in an index expression
+LINE 1:1: ...names ((CASE WHEN firstName ~* '^z' THEN 'z' ELSE 'other' END));
+                                            ^^^^
+OCTO> 
+
+# A LIKE whose pattern has no wildcard. Expect the error too: LIKE is not allowed, whatever its pattern.
+OCTO> CREATE INDEX idx_nowildcard ON names ((CASE WHEN firstName LIKE 'Zero' THEN 'z' ELSE 'other' END));
+[ERROR]: ERR_EXPRESSION_NO_PATTERN_MATCH: LIKE, ILIKE, SIMILAR TO and regular expression matches are not allowed in an index expression
+LINE 1:1: ...s ((CASE WHEN firstName LIKE 'Zero' THEN 'z' ELSE 'other' END));
+                                          ^^^^^^
+OCTO> 
+
+# Expect only idx_upper in the list of indexes
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+OCTO> 
+
+# A query matches a pattern on the indexed expression. Expect rows 0 and 5, and "AIM": it reads idx_upper.
+OCTO> SELECT id FROM names WHERE upper(firstName) LIKE 'ZE%';
+id
+0
+5
+(2 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE upper(firstName) LIKE 'ZE%';

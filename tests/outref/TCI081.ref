@@ -1,23 +1,66 @@
-# TCI081 : an index using two functions stores a pair of dependency nodes for each, and DROP INDEX deletes all four
+# TCI081 : a LIKE prefix that walks an expression index, with ORDER BY and LIMIT
 
-# Make a second function like ACNPAD(), and an index on an expression that uses both
-OCTO> CREATE FUNCTION ACNPAD2(VARCHAR) RETURNS VARCHAR AS $$PAD^acn;
-CREATE FUNCTION
-OCTO> CREATE INDEX names_two ON names (ACNPAD2(ACNPAD(firstName)));
+# Make table lk, an index on upper(c) and one on c. With a LIMIT, the ORDER BY c could walk the index on c, while
+# the LIKE wants the index on upper(c). A table reads at most one index.
+OCTO> CREATE TABLE lk (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^lk";
+CREATE TABLE
+OCTO> INSERT INTO lk VALUES (1,'Smith'),(2,'SMITH'),(3,'smithson'),(4,'Smyth'),(5,'Smi'),(6,'sMi_th'),(7,'Smi%th');
+INSERT 0 7
+OCTO> INSERT INTO lk VALUES (8,'12'),(9,'120'),(10,'12a'),(11,'12A'),(12,'2'),(13,NULL),(14,''),(15,'Asmith');
+INSERT 0 8
+OCTO> INSERT INTO lk VALUES (20,'日本'),(21,'日'),(22,'日x'),(23,'本');
+INSERT 0 4
+OCTO> 
+
+# Run each query by a full scan. Then make the indexes.
+OCTO> CREATE INDEX lk_upper ON lk (upper(c));
+CREATE INDEX
+OCTO> CREATE INDEX lk_c ON lk (c);
 CREATE INDEX
 OCTO> 
 
-# Expect a pair of dependency nodes for each function, with the hash of each masked
-^%ydboctoocto("functionindexdependency","acnpad","%ydboctoF...","names_two")="names"
-^%ydboctoocto("functionindexdependency","acnpad2","%ydboctoF...","names_two")="names"
-^%ydboctoocto("indexdependency","names_two","functions","acnpad","%ydboctoF...")=""
-^%ydboctoocto("indexdependency","names_two","functions","acnpad2","%ydboctoF...")=""
+# Expect the same rows by the indexes as by the full scan, and as by a regex on every row
+Same rows as by a regex on every row: yes
+Same rows by the indexes as by the full scan: yes
 
-# Drop the index
-OCTO> DROP INDEX names_two;
-DROP INDEX
+# The rows of each query
+OCTO> SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY upper(c), id LIMIT 3;
+id|c
+5|Smi
+7|Smi%th
+1|Smith
+(3 rows)
+OCTO> SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY c LIMIT 2;
+id|c
+2|SMITH
+5|Smi
+(2 rows)
+OCTO> SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id DESC LIMIT 2;
+id|c
+7|Smi%th
+6|sMi_th
+(2 rows)
+OCTO> SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%TH' ORDER BY c LIMIT 1;
+id|c
+2|SMITH
+(1 row)
 OCTO> 
 
-# Expect no index dependency nodes to be left
-^%ydboctoocto("functionindexdependency") exists: false
-^%ydboctoocto("indexdependency") exists: false
+# The plan of each query
+SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY upper(c), id LIMIT 3;
+  Plan A: walks index lk_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY c LIMIT 2;
+  Plan B: walks index lk_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id DESC LIMIT 2;
+  Plan C: walks index lk_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%TH' ORDER BY c LIMIT 1;
+  Plan D: walks index lk_upper
+    $$likeprefix^%ydboctoplanhelpers(%ydboctoexpr)
+    QUIT:(%ydboctozkeyfix(1,0)="")!($ZEXTRACT(%ydboctozkeyfix(1,0),1,$ZLENGTH(%ydboctozkeyfix(1,0,1)))'=%ydboctozkeyfix(1,0,1))
+    $$regexmatch^%ydboctoplanhelpers(%ydboctoexpr(1),%ydboctoexpr,1,0)

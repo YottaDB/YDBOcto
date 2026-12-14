@@ -1,44 +1,39 @@
-# TCI062 : a plan-format upgrade rewrites stale stored index expression text, without rebuilding the AIM data
+# TCI062 : IN and IS NULL on an expression use its index
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
 
-# Make two indexes on one expression. Both share one routine, so the upgrade walk visits it once.
-# It must still refresh both indexes.
+# Make indexes on upper(firstName) and upper(lastName). Expect IN to find rows 0, 4 and 5.
+# Expect IS NULL to find row 4, whose lastName is NULL, and IS NOT NULL to find the other five.
 OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
 CREATE INDEX
-OCTO> CREATE INDEX idx_both ON names (lastName, upper(firstName));
+OCTO> CREATE INDEX idx_upper_last ON names (upper(lastName));
 CREATE INDEX
+OCTO> SELECT * FROM names WHERE upper(firstName) IN ('ZERO', 'JOEY');
+id|firstname|lastname
+4|Joey|
+0|Zero|Cool
+5|Zero|Cool
+(3 rows)
+OCTO> SELECT * FROM names WHERE upper(lastName) IS NULL;
+id|firstname|lastname
+4|Joey|
+(1 row)
+OCTO> SELECT * FROM names WHERE upper(lastName) IS NOT NULL;
+id|firstname|lastname
+0|Zero|Cool
+1|Acid|Burn
+2|Cereal|Killer
+3|Lord|Nikon
+5|Zero|Cool
+(5 rows)
 OCTO> 
 
-# Mark the AIM global. Store an old spelling of the expression text, as an older octo might have printed it.
-# Expect \d to show the old spelling.
-OCTO> \d names
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "idx_both" btree (lastname, UPPER(firstName)), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2), ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
-    "idx_upper" btree (UPPER(firstName)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
-
-# Expect pg_get_indexdef() to show it too
-CREATE INDEX idx_both ON names USING btree (lastname, UPPER(firstName))
-
-# Simulate a plan-format upgrade. Expect \d to show the canonical text again for both indexes.
-OCTO> \d names
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "idx_both" btree (lastname, upper(firstname)), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2), ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
-    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
-
-# Expect pg_get_indexdef() to show it too
-CREATE INDEX idx_upper ON names USING btree (upper(firstname))
-CREATE INDEX idx_both ON names USING btree (lastname, upper(firstname))
-
-# Expect the marker to remain, as the AIM data was not rebuilt
-AIM marker present: yes
+# Expect IN and IS NULL to read the index, and IS NOT NULL to scan the table
+AIM:  SELECT * FROM names WHERE upper(firstName) IN ('ZERO', 'JOEY');
+AIM:  SELECT * FROM names WHERE upper(lastName) IS NULL;
+scan: SELECT * FROM names WHERE upper(lastName) IS NOT NULL;

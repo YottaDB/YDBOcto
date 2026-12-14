@@ -1,116 +1,156 @@
-# TCI115 : an expression index on a SUBSTR column extracts characters, not bytes, from multi-byte UTF-8 values
+# TCI115 : a plan-format upgrade keeps every index, automatic or made by CREATE INDEX, and DISCARD ALL drops them all
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
 
-# The routine of the expression index runs $EXTRACT in the mode of the process, as a query plan does. In UTF-8
-# mode, expect both to take 3 characters. An index entry of 3 bytes would hold part of a character, and match no
-# query. The queries are in tests/fixtures/TCI115.sql, as only a fixture may hold multi-byte characters.
-# Rows 1 and 5 have characters of 1, 2 and 3 bytes, and the same first 3. Row 2 has characters of 3 bytes, and
-# row 3 is ASCII.
-
-# The data, and the table
-^ux(1)="Xé日Y|mixed"
-^ux(2)="日本語|cjk"
-^ux(3)="abcdef|ascii"
-^ux(4)="|empty"
-^ux(5)="Xé日Z|mixed2"
-OCTO> CREATE TABLE ux (id INTEGER PRIMARY KEY, label VARCHAR PIECE 2, head3 VARCHAR PIECE 1 SUBSTR 1-3)
-  GLOBAL "^ux(keys(""id""))" READONLY;
-CREATE TABLE
-OCTO> SELECT * FROM ux;
-id|label|head3
-1|mixed|Xé日
-2|cjk|日本語
-3|ascii|abc
-4|empty|
-5|mixed2|Xé日
-(5 rows)
-OCTO> 
-
-# Step 1: run each query by a full scan, as there is no index yet
-OCTO> SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
-label|head3
-mixed|Xé日
-mixed2|Xé日
-(2 rows)
-OCTO> SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;
-label|head3
-ascii|abc
-cjk|日本語
-(2 rows)
-OCTO> SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;
-label|head3
-empty|
-(1 row)
-OCTO> 
-
-# Expect no plan so far to read an AIM cross reference
-scan: SELECT * FROM ux;
-scan: SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
-scan: SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;
-scan: SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;
-
-# Step 2: create the indexes
-OCTO> CREATE INDEX ux_head3 ON ux (upper(head3));
+# Make an index on a column and one on an expression, and run a query that each index serves.
+# The third query is on firstName, which has no index, so Octo builds an automatic index for it.
+# Expect rows 0 and 5 from all three queries, and \d to list the three indexes after the primary key.
+OCTO> CREATE INDEX names_last ON names (lastName);
 CREATE INDEX
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> SELECT * FROM names WHERE lastName = 'Cool';
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
 OCTO> 
 
-# Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
-# says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
-# transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
-# column, the routine's first line extracts the column's value from %ydboctoRawValue.
-# upper(head3) : AIM type 2 passes piece 1 by "|" to this routine
-XFORM(%ydboctoRawValue)
- SET %ydboctoRawValue=$EXTRACT(%ydboctoRawValue,1,3)
- SET:%ydboctoRawValue="" %ydboctoRawValue=$ZYSQLNULL
- SET %ydboctoRawValue=$$piecevalue2colvalue^%ydboctoplanhelpers($$UPPER^%ydboctosqlfunctions(%ydboctoRawValue))
- QUIT "#"_$SELECT($ZYISSQLNULL(%ydboctoRawValue):"",1:%ydboctoRawValue)
+# PART 1 : a plan-format upgrade. The next octo process sees an older plan format and discards every plan.
+# Expect \d to still list the three indexes: the upgrade keeps every index. No query ran in between, so none of
+# them was built again.
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "idx_upper" btree (upper(firstname)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+    "names_firstname_autoindex" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+OCTO> 
 
-# Expect each index to hold each row under the value of its expression
-^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#",4)=""
-^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#ABC",3)=""
-^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#XÉ日",1)=""
-^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#XÉ日",5)=""
-^%ydbAIMDGFA79GIT73i8hTnpVkcLB2(1,"#日本語",2)=""
+# Expect the record and the AIM cache entry of each of the three indexes to still exist
+^%ydboctoschema("names_last") exists: true
+^%ydbAIMOctoCache("names","lastname") exists: true
+^%ydboctoschema("idx_upper") exists: true
+^%ydbAIMOctoCache("names","%ydboctoThwD3ZiqGA4oWRTdJPelxC4") exists: true
+^%ydboctoschema("names_firstname_autoindex") exists: true
+^%ydbAIMOctoCache("names","firstname") exists: true
 
-# Expect the same rows by the indexes as by the full scan of step 1, and every query plan to read an index
-Same rows by the indexes as by the full scan of step 1: yes
-AIM:  SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
-AIM:  SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;
-AIM:  SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;
+# Expect the routine that computes upper(firstName) to still exist, as the trigger of idx_upper calls it
+routine of idx_upper: exists
 
-# Step 3: change the data in M, outside Octo, with this code
-change	;
- set ^ux(1)=$zchar(230,157,177,228,186,172,233,131,189)_"|mixed"	; a value of other characters
- zkill ^ux(2)								; a row removed
- set ^ux(6)="|empty2"							; a new row with head3 NULL
- quit
+# Expect the upgrade to have deleted every plan, those that build a cross reference included: only the routine of
+# idx_upper is left
+query plans (_ydboctoP*.m): 0
+cross reference plans (_ydboctoX*.m): 0
+expression index routines (_ydboctoT*.m): 1
 
-# The data now
-^ux(1)="東京都|mixed"
-^ux(3)="abcdef|ascii"
-^ux(4)="|empty"
-^ux(5)="Xé日Z|mixed2"
-^ux(6)="|empty2"
-
-# Step 4: run each query by the indexes. Expect the triggers of AIM to have kept them current.
-OCTO> SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
-label|head3
-mixed2|Xé日
-(1 row)
-OCTO> SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;
-label|head3
-ascii|abc
-mixed|東京都
+# Expect the three queries to still return rows 0 and 5
+OCTO> SELECT * FROM names WHERE lastName = 'Cool';
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
 (2 rows)
-OCTO> SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;
-label|head3
-empty|
-empty2|
+OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
 (2 rows)
 OCTO> 
 
-# Drop the indexes. Expect a full scan to give the same rows, and no query plan to read an index.
-DROP INDEX
-Same rows by a full scan, now that the indexes are dropped: yes
-scan: SELECT label, head3 FROM ux WHERE upper(head3) = 'XÉ日' ORDER BY label;
-scan: SELECT label, head3 FROM ux WHERE upper(head3) IN ('日本語', 'ABC', '東京都') ORDER BY label;
-scan: SELECT label, head3 FROM ux WHERE upper(head3) IS NULL ORDER BY label;
+# Expect "AIM:" before the three queries: the plans made after the upgrade read the indexes
+AIM:  SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT * FROM names WHERE lastName = 'Cool';
+AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+
+# The generated routines that DISCARD ALL is about to delete
+query plans (_ydboctoP*.m): 3
+cross reference plans (_ydboctoX*.m): 3
+expression index routines (_ydboctoT*.m): 1
+
+# PART 2 : DISCARD ALL, run with -v, which adds the INFO_DISCARD_COUNTS line.
+# Expect an INFO_DISCARDING_INDEX line for each of the two indexes that CREATE INDEX made, and an
+# INFO_DISCARDING_AUTOINDEX line for the automatic one.
+# Expect counts of as many routines as were listed just above, 3 cross references, and 2 AIM globals: the cross
+# references on firstName and lastName are in one AIM global, as these are pieces 1 and 2 of ^names(id).
+# Expect the command tag last.
+octo -v <<< 'DISCARD ALL;'
+INFO_DISCARDING_INDEX: Dropping index "idx_upper" on table "names"; run its CREATE INDEX statement again to create it
+INFO_DISCARDING_INDEX: Dropping index "names_last" on table "names"; run its CREATE INDEX statement again to create it
+INFO_DISCARDING_AUTOINDEX: Discarding automatic index on "firstname" of table "names"; a query that needs it builds it again
+INFO_DISCARD_COUNTS: Discarded 7 generated routines, 3 cross references and 2 AIM globals with their triggers
+DISCARD ALL
+
+# Now with "autoindex = false" in octo.conf, so that a query builds no automatic index in place of a dropped one.
+# Expect \d to list only the primary key, and the three queries to still return rows 0 and 5.
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> SELECT * FROM names WHERE lastName = 'Cool';
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+id|firstname|lastname
+0|Zero|Cool
+5|Zero|Cool
+(2 rows)
+OCTO> 
+
+# Expect "scan:" before the three queries: there is no index left to read
+scan: SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+scan: SELECT * FROM names WHERE lastName = 'Cool';
+scan: SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+
+# Expect the routine, the three index records and every AIM cache entry to be gone
+routine of idx_upper: gone
+^%ydboctoschema("names_last") exists: false
+^%ydboctoschema("idx_upper") exists: false
+^%ydboctoschema("names_firstname_autoindex") exists: false
+^%ydbAIMOctoCache exists: false

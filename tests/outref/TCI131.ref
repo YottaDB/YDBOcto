@@ -1,61 +1,25 @@
-# TCI131 : CREATE INDEX rejects an ARRAY, a column qualified by another table, a view, a transaction and more than 32 expressions
+# TCI131 : a canceled CREATE INDEX names the cross reference it leaves if M code holds its lock 10 s, for DISCARD XREFS
 
-# An ARRAY takes a subquery. Expect ERR_EXPRESSION_NO_SUBQUERY.
-# A column qualified by a name that is not the table of the index, with or without a schema.
-# Expect ERR_TABLE_UNKNOWN_COLUMN_NAME for both.
-OCTO> CREATE INDEX names_array ON names ((ARRAY(SELECT id FROM names)));
-[ERROR]: ERR_EXPRESSION_NO_SUBQUERY: Subqueries are not allowed in an index expression
-LINE 1:1: ...EATE INDEX names_array ON names ((ARRAY(SELECT id FROM names)));
-                                                     ^^^^^^
-OCTO> CREATE INDEX names_other ON names (upper(other.lastName));
-[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "lastname" of table "names" does not exist
-LINE 2:1: CREATE INDEX names_other ON names (upper(other.lastName));
-                                                   ^^^^^^^^^^^^^^
-OCTO> CREATE INDEX names_three ON names (upper(s.names.lastName));
-[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "lastname" of table "names" does not exist
-LINE 3:1: CREATE INDEX names_three ON names (upper(s.names.lastName));
-                                                   ^^^^^^^^^^^^^^^^
+# M code outside Octo takes the M lock of the AIM global of firstName, and keeps it
+
+# Cancel the CREATE INDEX. Expect its undo to wait 10 s for the lock, and then to issue ERR_INDEX_UNDO_INCOMPLETE,
+# which names the cross reference of firstName
+Took 9 s or more: yes
+OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
+[ERROR]: ERR_QUERY_CANCELED: canceling statement due to user request
+[ERROR]: ERR_INDEX_UNDO_INCOMPLETE: Undo left cross reference firstname of table names. Run DISCARD XREFS
 OCTO> 
 
-# An index on a view. Expect ERR_WRONG_TYPE, as a view is not a table.
-# DROP VIEW of an index. Expect ERR_WRONG_TYPE, with IF EXISTS too, as PostgreSQL does.
-OCTO> CREATE VIEW names_view AS SELECT * FROM names;
-CREATE VIEW
-OCTO> CREATE INDEX view_first ON names_view (firstName);
-[ERROR]: ERR_WRONG_TYPE: "names_view" is not a TABLE
-OCTO> CREATE INDEX names_first ON names (firstName);
-CREATE INDEX
-OCTO> DROP VIEW names_first;
-[ERROR]: ERR_WRONG_TYPE: "names_first" is not a VIEW
-OCTO> DROP VIEW IF EXISTS names_first;
-[ERROR]: ERR_WRONG_TYPE: "names_first" is not a VIEW
-OCTO> 
+# Expect the cross reference of firstName to remain, with its AIM cache entry and its trigger, and no build marker
+^%ydbAIMOctoCache("names","firstname") exists: true
+indexxformplans 0, AIM cache 10, AIM scan 0
+AIM triggers: 4
+^%ydboctoocto("indexbuild") exists: false
 
-# CREATE INDEX and DROP INDEX in a transaction. Expect ERR_TRANSACTION_NO_UPDATES for both, and \d to list
-# names_first and not names_last.
-OCTO> BEGIN;
-BEGIN
-OCTO> CREATE INDEX names_last ON names (lastName);
-[ERROR]: ERR_TRANSACTION_NO_UPDATES: Updates while in a transaction are not yet implemented
-OCTO> DROP INDEX names_first;
-[ERROR]: ERR_TRANSACTION_NO_UPDATES: Updates while in a transaction are not yet implemented
-OCTO> COMMIT;
-COMMIT
-OCTO> \d names;
-Table "names" stored in Global: ^names(id) : Type = READWRITE
-Column|Type|Collation|Nullable|Default
-id|INTEGER||NOT NULL|
-firstname|VARCHAR(30)|||
-lastname|VARCHAR(30)|||
-Indexes:
-    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+# Expect DISCARD XREFS of names to remove it: no AIM cache entry, AIM trigger or AIM data
+OCTO> DISCARD XREFS names;
+DISCARD XREFS
 OCTO> 
-
-# An index on 33 expressions, (id + 1) to (id + 33), one more than the 32 that an index can hold.
-# Expect ERR_TOO_MANY_INDEX_COLUMNS, no index names_many and no expression routine. Expect the table to have one
-# cross reference, that of names_first on firstname.
-[ERROR]: ERR_TOO_MANY_INDEX_COLUMNS: Cannot use more than 32 columns in an index
-^%ydboctoschema("names_many") exists: false
-^%ydboctoocto("indexxformplans","names") exists: false
-firstname
+indexxformplans 0, AIM cache 0, AIM scan 0
+AIM triggers: 0
+no AIM data

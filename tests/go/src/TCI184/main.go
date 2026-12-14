@@ -11,7 +11,7 @@
 //////////////////////////////////////////////////////////////////
 
 // YDBOcto#141 : a statement is prepared through rocto, which generates its plan, but is never executed (see TCI184 in
-// create_index_concurrency.bats.in). So the plan never runs.
+// create_index6.bats.in). So the plan never runs.
 // The program creates the file "prepared" once the statement is prepared. It then waits until the test creates the file
 // "done", and exits.
 // Argument: the port of rocto.

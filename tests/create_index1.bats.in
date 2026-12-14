@@ -1,0 +1,1042 @@
+#################################################################
+#								#
+# Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	#
+# All rights reserved.						#
+#								#
+#	This source code contains the intellectual property	#
+#	of its copyright holder(s), and is made available	#
+#	under a license.  If you do not know the terms of	#
+#	the license, please stop and do not read further.	#
+#								#
+#################################################################
+# Subtests TCI001 to TCI061 of CREATE INDEX.
+# The subtests of CREATE INDEX are split over the create_index[1-6].bats.in files, in numeric order, so that they
+# run in parallel. The helper functions that more than one of these files use are in create_index_helpers.bash.in.
+
+load test_helpers
+load create_index_helpers
+
+setup() {
+	init_test
+	createdb
+	load_fixture names.sql
+	load_fixture names.zwr
+}
+
+teardown() {
+	corecheck
+}
+
+# Prints the full path of the routine's first ".o" file
+xform_object_file() {
+	yottadb -run %XCMD "write \$order(^%ydboctoocto(\"plandirs\",\"$(xform_routine_file $1)\",\"\")),!"
+}
+
+# Prints the stored hash of the routine body
+xform_body_hash() {
+	yottadb -run %XCMD 'write ^%ydboctoocto("indexxformplans","names",^%ydboctoschema("idx_upper","cachekeys",1),"bodyhash"),!'
+}
+
+# Prints whether a staleness check of the expression index routines is still pending
+print_check_pending() {
+	yottadb -run %XCMD 'write "Staleness check pending: ",$select($data(^%ydboctoocto("indexxformcheck")):"yes",1:"no"),!'
+}
+
+# Stores a wrong body hash for the routine, as if a newer Octo generated different code for it
+store_stale_body_hash() {
+	local key
+	key=$(yottadb -run %XCMD 'write ^%ydboctoschema("idx_upper","cachekeys",1),!')
+	yottadb -run %XCMD "set ^%ydboctoocto(\"indexxformplans\",\"names\",\"$key\",\"bodyhash\")=\"stale\""
+}
+
+@test "TCI001 : CREATE INDEX builds an AIM cross reference that correctly maps each firstName to its ids" {
+	log_source_data ^names
+	#: Make an index on a column
+	log octo -p <<-OCTO
+		CREATE INDEX names_firstName ON names (firstName);
+	OCTO
+	#: Expect the AIM cache to give the location of the AIM global (unquoted identifiers fold to lowercase)
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")'
+	#: Expect the AIM global to map each firstName to its ids, with both id 0 and id 5 under "Zero".
+	#: Then its metadata and triggers follow.
+	log yottadb -run zwriteAIMData^aimutils
+	verify_output TCI001 output.txt noinfo nodebug
+}
+
+@test "TCI002 : CREATE INDEX with a duplicate index name fails" {
+	#: Make an index, then another index with the same name on a different column.
+	#: Expect the first to succeed, and the second to fail with ERR_CANNOT_CREATE_INDEX.
+	log octo -p <<-OCTO
+		CREATE INDEX names_firstName ON names (firstName);
+		CREATE INDEX names_firstName ON names (lastName);
+	OCTO
+	verify_output TCI002 output.txt noinfo nodebug
+}
+
+@test "TCI003 : CREATE INDEX whose name collides with an existing table/view fails" {
+	#: Make an index named after the table names, then one named after a view.
+	#: Expect each CREATE INDEX to fail with ERR_CANNOT_CREATE_INDEX, as an index shares the names of tables and views.
+	log octo -p <<-OCTO
+		CREATE INDEX names ON names (firstName);
+		CREATE VIEW namesview AS SELECT * FROM names;
+		CREATE INDEX namesview ON names (firstName);
+	OCTO
+	verify_output TCI003 output.txt noinfo nodebug
+}
+
+@test "TCI004 : CREATE INDEX ON a nonexistent table fails" {
+	#: Expect ERR_UNKNOWN_TABLE
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON nosuchtable (firstName);
+	OCTO
+	verify_output TCI004 output.txt noinfo nodebug
+}
+
+@test "TCI005 : CREATE INDEX ON a nonexistent column fails" {
+	#: Expect ERR_TABLE_UNKNOWN_COLUMN_NAME
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON names (nosuchcolumn);
+	OCTO
+	verify_output TCI005 output.txt noinfo nodebug
+}
+
+@test "TCI006 : CREATE INDEX with multiple columns builds one independent AIM cross reference per column" {
+	log_source_data ^names
+	#: Make one index on two columns
+	log octo -p <<-OCTO
+		CREATE INDEX names_fullName ON names (firstName, lastName);
+	OCTO
+	#: Expect an index record (unquoted identifiers fold to lowercase)
+	log yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_fullname")'
+	#: Expect each column to have its own AIM location. Here firstName and lastName are both pieces of the same
+	#: ^names(id) node, so AIM colocates their independent cross references as two fields (1 and 2) of
+	#: one shared destination global rather than two separate globals -- still two independent xrefs,
+	#: just sharing physical storage the way AIM does for same-node pieces.
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")'
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","lastname","location")'
+	#: Expect each field to map its own column's values to the table's ids. Then its metadata and triggers follow.
+	log yottadb -run zwriteAIMData^aimutils
+	verify_output TCI006 output.txt noinfo nodebug
+}
+
+@test "TCI007 : CREATE INDEX with a GLOBAL clause is not yet implemented (phase 1)" {
+	#: Expect ERR_FEATURE_NOT_IMPLEMENTED, as AIM chooses the global of each cross reference itself
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON names (firstName) GLOBAL "^myindex";
+	OCTO
+	verify_output TCI007 output.txt noinfo nodebug
+}
+
+@test "TCI008 : a query's results are unchanged by CREATE INDEX on the column it filters on" {
+	log_source_data ^names
+	#: Before CREATE INDEX. Expect rows 0 and 5.
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	#: Make an index on the column the query filters on
+	log octo -p <<-OCTO
+		CREATE INDEX names_firstName ON names (firstName);
+	OCTO
+	#: After CREATE INDEX. Expect the same rows.
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	verify_output TCI008 output.txt noinfo nodebug
+}
+
+@test "TCI009 : OCTO141 : DISCARD XREFS drops an index created via CREATE INDEX, and CREATE INDEX then makes it again" {
+	log_source_data ^names
+	#: Make an index on a column
+	log octo -p <<-OCTO
+		CREATE INDEX names_firstName ON names (firstName);
+	OCTO
+	#: Before DISCARD XREFS. Expect an index entry for each row of ^names.
+	log yottadb -run zwriteAIMIndex^aimutils
+	#: Expect only the command tag: DISCARD XREFS names the index in an INFO_DISCARDING_INDEX message, which octo
+	#: shows only with -v
+	log octo -p <<-OCTO
+		DISCARD XREFS names;
+	OCTO
+	#: Expect the index record and the AIM cache entry to be gone (unquoted identifiers fold to lowercase)
+	log_exists '^%ydboctoschema("names_firstname")'
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	#: Expect no AIM data
+	log show_aim_data
+	#: Expect \d to list only the primary key.
+	#: Expect the same CREATE INDEX to work again, and the query to return rows 0 and 5.
+	log octo -p <<-OCTO
+		\d names;
+		CREATE INDEX names_firstName ON names (firstName);
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	#: Expect "AIM:" before the query: its plan reads the new index
+	log print_plan_aim_use
+	#: Expect the index record to be back, and the same index entries as before DISCARD XREFS
+	log_exists '^%ydboctoschema("names_firstname")'
+	log yottadb -run zwriteAIMIndex^aimutils
+	verify_output TCI009 output.txt noinfo nodebug
+}
+
+@test "TCI010 : CREATE INDEX on a local-variable-backed table (pg_settings) is not supported" {
+	#: pg_settings keeps its rows in an M local variable, not a global, so AIM cannot index it.
+	#: Expect ERR_FEATURE_NOT_IMPLEMENTED.
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON pg_settings (name);
+	OCTO
+	verify_output TCI010 output.txt noinfo nodebug
+}
+
+@test "TCI011 : CREATE INDEX on a column with an existing auto-created cross reference adopts it instead of rebuilding" {
+	log_source_data ^names
+	#: A query on firstName builds an automatic index. Expect rows 0 and 5.
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	#: Expect the location of the automatic index's AIM global, and its record to say AUTOINDEX
+	#: (unquoted identifiers fold to lowercase)
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")'
+	log yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname_autoindex")'
+	octo -vv <<-OCTO > cmd_output.txt 2>&1
+		CREATE INDEX names_firstName ON names (firstName);
+	OCTO
+	#: Make an index on the same column, with octo -vv. Expect CREATE INDEX to succeed.
+	log grep -x "CREATE INDEX" cmd_output.txt
+	#: Expect -vv to show INFO_INDEX_USE for the existing cross reference, and no INFO_GENERATING_XREF or INFO_XREF_BUILD
+	log sed -n 's/.*\(INFO_\(INDEX_USE\|GENERATING_XREF\|XREF_BUILD\):.*\)/\1/p' cmd_output.txt
+	#: Expect the same location, as the cross reference was not rebuilt
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")'
+	#: Expect the new index to adopt the automatic one: its record replaces the automatic one's
+	log yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname")'
+	log_exists '^%ydboctoschema("names_firstname_autoindex")'
+	verify_output TCI011 output.txt noinfo nodebug
+}
+
+@test "TCI012 : CREATE INDEX with the same column listed twice fails" {
+	#: Expect ERR_DUPLICATE_COLUMN
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON names (firstName, firstName);
+	OCTO
+	verify_output TCI012 output.txt noinfo nodebug
+}
+
+@test "TCI013 : DISCARD XREFS drops a multi-column index, with the cross references of both columns" {
+	log_source_data ^names
+	#: Make one index on two columns. It gets a cross reference for each column.
+	log octo -p <<-OCTO
+		CREATE INDEX names_fullName ON names (firstName, lastName);
+	OCTO
+	#: Before DISCARD XREFS. Expect an AIM cache entry for each column, both in one AIM global, as firstName and
+	#: lastName are pieces 1 and 2 of ^names(id). Expect an index entry for each column of each row.
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")'
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","lastname","location")'
+	log yottadb -run zwriteAIMIndex^aimutils
+	#: Expect only the command tag (the INFO_DISCARDING_INDEX message of the index is shown only with -v)
+	log octo -p <<-OCTO
+		DISCARD XREFS names;
+	OCTO
+	#: Expect the index record and the AIM cache entries of both columns to be gone
+	#: (unquoted identifiers fold to lowercase)
+	log_exists '^%ydboctoschema("names_fullname")'
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	log_exists '^%ydbAIMOctoCache("names","lastname")'
+	#: Expect no AIM data
+	log show_aim_data
+	#: Expect \d to list only the primary key
+	log octo -p <<-OCTO
+		\d names;
+	OCTO
+	verify_output TCI013 output.txt noinfo nodebug
+}
+
+@test "TCI014 : CREATE INDEX discards a previously-cached M plan to make it replan with the new xref" {
+	echo 'autoindex = false' > octo.conf
+	log_source_data ^names
+	#: Autoindex is off, so the plan of this query reads no index. Expect rows 0 and 5.
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	#: Make an index on the column the query filters on
+	log octo -p <<-OCTO
+		CREATE INDEX names_firstName ON names (firstName);
+	OCTO
+	octo -vv <<-OCTO > cmd_output.txt 2>&1
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	#: Run the query again, with octo -vv. Expect the same rows.
+	log grep -A2 '^id|firstname|lastname' cmd_output.txt
+	#: Expect -vv not to report reuse of the first plan, a _ydboctoP*.m file, so nothing shows here.
+	#: CREATE INDEX discarded that plan, so the query made a fresh one that reads the new index.
+	#: A reused _ydboctoX*.m file is fine: it is the cross reference routine that CREATE INDEX just made.
+	log eval "sed -n 's/.*\(INFO_REUSE_M_PLAN:.*_ydboctoP[^]]*\.m.*\)/\1/p' cmd_output.txt | sed 's#\[/[^]]*\]#[PLANFILE]#'"
+	verify_output TCI014 output.txt noinfo nodebug
+}
+
+@test "TCI015 : \d tablename lists a single-column index by CREATE INDEX" {
+	#: Make an index on one column.
+	#: Expect \d to list it under "Indexes:", with its column and the global of its cross reference.
+	log octo -p <<-OCTO
+		CREATE INDEX names_firstName ON names (firstName);
+		\d names
+	OCTO
+	verify_output TCI015 output.txt noinfo nodebug
+}
+
+@test "TCI016 : \d tablename lists a multi-column index, both columns and locations" {
+	#: Make one index on two columns. It gets a cross reference for each column.
+	#: Expect \d to list it once, with both columns, and the global of each cross reference.
+	log octo -p <<-OCTO
+		CREATE INDEX names_fullName ON names (firstName, lastName);
+		\d names
+	OCTO
+	verify_output TCI016 output.txt noinfo nodebug
+}
+
+@test "TCI017 : \d tablename lists an auto-index (AIM xref) under a synthesized name" {
+	#: A query on lastName builds an automatic index. Expect it to find no rows.
+	#: Expect \d to list the automatic index as names_lastname_autoindex.
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+		\d names
+	OCTO
+	#: In a new octo process, a query on lastName again. Expect the same name, as it is stored, not derived again.
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE lastName = 'One' ORDER BY id;
+		\d names
+	OCTO
+	verify_output TCI017 output.txt noinfo nodebug
+}
+
+@test "TCI018 : \d tablename lists both indexes by CREATE INDEX and auto-xref, header printed once" {
+	log_source_data ^names
+	#: Make an index on firstName. Then a query on lastName builds an automatic index. Expect it to find no rows.
+	#: Expect \d to list both indexes under one "Indexes:" header: names_firstname and names_lastname_autoindex.
+	log octo -p <<-OCTO
+		CREATE INDEX names_firstName ON names (firstName);
+		SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+		\d names
+	OCTO
+	verify_output TCI018 output.txt noinfo nodebug
+}
+
+@test "TCI019 : an automatic index whose name a table already has gets the next free name, so \d lists it" {
+	log_source_data ^names
+	#: A table takes the name that the automatic index on names.lastName would get
+	log octo -p <<-OCTO
+		CREATE TABLE names_lastname_autoindex (id INTEGER PRIMARY KEY);
+	OCTO
+	#: The query builds an automatic index on lastName. Expect rows 0 and 5.
+	#: Expect \d to list the index as names_lastname_autoindex1, the next free name.
+	#: \d used to list no index here: the index was built and used, but was given no record.
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+		\d names;
+	OCTO
+	#: Expect "AIM:" before the query: its plan reads the index
+	log print_plan_aim_use
+	#: Expect the table that has the plain name to be as it was created
+	log octo -p <<-OCTO
+		\d names_lastname_autoindex;
+	OCTO
+	#: Expect DROP INDEX to drop the index by the name that \d listed, and \d to then list only the primary key
+	log octo -p <<-OCTO
+		DROP INDEX names_lastname_autoindex1;
+		\d names;
+	OCTO
+	verify_output TCI019 output.txt noinfo nodebug
+}
+
+@test "TCI020 : DROP INDEX removes the corresponding line from a subsequent \d tablename" {
+	#: Make an index. Expect \d to list it.
+	log octo -p <<-OCTO
+		CREATE INDEX names_firstName ON names (firstName);
+		\d names
+	OCTO
+	#: Drop the index, in a new octo process. Expect \d to list only the primary key under "Indexes:".
+	log octo -p <<-OCTO
+		DROP INDEX names_firstName;
+		\d names
+	OCTO
+	verify_output TCI020 output.txt noinfo nodebug
+}
+
+@test "TCI021 : DROP TABLE leaves no orphaned pg_class/pg_index for an auto-index" {
+	#: A query on lastName builds an automatic index. Expect it to find no rows.
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+	OCTO
+	#: Before DROP TABLE. Expect the automatic index's pg_class and pg_index rows (unquoted identifiers fold to lowercase).
+	oid_of='set oid=$GET(^%ydboctoschema("names_lastname_autoindex","pg_class"))'
+	log yottadb -run %XCMD "$oid_of"' zwrite ^%ydboctoocto("tables","pg_catalog","pg_class",oid)'
+	log yottadb -run %XCMD "$oid_of"' zwrite ^%ydboctoocto("tables","pg_catalog","pg_index",oid)'
+	#: Drop the table
+	log octo -p <<-OCTO
+		DROP TABLE names;
+	OCTO
+	$ydb_dist/mupip extract post_drop.ext
+	#: After DROP TABLE. Expect 0, the count of lines that name the index in an extract of the whole database.
+	log eval 'grep -ci "names_lastname_autoindex" post_drop.ext || true'
+	verify_output TCI021 output.txt noinfo nodebug
+}
+
+@test "TCI022 : CREATE INDEX on an expression referencing a column not on the table fails" {
+	#: Expect ERR_TABLE_UNKNOWN_COLUMN_NAME
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON names (substring(nosuchcolumn));
+	OCTO
+	verify_output TCI022 output.txt noinfo nodebug
+}
+
+@test "TCI023 : CREATE INDEX on an expression referencing two columns in one list element fails" {
+	#: Expect ERR_EXPRESSION_ONE_COLUMN_ONLY, as each cross reference is built from one column
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON names (firstName || lastName);
+	OCTO
+	verify_output TCI023 output.txt noinfo nodebug
+}
+
+@test "TCI024 : CREATE INDEX on a constant expression with no column reference fails" {
+	#: Expect ERR_EXPRESSION_ONE_COLUMN_ONLY, as the expression must use exactly one column
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON names ('constant');
+	OCTO
+	verify_output TCI024 output.txt noinfo nodebug
+}
+
+@test "TCI025 : CREATE INDEX on an expression containing an aggregate function fails" {
+	#: Expect ERR_EXPRESSION_NO_AGGREGATE, as an index expression must give a value for each row
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON names (COUNT(firstName));
+	OCTO
+	verify_output TCI025 output.txt noinfo nodebug
+}
+
+@test "TCI026 : CREATE INDEX on an expression containing a subquery fails" {
+	#: Expect ERR_EXPRESSION_NO_SUBQUERY, as an index expression may use only the row it indexes
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON names (firstName || (SELECT lastName FROM names LIMIT 1));
+	OCTO
+	verify_output TCI026 output.txt noinfo nodebug
+}
+
+@test "TCI027 : CREATE INDEX on an expression builds an AIM cross reference with the computed value" {
+	log_source_data ^names
+	#: Make an index on an expression
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON names (concat(firstName, '!'));
+	OCTO
+	#: The AIM cache key for an expression column is the generated transform routine's name, not the real
+	#: column name, so look it up from the index record first (unquoted identifiers fold to lowercase).
+	#: Expect the location of the AIM global.
+	log yottadb -run %XCMD 'set k=$get(^%ydboctoschema("idx1","cachekeys",1)) zwrite ^%ydbAIMOctoCache("names",k,"location")'
+	#: Expect the AIM global to hold each firstName with '!' after it, as the expression gives, not the column value.
+	#: Then its metadata and triggers follow.
+	log yottadb -run zwriteAIMData^aimutils
+	verify_output TCI027 output.txt noinfo nodebug
+}
+
+@test "TCI028 : updating a row recomputes an expression index's AIM entry via AIM's own trigger maintenance" {
+	log_source_data ^names
+	#: Make an index on an expression, then change the firstName of row 0 from 'Zero' to 'Neo'
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON names (concat(firstName, '!'));
+		UPDATE names SET firstName = 'Neo' WHERE id = 0;
+	OCTO
+	#: Expect the old entry of row 0 ('Zero!') to be gone, and the new value ('Neo!') to be there.
+	#: Then the metadata and triggers of the AIM global follow.
+	log yottadb -run zwriteAIMData^aimutils
+	verify_output TCI028 output.txt noinfo nodebug
+}
+
+@test "TCI029 : CREATE INDEX with a mixed plain-column and expression list builds one independent xref per element" {
+	#: Make one index on a column and an expression.
+	#: Expect \d to list both, each with the global of its own cross reference.
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON names (lastName, concat(firstName, '!'));
+		\d names
+	OCTO
+	#: Expect lastName's own AIM location, untouched by the expression in the same statement
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","lastname","location")'
+	verify_output TCI029 output.txt noinfo nodebug
+}
+
+@test "TCI030 : \d tablename shows an expression index's canonical text as its column" {
+	#: Make an index on an expression. Expect \d to list the expression where a column name would be.
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON names (concat(firstName, '!'));
+		\d names
+	OCTO
+	verify_output TCI030 output.txt noinfo nodebug
+}
+
+@test "TCI031 : DROP INDEX on an expression index releases its AIM cross reference" {
+	#: Make an index on an expression, then drop it. Expect \d to list only the primary key.
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON names (concat(firstName, '!'));
+		DROP INDEX idx1;
+		\d names
+	OCTO
+	#: Expect the AIM cache entry, keyed by the transform routine name, to be gone: DROP INDEX discarded it
+	log_exists '^%ydbAIMOctoCache("names")'
+	verify_output TCI031 output.txt noinfo nodebug
+}
+
+@test "TCI032 : CREATE INDEX on an expression whose source text exceeds the display-text limit fails" {
+	long_string=$(printf 'a%.0s' $(seq 1 520))
+	#: CREATE INDEX idx1 ON names (concat('<520 letters "a">', firstName)). Without -p, so the long text is not shown.
+	#: Expect ERR_INDEX_EXPRESSION_TOO_LONG.
+	log octo <<-OCTO
+		CREATE INDEX idx1 ON names (concat('$long_string', firstName));
+	OCTO
+	verify_output TCI032 output.txt noinfo nodebug
+}
+
+@test "TCI033 : CREATE INDEX on an expression using upper() builds an AIM cross reference with the upper-cased value" {
+	log_source_data ^names
+	#: Make an index on upper(firstName). Expect \d to list it.
+	log octo -p <<-OCTO
+		CREATE INDEX idx ON names (upper(firstName));
+		\d names
+	OCTO
+	#: The AIM cache key for an expression column is the generated transform routine's name, not the real
+	#: column name, so look it up from the index record first (unquoted identifiers fold to lowercase).
+	#: Expect the location of the AIM global.
+	log yottadb -run %XCMD 'set k=$get(^%ydboctoschema("idx","cachekeys",1)) zwrite ^%ydbAIMOctoCache("names",k,"location")'
+	#: Expect the AIM global to hold each firstName in upper case. This confirms that UPPER() as a SQL function
+	#: doesn't collide with Octo's own identifier folding (TOLOWER/TOUPPER in src/octo.h).
+	#: Then its metadata and triggers follow.
+	log yottadb -run zwriteAIMData^aimutils
+	verify_output TCI033 output.txt noinfo nodebug
+}
+
+@test "TCI034 : DISCARD XREFS on an index name fails, and leaves the index intact" {
+	#: Make an index, then DISCARD XREFS on its name. Expect ERR_WRONG_TYPE, as DISCARD XREFS takes a table name.
+	log octo -p <<-OCTO
+		CREATE INDEX names_firstName ON names (firstName);
+		DISCARD XREFS names_firstName;
+	OCTO
+	#: Expect the index record and the AIM cache entries to both survive (unquoted identifiers fold to lowercase)
+	log yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname")'
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname",*)'
+	verify_output TCI034 output.txt noinfo nodebug
+}
+
+@test "TCI035 : CREATE TABLE/VIEW whose name collides with an existing index fails, and leaves the index intact" {
+	#: Make an index, then a table and a view with its name.
+	#: Expect CREATE TABLE and CREATE VIEW to fail with ERR_CANNOT_CREATE_TABLE and ERR_CANNOT_CREATE_VIEW.
+	#: Expect CREATE TABLE IF NOT EXISTS to do nothing, and report success.
+	log octo -p <<-OCTO
+		CREATE INDEX names_firstName ON names (firstName);
+		CREATE TABLE names_firstName (id INTEGER PRIMARY KEY);
+		CREATE TABLE IF NOT EXISTS names_firstName (id INTEGER PRIMARY KEY);
+		CREATE VIEW names_firstName AS SELECT 1;
+	OCTO
+	#: Expect the index's record to still say INDEX (unquoted identifiers fold to lowercase)
+	log yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_firstname")'
+	#: Expect DROP INDEX to still find the index
+	log octo -p <<-OCTO
+		DROP INDEX names_firstName;
+	OCTO
+	verify_output TCI035 output.txt noinfo nodebug
+}
+
+@test "TCI036 : CREATE TABLE/VIEW/INDEX whose name collides with an auto-index fails, until DISCARD XREFS" {
+	#: A query on lastName builds an automatic index named names_lastname_autoindex.
+	#: Then make a table, a view and an index with that name. Expect each to fail, as the name is taken.
+	#: Expect \d to still list the automatic index.
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+		CREATE TABLE names_lastname_autoindex (id INTEGER PRIMARY KEY);
+		CREATE VIEW names_lastname_autoindex AS SELECT 1;
+		CREATE INDEX names_lastname_autoindex ON names (firstName);
+		\d names;
+	OCTO
+	#: DISCARD XREFS removes the automatic index, which frees its name. Expect CREATE TABLE with it to work.
+	log octo -p <<-OCTO
+		DISCARD XREFS;
+		CREATE TABLE names_lastname_autoindex (id INTEGER PRIMARY KEY);
+		DROP TABLE names_lastname_autoindex;
+	OCTO
+	verify_output TCI036 output.txt noinfo nodebug
+}
+
+@test "TCI037 : of two automatic indexes whose names collide, the second gets the next free name" {
+	#: Table a_b with column c, and table a with column b_c. The automatic index of either column would be named
+	#: a_b_c_autoindex.
+	log octo -p <<-OCTO
+		CREATE TABLE a_b (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^tci37ab";
+		CREATE TABLE a (id INTEGER PRIMARY KEY, b_c VARCHAR) GLOBAL "^tci37a";
+		INSERT INTO a_b VALUES (1, 'x');
+		INSERT INTO a VALUES (2, 'x');
+	OCTO
+	#: The rows, as the INSERTs stored them
+	log_source_data ^tci37ab,^tci37a
+	#: Each query builds an automatic index. Expect row 1 from a_b and row 2 from a.
+	#: Expect \d to list a_b_c_autoindex for a_b, whose query ran first, and a_b_c_autoindex1 for a.
+	#: \d used to list no index for a: its index was built and used, but was given no record.
+	log octo -p <<-OCTO
+		SELECT * FROM a_b WHERE c = 'x';
+		SELECT * FROM a WHERE b_c = 'x';
+		\d a_b;
+		\d a;
+	OCTO
+	verify_output TCI037 output.txt noinfo nodebug
+}
+
+@test "TCI038 : an index name where a table or view is required issues ERR_WRONG_TYPE" {
+	#: Make an index, then use its name in each command that needs a table or view.
+	#: Expect each to fail with ERR_WRONG_TYPE, naming the type the command needs.
+	#: An error found while parsing, the one with a "LINE" pointer, shows above its statement's "OCTO>" line.
+	log octo -p <<-OCTO
+		CREATE INDEX idx ON names (firstName);
+		CREATE INDEX idx2 ON idx (firstName);
+		SELECT * FROM idx;
+		SELECT * FROM names, idx;
+		INSERT INTO idx VALUES (9, 'a', 'b');
+		UPDATE idx SET firstName = 'x';
+		DELETE FROM idx;
+		TRUNCATE idx;
+		DROP TABLE idx;
+		DROP TABLE IF EXISTS idx;
+		DROP VIEW idx;
+		DROP VIEW IF EXISTS idx;
+		DISCARD XREFS idx;
+		\d idx;
+		SELECT * FROM public.idx;
+		DROP TABLE public.idx;
+	OCTO
+	#: Expect the index to survive all of them (unquoted identifiers fold to lowercase)
+	log yottadb -run %XCMD 'zwrite ^%ydboctoschema("idx")'
+	verify_output TCI038 output.txt noinfo nodebug
+}
+
+@test "TCI039 : an auto-index name where a table or view is required issues ERR_WRONG_TYPE" {
+	#: A query on lastName builds an automatic index named names_lastname_autoindex.
+	#: Then use its name in each command that needs a table or view.
+	#: Expect each to fail with ERR_WRONG_TYPE, naming the type the command needs.
+	#: An error found while parsing, the one with a "LINE" pointer, shows above its statement's "OCTO>" line.
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE lastName = 'Zero' ORDER BY id;
+		CREATE INDEX idx2 ON names_lastname_autoindex (firstName);
+		SELECT * FROM names_lastname_autoindex;
+		INSERT INTO names_lastname_autoindex VALUES (9, 'a', 'b');
+		TRUNCATE names_lastname_autoindex;
+		DROP TABLE IF EXISTS names_lastname_autoindex;
+		DROP VIEW IF EXISTS names_lastname_autoindex;
+		DISCARD XREFS names_lastname_autoindex;
+		\d names_lastname_autoindex;
+	OCTO
+	#: Expect the automatic index to survive all of them (unquoted identifiers fold to lowercase)
+	log yottadb -run %XCMD 'zwrite ^%ydboctoschema("names_lastname_autoindex")'
+	verify_output TCI039 output.txt noinfo nodebug
+}
+
+@test "TCI040 : DROP INDEX on a table or view name issues ERR_WRONG_TYPE" {
+	log_source_data ^names
+	#: Make a view, then DROP INDEX on the table names and on the view, with and without IF EXISTS.
+	#: Expect ERR_WRONG_TYPE for each, even with IF EXISTS, as the name exists but is not an index.
+	#: Expect ERR_CANNOT_DROP_INDEX for a name that does not exist at all.
+	#: Expect the view to still work: a count of the 6 rows of names.
+	log octo -p <<-OCTO
+		CREATE VIEW v1 AS SELECT * FROM names;
+		DROP INDEX names;
+		DROP INDEX IF EXISTS names;
+		DROP INDEX v1;
+		DROP INDEX IF EXISTS v1;
+		DROP INDEX nosuchindex;
+		SELECT COUNT(*) FROM v1;
+	OCTO
+	verify_output TCI040 output.txt noinfo nodebug
+}
+
+@test "TCI041 : auto-index names longer than the identifier limit trim the table and column names, not the label" {
+	# A 55-character table name used to cut "<table>_column_a_autoindex" and "<table>_column_b_autoindex" to the
+	# same 63 characters, and naming the second one looped forever. So each octo below runs under "timeout".
+	long_table=$(printf 'x%.0s' $(seq 1 55))
+	# A 63-character table with two 63-character columns that share their first 30 characters
+	max_table=$(printf 't%.0s' $(seq 1 63))
+	shared=$(printf 'c%.0s' $(seq 1 30))
+	max_col_a=${shared}$(printf 'a%.0s' $(seq 1 33))
+	max_col_b=${shared}$(printf 'b%.0s' $(seq 1 33))
+	#: PART 1 : a table name of 55 characters, with the columns column_a, column_b and column_c.
+	#: "<table>_column_a_autoindex" would be 74 characters, and a name is at most 63.
+	log timeout 120 octo -p <<-OCTO
+		CREATE TABLE $long_table (id INTEGER PRIMARY KEY, column_a VARCHAR, column_b VARCHAR, column_c VARCHAR) GLOBAL "^tci41";
+		INSERT INTO $long_table VALUES (1, 'x', 'x', 'x');
+	OCTO
+	#: The row, as the INSERT stored it
+	log_source_data ^tci41
+	#: Each query builds an automatic index. Expect row 1 from all three.
+	#: Expect \d to list three indexes with distinct names of 63 characters: the table name, the longer of the two
+	#: names, is trimmed, and each name keeps its column and the label "_autoindex" whole.
+	log timeout 120 octo -p <<-OCTO
+		SELECT * FROM $long_table WHERE column_a = 'x';
+		SELECT * FROM $long_table WHERE column_b = 'x';
+		SELECT * FROM $long_table WHERE column_c = 'x';
+		\d $long_table;
+	OCTO
+	#: PART 2 : a table name of 63 characters, with two columns of 63 characters that share their first 30 characters.
+	#: The table name and the column name are trimmed to 26 characters each, which gives both columns the same name.
+	log timeout 120 octo -p <<-OCTO
+		CREATE TABLE $max_table (id INTEGER PRIMARY KEY, $max_col_a VARCHAR, $max_col_b VARCHAR) GLOBAL "^tci41max";
+		INSERT INTO $max_table VALUES (1, 'x', 'z');
+	OCTO
+	#: The row, as the INSERT stored it
+	log_source_data ^tci41max
+	#: Each query builds an automatic index. Expect row 1 from both.
+	#: Expect \d to list two indexes of 63 characters each. The first has the name as trimmed. The second has the next
+	#: free name: it ends in "_autoindex1", and has one "c" less before it to make room for the number.
+	#: The second used to get no name, so \d did not list it.
+	log timeout 120 octo -p <<-OCTO
+		SELECT id FROM $max_table WHERE $max_col_a = 'x';
+		SELECT id FROM $max_table WHERE $max_col_b = 'z';
+		\d $max_table;
+	OCTO
+	verify_output TCI041 output.txt noinfo nodebug
+}
+
+@test "TCI042 : CREATE INDEX on a table with an ITERATOR, an EXTRACT column, or a column the planner can't use is prohibited" {
+	#: Any column of a table with an ITERATOR: a key column, a non-key column and an expression.
+	#: Expect ERR_FEATURE_NOT_IMPLEMENTED for each.
+	log octo -p <<-OCTO
+		CREATE TABLE iternames (id INTEGER PRIMARY KEY ITERATOR "\$O(^names(keys(""id"")))", firstName VARCHAR(30))
+		  GLOBAL "^names(keys(""id""))" READONLY;
+		CREATE INDEX idx8 ON iternames (id);
+		CREATE INDEX idx9 ON iternames (firstName);
+		CREATE INDEX idx10 ON iternames (upper(firstName));
+	OCTO
+	#: A computed (EXTRACT) column, plain and inside an expression. Expect ERR_FEATURE_NOT_IMPLEMENTED for each.
+	log octo -p <<-OCTO
+		CREATE TABLE extractnames (id INTEGER PRIMARY KEY, firstName VARCHAR(30), lastName VARCHAR(30),
+		  fullname VARCHAR EXTRACT CONCAT(firstName, ' ', lastName)) GLOBAL "^names" READONLY;
+		CREATE INDEX idx5 ON extractnames (fullname);
+		CREATE INDEX idx6 ON extractnames (upper(fullname));
+	OCTO
+	#: A rejected column listed after a valid one. Expect it to reject the whole statement.
+	log octo -p <<-OCTO
+		CREATE INDEX idx7 ON extractnames (firstName, fullname);
+	OCTO
+	#: Expect no index record
+	log_exists '^%ydboctoschema("idx7")'
+	yottadb -run %XCMD 'set ^NK(1)="",^NK(2)="",^NKV="shared"'
+	#: A column whose GLOBAL has no key subscript (YDBOcto#1191), plain and inside an expression
+	log_source_data ^NK,^NKV
+	#: Expect ERR_FEATURE_NOT_IMPLEMENTED for each
+	log octo -p <<-OCTO
+		CREATE TABLE nk (id INTEGER PRIMARY KEY, v VARCHAR GLOBAL "^NKV" PIECE 1) GLOBAL "^NK(keys(""id""))" READONLY;
+		CREATE INDEX nk_v ON nk (v);
+		CREATE INDEX nk_upper_v ON nk (upper(v));
+	OCTO
+	yottadb -run %XCMD 'set ^RK(1,2)="",^RK(3,4)="",^RKV(2,1)="x",^RKV(4,3)="y"'
+	#: A column whose GLOBAL lists the key columns in another order
+	log_source_data ^RK,^RKV
+	#: Expect ERR_FEATURE_NOT_IMPLEMENTED
+	log octo -p <<-OCTO
+		CREATE TABLE rk (a INTEGER, b INTEGER, v VARCHAR GLOBAL "^RKV(keys(""b""),keys(""a""))" PIECE 1, PRIMARY KEY (a, b))
+		  GLOBAL "^RK(keys(""a""),keys(""b""))" READONLY;
+		CREATE INDEX rk_v ON rk (v);
+	OCTO
+	#: Expect neither to leave an index record or a cross reference plan behind
+	log_exists '^%ydboctoschema("nk_v")'
+	log_exists '^%ydboctoschema("rk_v")'
+	log_exists '^%ydboctoocto("tablexrefplans","nk")'
+	log_exists '^%ydboctoocto("tablexrefplans","rk")'
+	yottadb -run %XCMD 'set ^PK(1,2)="",^PK(3,4)="",^PKV(1)="x",^PKV(3)="y"'
+	#: A column whose GLOBAL lists only the first of two key columns
+	log_source_data ^PK,^PKV
+	#: Expect it to still be accepted
+	log octo -p <<-OCTO
+		CREATE TABLE pk (a INTEGER, b INTEGER, v VARCHAR GLOBAL "^PKV(keys(""a""))" PIECE 1, PRIMARY KEY (a, b))
+		  GLOBAL "^PK(keys(""a""),keys(""b""))" READONLY;
+		CREATE INDEX pk_v ON pk (v);
+	OCTO
+	#: Expect an index record
+	log_exists '^%ydboctoschema("pk_v")'
+	verify_output TCI042 output.txt noinfo nodebug
+}
+
+@test "TCI043 : DISCARD ALL drops an expression index with its trigger and transform routine, so writes to its table still succeed" {
+	log_source_data ^names
+	#: Make an index on an expression. Octo generates a routine that computes upper(firstName). The trigger of the
+	#: cross reference calls that routine on every write to names.
+	log octo -p <<-OCTO
+		CREATE INDEX idx_upper ON names (upper(firstName));
+	OCTO
+	routine=$(xform_routine_file)
+	#: Before DISCARD ALL. Expect the routine to be registered, and its file to exist.
+	log_exists '^%ydboctoocto("indexxformplans","names")'
+	log show_file_state "routine of idx_upper" "$routine"
+	#: Expect only the command tag (the INFO_DISCARDING_INDEX message of the index is shown only with -v)
+	log octo -p <<-OCTO
+		DISCARD ALL;
+	OCTO
+	#: Expect the index record, the registration of the routine and the routine file to be gone
+	log_exists '^%ydboctoschema("idx_upper")'
+	log_exists '^%ydboctoocto("indexxformplans","names")'
+	log show_file_state "routine of idx_upper" "$routine"
+	#: Expect the UPDATE and the INSERT, run in a new octo process, to succeed: the trigger that called the routine is
+	#: gone too. Had the trigger stayed without its routine, they would fail with ZLINKFILE.
+	#: Expect the SELECT to return row 0, now with Neo, and the new row 99.
+	log octo -p <<-OCTO
+		UPDATE names SET firstName = 'Neo' WHERE id = 0;
+		INSERT INTO names VALUES (99, 'New', 'Row');
+		SELECT * FROM names WHERE upper(firstName) IN ('NEO', 'NEW') ORDER BY id;
+	OCTO
+	#: Expect no AIM data: the index is gone, and a query builds no automatic index for an expression
+	log show_aim_data
+	verify_output TCI043 output.txt noinfo nodebug
+}
+
+@test "TCI044 : every octo start recreates deleted expression index routines, with no plan-format upgrade" {
+	log_source_data ^names
+	#: Make two indexes on expressions. Octo generates a routine for each.
+	log octo -p <<-OCTO
+		CREATE INDEX idx_upper ON names (upper(firstName));
+		CREATE INDEX idx_lower ON names (lower(lastName));
+	OCTO
+	planfmt=$(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!')
+	routine=$(xform_routine_file)
+	routine2=$(xform_routine_file idx_lower)
+	mark_aim_global
+	rm -f $routine $(xform_object_file) $routine2 $(xform_object_file idx_lower)
+	#: Mark the AIM global of idx_upper, then delete both routines' .m and .o files outside Octo.
+	#: The repair takes the DDL lock at the first routine it finds missing.
+	#: The second one then exercises the path that is already holding the lock.
+	#: Expect the next octo start to recreate both routines, so the writes succeed.
+	log octo -p <<-OCTO
+		UPDATE names SET firstName = 'Neo' WHERE id = 0;
+		INSERT INTO names VALUES (99, 'New', 'Row');
+	OCTO
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!') -eq $planfmt ]]
+	#: Expect both routine files to exist again, with no plan-format upgrade
+	log show_file_state "routine of idx_upper" "$routine"
+	log show_file_state "routine of idx_lower" "$routine2"
+	#: Expect the marker to remain, as only the files were missing, so the AIM data was not rebuilt
+	log print_aim_marker
+	#: Expect the AIM global of idx_upper to hold the upper-cased values of the updated and inserted rows
+	log print_aim_values
+	verify_output TCI044 output.txt noinfo nodebug
+}
+
+@test "TCI045 : a plan-format upgrade keeps an unchanged expression index routine and its AIM data" {
+	#: Make an index on an expression. Octo generates a routine for it.
+	log octo -p <<-OCTO
+		CREATE INDEX idx_upper ON names (upper(firstName));
+	OCTO
+	planfmt=$(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!')
+	routine=$(xform_routine_file)
+	mark_aim_global
+	simulate_plan_format_upgrade
+	#: Mark the AIM global, then simulate a plan-format upgrade. Expect the writes after it to succeed.
+	log octo -p <<-OCTO
+		UPDATE names SET firstName = 'Neo' WHERE id = 0;
+		INSERT INTO names VALUES (99, 'New', 'Row');
+	OCTO
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!') -eq $planfmt ]]
+	#: Expect the routine file to still exist
+	log show_file_state "routine of idx_upper" "$routine"
+	#: Expect the marker to remain, as the routine is unchanged, so the AIM data was not rebuilt
+	log print_aim_marker
+	verify_output TCI045 output.txt noinfo nodebug
+}
+
+@test "TCI046 : a plan-format upgrade rewrites a changed expression index routine and rebuilds its AIM data" {
+	log_source_data ^names
+	#: Make an index on an expression. Octo generates a routine for it.
+	log octo -p <<-OCTO
+		CREATE INDEX idx_upper ON names (upper(firstName));
+	OCTO
+	routine=$(xform_routine_file)
+	bodyhash=$(xform_body_hash)
+	mark_aim_global
+	yottadb -run %XCMD 'set ^%ydboctoocto("indexxformplans","names",^%ydboctoschema("idx_upper","cachekeys",1),"bodyhash")="stale"'
+	echo " ; tci46marker" >> $routine
+	simulate_plan_format_upgrade
+	#: Mark the AIM global. Simulate a code generator change: store a wrong body hash, and mark the routine file.
+	#: Then simulate a plan-format upgrade. The first start after it rewrites the routine and rebuilds the index.
+	#: Run that start with -v. Expect an INFO_INDEX_REBUILDING line that names idx_upper.
+	octo -v <<< 'SELECT 1;' > upgrade_start.txt 2>&1
+	log print_index_rebuilds upgrade_start.txt
+	#: Expect 0, the count of INFO_GENERATING_XREF and INFO_XREF_BUILD lines: a start that rebuilds an index names
+	#: the index, and not its cross reference
+	log grep -cE "INFO_GENERATING_XREF|INFO_XREF_BUILD" upgrade_start.txt || true
+	#: Expect the writes after it to succeed
+	log octo -p <<-OCTO
+		UPDATE names SET firstName = 'Neo' WHERE id = 0;
+		INSERT INTO names VALUES (99, 'New', 'Row');
+	OCTO
+	#: Expect 0, the count of marker lines in the routine file, as it was rewritten
+	log grep -c tci46marker $routine
+	#: Expect the correct body hash to be restored
+	log echo "Body hash restored: $([[ $(xform_body_hash) == "$bodyhash" ]] && echo yes || echo no)"
+	#: Expect the marker to be gone, as the AIM data was rebuilt
+	log print_aim_marker
+	#: Expect the AIM global to hold the upper-cased values of the updated and inserted rows
+	log print_aim_values
+	verify_output TCI046 output.txt noinfo nodebug
+}
+
+@test "TCI047 : a plan-format upgrade recreates a deleted expression index routine" {
+	log_source_data ^names
+	#: Make an index on an expression. Octo generates a routine for it.
+	log octo -p <<-OCTO
+		CREATE INDEX idx_upper ON names (upper(firstName));
+	OCTO
+	routine=$(xform_routine_file)
+	objfile=$(xform_object_file)
+	rm -f $routine $objfile
+	simulate_plan_format_upgrade
+	#: Delete the routine's .m and .o files outside Octo, then simulate a plan-format upgrade.
+	#: Expect the writes after it to succeed.
+	log octo -p <<-OCTO
+		UPDATE names SET firstName = 'Neo' WHERE id = 0;
+		INSERT INTO names VALUES (99, 'New', 'Row');
+	OCTO
+	#: Expect the routine file to exist again
+	log show_file_state "routine of idx_upper" "$routine"
+	#: Expect the AIM global to hold the upper-cased values of the updated and inserted rows
+	log print_aim_values
+	verify_output TCI047 output.txt noinfo nodebug
+}
+
+@test "TCI048 : a staleness check left pending by an interrupted upgrade runs at the next octo start" {
+	#: Make an index on an expression. Octo generates a routine for it.
+	log octo -p <<-OCTO
+		CREATE INDEX idx_upper ON names (upper(firstName));
+	OCTO
+	planfmt=$(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!')
+	routine=$(xform_routine_file)
+	bodyhash=$(xform_body_hash)
+	mark_aim_global
+	store_stale_body_hash
+	yottadb -run %XCMD 'set ^%ydboctoocto("indexxformcheck")=1'
+	echo " ; tci48marker" >> $routine
+	#: Mark the AIM global. Simulate an upgrade that died after DISCARD ALL but before checking a changed routine:
+	#: store a wrong body hash, leave the check pending, and mark the routine file.
+	#: Expect the next octo start to run the check, and the write to succeed.
+	log octo -p <<-OCTO
+		UPDATE names SET firstName = 'Neo' WHERE id = 0;
+	OCTO
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!') -eq $planfmt ]]
+	#: Expect 0, the count of marker lines in the routine file, as it was rewritten
+	log grep -c tci48marker $routine
+	#: Expect the correct body hash to be restored
+	log echo "Body hash restored: $([[ $(xform_body_hash) == "$bodyhash" ]] && echo yes || echo no)"
+	#: Expect the marker to be gone, as the AIM data was rebuilt, and the check to no longer be pending
+	log print_aim_marker
+	log print_check_pending
+	verify_output TCI048 output.txt noinfo nodebug
+}
+
+@test "TCI049 : an octo start deletes the registration of a routine that no index uses and whose file is missing" {
+	#: Make an index on an expression. Octo generates a routine for it.
+	log octo -p <<-OCTO
+		CREATE INDEX idx_upper ON names (upper(firstName));
+	OCTO
+	yottadb -run %XCMD "set ^%ydboctoocto(\"indexxformplans\",\"names\",\"%ydboctoTorphan\")=\"$PWD/_ydboctoTorphan.m\""
+	#: Register an orphan routine, as left by a failed CREATE INDEX, with no file. Expect the write to succeed.
+	log octo -p <<-OCTO
+		UPDATE names SET firstName = 'Neo' WHERE id = 0;
+	OCTO
+	#: Expect the octo start to have deleted the orphan's registration
+	log_exists '^%ydboctoocto("indexxformplans","names","%ydboctoTorphan")'
+	#: Expect the live index's routine file to still exist
+	log show_file_state "routine of idx_upper" "$(xform_routine_file)"
+	verify_output TCI049 output.txt noinfo nodebug
+}
+
+@test "TCI050 : an expression index whose routine cannot be regenerated gets a warning, and octo still starts" {
+	#: Make an index on an expression. Octo generates a routine for it.
+	log octo -p <<-OCTO
+		CREATE INDEX idx_upper ON names (upper(firstName));
+	OCTO
+	routine=$(xform_routine_file)
+	yottadb -run %XCMD 'set x="CREATE INDEX idx_upper ON names (upper(nosuchcol));",^%ydboctoschema("idx_upper","text",0)=x'
+	yottadb -run %XCMD 'set ^%ydboctoschema("idx_upper","text_length")=$length(^%ydboctoschema("idx_upper","text",0))'
+	simulate_plan_format_upgrade
+	#: Break the stored CREATE INDEX text, so it no longer qualifies. Then simulate a plan-format upgrade.
+	#: Expect octo to show the error of the stored text, and warn that it cannot regenerate the routine.
+	#: Expect it to still run the query, and count the 6 rows.
+	log octo -p <<-OCTO
+		SELECT COUNT(*) FROM names;
+	OCTO
+	#: Expect the check to stay pending, so the next start warns again
+	log print_check_pending
+	log octo -p <<-OCTO
+		SELECT COUNT(*) FROM names;
+	OCTO
+	yottadb -run %XCMD 'kill ^%ydboctoocto("indexxformcheck")'
+	rm -f $routine
+	#: Clear the pending check, and delete the routine file. Expect the missing file to also get the warning.
+	log octo -p <<-OCTO
+		SELECT COUNT(*) FROM names;
+	OCTO
+	#: Expect DROP INDEX to still work, though the start warns once more
+	log octo -p <<-OCTO
+		DROP INDEX idx_upper;
+	OCTO
+	#: Expect no warning, now that the index is gone
+	log octo -p <<-OCTO
+		SELECT COUNT(*) FROM names;
+	OCTO
+	verify_output TCI050 output.txt noinfo nodebug
+}
+
+@test "TCI051 : a failed AIM rebuild keeps the staleness check pending, and the next octo start redoes the rebuild" {
+	#: Make an index on an expression. Octo generates a routine for it.
+	log octo -p <<-OCTO
+		CREATE INDEX idx_upper ON names (upper(firstName));
+	OCTO
+	bodyhash=$(xform_body_hash)
+	mark_aim_global
+	store_stale_body_hash
+	yottadb -run %XCMD 'set ^%ydboctoocto("indexxformcheck")=1'
+	# A location that is not a global name makes the teardown fail before it calls AIM
+	location_node='^%ydbAIMOctoCache("names",^%ydboctoschema("idx_upper","cachekeys",1),"location")'
+	location=$(yottadb -run %XCMD "write $location_node,!")
+	yottadb -run %XCMD "set $location_node=\"not a global name\""
+	#: Mark the AIM global. Simulate an upgrade that changed the routine, and make its AIM rebuild fail.
+	#: Expect ERR_YOTTADB (its text is cut, as it varies) and a warning, but the query to still count 6 rows.
+	log eval "octo -p <<< 'SELECT COUNT(*) FROM names;' 2>&1 | sed 's/^\(\[ERROR\]: ERR_YOTTADB: \).*/\1.../'"
+	yottadb -run %XCMD "set $location_node=\"$location\""
+	#: Put the location back. Expect the body hash to stay empty until a rebuild succeeds.
+	log echo "Body hash empty: $([[ -z $(xform_body_hash) ]] && echo yes || echo no)"
+	#: Expect the marker to remain, as the rebuild failed before AIM tore anything down, and the check to stay pending
+	log print_aim_marker
+	log print_check_pending
+	#: Expect the rebuild to succeed at the next start
+	log octo -p <<-OCTO
+		SELECT COUNT(*) FROM names;
+	OCTO
+	#: Expect the correct body hash to be restored
+	log echo "Body hash restored: $([[ $(xform_body_hash) == "$bodyhash" ]] && echo yes || echo no)"
+	#: Expect the marker to be gone, as the AIM data was rebuilt, and the check to no longer be pending
+	log print_aim_marker
+	log print_check_pending
+	verify_output TCI051 output.txt noinfo nodebug
+}
+
+@test "TCI060 : \d tablename shows an expression index in canonical form, not as typed" {
+	#: Make four indexes on one expression, spelled four ways.
+	#: Expect \d to show all four as "upper(firstname)": spaces, keyword case, table qualifier and unneeded quotes go.
+	#: Expect all four to have one AIM global: the routine name is a hash of the canonical text, not the text as typed.
+	log octo -p <<-OCTO
+		CREATE INDEX idx1 ON names (UPPER( firstName ));
+		CREATE INDEX idx2 ON names (upper(names.firstName));
+		CREATE INDEX idx3 ON names (upper("firstname"));
+		CREATE INDEX idx4 ON names ("upper"(firstName));
+		\d names
+	OCTO
+	verify_output TCI060 output.txt noinfo nodebug
+}
+
+@test "TCI061 : \d tablename shows parentheses around a binary operation and keeps a needed quote on a column name" {
+	#: Make two indexes on one expression, spelled two ways, on a column whose name needs quotes.
+	#: Expect \d to show both as ("MixedCase" || '!'): in parentheses, and with the quotes kept.
+	log octo -p <<-OCTO
+		CREATE TABLE tci61 (id INTEGER PRIMARY KEY, "MixedCase" VARCHAR) GLOBAL "^tci61";
+		CREATE INDEX idx1 ON tci61 ("MixedCase"   ||   '!');
+		CREATE INDEX idx2 ON tci61 (tci61."MixedCase" || '!');
+		\d tci61
+	OCTO
+	verify_output TCI061 output.txt noinfo nodebug
+}

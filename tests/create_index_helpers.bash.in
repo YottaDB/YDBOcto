@@ -10,7 +10,7 @@
 #								#
 #################################################################
 
-# Helper functions for the subtests of CREATE INDEX that more than one of the create_index_*.bats.in files use.
+# Helper functions for the subtests of CREATE INDEX that more than one of the create_index[1-6].bats.in files use.
 # Each of those files loads this one. A helper that only one file uses is in that file.
 
 # Prints all AIM data, as "yottadb -run zwriteAIMData^aimutils" does, or the line "no AIM data" if there is none.
@@ -332,4 +332,150 @@ start_build() {
 # Prints the name of the AIM global of the cross reference on column "$2" of table "$1"
 aim_global_of() {
 	yottadb -run %XCMD "write \$qsubscript(^%ydbAIMOctoCache(\"$1\",\"$2\",\"location\"),0),!"
+}
+
+# Prints the name of every index row (relkind "i") in pg_class, in oid order, and the number of pg_index rows
+print_pg_class_index_names() {
+	yottadb -run %XCMD 'set oid="" for  set oid=$order(^%ydboctoocto("tables","pg_catalog","pg_class",oid)) quit:oid=""  '`
+	`'set row=^(oid) write:$piece(row,"|",16)="i" "pg_class index row: ",$piece(row,"|",1),!'
+	echo "pg_index rows: $(yottadb -run %XCMD 'zwrite ^%ydboctoocto("tables","pg_catalog","pg_index",*)' \
+		| grep -c '"pg_index",[0-9]*)=')"
+}
+
+# Creates table "kb" with a two-column primary key (a, b), and four rows.
+# Not every "a" has every "b", so an index on "b" finds rows that the loop over "a" would have to search for.
+create_key_table() {
+	octo -p <<-OCTO 2>&1 | tee -a output.txt
+		CREATE TABLE kb (a INTEGER, b INTEGER, c VARCHAR, PRIMARY KEY (a, b)) GLOBAL "^kb";
+		INSERT INTO kb VALUES (1, 1, 'x'), (1, 2, 'y'), (2, 2, 'z'), (3, 1, 'w');
+	OCTO
+}
+
+# Creates table "ks" with the only key column "s", and rows whose keys differ only in case
+create_string_key_table() {
+	octo -p <<-OCTO 2>&1 | tee -a output.txt
+		CREATE TABLE ks (s VARCHAR PRIMARY KEY, v INTEGER) GLOBAL "^ks";
+		INSERT INTO ks VALUES ('abc', 1), ('ABC', 2), ('Abd', 3), ('x', 4);
+	OCTO
+}
+
+# Creates table "kv" with key columns (a, b), where "b" holds strings that differ only in case
+create_string_later_key_table() {
+	octo -p <<-OCTO 2>&1 | tee -a output.txt
+		CREATE TABLE kv (a INTEGER, b VARCHAR, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kv";
+		INSERT INTO kv VALUES (1, 'p', 1), (1, 'Q', 2), (2, 'P', 3), (3, 'q', 4), (3, 'r', 5);
+	OCTO
+}
+
+# Prints, for each query of the file $1, the plan it runs. Plans are named A, B, C ... in the order they are first used.
+# The first time, it names the indexes whose AIM cross reference the plan reads, then how it checks the LIKE:
+# [likeprefix] and [$ZEXTRACT] for a walk over the prefix, [regexmatch] for a regex on each row, and
+# [%ydboctozlikeprefix] for a prefix worked out once and compared with the start of each value (YDBOcto#1189).
+# An AIM global name is a hash, so it is mapped to the index it belongs to: ^%ydboctoschema(index,"cachekeys",n) holds
+# the AIM cache key of each element of the index, and ^%ydbAIMOctoCache(table,key,"location") the global of that key.
+print_like_query_plans() {
+	local query plan like_checks indexes global index next_label=0 labels=(A B C D E F G H I J K L M N O P Q R S T U V W X Y Z)
+	local -A plan_label index_of_global
+	cat > likeidx.m <<-'M'
+		likeidx	; Writes "<AIM global> <index>" for each element of each CREATE INDEX
+		 new i,n,t,k,loc
+		 set i=""
+		 for  set i=$order(^%ydboctoschema(i)) quit:i=""  do:$data(^%ydboctoschema(i,"cachekeys"))
+		 . set t=$get(^%ydboctoschema(i,"table")),n=""
+		 . for  set n=$order(^%ydboctoschema(i,"cachekeys",n)) quit:n=""  do
+		 . . set k=^%ydboctoschema(i,"cachekeys",n),loc=$get(^%ydbAIMOctoCache(t,k,"location"))
+		 . . write $piece($extract(loc,2,$length(loc)),"(",1)," ",i,!
+		 quit
+	M
+	while read -r global index; do
+		index_of_global[$global]=$index
+	done < <(yottadb -run likeidx)
+	like_checks='\$\$likeprefix\^%ydboctoplanhelpers\(%ydboctoexpr(,1)?\)'
+	like_checks+='|SET %ydboctozlikeprefix\([0-9]+\)=[^ ]*'
+	like_checks+='|QUIT:.*\$ZEXTRACT\(%ydboctozkeyfix[^ ]*'
+	like_checks+='|\$\$regexmatch\^%ydboctoplanhelpers\(%ydboctoexpr\([0-9]*\),%ydboctoexpr,[0-9],[0-9]\)'
+	like_checks+='|\$ZEXTRACT\((\$ZCONVERT\()?%ydboctoexpr(,"L"\))?,1,\$ZLENGTH\(%ydboctozlikeprefix\([0-9]+\)\)\)'
+	like_checks+='=%ydboctozlikeprefix\([0-9]+\)'
+	while IFS= read -r query; do
+		echo "$query"
+		plan=$(echo "$query" | octo -vv 2>&1 | grep -oE '_ydboctoP[A-Za-z0-9]+\.m' | tail -1)
+		if [[ -n ${plan_label[$plan]} ]]; then
+			echo "  Plan ${plan_label[$plan]} (same plan as above)"
+			continue
+		fi
+		plan_label[$plan]=${labels[$next_label]}
+		next_label=$((next_label + 1))
+		indexes=""
+		for global in $(grep -oE '%ydbAIM[DS][A-Za-z0-9]+' "$plan" | sort -u); do
+			indexes+="${indexes:+, }${index_of_global[$global]:-a cross reference of no index}"
+		done
+		if [[ -n $indexes ]]; then
+			echo "  Plan ${plan_label[$plan]}: walks index $indexes"
+		else
+			echo "  Plan ${plan_label[$plan]}: no AIM cross reference"
+		fi
+		grep -hoE "$like_checks" "$plan" | sed 's/^/    /'
+	done < "$1"
+}
+
+# Creates table "lk": values that start with SMI in a mix of cases, numeric-looking values, values that hold "%" and "_",
+# a NULL, an empty string, and multi-byte values (ids 20 to 23, built with printf as this file must stay ASCII)
+create_like_table() {
+	{
+		echo 'CREATE TABLE lk (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^lk";'
+		echo "INSERT INTO lk VALUES (1,'Smith'),(2,'SMITH'),(3,'smithson'),(4,'Smyth'),(5,'Smi'),(6,'sMi_th'),(7,'Smi%th');"
+		echo "INSERT INTO lk VALUES (8,'12'),(9,'120'),(10,'12a'),(11,'12A'),(12,'2'),(13,NULL),(14,''),(15,'Asmith');"
+		# The CJK characters for "day" (230,151,165) and "book" (230,156,172), which have no case
+		printf "INSERT INTO lk VALUES (20,'\346\227\245\346\234\254'),(21,'\346\227\245'),(22,'\346\227\245x'),"
+		printf "(23,'\346\234\254');\n"
+	} > table.sql
+	octo -p -f table.sql >> output.txt 2>&1
+}
+
+# Prints the number of triggers on the global ^names
+print_names_trigger_count() {
+	local count
+	rm -f triggers.txt
+	# MUPIP exits with an error if the database has no trigger at all
+	$ydb_dist/mupip trigger -select triggers.txt > /dev/null 2>&1 || true
+	count=$(grep -c '^+^names(' triggers.txt 2> /dev/null) || count=0
+	echo "Triggers on ^names: $count"
+}
+
+# Starts "octo -v" in the background, with its output in start.txt, and sets start_pid to its process.
+# An "octo" that starts after the AIM region was recreated, or after ^%ydbAIMOctoGen was killed, repairs the indexes.
+start_repair() {
+	octo -v <<< "SELECT 'started';" > start.txt 2>&1 &
+	start_pid=$!
+}
+
+# Helpers for the subtests of two builds that run at once, and of the build of an automatic index.
+#
+# hold_xref_at makes the build of the cross reference on column "$2" of table "$1" hold at each value that contains "$3",
+# until release "$3". tcibuild() holds only the build of an expression that calls it. This also holds the build of a
+# plain column, whether CREATE INDEX or a query starts it.
+# A trigger on the AIM global does it. It fires in the process that sets the entry of that value. The name of the AIM
+# global is known only once it is built. So this builds it with a query, reads the name, and discards the cross references
+# of the table again. It needs setup_holds.
+hold_xref_at() {
+	local gbl
+	octo <<< "SELECT * FROM $1 WHERE $2 = '$3';" > hold_xref.txt 2>&1
+	gbl=$(aim_global_of "${1,,}" "${2,,}")
+	octo <<< "DISCARD XREFS $1;" >> hold_xref.txt 2>&1
+	cat > tcixref.trg <<-TRG
+		+$gbl(piece=*,value=*,id=*) -commands=S -xecute="if value[""$3"" if \$\$wait^tcihold(""$3"")" -name=tcixref$3
+	TRG
+	mupip trigger -triggerfile=tcixref.trg >> hold_xref.txt 2>&1
+	hold_at "$3"
+}
+
+# Waits up to 10 s until "$2" processes hold at the value "$1". On a timeout, prints a line that the reference lacks.
+wait_until_held_count() {
+	local i files
+	for ((i = 0; i < 100; i++)); do
+		files=("$1.held."*)
+		[[ -e ${files[0]} && ${#files[@]} -ge $2 ]] && return 0
+		sleep 0.1
+	done
+	echo "TIMED OUT waiting for $2 processes to hold at $1"
 }

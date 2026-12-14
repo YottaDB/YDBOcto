@@ -9,10 +9,9 @@
 #	the license, please stop and do not read further.	#
 #								#
 #################################################################
-
-# Subtests of CREATE INDEX (TCI*): indexes on key columns, and expression indexes on key, piece-of-piece and SUBSTR columns.
-# The subtests of CREATE INDEX are split over the create_index_*.bats.in files, so that they run in parallel.
-# The helper functions that more than one of these files use are in create_index_helpers.bash.in.
+# Subtests TCI102 to TCI129 of CREATE INDEX.
+# The subtests of CREATE INDEX are split over the create_index[1-6].bats.in files, in numeric order, so that they
+# run in parallel. The helper functions that more than one of these files use are in create_index_helpers.bash.in.
 
 load test_helpers
 load create_index_helpers
@@ -28,51 +27,106 @@ teardown() {
 	corecheck
 }
 
-# Creates table "kb" with a two-column primary key (a, b), and four rows.
-# Not every "a" has every "b", so an index on "b" finds rows that the loop over "a" would have to search for.
-create_key_table() {
-	octo -p <<-OCTO 2>&1 | tee -a output.txt
-		CREATE TABLE kb (a INTEGER, b INTEGER, c VARCHAR, PRIMARY KEY (a, b)) GLOBAL "^kb";
-		INSERT INTO kb VALUES (1, 1, 'x'), (1, 2, 'y'), (2, 2, 'z'), (3, 1, 'w');
-	OCTO
+# Checks the expression indexes that "indexes.sql" creates against the queries of "queries.sql", and appends the result
+# to "output.txt". $1 is the list of globals that hold the data, e.g. '^a,^b'. $2 is what changes the data: an M entryref, or
+# a file of SQL statements, whose name ends in ".sql". The rest are the names of the indexes. The steps:
+#   1. Run the queries with no index, so by a full scan.
+#   2. Create the indexes and run the queries again. The rows must be the same, and every plan must read an index.
+#   3. Change the data: in M, outside Octo, or with the SQL statements. The triggers of AIM must keep the indexes current.
+#   4. Run the queries by the indexes, drop the indexes, and run the queries by a full scan. The rows must be the same.
+check_expression_indexes_against_scan() {
+	local globals=$1 change_entryref=$2 index
+	shift 2
+	#: Step 1: run each query by a full scan, as there is no index yet
+	octo -p -f queries.sql > scan.txt 2>&1
+	log cat scan.txt
+	#: Expect no plan so far to read an AIM cross reference
+	log print_plan_aim_use
+	#: Step 2: create the indexes
+	log octo -p -f indexes.sql
+	#: Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
+	#: says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
+	#: transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
+	#: column, the routine's first line extracts the column's value from %ydboctoRawValue.
+	log print_index_routines
+	#: Expect each index to hold each row under the value of its expression
+	log print_index_entries "$@"
+	# CREATE INDEX discarded the plans of the full scan, so the queries now get plans that read the indexes
+	octo -p -f queries.sql > indexed.txt 2>&1
+	#: Expect the same rows by the indexes as by the full scan of step 1, and every query plan to read an index
+	log echo "Same rows by the indexes as by the full scan of step 1: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
+	log print_plan_aim_use
+	# Each way of changing the data is a helper of its own, as a "#:" line here would be logged even in a branch that
+	# does not run
+	if [[ $change_entryref == *.sql ]]; then
+		change_data_with_sql "$change_entryref"
+	else
+		change_data_in_m "$change_entryref"
+	fi
+	#: The data now
+	log zwrite_in_utf8_mode "$globals"
+	#: Step 4: run each query by the indexes. Expect the triggers of AIM to have kept them current.
+	octo -p -f queries.sql > indexed.txt 2>&1
+	log cat indexed.txt
+	for index in "$@"; do
+		echo "DROP INDEX $index;"
+	done > drops.sql
+	#: Drop the indexes. Expect a full scan to give the same rows, and no query plan to read an index.
+	log octo -f drops.sql
+	octo -p -f queries.sql > scan.txt 2>&1
+	log echo "Same rows by a full scan, now that the indexes are dropped: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
+	log print_plan_aim_use
 }
 
-@test "TCI101 : CREATE INDEX on a later primary key column builds its subscript cross reference, and queries read it" {
-	echo 'autoindex = false' > octo.conf
-	#: Turn autoindex off in octo.conf, so only the CREATE INDEX can build the index.
-	#: Make table kb, with key columns (a, b).
-	log
-	create_key_table
-	log_source_data ^kb
-	#: Make an index on the later key column b
-	log octo -p <<-OCTO
-		CREATE INDEX kb_b ON kb (b);
-	OCTO
-	#: Expect the index to be a subscript cross reference, in a ^%ydbAIMS global.
-	#: Expect it to hold each row under subscript 2 (b), then its b, then its a.
-	log yottadb -run %XCMD 'write "AIM global: ",$qsubscript(^%ydbAIMOctoCache("kb","b","location"),0),!'
-	log yottadb -run zwriteAIMIndex^aimutils
-	#: Expect its record to be a CREATE INDEX one, and \d to list it
-	log yottadb -run %XCMD 'write "Record type: ",^%ydboctoschema("kb_b"),!'
-	log octo -p <<-OCTO
-		\d kb
-	OCTO
-	#: Expect the queries on b to return the rows of b = 2 and b > 1, and its minimum and maximum
-	log octo -p <<-OCTO
-		SELECT * FROM kb WHERE b = 2 ORDER BY a;
-		SELECT * FROM kb WHERE b > 1 ORDER BY a;
-		SELECT MIN(b), MAX(b) FROM kb;
-	OCTO
-	#: Expect each query plan to read the index
-	log print_plan_aim_use
-	#: Insert row (4, 2) and delete row (1, 2). Expect the query to find rows 2 and 4, and the index to hold them.
-	log octo -p <<-OCTO
-		INSERT INTO kb VALUES (4, 2, 'v');
-		DELETE FROM kb WHERE a = 1 AND b = 2;
-		SELECT * FROM kb WHERE b = 2 ORDER BY a;
-	OCTO
-	log yottadb -run zwriteAIMIndex^aimutils
-	verify_output TCI101 output.txt noinfo nodebug
+# Step 3 of check_expression_indexes_against_scan: changes the data with the SQL statements of the file "$1"
+change_data_with_sql() {
+	#: Step 3: change the data with SQL
+	log octo -p -f "$1"
+}
+
+# Step 3 of check_expression_indexes_against_scan: changes the data in M, by the entryref "$1", e.g. change^tci112.
+# It logs the M code from that label to the end of its routine.
+change_data_in_m() {
+	#: Step 3: change the data in M, outside Octo, with this code
+	log sed -n "/^${1%%^*}/,\$p" "${1##*^}.m"
+	yottadb -run "$1"
+}
+
+# Runs the DISCARD command "$1" with "octo -v", and prints the command and then what it reported, without the
+# "[ INFO]" prefix: the line that names each index it discarded (INFO_DISCARDING_INDEX, INFO_DISCARDING_AUTOINDEX),
+# the INFO_DISCARD_COUNTS line, and the command tag.
+# "octo -v" prints many other INFO lines, with paths and times in them, which are left out.
+# If the command fails with a YottaDB error, prints "ERR_YOTTADB: " and the name of that error. The rest of the error
+# line is left out: it has an error number, an M line number and, for some errors, a path.
+discard_verbose() {
+	echo "octo -v <<< '$1'"
+	# "|| true": bats ends a test function at a command that fails, and a DISCARD that fails still has lines to print
+	octo -v <<< "$1" > discard_verbose.txt 2>&1 || true
+	grep -E "INFO_DISCARDING_|INFO_DISCARD_COUNTS|ERR_YOTTADB|^DISCARD" discard_verbose.txt \
+		| sed 's/^.*\(INFO_\)/\1/;s/^.*\(ERR_YOTTADB\).*\(%YDB-E-[A-Z0-9]*\).*/\1: \2/'
+}
+
+# Prints how many generated routines of each kind are in the test directory: query plans (_ydboctoP*.m), cross
+# reference plans (_ydboctoX*.m) and expression index routines (_ydboctoT*.m)
+show_generated_routine_counts() {
+	echo "query plans (_ydboctoP*.m): $(find . -maxdepth 1 -name '_ydboctoP*.m' | wc -l)"
+	echo "cross reference plans (_ydboctoX*.m): $(find . -maxdepth 1 -name '_ydboctoX*.m' | wc -l)"
+	echo "expression index routines (_ydboctoT*.m): $(find . -maxdepth 1 -name '_ydboctoT*.m' | wc -l)"
+}
+
+# Adds an entry for row 3 under the value "Cool" to the cross reference on lastName of table "names", whose last name
+# is "Nikon". It stands for an entry that an older Octo built in a way that is wrong for this one.
+# A cross reference holds a string after a "#".
+add_wrong_lastname_entry() {
+	yottadb -run %XCMD 'set location=^%ydbAIMOctoCache("names","lastname","location")'`
+		`' set @($extract(location,1,$length(location)-1)_",""#Cool"",3)")=""'
+}
+
+# Prints the lines of the header of each cross reference routine and each transform routine that name the table and the
+# column, without the hash in a routine name
+print_routine_headers() {
+	grep -h "^;; Generated M code\|^;; Transform routine" _ydboctoX*.m _ydboctoT*.m \
+		| sed 's/ydbocto\([XT]\)[A-Za-z0-9]*/ydbocto\1*/g'
 }
 
 @test "TCI102 : CREATE INDEX on a first VARCHAR primary key column serves LIKE prefixes and ORDER BY" {
@@ -207,22 +261,6 @@ create_key_table() {
 		SELECT * FROM kd WHERE b = 3 ORDER BY a;
 	OCTO
 	verify_output TCI106 output.txt noinfo nodebug
-}
-
-# Creates table "ks" with the only key column "s", and rows whose keys differ only in case
-create_string_key_table() {
-	octo -p <<-OCTO 2>&1 | tee -a output.txt
-		CREATE TABLE ks (s VARCHAR PRIMARY KEY, v INTEGER) GLOBAL "^ks";
-		INSERT INTO ks VALUES ('abc', 1), ('ABC', 2), ('Abd', 3), ('x', 4);
-	OCTO
-}
-
-# Creates table "kv" with key columns (a, b), where "b" holds strings that differ only in case
-create_string_later_key_table() {
-	octo -p <<-OCTO 2>&1 | tee -a output.txt
-		CREATE TABLE kv (a INTEGER, b VARCHAR, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kv";
-		INSERT INTO kv VALUES (1, 'p', 1), (1, 'Q', 2), (2, 'P', 3), (3, 'q', 4), (3, 'r', 5);
-	OCTO
 }
 
 @test "TCI107 : an expression index on the only key column serves =, IN and IS NULL, with the rows of a full scan" {
@@ -379,71 +417,6 @@ create_string_later_key_table() {
 	#: Expect the rebuilt index to hold every row, the new one too
 	log yottadb -run zwriteAIMIndex^aimutils
 	verify_output TCI111 output.txt noinfo nodebug
-}
-
-# Checks the expression indexes that "indexes.sql" creates against the queries of "queries.sql", and appends the result
-# to "output.txt". $1 is the list of globals that hold the data, e.g. '^a,^b'. $2 is what changes the data: an M entryref, or
-# a file of SQL statements, whose name ends in ".sql". The rest are the names of the indexes. The steps:
-#   1. Run the queries with no index, so by a full scan.
-#   2. Create the indexes and run the queries again. The rows must be the same, and every plan must read an index.
-#   3. Change the data: in M, outside Octo, or with the SQL statements. The triggers of AIM must keep the indexes current.
-#   4. Run the queries by the indexes, drop the indexes, and run the queries by a full scan. The rows must be the same.
-check_expression_indexes_against_scan() {
-	local globals=$1 change_entryref=$2 index
-	shift 2
-	#: Step 1: run each query by a full scan, as there is no index yet
-	octo -p -f queries.sql > scan.txt 2>&1
-	log cat scan.txt
-	#: Expect no plan so far to read an AIM cross reference
-	log print_plan_aim_use
-	#: Step 2: create the indexes
-	log octo -p -f indexes.sql
-	#: Expect a routine that Octo generated for each expression. AIM calls it with what the line above the routine
-	#: says: AIM extracts that piece, or the whole node, by itself. The type of the cross reference is 2 (a
-	#: transformation function) or 6 (the same with a record specification). For a piece-of-piece or SUBSTR
-	#: column, the routine's first line extracts the column's value from %ydboctoRawValue.
-	log print_index_routines
-	#: Expect each index to hold each row under the value of its expression
-	log print_index_entries "$@"
-	# CREATE INDEX discarded the plans of the full scan, so the queries now get plans that read the indexes
-	octo -p -f queries.sql > indexed.txt 2>&1
-	#: Expect the same rows by the indexes as by the full scan of step 1, and every query plan to read an index
-	log echo "Same rows by the indexes as by the full scan of step 1: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
-	log print_plan_aim_use
-	# Each way of changing the data is a helper of its own, as a "#:" line here would be logged even in a branch that
-	# does not run
-	if [[ $change_entryref == *.sql ]]; then
-		change_data_with_sql "$change_entryref"
-	else
-		change_data_in_m "$change_entryref"
-	fi
-	#: The data now
-	log zwrite_in_utf8_mode "$globals"
-	#: Step 4: run each query by the indexes. Expect the triggers of AIM to have kept them current.
-	octo -p -f queries.sql > indexed.txt 2>&1
-	log cat indexed.txt
-	for index in "$@"; do
-		echo "DROP INDEX $index;"
-	done > drops.sql
-	#: Drop the indexes. Expect a full scan to give the same rows, and no query plan to read an index.
-	log octo -f drops.sql
-	octo -p -f queries.sql > scan.txt 2>&1
-	log echo "Same rows by a full scan, now that the indexes are dropped: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
-	log print_plan_aim_use
-}
-
-# Step 3 of check_expression_indexes_against_scan: changes the data with the SQL statements of the file "$1"
-change_data_with_sql() {
-	#: Step 3: change the data with SQL
-	log octo -p -f "$1"
-}
-
-# Step 3 of check_expression_indexes_against_scan: changes the data in M, by the entryref "$1", e.g. change^tci112.
-# It logs the M code from that label to the end of its routine.
-change_data_in_m() {
-	#: Step 3: change the data in M, outside Octo, with this code
-	log sed -n "/^${1%%^*}/,\$p" "${1##*^}.m"
-	yottadb -run "$1"
 }
 
 @test "TCI112 : an expression index on a piece-of-piece column serves =, IN and IS NULL, with the rows of a full scan" {
@@ -737,71 +710,6 @@ change_data_in_m() {
 	verify_output TCI116 output.txt noinfo nodebug
 }
 
-# Prints, for each query of the file $1, the plan it runs. Plans are named A, B, C ... in the order they are first used.
-# The first time, it names the indexes whose AIM cross reference the plan reads, then how it checks the LIKE:
-# [likeprefix] and [$ZEXTRACT] for a walk over the prefix, [regexmatch] for a regex on each row, and
-# [%ydboctozlikeprefix] for a prefix worked out once and compared with the start of each value (YDBOcto#1189).
-# An AIM global name is a hash, so it is mapped to the index it belongs to: ^%ydboctoschema(index,"cachekeys",n) holds
-# the AIM cache key of each element of the index, and ^%ydbAIMOctoCache(table,key,"location") the global of that key.
-print_like_query_plans() {
-	local query plan like_checks indexes global index next_label=0 labels=(A B C D E F G H I J K L M N O P Q R S T U V W X Y Z)
-	local -A plan_label index_of_global
-	cat > likeidx.m <<-'M'
-		likeidx	; Writes "<AIM global> <index>" for each element of each CREATE INDEX
-		 new i,n,t,k,loc
-		 set i=""
-		 for  set i=$order(^%ydboctoschema(i)) quit:i=""  do:$data(^%ydboctoschema(i,"cachekeys"))
-		 . set t=$get(^%ydboctoschema(i,"table")),n=""
-		 . for  set n=$order(^%ydboctoschema(i,"cachekeys",n)) quit:n=""  do
-		 . . set k=^%ydboctoschema(i,"cachekeys",n),loc=$get(^%ydbAIMOctoCache(t,k,"location"))
-		 . . write $piece($extract(loc,2,$length(loc)),"(",1)," ",i,!
-		 quit
-	M
-	while read -r global index; do
-		index_of_global[$global]=$index
-	done < <(yottadb -run likeidx)
-	like_checks='\$\$likeprefix\^%ydboctoplanhelpers\(%ydboctoexpr(,1)?\)'
-	like_checks+='|SET %ydboctozlikeprefix\([0-9]+\)=[^ ]*'
-	like_checks+='|QUIT:.*\$ZEXTRACT\(%ydboctozkeyfix[^ ]*'
-	like_checks+='|\$\$regexmatch\^%ydboctoplanhelpers\(%ydboctoexpr\([0-9]*\),%ydboctoexpr,[0-9],[0-9]\)'
-	like_checks+='|\$ZEXTRACT\((\$ZCONVERT\()?%ydboctoexpr(,"L"\))?,1,\$ZLENGTH\(%ydboctozlikeprefix\([0-9]+\)\)\)'
-	like_checks+='=%ydboctozlikeprefix\([0-9]+\)'
-	while IFS= read -r query; do
-		echo "$query"
-		plan=$(echo "$query" | octo -vv 2>&1 | grep -oE '_ydboctoP[A-Za-z0-9]+\.m' | tail -1)
-		if [[ -n ${plan_label[$plan]} ]]; then
-			echo "  Plan ${plan_label[$plan]} (same plan as above)"
-			continue
-		fi
-		plan_label[$plan]=${labels[$next_label]}
-		next_label=$((next_label + 1))
-		indexes=""
-		for global in $(grep -oE '%ydbAIM[DS][A-Za-z0-9]+' "$plan" | sort -u); do
-			indexes+="${indexes:+, }${index_of_global[$global]:-a cross reference of no index}"
-		done
-		if [[ -n $indexes ]]; then
-			echo "  Plan ${plan_label[$plan]}: walks index $indexes"
-		else
-			echo "  Plan ${plan_label[$plan]}: no AIM cross reference"
-		fi
-		grep -hoE "$like_checks" "$plan" | sed 's/^/    /'
-	done < "$1"
-}
-
-# Creates table "lk": values that start with SMI in a mix of cases, numeric-looking values, values that hold "%" and "_",
-# a NULL, an empty string, and multi-byte values (ids 20 to 23, built with printf as this file must stay ASCII)
-create_like_table() {
-	{
-		echo 'CREATE TABLE lk (id INTEGER PRIMARY KEY, c VARCHAR) GLOBAL "^lk";'
-		echo "INSERT INTO lk VALUES (1,'Smith'),(2,'SMITH'),(3,'smithson'),(4,'Smyth'),(5,'Smi'),(6,'sMi_th'),(7,'Smi%th');"
-		echo "INSERT INTO lk VALUES (8,'12'),(9,'120'),(10,'12a'),(11,'12A'),(12,'2'),(13,NULL),(14,''),(15,'Asmith');"
-		# The CJK characters for "day" (230,151,165) and "book" (230,156,172), which have no case
-		printf "INSERT INTO lk VALUES (20,'\346\227\245\346\234\254'),(21,'\346\227\245'),(22,'\346\227\245x'),"
-		printf "(23,'\346\234\254');\n"
-	} > table.sql
-	octo -p -f table.sql >> output.txt 2>&1
-}
-
 @test "TCI117 : an expression index serves LIKE and ILIKE with a literal prefix, with the rows of a full scan" {
 	#: upper(c) LIKE 'SMI%' walks the index on upper(c) over SMI, as c LIKE 'SMI%' walks the
 	#: cross reference of c (YDBOcto#1158). The index stores each value as "#"_value, which keeps
@@ -937,273 +845,6 @@ create_like_table() {
 	verify_output TCI119 output.txt noinfo nodebug
 }
 
-# Runs the queries in file "$1" into indexed.txt, and the same queries with each LIKE or ILIKE pattern in
-# concat(..., ''), which is not a literal, so that no index serves it (as in TCI117). Writes whether both give the same
-# rows. The caller shows the rows with "octo -p -f", which writes each query above its rows.
-compare_like_rows() {
-	sed -E "s/(I?LIKE) ('[^']*')/\1 concat(\2, '')/g" "$1" > regex_queries.sql
-	octo -f "$1" > indexed.txt 2>&1
-	octo -f regex_queries.sql > regex.txt 2>&1
-	echo "Same rows as by a regex on every row: $(cmp -s regex.txt indexed.txt && echo yes || echo no)"
-}
-
-@test "TCI190 : a cached plan that walks an expression index for LIKE gives the right rows after the table changes" {
-	#: Make table lk, and an index on upper(c)
-	log
-	echo 'autoindex = false' > octo.conf
-	create_like_table
-	log octo -p <<-OCTO
-		CREATE INDEX lk_upper ON lk (upper(c));
-	OCTO
-	cat > queries.sql <<-'SQL'
-		SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id;
-		SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%TH' ORDER BY id;
-		SELECT id, c FROM lk WHERE upper(c) LIKE '12%' ORDER BY id;
-	SQL
-	# Run the queries once, so that their plans are cached before the table changes
-	octo -f queries.sql > /dev/null 2>&1
-	#: Change the rows around the prefix SMI: insert a value in its range and one just before it, move a value into
-	#: it (Smyth), one out of it (Smi) and one within it (Smith), and delete one in it (SMITH).
-	log octo -p <<-OCTO
-		INSERT INTO lk VALUES (30, 'smiley'), (31, 'Sma');
-		UPDATE lk SET c = 'SmiTH' WHERE id = 4;
-		UPDATE lk SET c = 'Smoth' WHERE id = 5;
-		UPDATE lk SET c = 'Smithy' WHERE id = 1;
-		DELETE FROM lk WHERE id = 2;
-	OCTO
-	#: Expect the cached plans to give the rows of a regex on every row, with the changes above
-	log compare_like_rows queries.sql
-	#: The rows of each query
-	log octo -p -f queries.sql
-	#: Expect each query to walk the index
-	log print_like_query_plans queries.sql
-	verify_output TCI190 output.txt noinfo nodebug
-}
-
-@test "TCI191 : UPDATE and DELETE whose WHERE is a LIKE prefix that walks an index change each row once" {
-	#: Make table lk, an index on upper(c) and one on c
-	log
-	echo 'autoindex = false' > octo.conf
-	create_like_table
-	log octo -p <<-OCTO
-		CREATE INDEX lk_upper ON lk (upper(c));
-		CREATE INDEX lk_c ON lk (c);
-	OCTO
-	#: Each UPDATE appends to the value that it walks the index over. So the row moves further along the range of the
-	#: prefix: Smith becomes Smithz, then Smithzy. Expect each row of the prefix to change once, and not again when the
-	#: walk meets it at its new place. Then each DELETE removes the rows of its prefix. Listing the plans below runs each
-	#: statement once. Expect each one to walk its index.
-	cat > dml.sql <<-'SQL'
-		UPDATE lk SET c = c || 'z' WHERE upper(c) LIKE 'SMI%';
-		UPDATE lk SET c = c || 'y' WHERE c LIKE 'Smi%';
-		DELETE FROM lk WHERE upper(c) LIKE '12%';
-		DELETE FROM lk WHERE c LIKE 'smi%';
-	SQL
-	log print_like_query_plans dml.sql
-	#: Expect the rows of SMI to end in z, those of Smi to end in zy, the rows of 12 and of smi to be gone
-	log octo -p <<-OCTO
-		SELECT id, c FROM lk WHERE id < 20 ORDER BY id;
-	OCTO
-	verify_output TCI191 output.txt noinfo nodebug
-}
-
-@test "TCI192 : an expression index on a piece-of-piece column, and on a SUBSTR column of its own node, serves LIKE" {
-	#: pp is piece 1 of piece 2 of ^lp(id). sb is characters 3 to 10 of ^lp(id,1).
-	log
-	echo 'autoindex = false' > octo.conf
-	yottadb -run %XCMD 'set ^lp(1)="x^Smith!a",^lp(1,1)="__Smithers__",^lp(2)="x^smithy!b",^lp(2,1)="__SMI__"'
-	yottadb -run %XCMD 'set ^lp(3)="x^Jones!c",^lp(3,1)="__jones__",^lp(4)="x^!d",^lp(4,1)="",^lp(5)="x^SMI",^lp(5,1)="__smith"'
-	log_source_data ^lp
-	log octo -p <<-OCTO
-		CREATE TABLE lp (id INTEGER PRIMARY KEY, pp VARCHAR DELIMS ("^","!") PIECES (2,1),
-		  sb VARCHAR SUBSTR 3-10 GLOBAL "^lp(keys(""id""),1)") GLOBAL "^lp(keys(""id""))" READONLY;
-	OCTO
-	cat > queries.sql <<-'SQL'
-		SELECT id, pp FROM lp WHERE upper(pp) LIKE 'SMI%' ORDER BY id;
-		SELECT id, pp FROM lp WHERE upper(pp) LIKE 'SMI%TH' ORDER BY id;
-		SELECT id, sb FROM lp WHERE lower(sb) LIKE 'smi%' ORDER BY id;
-		SELECT id, sb FROM lp WHERE lower(sb) LIKE 'smi%s' ORDER BY id;
-	SQL
-	octo -f queries.sql > scan.txt 2>&1
-	#: Run each query by a full scan. Then make an index on upper(pp) and one on lower(sb).
-	log octo -p <<-OCTO
-		CREATE INDEX lp_upper ON lp (upper(pp));
-		CREATE INDEX lp_lower ON lp (lower(sb));
-	OCTO
-	#: Expect the same rows by the indexes as by the full scan, and as by a regex on every row
-	log compare_like_rows queries.sql
-	log echo "Same rows by the indexes as by the full scan: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
-	#: The rows of each query
-	log octo -p -f queries.sql
-	#: Expect each query to walk its index
-	log print_like_query_plans queries.sql
-	verify_output TCI192 output.txt noinfo nodebug
-}
-
-@test "TCI193 : an OR of two LIKE prefixes, or an AND with another indexed condition, gives each row once" {
-	#: Make table lk
-	log
-	echo 'autoindex = false' > octo.conf
-	create_like_table
-	#: SMITH% is inside the range of SMI%, so two walks of an OR would both meet a row of SMITH%. lower(c) LIKE 'smith%'
-	#: is served by another index.
-	cat > queries.sql <<-'SQL'
-		SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' OR upper(c) LIKE 'SMITH%' ORDER BY id;
-		SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' OR upper(c) LIKE '12%' ORDER BY id;
-		SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' OR lower(c) LIKE 'smith%' ORDER BY id;
-		SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' AND upper(c) LIKE 'SMITH%' ORDER BY id;
-		SELECT id FROM lk WHERE upper(c) LIKE 'SMI%' AND lower(c) = 'smith' ORDER BY id;
-	SQL
-	octo -f queries.sql > scan.txt 2>&1
-	#: Run each query by a full scan. Then make an index on upper(c) and one on lower(c).
-	log octo -p <<-OCTO
-		CREATE INDEX lk_upper ON lk (upper(c));
-		CREATE INDEX lk_lower ON lk (lower(c));
-	OCTO
-	#: Expect the same rows by the indexes as by the full scan, and as by a regex on every row, with no row twice
-	log compare_like_rows queries.sql
-	log echo "Same rows by the indexes as by the full scan: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
-	#: The rows of each query
-	log octo -p -f queries.sql
-	#: The plan of each query. Expect each OR to read every row and check both of its conditions on each, so that no
-	#: row is met twice. Expect each AND to walk the index on upper(c) over SMI, and check the other condition on each
-	#: row found.
-	log print_like_query_plans queries.sql
-	verify_output TCI193 output.txt noinfo nodebug
-}
-
-@test "TCI194 : a LIKE prefix that walks an expression index, with ORDER BY and LIMIT" {
-	#: Make table lk, an index on upper(c) and one on c. With a LIMIT, the ORDER BY c could walk the index on c, while
-	#: the LIKE wants the index on upper(c). A table reads at most one index.
-	log
-	echo 'autoindex = false' > octo.conf
-	create_like_table
-	cat > queries.sql <<-'SQL'
-		SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY upper(c), id LIMIT 3;
-		SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY c LIMIT 2;
-		SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%' ORDER BY id DESC LIMIT 2;
-		SELECT id, c FROM lk WHERE upper(c) LIKE 'SMI%TH' ORDER BY c LIMIT 1;
-	SQL
-	octo -f queries.sql > scan.txt 2>&1
-	#: Run each query by a full scan. Then make the indexes.
-	log octo -p <<-OCTO
-		CREATE INDEX lk_upper ON lk (upper(c));
-		CREATE INDEX lk_c ON lk (c);
-	OCTO
-	#: Expect the same rows by the indexes as by the full scan, and as by a regex on every row
-	log compare_like_rows queries.sql
-	log echo "Same rows by the indexes as by the full scan: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
-	#: The rows of each query
-	log octo -p -f queries.sql
-	#: The plan of each query
-	log print_like_query_plans queries.sql
-	verify_output TCI194 output.txt noinfo nodebug
-}
-
-# Writes one line for each plan of the prepared statement of TCI195: whether it walks an index, and how it checks the LIKE
-print_prepared_like_plans() {
-	local plan how checks
-	for plan in $(grep -l 'upper(c) LIKE \$1' _ydboctoP*.m 2>/dev/null); do
-		how="reads every row"
-		grep -q '%ydbAIM' "$plan" && how="walks an index"
-		checks=$(grep -oE 'regexmatch|likeprefix' "$plan" | sort -u | paste -sd ' ')
-		echo "  Plan that $how, with: $checks"
-	done | sort
-}
-
-@test "TCI195 : a statement prepared before CREATE INDEX walks the index for its LIKE from the next execution" {
-	if ! command -v go > /dev/null; then
-		skip
-	fi
-	#: Make table lk
-	log
-	echo 'autoindex = false' > octo.conf
-	create_like_table
-	#: The Go program tests/go/src/TCI195 prepares "upper(c) LIKE $1" through rocto, and executes it with SMI%. Then
-	#: CREATE INDEX makes an index on upper(c), and the program executes the same prepared statement again. Each
-	#: execution plans the query again, as its plan depends on the bound pattern.
-	create_default_user
-	test_port=$(start_rocto 1337 --readwrite)
-	setup_go
-	build_go TCI195
-	$GOPATH/bin/TCI195 $test_port > go.txt 2>&1 &
-	go_pid=$!
-	for ((i = 0; i < 600; i++)); do
-		[[ -e executed ]] && break
-		sleep 0.1
-	done
-	#: Before CREATE INDEX, expect two plans of the prepared statement, both reading every row: the plan of Parse, which
-	#: checks the LIKE with a regex, and the plan of the Bind of SMI%, which compares the start of each value with SMI
-	log print_prepared_like_plans
-	log octo -p <<-OCTO
-		CREATE INDEX lk_upper ON lk (upper(c));
-	OCTO
-	touch indexed
-	wait $go_pid
-	rm -f $GOPATH/bin/TCI195
-	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
-	stop_rocto
-	#: Expect the rows of each pattern, the same for SMI% before and after CREATE INDEX
-	log cat go.txt
-	#: Expect CREATE INDEX to have discarded both plans, as it does every plan of the table. Expect two new plans, both
-	#: walking the index: one for SMI% and 12%, which differ only in the prefix, and one for SMI%TH, which also checks
-	#: the regex on each row found.
-	log print_prepared_like_plans
-	verify_output TCI195 output.txt noinfo nodebug
-}
-
-@test "TCI196 : an ON condition that fixes an earlier key column keeps a LIKE prefix from walking the expression index" {
-	#: kv has the key columns (a, b), and the index is on upper(b). As in TCI118, a condition that may fix the
-	#: earlier key column a keeps the index from being walked. Here that condition is in the ON of a JOIN that comes
-	#: after a LEFT JOIN, which is kept apart from the WHERE.
-	#: Make tables ks and kv
-	log
-	echo 'autoindex = false' > octo.conf
-	create_string_key_table
-	create_string_later_key_table
-	log_source_data ^ks,^kv
-	cat > queries.sql <<-'SQL'
-		SELECT ks.s, kv.b, kv.c FROM ks LEFT JOIN ks k2 ON k2.s = ks.s INNER JOIN kv ON kv.a = ks.v AND upper(kv.b) LIKE 'P%' ORDER BY kv.c;
-		SELECT ks.s, kv.b, kv.c FROM ks LEFT JOIN ks k2 ON k2.s = ks.s INNER JOIN kv ON upper(kv.b) LIKE 'Q%' AND kv.a = ks.v ORDER BY kv.c;
-		SELECT ks.s, kv.b, kv.c FROM ks LEFT JOIN ks k2 ON k2.s = ks.s INNER JOIN kv ON upper(kv.b) LIKE 'Q%' ORDER BY ks.s, kv.c;
-	SQL
-	octo -f queries.sql > scan.txt 2>&1
-	#: Run each query by a full scan. Then make an index on upper(b).
-	log octo -p <<-OCTO
-		CREATE INDEX kv_upper ON kv (upper(b));
-	OCTO
-	octo -f queries.sql > indexed.txt 2>&1
-	#: Expect the same rows by the index as by the full scan
-	log echo "Same rows by the index as by the full scan: $(cmp -s scan.txt indexed.txt && echo yes || echo no)"
-	#: The rows of each query
-	log octo -p -f queries.sql
-	#: Expect the first two queries, whose ON compares kv.a, not to walk the index, and the third to walk it
-	log print_like_query_plans queries.sql
-	verify_output TCI196 output.txt noinfo nodebug
-}
-
-@test "TCI197 : ILIKE '12A%' on the first key column, a string, walks its cross reference over 12 only" {
-	#: ILIKE '12A%' gets the operation that walks over the prefix 12, and compares the start of each value found with
-	#: 12a, in lower case (YDBOcto#1189). On the first key column, it walks the column's cross reference, as LIKE '12%'
-	#: does. The table's global keeps the values in M collation, where the canonical numbers 12, 120 and 13 come before
-	#: every other string, so the values that start with 12 are not together there.
-	#: Make table tk, whose only key column is a string
-	log octo -p <<-OCTO
-		CREATE TABLE tk (id VARCHAR PRIMARY KEY, v VARCHAR) GLOBAL "^tk";
-		INSERT INTO tk VALUES ('12', 'a'), ('120', 'b'), ('13', 'c'), ('12a', 'd'), ('12AB', 'e'), ('12b', 'f'), ('2', 'g');
-	OCTO
-	cat > queries.sql <<-'SQL'
-		SELECT id FROM tk WHERE id ILIKE '12A%' ORDER BY id;
-		SELECT id FROM tk WHERE id LIKE '12%' ORDER BY id;
-	SQL
-	#: Expect 12AB and 12a, then the five values that start with 12
-	log octo -p -f queries.sql
-	#: Expect both queries to walk the cross reference of id from 12, and to quit at the first value that does not
-	#: start with 12
-	log print_like_query_plans queries.sql
-	verify_output TCI197 output.txt noinfo nodebug
-}
-
 @test "TCI120 : an expression index on a READONLY date/time key column serves =, IN and IS NULL, with the rows of a full scan" {
 	#: A READONLY table's global holds a date/time key as text, e.g. 2024-01-05. A plain index of
 	#: that key holds it converted, so a condition on the key itself can only use that index. An
@@ -1298,4 +939,508 @@ print_prepared_like_plans() {
 	SQL
 	check_expression_indexes_against_scan '^rw' change.sql rw_upper rw_none rw_zero rw_plus
 	verify_output TCI121 output.txt noinfo nodebug
+}
+
+@test "TCI122 : DISCARD XREFS with no table name drops the indexes of every table, and what depends on them" {
+	load_fixture gsimple.sql
+	load_fixture gsimple.zwr
+	log_source_data ^names,^GSIMPLE
+	#: gsimple.sql creates the table gsimple and the function ACNPAD(VARCHAR).
+	#: Make three indexes on two tables: on a column, on an expression, and on an expression that calls ACNPAD().
+	log octo -p <<-OCTO
+		CREATE INDEX names_last ON names (lastName);
+		CREATE INDEX names_upper ON names (upper(firstName));
+		CREATE INDEX gsimple_pad ON gsimple (ACNPAD(accession));
+	OCTO
+	routine=$(xform_routine_file names_upper)
+	# A CREATE INDEX that is killed after it wrote its expression routine leaves the routine with no index.
+	# Register such an orphan routine by hand, as the code has no hook to stop a CREATE INDEX at that point.
+	# Register its "plandirs" node too, as write_index_column_expression_routine() does: DISCARD counts a routine
+	# only if it has that node.
+	echo " quit" > _ydboctoTorphan.m
+	yottadb -run %XCMD "set ^%ydboctoocto(\"indexxformplans\",\"names\",\"%ydboctoTorphan\")=\"$PWD/_ydboctoTorphan.m\""
+	yottadb -run %XCMD "set ^%ydboctoocto(\"plandirs\",\"$PWD/_ydboctoTorphan.m\",\"$PWD/_ydboctoTorphan.o\")=\"\""
+	# The pg_class query below has lower(relname), not relname, so that it builds no automatic index on pg_class,
+	# which DISCARD XREFS would then discard and count as well.
+	#: Before DISCARD XREFS. Expect \d to list the three indexes, and pg_class to have a row for each.
+	log octo -p <<-OCTO
+		\d names;
+		\d gsimple;
+		SELECT relname FROM pg_class WHERE lower(relname) LIKE 'names%' OR lower(relname) LIKE 'gsimple%' ORDER BY 1;
+	OCTO
+	#: Before DISCARD XREFS. Expect gsimple_pad to depend on the function ACNPAD().
+	log yottadb -run %XCMD 'zwrite ^%ydboctoocto("functionindexdependency","acnpad",*)'
+	#: Run DISCARD XREFS with -v, which adds the INFO_DISCARD_COUNTS line.
+	#: Expect an INFO_DISCARDING_INDEX line for each of the three indexes.
+	#: Expect counts of 3 routines (those of names_upper and gsimple_pad, and the orphan that was registered by hand
+	#: for this test), 3 cross references, and 3 AIM globals.
+	#: Expect the command tag last.
+	log discard_verbose 'DISCARD XREFS;'
+	#: After DISCARD XREFS. Expect \d to list only the primary keys, and pg_class to have only the rows of the tables.
+	log octo -p <<-OCTO
+		\d names;
+		\d gsimple;
+		SELECT relname FROM pg_class WHERE lower(relname) LIKE 'names%' OR lower(relname) LIKE 'gsimple%' ORDER BY 1;
+	OCTO
+	#: Expect no index record to be left
+	log_exists '^%ydboctoschema("names_last")'
+	log_exists '^%ydboctoschema("names_upper")'
+	log_exists '^%ydboctoschema("gsimple_pad")'
+	#: Expect no AIM cache entry, and no AIM data
+	log_exists '^%ydbAIMOctoCache'
+	log show_aim_data
+	#: Expect no expression routine to be registered, and both routine files to be gone
+	log_exists '^%ydboctoocto("indexxformplans")'
+	log show_file_state "routine of names_upper" "$routine"
+	log show_file_state "orphan routine" _ydboctoTorphan.m
+	#: Expect no index to depend on a function any more
+	log_exists '^%ydboctoocto("functionindexdependency")'
+	log_exists '^%ydboctoocto("indexdependency")'
+	#: Expect DROP FUNCTION to succeed, as no index uses ACNPAD() now.
+	#: Expect the UPDATE to succeed, as the trigger that called the routine of names_upper is gone. Had the trigger
+	#: stayed without its routine, the UPDATE would fail with ZLINKFILE.
+	#: Expect the SELECT to return row 0, now with Neo.
+	log octo -p <<-OCTO
+		DROP FUNCTION ACNPAD(VARCHAR);
+		UPDATE names SET firstName = 'Neo' WHERE id = 0;
+		SELECT * FROM names WHERE upper(firstName) = 'NEO';
+	OCTO
+	#: Expect a second DISCARD XREFS to find nothing: no warning, and counts of 0
+	log discard_verbose 'DISCARD XREFS;'
+	verify_output TCI122 output.txt noinfo nodebug
+}
+
+@test "TCI123 : a plan-format upgrade keeps every index, automatic or made by CREATE INDEX, and DISCARD ALL drops them all" {
+	log_source_data ^names
+	#: Make an index on a column and one on an expression, and run a query that each index serves.
+	#: The third query is on firstName, which has no index, so Octo builds an automatic index for it.
+	#: Expect rows 0 and 5 from all three queries, and \d to list the three indexes after the primary key.
+	log octo -p <<-OCTO
+		CREATE INDEX names_last ON names (lastName);
+		CREATE INDEX idx_upper ON names (upper(firstName));
+		SELECT * FROM names WHERE lastName = 'Cool';
+		SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+		\d names;
+	OCTO
+	routine=$(xform_routine_file)
+	# Make the next octo process see an older plan format, as after an Octo upgrade that changed FMT_PLAN_DEFINITION.
+	# It then discards every plan, and keeps every index.
+	simulate_plan_format_upgrade
+	#: PART 1 : a plan-format upgrade. The next octo process sees an older plan format and discards every plan.
+	#: Expect \d to still list the three indexes: the upgrade keeps every index. No query ran in between, so none of
+	#: them was built again.
+	log octo -p <<-OCTO
+		\d names;
+	OCTO
+	#: Expect the record and the AIM cache entry of each of the three indexes to still exist
+	log_exists '^%ydboctoschema("names_last")'
+	log_exists '^%ydbAIMOctoCache("names","lastname")'
+	log_exists '^%ydboctoschema("idx_upper")'
+	log_exists "^%ydbAIMOctoCache(\"names\",\"$(yottadb -run %XCMD 'write ^%ydboctoschema("idx_upper","cachekeys",1)')\")"
+	log_exists '^%ydboctoschema("names_firstname_autoindex")'
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	#: Expect the routine that computes upper(firstName) to still exist, as the trigger of idx_upper calls it
+	log show_file_state "routine of idx_upper" "$routine"
+	#: Expect the upgrade to have deleted every plan, those that build a cross reference included: only the routine of
+	#: idx_upper is left
+	log show_generated_routine_counts
+	#: Expect the three queries to still return rows 0 and 5
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE lastName = 'Cool';
+		SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	#: Expect "AIM:" before the three queries: the plans made after the upgrade read the indexes
+	log print_plan_aim_use
+	#: The generated routines that DISCARD ALL is about to delete
+	log show_generated_routine_counts
+	# With "autoindex" off, the queries after DISCARD ALL build no automatic index in place of the dropped ones
+	echo 'autoindex = false' > octo.conf
+	#: PART 2 : DISCARD ALL, run with -v, which adds the INFO_DISCARD_COUNTS line.
+	#: Expect an INFO_DISCARDING_INDEX line for each of the two indexes that CREATE INDEX made, and an
+	#: INFO_DISCARDING_AUTOINDEX line for the automatic one.
+	#: Expect counts of as many routines as were listed just above, 3 cross references, and 2 AIM globals: the cross
+	#: references on firstName and lastName are in one AIM global, as these are pieces 1 and 2 of ^names(id).
+	#: Expect the command tag last.
+	log discard_verbose 'DISCARD ALL;'
+	#: Now with "autoindex = false" in octo.conf, so that a query builds no automatic index in place of a dropped one.
+	#: Expect \d to list only the primary key, and the three queries to still return rows 0 and 5.
+	log octo -p <<-OCTO
+		\d names;
+		SELECT * FROM names WHERE lastName = 'Cool';
+		SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	#: Expect "scan:" before the three queries: there is no index left to read
+	log print_plan_aim_use
+	#: Expect the routine, the three index records and every AIM cache entry to be gone
+	log show_file_state "routine of idx_upper" "$routine"
+	log_exists '^%ydboctoschema("names_last")'
+	log_exists '^%ydboctoschema("idx_upper")'
+	log_exists '^%ydboctoschema("names_firstname_autoindex")'
+	log_exists '^%ydbAIMOctoCache'
+	verify_output TCI123 output.txt noinfo nodebug
+}
+
+@test "TCI124 : DISCARD XREFS drops the index of one of two tables that map one global, and keeps the cross reference they share" {
+	log_source_data ^names
+	#: The tables names and namesWithAges both map their firstName column to piece 1 of ^names(id).
+	#: Make an index on names.firstName. Then run a query on namesWithAges.firstName, which builds an automatic index.
+	#: Expect rows 0 and 5.
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+		SELECT id FROM namesWithAges WHERE firstName = 'Zero';
+	OCTO
+	#: Expect the cross references of both tables to be in one AIM global: AIM keeps one for a piece of a global,
+	#: whichever table asked for it. So this AIM global has two users.
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","location")'
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("nameswithages","firstname","location")'
+	#: DISCARD XREFS of names only, run with -v, which shows the INFO lines.
+	#: Expect an INFO_DISCARDING_INDEX line for names_first, and no line for namesWithAges.
+	#: Expect a count of 1 cross reference and 0 AIM globals: namesWithAges still uses the AIM global.
+	log discard_verbose 'DISCARD XREFS names;'
+	#: Expect the index record and the AIM cache entry of names to be gone
+	log_exists '^%ydboctoschema("names_first")'
+	log_exists '^%ydbAIMOctoCache("names")'
+	#: Expect the AIM cache entry of namesWithAges to still exist
+	log_exists '^%ydbAIMOctoCache("nameswithages","firstname")'
+	#: Expect the AIM global to still have an entry for each row of ^names, as namesWithAges still uses it.
+	#: Had DISCARD XREFS removed it, "no index entries" would be printed here.
+	log show_aim_data index
+	#: Expect the trigger of the AIM global to still be there: after the INSERT of row 6, the query on namesWithAges
+	#: returns rows 0, 5 and 6.
+	log octo -p <<-OCTO
+		INSERT INTO names VALUES (6, 'Zero', 'New');
+		SELECT id FROM namesWithAges WHERE firstName = 'Zero';
+	OCTO
+	#: Expect "AIM:" before the query on namesWithAges: its plan still reads the AIM global.
+	#: ("scan:" before the INSERT only says that an INSERT reads no index.)
+	log print_plan_aim_use
+	#: Expect the AIM global to have the new entry "#Zero",6
+	log yottadb -run zwriteAIMIndex^aimutils
+	verify_output TCI124 output.txt noinfo nodebug
+}
+
+@test "TCI125 : a DISCARD XREFS or DISCARD ALL that fails partway discards the plans of the indexes it discarded before the failure" {
+	log_source_data ^names
+	#: Two queries build an automatic index each, on firstName and on lastName. Expect rows 0 and 5 from both.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero';
+		SELECT id FROM names WHERE lastName = 'Cool';
+	OCTO
+	#: Expect a plan for each query, and a cross reference plan for each index
+	log show_generated_routine_counts
+	# The code has no hook to make a discard fail. So change the AIM cache entry of one index by hand, as it would be
+	# if the table were in a global directory that was removed since.
+	#: Point the AIM cache entry of the index on lastName at a global directory that does not exist.
+	#: A discard of that index then fails with a ZGBLDIRACC error.
+	log yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names","lastname","location")="^|""nosuch.gld""|x(1)" zwrite ^%ydbAIMOctoCache("names","lastname","location")'
+	#: PART 1 : DISCARD XREFS, run with -v, which adds the INFO_DISCARD_COUNTS line.
+	#: It discards the index on firstName, and then fails on the index on lastName.
+	#: Expect an INFO_DISCARDING_AUTOINDEX line for each of the two, and then the ZGBLDIRACC error.
+	#: Expect counts of 2 routines, 1 cross reference and 1 AIM global: the plans of both queries are discarded after
+	#: the failure, as they are plans of the table that lost the index on firstName.
+	#: Expect no command tag.
+	log discard_verbose 'DISCARD XREFS;'
+	#: Expect the AIM cache entry of the index on firstName to be gone, and that of the index on lastName to be left
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	log_exists '^%ydbAIMOctoCache("names","lastname")'
+	#: Expect no query plan to be left. A plan of the query on firstName would build the discarded index again.
+	log show_generated_routine_counts
+	#: Run the query on firstName again. Expect rows 0 and 5, and "AIM:" before the query: its new plan built the
+	#: automatic index again, as "autoindex" is on.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero';
+	OCTO
+	log print_plan_aim_use
+	#: PART 2 : DISCARD ALL, run with -v. It fails as DISCARD XREFS did.
+	#: Expect the same lines, with a count of 3 routines: the plan of the query, and the two cross reference plans.
+	log discard_verbose 'DISCARD ALL;'
+	#: Expect the AIM cache entry of the index on firstName to be gone, and that of the index on lastName to be left
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	log_exists '^%ydbAIMOctoCache("names","lastname")'
+	#: Expect no generated routine to be left: DISCARD ALL discards every plan after the failure
+	log show_generated_routine_counts
+	# With "autoindex" off, a new plan builds no automatic index. So an index that exists after the query below
+	# could only come from a plan that DISCARD ALL left.
+	echo 'autoindex = false' > octo.conf
+	#: Now with "autoindex = false" in octo.conf. Run the query on firstName again.
+	#: Expect rows 0 and 5, and "scan:" before the query: no plan was left to build the index again.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero';
+	OCTO
+	log print_plan_aim_use
+	#: Expect no AIM cache entry and no record of an automatic index on firstName
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	log_exists '^%ydboctoschema("names_firstname_autoindex")'
+	verify_output TCI125 output.txt noinfo nodebug
+}
+
+@test "TCI126 : INFO_DISCARD_COUNTS counts the plan of a join once and a plan whose .m file is gone, and DISCARD names no index for an AIM cache entry that has no cross reference" {
+	log_source_data ^names
+	#: The first two queries build an automatic index each: on names.firstName and on namesWithAges.lastName.
+	#: The third query joins the two tables, so its plan is a plan of both.
+	#: Expect rows 0 and 5 from all three queries.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero';
+		SELECT id FROM namesWithAges WHERE lastName = 'Cool';
+		SELECT n.id FROM names n INNER JOIN namesWithAges a ON n.id = a.id WHERE n.firstName = 'Zero';
+	OCTO
+	#: Expect three query plans
+	log show_generated_routine_counts
+	rm "$(grep -l 'FROM namesWithAges WHERE' _ydboctoP*.m)"
+	#: The .m file of the plan of the second query is now deleted by hand. Its object file and its nodes stay.
+	#: Expect two query plans
+	log show_generated_routine_counts
+	# A CREATE INDEX that is interrupted can leave an AIM cache entry with no "location" node: a cross reference that
+	# was never built. Make such an entry by hand, as the code has no hook to stop a CREATE INDEX at that point.
+	#: Add an AIM cache entry with no "location" node for names.lastName: an entry of a cross reference that was never built
+	log yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names","lastname","completed?")=0 zwrite ^%ydbAIMOctoCache("names","lastname",*)'
+	#: DISCARD XREFS, run with -v, which shows the INFO lines.
+	#: Expect an INFO_DISCARDING_AUTOINDEX line for each of the two cross references, and none for the entry with no
+	#: "location" node, which had no cross reference.
+	#: Expect a count of 3 routines: the plan of the join is a plan of both tables, and is counted once. The plan whose
+	#: .m file was deleted by hand is counted too, as its object file and its nodes are discarded.
+	#: Expect a count of 2 cross references, as many as the INFO_DISCARDING_AUTOINDEX lines.
+	#: Expect a count of 1 AIM global: both cross references are of pieces of ^names(id), so AIM keeps them in one.
+	log discard_verbose 'DISCARD XREFS;'
+	#: Expect no query plan and no AIM cache entry to be left
+	log show_generated_routine_counts
+	log_exists '^%ydbAIMOctoCache'
+	verify_output TCI126 output.txt noinfo nodebug
+}
+
+@test "TCI127 : an expression index stores a numeric result as its canonical number, so a query by the index finds the rows of a full scan" {
+	yottadb -run %XCMD 'set ^ro(1)="1.5",^ro(2)="1.50",^ro(3)="010",^ro(4)="-0.25",^ro(5)="7"'
+	log_source_data ^ro
+	#: A READONLY table over ^ro, where 1.50, 010 and -0.25 are not canonical numbers, and a READWRITE table.
+	#: round(n, 2) returns a number with two decimals, e.g. 1.50 for 1.5, which is not a canonical number either.
+	log octo -p <<-OCTO
+		CREATE TABLE ro (id INTEGER PRIMARY KEY, n NUMERIC) GLOBAL "^ro(keys(""id""))" READONLY;
+		CREATE TABLE rw (id INTEGER PRIMARY KEY, n NUMERIC);
+		INSERT INTO rw VALUES (1, 1.5), (2, 2.25), (3, 10);
+	OCTO
+	cat > queries.sql <<-'SQL'
+		SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;
+		SELECT id, n FROM ro WHERE coalesce(n, 0) = 10 ORDER BY id;
+		SELECT id, n FROM ro WHERE coalesce(n, 0) IN (7, 1.5) ORDER BY id;
+		SELECT id, n FROM ro WHERE coalesce(n, 0) = -0.25 ORDER BY id;
+		SELECT id, n FROM ro WHERE +7 = coalesce(n, 0) ORDER BY id;
+		SELECT id, n FROM rw WHERE round(n, 2) = 1.5 ORDER BY id;
+		SELECT id, n FROM rw WHERE round(n, 2) = 10 ORDER BY id;
+	SQL
+	#: PART 1 : the queries with no index, so by a full scan.
+	#: Expect rows 1 and 2, row 3, rows 1, 2 and 5, row 4, and row 5 of ro. Expect row 1, and row 3 of rw.
+	log octo -p -f queries.sql
+	#: Expect "scan:" before each statement
+	log print_plan_aim_use
+	#: PART 2 : an expression index on each table
+	log octo -p <<-OCTO
+		CREATE INDEX ro_zero ON ro (coalesce(n, 0));
+		CREATE INDEX rw_round ON rw (round(n, 2));
+	OCTO
+	#: Expect the last line of each routine to return +%ydboctoRawValue, the canonical number of the result
+	log print_index_routines
+	#: Expect each entry of both indexes to be a canonical number: 1.5 for rows 1 and 2 of ro, 10 for row 3,
+	#: -.25 for row 4, and 1.5, 2.25 and 10 for rw
+	log print_index_entries
+	#: PART 3 : the same queries, now by the indexes.
+	#: Expect the rows of PART 1.
+	log octo -p -f queries.sql
+	#: Expect "AIM:" before each query. That includes the two that compare with a signed number, -0.25 and +7:
+	#: a sign before a literal is a value to look up, as it is for a plain column.
+	log print_plan_aim_use
+	#: PART 4 : a row added in M, outside Octo, with a number that is not canonical. The trigger of AIM adds its entry.
+	log yottadb -run %XCMD 'set ^ro(6)="01.500" zwrite ^ro(6)'
+	#: Expect one more entry in the index of ro: 1.5 for row 6
+	log print_index_entries
+	#: Expect rows 1, 2 and 6
+	log octo -p <<-OCTO
+		SELECT id, n FROM ro WHERE coalesce(n, 0) = 1.5 ORDER BY id;
+	OCTO
+	#: Expect "AIM:" before the query: its plan read the index to find row 6
+	log eval 'print_plan_aim_use | grep -F "ro WHERE coalesce(n, 0) = 1.5"'
+	#: PART 5 : for comparison, the plain column and a negative number. A query builds an automatic index on n.
+	#: Expect row 4, and "AIM:" before the query.
+	log octo -p <<-OCTO
+		SELECT id FROM ro WHERE n = -0.25 ORDER BY id;
+	OCTO
+	log eval 'print_plan_aim_use | grep -F "WHERE n = "'
+	verify_output TCI127 output.txt noinfo nodebug
+}
+
+@test "TCI128 : an index-format upgrade discards every cross reference and rebuilds every index at once, automatic or made by CREATE INDEX" {
+	log_source_data ^names
+	#: Make an index on a column and one on an expression. The third query is on firstName, which has no index, so
+	#: Octo builds an automatic index for it. Expect \d to list the three indexes after the primary key.
+	log octo -p <<-OCTO
+		CREATE INDEX names_last ON names (lastName);
+		CREATE INDEX idx_upper ON names (upper(firstName));
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+		\d names;
+	OCTO
+	indexfmt=$(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!')
+	# Make the cross reference on lastName wrong, as if an older Octo had built it differently
+	add_wrong_lastname_entry
+	# A marker in the AIM global of idx_upper shows whether that global was built again
+	mark_aim_global
+	#: The cross reference on lastName now has an entry for row 3 under "Cool", which stands for what an older Octo
+	#: built wrongly. Expect a row 3 between rows 0 and 5. It shows the last name Cool, which the query takes from
+	#: the cross reference, though ^names(3) has Nikon.
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+	OCTO
+	# Make the next octo process see an older index format, as after an Octo upgrade that changed FMT_INDEX_DEFINITION
+	simulate_index_format_upgrade
+	#: PART 1 : an index-format upgrade. The next octo process sees an older index format.
+	#: Expect WARN_INDEX_FORMAT_UPGRADE, which comes before the upgrade discards the cross references.
+	#: Expect no WARN_INDEX_REBUILD, and an INFO_INDEX_REBUILDING line for each of the three indexes: the two
+	#: that CREATE INDEX made, and the automatic one.
+	log start_and_print_index_rebuilds
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]
+	#: Expect \d to list the three indexes: no query ran since the upgrade, so the start built the automatic one too
+	log octo -p <<-OCTO
+		\d names;
+	OCTO
+	#: Expect the marker in the AIM global of idx_upper to be gone: the upgrade removed that global and built it again
+	log print_aim_marker
+	#: Expect rows 0 and 5 from each query: row 3 is no longer under "Cool"
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+		SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	#: Expect "AIM:" before the three queries: each plan reads an index
+	log print_plan_aim_use
+	#: The triggers were built again too. Expect the new row 6 from each query, after rows 0 and 5 from the first one.
+	log octo -p <<-OCTO
+		INSERT INTO names VALUES (6, 'Six', 'Cool');
+		SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+		SELECT * FROM names WHERE upper(firstName) = 'SIX' ORDER BY id;
+		SELECT * FROM names WHERE firstName = 'Six' ORDER BY id;
+	OCTO
+	#: PART 2 : a start with the index format of this Octo. Expect no rebuild, and the marker set before it to stay.
+	mark_aim_global
+	log start_and_print_index_rebuilds
+	log print_aim_marker
+	#: PART 3 : a database with no stored index format, as one that an Octo without FMT_INDEX_DEFINITION left.
+	#: Expect the same rebuild as in PART 1, and the marker to be gone.
+	yottadb -run %XCMD 'kill ^%ydboctoocto("indexfmt")'
+	log start_and_print_index_rebuilds
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]
+	log print_aim_marker
+	#: PART 4 : an index-format upgrade that a process started and did not finish, as one stopped by a Ctrl-C while
+	#: it discarded the cross references. To simulate it: the stored index format is an older one, ^%ydbAIMOctoGen is
+	#: killed, and only the cross reference on firstName is discarded. That on lastName is left, and has the wrong
+	#: entry for row 3 again.
+	add_wrong_lastname_entry
+	mark_aim_global
+	simulate_index_format_upgrade
+	yottadb -run %XCMD 'kill ^%ydbAIMOctoGen do discardXREFAIMData^%ydboctoDiscard("names","firstname")'
+	#: Expect the AIM cache entry of firstName to be gone, and that of lastName to exist
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	log_exists '^%ydbAIMOctoCache("names","lastname")'
+	#: Expect the next start to finish the upgrade: WARN_INDEX_REBUILD and a rebuild of the three indexes
+	log start_and_print_index_rebuilds
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]
+	#: Expect the marker to be gone, and rows 0, 5 and 6 from the query. Row 3 is not under "Cool": the start
+	#: discarded the cross reference on lastName too, which was left, and built it again.
+	log print_aim_marker
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE lastName = 'Cool' ORDER BY id;
+	OCTO
+	#: Expect no rebuild at the start after that
+	log start_and_print_index_rebuilds
+	#: PART 5 : an index-format upgrade of a database that has only automatic indexes, with "autoindex" off.
+	#: Drop the two CREATE INDEX indexes. Expect \d to list the automatic index on firstName after the primary key.
+	log octo -p <<-OCTO
+		DROP INDEX names_last;
+		DROP INDEX idx_upper;
+		\d names;
+	OCTO
+	# With "autoindex" off, no query builds an automatic index. So only the start can have built the one listed below.
+	echo 'autoindex = false' > octo.conf
+	simulate_index_format_upgrade
+	#: Now with "autoindex = false" in octo.conf.
+	#: Expect WARN_INDEX_FORMAT_UPGRADE, then an INFO_INDEX_REBUILDING line for the automatic index
+	log start_and_print_index_rebuilds
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]
+	#: Expect \d to list the automatic index, rows 0 and 5 from the query, and "AIM:" before it
+	log octo -p <<-OCTO
+		\d names;
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	log eval 'print_plan_aim_use | grep -F "WHERE firstName = "'
+	rm octo.conf
+	#: PART 6 : a cross reference that has no index record, as an Octo from before automatic indexes had records
+	#: left it. Delete the record of the automatic index. Expect its AIM cache entry to still exist.
+	yottadb -run %XCMD 'do deleteAutoIndex^%ydboctoIndex("names","firstname")'
+	log_exists '^%ydboctoschema("names_firstname_autoindex")'
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	simulate_index_format_upgrade
+	#: Expect WARN_INDEX_FORMAT_UPGRADE and no rebuild: the upgrade only discards such a cross reference
+	log start_and_print_index_rebuilds
+	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]
+	#: Expect no AIM cache entry to be left
+	log_exists '^%ydbAIMOctoCache'
+	#: Expect rows 0 and 5, and \d to list the automatic index that the query built
+	log octo -p <<-OCTO
+		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
+		\d names;
+	OCTO
+	verify_output TCI128 output.txt noinfo nodebug
+}
+
+@test "TCI129 : octo -v says which indexes the plan of a query reads, and whether the query builds the cross reference or one exists" {
+	log_source_data ^names
+	#: PART 1 : a query on a column that has no index.
+	#: Expect INFO_GENERATING_XREF for the routine that builds the cross reference, then INFO_XREF_BUILD with the
+	#: table, the column, the AIM global and that routine: the query builds the cross reference when it runs.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	#: The same query again. Expect INFO_REUSE_M_PLAN, then INFO_INDEX_USE with the name of the automatic index and
+	#: the same AIM global.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	# Delete the record of the automatic index, as TCI128 does
+	yottadb -run %XCMD 'do deleteAutoIndex^%ydboctoIndex("names","lastname")'
+	#: The same query, with the record of the automatic index deleted, as an Octo from before automatic indexes had
+	#: records left it. Expect INFO_INDEX_USE with "no index record" in place of a name.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	# Mark the cross reference as not complete, as a build that was stopped (e.g. by a Ctrl-C) leaves it
+	yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names","lastname","completed?")=0'
+	#: The same query, with the cross reference marked as not complete, as a build that was stopped leaves it.
+	#: Expect INFO_REUSE_M_PLAN, then INFO_XREF_BUILD: the reused plan builds the cross reference when it runs.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	#: DISCARD XREFS discards the automatic index and the plan of the query, and keeps the routine that builds the
+	#: cross reference.
+	log octo -p <<-OCTO
+		DISCARD XREFS names;
+	OCTO
+	#: The same query. Expect INFO_M_PLAN, then INFO_XREF_BUILD with the routine that was kept, and no
+	#: INFO_GENERATING_XREF.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	#: PART 2 : an index on an expression, and two indexes that both list lastName.
+	#: Expect INFO_GENERATING_XREF and INFO_XREF_BUILD for the expression to name the column of the expression and
+	#: its transform routine.
+	log print_index_messages "CREATE INDEX names_upper ON names (upper(firstName));"
+	log octo -p <<-OCTO
+		CREATE INDEX names_last ON names (lastName);
+		CREATE INDEX names_both ON names (lastName, firstName);
+		\d names;
+	OCTO
+	#: A query on the expression. Expect INFO_INDEX_USE with names_upper, the expression as the column, the
+	#: transform routine of the expression, and the AIM global that \d shows above for names_upper.
+	log print_index_messages "SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;"
+	#: The query on lastName again. CREATE INDEX discarded its plan, so expect INFO_M_PLAN. The two indexes that
+	#: list lastName share one cross reference, so expect one INFO_INDEX_USE that names both.
+	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
+	#: A join that reads two indexes. Expect one INFO_INDEX_USE for each.
+	log print_index_messages "SELECT n1.id, n2.id FROM names n1, names n2 WHERE n1.lastName = 'Cool' AND n2.firstName = 'Joey' ORDER BY 1, 2;"
+	#: A query that reads no index. Expect INFO_M_PLAN only.
+	log print_index_messages "SELECT id FROM names WHERE id = 3;"
+	#: PART 3 : the headers of the generated routines. Expect each cross reference routine to name its table and
+	#: column. Expect that of the expression to name the transform routine too, and the transform routine to name
+	#: the table, the column and the expression.
+	log print_routine_headers
+	verify_output TCI129 output.txt
 }

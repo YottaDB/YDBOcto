@@ -9,10 +9,9 @@
 #	the license, please stop and do not read further.	#
 #								#
 #################################################################
-
-# Subtests of CREATE INDEX (TCI*): expression indexes: their routines, the queries that read them, and failed builds.
-# The subtests of CREATE INDEX are split over the create_index_*.bats.in files, so that they run in parallel.
-# The helper functions that more than one of these files use are in create_index_helpers.bash.in.
+# Subtests TCI062 to TCI101 of CREATE INDEX.
+# The subtests of CREATE INDEX are split over the create_index[1-6].bats.in files, in numeric order, so that they
+# run in parallel. The helper functions that more than one of these files use are in create_index_helpers.bash.in.
 
 load test_helpers
 load create_index_helpers
@@ -28,318 +27,20 @@ teardown() {
 	corecheck
 }
 
-# Prints the full path of the routine's first ".o" file
-xform_object_file() {
-	yottadb -run %XCMD "write \$order(^%ydboctoocto(\"plandirs\",\"$(xform_routine_file $1)\",\"\")),!"
-}
-
-# Prints the stored hash of the routine body
-xform_body_hash() {
-	yottadb -run %XCMD 'write ^%ydboctoocto("indexxformplans","names",^%ydboctoschema("idx_upper","cachekeys",1),"bodyhash"),!'
-}
-
-@test "TCI043 : DISCARD ALL drops an expression index with its trigger and transform routine, so writes to its table still succeed" {
-	log_source_data ^names
-	#: Make an index on an expression. Octo generates a routine that computes upper(firstName). The trigger of the
-	#: cross reference calls that routine on every write to names.
-	log octo -p <<-OCTO
-		CREATE INDEX idx_upper ON names (upper(firstName));
-	OCTO
-	routine=$(xform_routine_file)
-	#: Before DISCARD ALL. Expect the routine to be registered, and its file to exist.
-	log_exists '^%ydboctoocto("indexxformplans","names")'
-	log show_file_state "routine of idx_upper" "$routine"
-	#: Expect only the command tag (the INFO_DISCARDING_INDEX message of the index is shown only with -v)
-	log octo -p <<-OCTO
-		DISCARD ALL;
-	OCTO
-	#: Expect the index record, the registration of the routine and the routine file to be gone
-	log_exists '^%ydboctoschema("idx_upper")'
-	log_exists '^%ydboctoocto("indexxformplans","names")'
-	log show_file_state "routine of idx_upper" "$routine"
-	#: Expect the UPDATE and the INSERT, run in a new octo process, to succeed: the trigger that called the routine is
-	#: gone too. Had the trigger stayed without its routine, they would fail with ZLINKFILE.
-	#: Expect the SELECT to return row 0, now with Neo, and the new row 99.
-	log octo -p <<-OCTO
-		UPDATE names SET firstName = 'Neo' WHERE id = 0;
-		INSERT INTO names VALUES (99, 'New', 'Row');
-		SELECT * FROM names WHERE upper(firstName) IN ('NEO', 'NEW') ORDER BY id;
-	OCTO
-	#: Expect no AIM data: the index is gone, and a query builds no automatic index for an expression
-	log show_aim_data
-	verify_output TCI043 output.txt noinfo nodebug
-}
-
-@test "TCI044 : every octo start recreates deleted expression index routines, with no plan-format upgrade" {
-	log_source_data ^names
-	#: Make two indexes on expressions. Octo generates a routine for each.
-	log octo -p <<-OCTO
-		CREATE INDEX idx_upper ON names (upper(firstName));
-		CREATE INDEX idx_lower ON names (lower(lastName));
-	OCTO
-	planfmt=$(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!')
-	routine=$(xform_routine_file)
-	routine2=$(xform_routine_file idx_lower)
-	mark_aim_global
-	rm -f $routine $(xform_object_file) $routine2 $(xform_object_file idx_lower)
-	#: Mark the AIM global of idx_upper, then delete both routines' .m and .o files outside Octo.
-	#: The repair takes the DDL lock at the first routine it finds missing.
-	#: The second one then exercises the path that is already holding the lock.
-	#: Expect the next octo start to recreate both routines, so the writes succeed.
-	log octo -p <<-OCTO
-		UPDATE names SET firstName = 'Neo' WHERE id = 0;
-		INSERT INTO names VALUES (99, 'New', 'Row');
-	OCTO
-	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!') -eq $planfmt ]]
-	#: Expect both routine files to exist again, with no plan-format upgrade
-	log show_file_state "routine of idx_upper" "$routine"
-	log show_file_state "routine of idx_lower" "$routine2"
-	#: Expect the marker to remain, as only the files were missing, so the AIM data was not rebuilt
-	log print_aim_marker
-	#: Expect the AIM global of idx_upper to hold the upper-cased values of the updated and inserted rows
-	log print_aim_values
-	verify_output TCI044 output.txt noinfo nodebug
-}
-
-@test "TCI045 : a plan-format upgrade keeps an unchanged expression index routine and its AIM data" {
-	#: Make an index on an expression. Octo generates a routine for it.
-	log octo -p <<-OCTO
-		CREATE INDEX idx_upper ON names (upper(firstName));
-	OCTO
-	planfmt=$(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!')
-	routine=$(xform_routine_file)
-	mark_aim_global
-	simulate_plan_format_upgrade
-	#: Mark the AIM global, then simulate a plan-format upgrade. Expect the writes after it to succeed.
-	log octo -p <<-OCTO
-		UPDATE names SET firstName = 'Neo' WHERE id = 0;
-		INSERT INTO names VALUES (99, 'New', 'Row');
-	OCTO
-	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!') -eq $planfmt ]]
-	#: Expect the routine file to still exist
-	log show_file_state "routine of idx_upper" "$routine"
-	#: Expect the marker to remain, as the routine is unchanged, so the AIM data was not rebuilt
-	log print_aim_marker
-	verify_output TCI045 output.txt noinfo nodebug
-}
-
-@test "TCI046 : a plan-format upgrade rewrites a changed expression index routine and rebuilds its AIM data" {
-	log_source_data ^names
-	#: Make an index on an expression. Octo generates a routine for it.
-	log octo -p <<-OCTO
-		CREATE INDEX idx_upper ON names (upper(firstName));
-	OCTO
-	routine=$(xform_routine_file)
-	bodyhash=$(xform_body_hash)
-	mark_aim_global
-	yottadb -run %XCMD 'set ^%ydboctoocto("indexxformplans","names",^%ydboctoschema("idx_upper","cachekeys",1),"bodyhash")="stale"'
-	echo " ; tci46marker" >> $routine
-	simulate_plan_format_upgrade
-	#: Mark the AIM global. Simulate a code generator change: store a wrong body hash, and mark the routine file.
-	#: Then simulate a plan-format upgrade. The first start after it rewrites the routine and rebuilds the index.
-	#: Run that start with -v. Expect an INFO_INDEX_REBUILDING line that names idx_upper.
-	octo -v <<< 'SELECT 1;' > upgrade_start.txt 2>&1
-	log print_index_rebuilds upgrade_start.txt
-	#: Expect 0, the count of INFO_GENERATING_XREF and INFO_XREF_BUILD lines: a start that rebuilds an index names
-	#: the index, and not its cross reference
-	log grep -cE "INFO_GENERATING_XREF|INFO_XREF_BUILD" upgrade_start.txt || true
-	#: Expect the writes after it to succeed
-	log octo -p <<-OCTO
-		UPDATE names SET firstName = 'Neo' WHERE id = 0;
-		INSERT INTO names VALUES (99, 'New', 'Row');
-	OCTO
-	#: Expect 0, the count of marker lines in the routine file, as it was rewritten
-	log grep -c tci46marker $routine
-	#: Expect the correct body hash to be restored
-	log echo "Body hash restored: $([[ $(xform_body_hash) == "$bodyhash" ]] && echo yes || echo no)"
-	#: Expect the marker to be gone, as the AIM data was rebuilt
-	log print_aim_marker
-	#: Expect the AIM global to hold the upper-cased values of the updated and inserted rows
-	log print_aim_values
-	verify_output TCI046 output.txt noinfo nodebug
-}
-
-@test "TCI047 : a plan-format upgrade recreates a deleted expression index routine" {
-	log_source_data ^names
-	#: Make an index on an expression. Octo generates a routine for it.
-	log octo -p <<-OCTO
-		CREATE INDEX idx_upper ON names (upper(firstName));
-	OCTO
-	routine=$(xform_routine_file)
-	objfile=$(xform_object_file)
-	rm -f $routine $objfile
-	simulate_plan_format_upgrade
-	#: Delete the routine's .m and .o files outside Octo, then simulate a plan-format upgrade.
-	#: Expect the writes after it to succeed.
-	log octo -p <<-OCTO
-		UPDATE names SET firstName = 'Neo' WHERE id = 0;
-		INSERT INTO names VALUES (99, 'New', 'Row');
-	OCTO
-	#: Expect the routine file to exist again
-	log show_file_state "routine of idx_upper" "$routine"
-	#: Expect the AIM global to hold the upper-cased values of the updated and inserted rows
-	log print_aim_values
-	verify_output TCI047 output.txt noinfo nodebug
-}
-
-# Prints whether a staleness check of the expression index routines is still pending
-print_check_pending() {
-	yottadb -run %XCMD 'write "Staleness check pending: ",$select($data(^%ydboctoocto("indexxformcheck")):"yes",1:"no"),!'
-}
-
-# Stores a wrong body hash for the routine, as if a newer Octo generated different code for it
-store_stale_body_hash() {
-	local key
-	key=$(yottadb -run %XCMD 'write ^%ydboctoschema("idx_upper","cachekeys",1),!')
-	yottadb -run %XCMD "set ^%ydboctoocto(\"indexxformplans\",\"names\",\"$key\",\"bodyhash\")=\"stale\""
-}
-
-@test "TCI048 : a staleness check left pending by an interrupted upgrade runs at the next octo start" {
-	#: Make an index on an expression. Octo generates a routine for it.
-	log octo -p <<-OCTO
-		CREATE INDEX idx_upper ON names (upper(firstName));
-	OCTO
-	planfmt=$(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!')
-	routine=$(xform_routine_file)
-	bodyhash=$(xform_body_hash)
-	mark_aim_global
-	store_stale_body_hash
-	yottadb -run %XCMD 'set ^%ydboctoocto("indexxformcheck")=1'
-	echo " ; tci48marker" >> $routine
-	#: Mark the AIM global. Simulate an upgrade that died after DISCARD ALL but before checking a changed routine:
-	#: store a wrong body hash, leave the check pending, and mark the routine file.
-	#: Expect the next octo start to run the check, and the write to succeed.
-	log octo -p <<-OCTO
-		UPDATE names SET firstName = 'Neo' WHERE id = 0;
-	OCTO
-	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("planfmt"),!') -eq $planfmt ]]
-	#: Expect 0, the count of marker lines in the routine file, as it was rewritten
-	log grep -c tci48marker $routine
-	#: Expect the correct body hash to be restored
-	log echo "Body hash restored: $([[ $(xform_body_hash) == "$bodyhash" ]] && echo yes || echo no)"
-	#: Expect the marker to be gone, as the AIM data was rebuilt, and the check to no longer be pending
-	log print_aim_marker
-	log print_check_pending
-	verify_output TCI048 output.txt noinfo nodebug
-}
-
-@test "TCI049 : an octo start deletes the registration of a routine that no index uses and whose file is missing" {
-	#: Make an index on an expression. Octo generates a routine for it.
-	log octo -p <<-OCTO
-		CREATE INDEX idx_upper ON names (upper(firstName));
-	OCTO
-	yottadb -run %XCMD "set ^%ydboctoocto(\"indexxformplans\",\"names\",\"%ydboctoTorphan\")=\"$PWD/_ydboctoTorphan.m\""
-	#: Register an orphan routine, as left by a failed CREATE INDEX, with no file. Expect the write to succeed.
-	log octo -p <<-OCTO
-		UPDATE names SET firstName = 'Neo' WHERE id = 0;
-	OCTO
-	#: Expect the octo start to have deleted the orphan's registration
-	log_exists '^%ydboctoocto("indexxformplans","names","%ydboctoTorphan")'
-	#: Expect the live index's routine file to still exist
-	log show_file_state "routine of idx_upper" "$(xform_routine_file)"
-	verify_output TCI049 output.txt noinfo nodebug
-}
-
-@test "TCI050 : an expression index whose routine cannot be regenerated gets a warning, and octo still starts" {
-	#: Make an index on an expression. Octo generates a routine for it.
-	log octo -p <<-OCTO
-		CREATE INDEX idx_upper ON names (upper(firstName));
-	OCTO
-	routine=$(xform_routine_file)
-	yottadb -run %XCMD 'set x="CREATE INDEX idx_upper ON names (upper(nosuchcol));",^%ydboctoschema("idx_upper","text",0)=x'
-	yottadb -run %XCMD 'set ^%ydboctoschema("idx_upper","text_length")=$length(^%ydboctoschema("idx_upper","text",0))'
-	simulate_plan_format_upgrade
-	#: Break the stored CREATE INDEX text, so it no longer qualifies. Then simulate a plan-format upgrade.
-	#: Expect octo to show the error of the stored text, and warn that it cannot regenerate the routine.
-	#: Expect it to still run the query, and count the 6 rows.
-	log octo -p <<-OCTO
-		SELECT COUNT(*) FROM names;
-	OCTO
-	#: Expect the check to stay pending, so the next start warns again
-	log print_check_pending
-	log octo -p <<-OCTO
-		SELECT COUNT(*) FROM names;
-	OCTO
-	yottadb -run %XCMD 'kill ^%ydboctoocto("indexxformcheck")'
-	rm -f $routine
-	#: Clear the pending check, and delete the routine file. Expect the missing file to also get the warning.
-	log octo -p <<-OCTO
-		SELECT COUNT(*) FROM names;
-	OCTO
-	#: Expect DROP INDEX to still work, though the start warns once more
-	log octo -p <<-OCTO
-		DROP INDEX idx_upper;
-	OCTO
-	#: Expect no warning, now that the index is gone
-	log octo -p <<-OCTO
-		SELECT COUNT(*) FROM names;
-	OCTO
-	verify_output TCI050 output.txt noinfo nodebug
-}
-
-@test "TCI051 : a failed AIM rebuild keeps the staleness check pending, and the next octo start redoes the rebuild" {
-	#: Make an index on an expression. Octo generates a routine for it.
-	log octo -p <<-OCTO
-		CREATE INDEX idx_upper ON names (upper(firstName));
-	OCTO
-	bodyhash=$(xform_body_hash)
-	mark_aim_global
-	store_stale_body_hash
-	yottadb -run %XCMD 'set ^%ydboctoocto("indexxformcheck")=1'
-	# A location that is not a global name makes the teardown fail before it calls AIM
-	location_node='^%ydbAIMOctoCache("names",^%ydboctoschema("idx_upper","cachekeys",1),"location")'
-	location=$(yottadb -run %XCMD "write $location_node,!")
-	yottadb -run %XCMD "set $location_node=\"not a global name\""
-	#: Mark the AIM global. Simulate an upgrade that changed the routine, and make its AIM rebuild fail.
-	#: Expect ERR_YOTTADB (its text is cut, as it varies) and a warning, but the query to still count 6 rows.
-	log eval "octo -p <<< 'SELECT COUNT(*) FROM names;' 2>&1 | sed 's/^\(\[ERROR\]: ERR_YOTTADB: \).*/\1.../'"
-	yottadb -run %XCMD "set $location_node=\"$location\""
-	#: Put the location back. Expect the body hash to stay empty until a rebuild succeeds.
-	log echo "Body hash empty: $([[ -z $(xform_body_hash) ]] && echo yes || echo no)"
-	#: Expect the marker to remain, as the rebuild failed before AIM tore anything down, and the check to stay pending
-	log print_aim_marker
-	log print_check_pending
-	#: Expect the rebuild to succeed at the next start
-	log octo -p <<-OCTO
-		SELECT COUNT(*) FROM names;
-	OCTO
-	#: Expect the correct body hash to be restored
-	log echo "Body hash restored: $([[ $(xform_body_hash) == "$bodyhash" ]] && echo yes || echo no)"
-	#: Expect the marker to be gone, as the AIM data was rebuilt, and the check to no longer be pending
-	log print_aim_marker
-	log print_check_pending
-	verify_output TCI051 output.txt noinfo nodebug
-}
-
-@test "TCI060 : \d tablename shows an expression index in canonical form, not as typed" {
-	#: Make four indexes on one expression, spelled four ways.
-	#: Expect \d to show all four as "upper(firstname)": spaces, keyword case, table qualifier and unneeded quotes go.
-	#: Expect all four to have one AIM global: the routine name is a hash of the canonical text, not the text as typed.
-	log octo -p <<-OCTO
-		CREATE INDEX idx1 ON names (UPPER( firstName ));
-		CREATE INDEX idx2 ON names (upper(names.firstName));
-		CREATE INDEX idx3 ON names (upper("firstname"));
-		CREATE INDEX idx4 ON names ("upper"(firstName));
-		\d names
-	OCTO
-	verify_output TCI060 output.txt noinfo nodebug
-}
-
-@test "TCI061 : \d tablename shows parentheses around a binary operation and keeps a needed quote on a column name" {
-	#: Make two indexes on one expression, spelled two ways, on a column whose name needs quotes.
-	#: Expect \d to show both as ("MixedCase" || '!'): in parentheses, and with the quotes kept.
-	log octo -p <<-OCTO
-		CREATE TABLE tci61 (id INTEGER PRIMARY KEY, "MixedCase" VARCHAR) GLOBAL "^tci61";
-		CREATE INDEX idx1 ON tci61 ("MixedCase"   ||   '!');
-		CREATE INDEX idx2 ON tci61 (tci61."MixedCase" || '!');
-		\d tci61
-	OCTO
-	verify_output TCI061 output.txt noinfo nodebug
-}
-
 # Prints what pg_get_indexdef() returns for index $1
 print_indexdef() {
 	yottadb -run %XCMD "write \$\$pgGetIndexDef^%ydboctopgfunctions(^%ydboctoschema(\"$1\",\"pg_class\"),0,0),!"
+}
+
+# Runs "octo -p" on stdin, and splits each line at " because " in two
+octo_split_because() {
+	octo -p 2>&1 | sed 's/ because /\n    because /'
+}
+
+# Prints every index function dependency node, with each function's hash masked
+print_index_function_dependencies() {
+	yottadb -run %XCMD 'zwrite ^%ydboctoocto("functionindexdependency",*),^%ydboctoocto("indexdependency",*)' \
+		| sed 's/%ydboctoF[A-Za-z0-9]*/%ydboctoF.../'
 }
 
 @test "TCI062 : a plan-format upgrade rewrites stale stored index expression text, without rebuilding the AIM data" {
@@ -405,11 +106,6 @@ print_indexdef() {
 	#: Expect no AIM cross reference to have been built
 	log_exists '^%ydbAIMOctoCache("names")'
 	verify_output TCI064 output.txt noinfo nodebug
-}
-
-# Runs "octo -p" on stdin, and splits each line at " because " in two
-octo_split_because() {
-	octo -p 2>&1 | sed 's/ because /\n    because /'
 }
 
 @test "TCI065 : DROP FUNCTION fails while function used by an index, and succeeds after DROP INDEX" {
@@ -691,14 +387,6 @@ octo_split_because() {
 	verify_output TCI078 output.txt noinfo nodebug
 }
 
-# Prints the name of every index row (relkind "i") in pg_class, in oid order, and the number of pg_index rows
-print_pg_class_index_names() {
-	yottadb -run %XCMD 'set oid="" for  set oid=$order(^%ydboctoocto("tables","pg_catalog","pg_class",oid)) quit:oid=""  '`
-	`'set row=^(oid) write:$piece(row,"|",16)="i" "pg_class index row: ",$piece(row,"|",1),!'
-	echo "pg_index rows: $(yottadb -run %XCMD 'zwrite ^%ydboctoocto("tables","pg_catalog","pg_index",*)' \
-		| grep -c '"pg_index",[0-9]*)=')"
-}
-
 @test "TCI079 : an automatic index rebuilt by a cached plan after DISCARD XREFS shows again in \d and pg_catalog" {
 	log_source_data ^names
 	#: A query on firstName builds an automatic index. Expect \d to list it.
@@ -755,62 +443,6 @@ print_pg_class_index_names() {
 	OCTO
 	log print_pg_class_index_names
 	verify_output TCI080 output.txt noinfo nodebug
-}
-
-@test "TCI188 : a query on a catalog table builds the cross reference of a column, but makes no automatic index record" {
-	#: A query on relname of pg_class builds a cross reference of that column, as a query on any other table does.
-	#: Expect INFO_GENERATING_XREF.
-	log print_index_messages "SELECT relname FROM pg_class WHERE relname = 'names';"
-	#: Expect the cross reference to be complete
-	log yottadb -run %XCMD 'write ^%ydbAIMOctoCache("pg_class","relname","completed?"),!'
-	#: Expect no record of an automatic index, so no pg_class row, as the catalog tables show no indexes
-	log_exists '^%ydboctoocto("tableindexdependency","pg_class")'
-	log print_pg_class_index_names
-	#: Expect the same query to read the cross reference now
-	log print_index_messages "SELECT relname FROM pg_class WHERE relname = 'names';"
-	#: Expect DISCARD XREFS to discard the cross reference, as it does that of an automatic index
-	log octo -p <<-OCTO
-		DISCARD XREFS pg_class;
-	OCTO
-	log_exists '^%ydbAIMOctoCache("pg_class","relname")'
-	verify_output TCI188 output.txt noinfo nodebug
-}
-
-@test "TCI189 : CREATE INDEX on a catalog table makes an index, which DROP INDEX and DISCARD XREFS drop" {
-	#: CREATE INDEX on relname of pg_class. Expect it to work as on any other table that keeps its rows in a global.
-	log octo -p <<-OCTO
-		CREATE INDEX pg_class_relname ON pg_class (relname);
-	OCTO
-	#: Expect the record of the index, and its pg_class row
-	log_exists '^%ydboctoschema("pg_class_relname")'
-	log print_pg_class_index_names
-	#: Expect a query to read the index, and to find the pg_class row of the index itself
-	log print_index_messages "SELECT relname FROM pg_class WHERE relname = 'pg_class_relname';"
-	log octo -p <<-OCTO
-		SELECT relname FROM pg_class WHERE relname = 'pg_class_relname';
-	OCTO
-	#: Expect DROP INDEX to drop the index, with its record, its pg_class row and its cross reference
-	log octo -p <<-OCTO
-		DROP INDEX pg_class_relname;
-	OCTO
-	log_exists '^%ydboctoschema("pg_class_relname")'
-	log print_pg_class_index_names
-	log_exists '^%ydbAIMOctoCache("pg_class","relname")'
-	#: Make the index again. Expect DISCARD XREFS to drop it, as on any other table (see TCI013).
-	log octo -p <<-OCTO
-		CREATE INDEX pg_class_relname ON pg_class (relname);
-		DISCARD XREFS pg_class;
-	OCTO
-	log_exists '^%ydboctoschema("pg_class_relname")'
-	log print_pg_class_index_names
-	log_exists '^%ydbAIMOctoCache("pg_class","relname")'
-	verify_output TCI189 output.txt noinfo nodebug
-}
-
-# Prints every index function dependency node, with each function's hash masked
-print_index_function_dependencies() {
-	yottadb -run %XCMD 'zwrite ^%ydboctoocto("functionindexdependency",*),^%ydboctoocto("indexdependency",*)' \
-		| sed 's/%ydboctoF[A-Za-z0-9]*/%ydboctoF.../'
 }
 
 @test "TCI081 : an index using two functions stores a pair of dependency nodes for each, and DROP INDEX deletes all four" {
@@ -1077,4 +709,311 @@ print_index_function_dependencies() {
 	#: Expect no AIM data: the AIM global went with its last user
 	log show_aim_data
 	verify_output TCI090 output.txt noinfo nodebug
+}
+
+@test "TCI091 : after the AIM region is recreated, the next start rebuilds plain and expression indexes, and queries read them" {
+	log_source_data ^names
+	#: Make an index on a plain column and one on an expression
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+		CREATE INDEX names_upper ON names (upper(lastName));
+	OCTO
+	recreate_aim_region
+	rm _ydbocto*.m _ydbocto*.o
+	#: Recreate the AIM region empty. Also delete the generated routines, as when restoring onto a machine
+	#: without the plan directory. So the start must recreate the transform routine, then regenerate each xref plan,
+	#: before it builds the index.
+	#: Expect the AIM cache to be empty
+	log_exists '^%ydbAIMOctoCache'
+	#: Expect the next start to rebuild both indexes
+	log start_and_print_index_rebuilds
+	#: The start names each index and issues no INFO_GENERATING_XREF, so count the files that it generated.
+	#: Expect one for each index.
+	log echo "Xref plans regenerated: $(ls _ydboctoX*.m 2>/dev/null | wc -l)"
+	#: Expect the completed flags of firstName and upper(lastName) to be set
+	log yottadb -run %XCMD 'write "Completed: ",^%ydbAIMOctoCache("names","firstname","completed?"),'`
+	`'" ",^%ydbAIMOctoCache("names",^%ydboctoschema("names_upper","cachekeys",1),"completed?"),!'
+	#: Expect queries to find rows 0 and 5 by each index
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+		SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+	OCTO
+	#: Expect both query plans to read an index
+	log print_plan_aim_use
+	verify_output TCI091 output.txt noinfo nodebug
+}
+
+@test "TCI092 : after the rebuild, writes update an expression index again" {
+	log_source_data ^names
+	#: Make an index on an expression
+	log octo -p <<-OCTO
+		CREATE INDEX names_upper ON names (upper(lastName));
+	OCTO
+	recreate_aim_region
+	#: Recreate the AIM region empty, as crash recovery can. Expect the next octo to warn that it rebuilds the index.
+	#: Then insert a row with lastName 'Cool', change row 1 to 'Cool', and delete row 0, which is 'Cool'.
+	#: Expect the query to find rows 1, 5 and 6, so each write updated the rebuilt index.
+	log octo -p <<-OCTO
+		INSERT INTO names VALUES (6, 'Six', 'Cool');
+		UPDATE names SET lastName = 'Cool' WHERE id = 1;
+		DELETE FROM names WHERE id = 0;
+		SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+	OCTO
+	#: Expect the plan of the query to read the index (AIM:), and the writes to scan
+	log print_plan_aim_use
+	verify_output TCI092 output.txt noinfo nodebug
+}
+
+@test "TCI093 : after the AIM region is recreated, the next start rebuilds an automatic index too, and \d still lists it" {
+	log_source_data ^names
+	#: Make an index on firstName. A query on lastName builds an automatic index. Expect \d to list both.
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+		SELECT id FROM names WHERE lastName = 'Cool';
+		\d names
+	OCTO
+	recreate_aim_region
+	#: Recreate the AIM region empty.
+	#: Expect the next start to rebuild both indexes: the automatic one as well as the CREATE INDEX one.
+	log start_and_print_index_rebuilds
+	#: Expect the completed flags of firstName and lastName to be set
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","firstname","completed?")'
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoCache("names","lastname","completed?")'
+	#: Expect the query to return the same rows, and \d to still list the automatic index under its name
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE lastName = 'Cool';
+		\d names
+	OCTO
+	verify_output TCI093 output.txt noinfo nodebug
+}
+
+@test "TCI094 : a start with no indexes and a moved-away AIM database file succeeds, with no error or warning" {
+	log_source_data ^names
+	mv "$test_temp/aim.dat" "$test_temp/aim.dat.save"
+	#: Move the AIM database file away. Octo has no indexes, so it does not need the AIM region.
+	#: Expect the query to return row 1, with no error or warning.
+	log octo -p <<-OCTO
+		SELECT id, firstName FROM names WHERE id = 1;
+	OCTO
+	verify_output TCI094 output.txt noinfo nodebug
+}
+
+@test "TCI095 : a start with indexes and an intact AIM region rebuilds nothing" {
+	#: Make an index on a plain column and one on an expression
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+		CREATE INDEX names_upper ON names (upper(lastName));
+	OCTO
+	#: Expect the next start to rebuild nothing
+	log start_and_print_index_rebuilds
+	verify_output TCI095 output.txt noinfo nodebug
+}
+
+@test "TCI096 : a repair stopped before it marks the AIM region repaired reruns at the next start, and rebuilds nothing" {
+	#: Make an index on firstName
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+	OCTO
+	recreate_aim_region
+	#: Recreate the AIM region empty. Expect the next start to rebuild the index.
+	log start_and_print_index_rebuilds
+	yottadb -run %XCMD 'kill ^%ydbAIMOctoGen'
+	#: Simulate a stop after the rebuilds but before the mark.
+	#: Expect the next start to rebuild nothing, as the index is complete, and to set the mark again.
+	log start_and_print_index_rebuilds
+	log yottadb -run %XCMD 'zwrite ^%ydbAIMOctoGen'
+	verify_output TCI096 output.txt noinfo nodebug
+}
+
+@test "TCI097 : with autoindex off, a new plan reads a repaired plain CREATE INDEX column" {
+	echo 'autoindex = false' > octo.conf
+	log_source_data ^names
+	#: Turn autoindex off in octo.conf, and make an index on firstName
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+	OCTO
+	recreate_aim_region
+	#: Recreate the AIM region empty. Expect the next start to warn that it rebuilds the index.
+	#: Expect a new plan to find rows 0 and 5 by the rebuilt index.
+	#: Without the repair, the plan would not read the index, as its cross reference would not be built.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI097 output.txt noinfo nodebug
+}
+
+@test "TCI098 : a start with indexes and a moved-away AIM database file fails" {
+	#: Make an index
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+	OCTO
+	mv "$test_temp/aim.dat" "$test_temp/aim.dat.save"
+	octo <<-OCTO > start.txt 2>&1 || true
+		SELECT 'not reached';
+	OCTO
+	#: Move the AIM database file away, and start octo with a query. Octo needs the AIM region for the index.
+	#: Expect it to fail at startup with DBFILERR. Only the YottaDB error mnemonics are shown, as the rest names paths.
+	log eval 'grep -o "%YDB-[EIWF]-[A-Z]*" start.txt'
+	#: Expect 0, the count of the query's output lines, as octo stopped before the query ran
+	log eval 'grep -c "not reached" start.txt || true'
+	verify_output TCI098 output.txt noinfo nodebug
+}
+
+@test "TCI099 : a start stopped during a rebuild rebuilds only the incomplete column at the next start" {
+	log_source_data ^names
+	#: Make an index on firstName and upper(lastName)
+	log octo -p <<-OCTO
+		CREATE INDEX names_both ON names (firstName, (upper(lastName)));
+	OCTO
+	recreate_aim_region
+	#: Recreate the AIM region empty. Expect the next start to rebuild the index.
+	log start_and_print_index_rebuilds
+	yottadb -run %XCMD 'kill ^%ydbAIMOctoGen'
+	yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names",^%ydboctoschema("names_both","cachekeys",2),"completed?")=0'
+	yottadb -run %XCMD 'do discardTableXREFPlans^%ydboctoDiscard("names")'
+	#: Simulate a stop during the build of upper(lastName), after that of firstName. The routines that build
+	#: the cross references are discarded too, as an index-format upgrade discards them. Expect none to be left.
+	log echo "Cross reference routines before the start: $(ls _ydboctoX*.m 2>/dev/null | wc -l)"
+	#: Expect the next start to rebuild the index
+	log start_and_print_index_rebuilds
+	#: Expect the start to name the index once, and to issue no message for each cross reference
+	log echo "Messages for a cross reference: $(grep -c 'INFO_GENERATING_XREF\|INFO_XREF_BUILD\|INFO_INDEX_USE' start.txt)"
+	#: Expect one cross reference routine, for the one cross reference built: that of upper(lastName)
+	log echo "Cross reference routines after the start: $(ls _ydboctoX*.m 2>/dev/null | wc -l)"
+	#: Expect the completed flags of firstName and upper(lastName) to be set
+	log yottadb -run %XCMD 'write "Completed: ",^%ydbAIMOctoCache("names","firstname","completed?")," ",'`
+	`'^%ydbAIMOctoCache("names",^%ydboctoschema("names_both","cachekeys",2),"completed?"),!'
+	#: Expect a query to find rows 0 and 5 by the index
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI099 output.txt noinfo nodebug
+}
+
+@test "TCI100 : an index that cannot be rebuilt at process start is dropped with a warning, and the next start does not try it again" {
+	log_source_data ^names
+	cat > tci100.m <<-'M'
+		fail(x)
+		 quit:$get(^tci100fail) 1/0
+		 quit x
+	M
+	yottadb -run %XCMD 'set ^tci100t(1)=3240115,^tci100t(2)=3240220'
+	log_source_data ^tci100t
+	#: The M function behind tci100() returns its argument, and fails with DIVZERO while ^tci100fail is set.
+	#: Make an index on tci100(lastName) and one on a plain column. Table tci100t has a Fileman date column "d".
+	#: The query on "d" makes Octo build an automatic index for it.
+	#: Expect \d to list two indexes after the primary key of names, and one after that of tci100t.
+	log octo -p <<-OCTO
+		CREATE FUNCTION tci100(VARCHAR) RETURNS VARCHAR AS \$\$fail^tci100;
+		CREATE INDEX names_f ON names ((tci100(lastName)));
+		CREATE INDEX names_first ON names (firstName);
+		CREATE TABLE tci100t (id INTEGER PRIMARY KEY, d DATE(FILEMAN)) GLOBAL "^tci100t(keys(""id""))" READONLY;
+		SELECT id FROM tci100t WHERE d = DATE(FILEMAN)'3240220';
+		\d names;
+		\d tci100t;
+	OCTO
+	#: PART 1 : the AIM region is recreated empty, and tci100() now fails.
+	recreate_aim_region
+	yottadb -run %XCMD 'set ^tci100fail=1'
+	#: Expect WARN_INDEX_REBUILD and an INFO_INDEX_REBUILDING line for each of the three indexes: the automatic
+	#: one is rebuilt too. Expect the SCANINCOMPLETE error of AIM and WARN_INDEX_NOT_REBUILT after that of names_f:
+	#: the DIVZERO is in a worker process of AIM, and AIM reports that the worker did not complete its scan.
+	log start_and_print_index_rebuilds
+	#: Expect \d to list only names_first after the primary key: names_f was dropped
+	log octo -p <<-OCTO
+		\d names;
+	OCTO
+	#: Expect the AIM region to be marked as repaired, though one rebuild failed
+	log_exists '^%ydbAIMOctoGen'
+	#: Expect no rebuild at the next start, and so no error
+	log start_and_print_index_rebuilds
+	#: Now tci100() works again. Make the index again. Expect rows 0 and 5, and "AIM:" before the query.
+	yottadb -run %XCMD 'kill ^tci100fail'
+	log octo -p <<-OCTO
+		CREATE INDEX names_f ON names ((tci100(lastName)));
+		SELECT id FROM names WHERE tci100(lastName) = 'Cool' ORDER BY id;
+	OCTO
+	log eval 'print_plan_aim_use | grep -F "tci100("'
+	#: PART 2 : an index-format upgrade, and tci100() fails again. The automatic index on "d" is still there, as the
+	#: start after the AIM region was recreated rebuilt it. Expect the query to return row 2, and \d to list the index.
+	log octo -p <<-OCTO
+		SELECT id FROM tci100t WHERE d = DATE(FILEMAN)'3240220';
+		\d tci100t;
+	OCTO
+	yottadb -run %XCMD 'set ^tci100fail=1'
+	# Add a row whose value has a time, which is not a valid Fileman date, so that a rebuild of the automatic index
+	# fails. MUPIP LOAD does not run triggers, so the trigger of the cross reference does not reject the row.
+	# In UTF-8 mode, MUPIP LOAD only takes a file whose first line says UTF-8.
+	local zwr_label="TCI100"
+	if [[ $ydb_chset == "UTF-8" ]]; then
+		zwr_label="TCI100 UTF-8"
+	fi
+	printf '%s\nZWR\n^tci100t(3)="2931019.00006"\n' "$zwr_label" > tci100t.zwr
+	$ydb_dist/mupip load -format=zwr tci100t.zwr > load.txt 2>&1
+	#: Row 3 of tci100t now has a value with a time, which is not a valid Fileman date
+	log_source_data ^tci100t
+	simulate_index_format_upgrade
+	#: Expect WARN_INDEX_FORMAT_UPGRADE first, as the upgrade discards the cross references.
+	#: Expect no WARN_INDEX_REBUILD, and an INFO_INDEX_REBUILDING line for each of the three indexes.
+	#: Expect the SCANINCOMPLETE error of AIM and WARN_INDEX_NOT_REBUILT after that of names_f.
+	#: Expect the SCANINCOMPLETE error of AIM and WARN_AUTOINDEX_NOT_REBUILT after that of the automatic index:
+	#: a worker process of AIM fails on the value of row 3.
+	log start_and_print_index_rebuilds
+	#: Expect \d to list only names_first after the primary key of names, and no index after that of tci100t
+	log octo -p <<-OCTO
+		\d names;
+		\d tci100t;
+	OCTO
+	#: Expect nothing to be left of the automatic index: no record, and no AIM cache entry of its table
+	log_exists '^%ydboctoschema("tci100t_d_autoindex")'
+	log_exists '^%ydbAIMOctoCache("tci100t")'
+	#: Expect no rebuild at the next start, and so no error
+	log start_and_print_index_rebuilds
+	#: Now row 3 is gone. Expect row 2 from the query, which builds the automatic index again, and \d to list it.
+	yottadb -run %XCMD 'kill ^tci100fail,^tci100t(3)'
+	log octo -p <<-OCTO
+		SELECT id FROM tci100t WHERE d = DATE(FILEMAN)'3240220';
+		\d tci100t;
+	OCTO
+	verify_output TCI100 output.txt noinfo nodebug
+}
+
+@test "TCI101 : CREATE INDEX on a later primary key column builds its subscript cross reference, and queries read it" {
+	echo 'autoindex = false' > octo.conf
+	#: Turn autoindex off in octo.conf, so only the CREATE INDEX can build the index.
+	#: Make table kb, with key columns (a, b).
+	log
+	create_key_table
+	log_source_data ^kb
+	#: Make an index on the later key column b
+	log octo -p <<-OCTO
+		CREATE INDEX kb_b ON kb (b);
+	OCTO
+	#: Expect the index to be a subscript cross reference, in a ^%ydbAIMS global.
+	#: Expect it to hold each row under subscript 2 (b), then its b, then its a.
+	log yottadb -run %XCMD 'write "AIM global: ",$qsubscript(^%ydbAIMOctoCache("kb","b","location"),0),!'
+	log yottadb -run zwriteAIMIndex^aimutils
+	#: Expect its record to be a CREATE INDEX one, and \d to list it
+	log yottadb -run %XCMD 'write "Record type: ",^%ydboctoschema("kb_b"),!'
+	log octo -p <<-OCTO
+		\d kb
+	OCTO
+	#: Expect the queries on b to return the rows of b = 2 and b > 1, and its minimum and maximum
+	log octo -p <<-OCTO
+		SELECT * FROM kb WHERE b = 2 ORDER BY a;
+		SELECT * FROM kb WHERE b > 1 ORDER BY a;
+		SELECT MIN(b), MAX(b) FROM kb;
+	OCTO
+	#: Expect each query plan to read the index
+	log print_plan_aim_use
+	#: Insert row (4, 2) and delete row (1, 2). Expect the query to find rows 2 and 4, and the index to hold them.
+	log octo -p <<-OCTO
+		INSERT INTO kb VALUES (4, 2, 'v');
+		DELETE FROM kb WHERE a = 1 AND b = 2;
+		SELECT * FROM kb WHERE b = 2 ORDER BY a;
+	OCTO
+	log yottadb -run zwriteAIMIndex^aimutils
+	verify_output TCI101 output.txt noinfo nodebug
 }

@@ -208,25 +208,14 @@ discardXREFColumnData(tableName,column)	;
 	DO deleteAutoIndex^%ydboctoIndex(tableName,column)
 	QUIT
 
-indexFormat(fmt)	;
-	; Returns the index format of this Octo, as ^%ydboctoocto("indexfmt") stores it: "fmt", its FMT_INDEX_DEFINITION, then
-	; "/" and the major version of AIM, e.g. "1/7".
-	; AIM's major version changes with the format of its data and triggers. But AIM names an AIM global by what it is
-	; asked to build, not by its version, and it reuses a global of the same name as it is. So a new major version of AIM
-	; needs the same upgrade as a bump of FMT_INDEX_DEFINITION (see upgradeIndexFormat()).
-	; A new AIM that changes how it names its globals needs no upgrade, as "xrefMetadata" then builds a new global (see
-	; "tmpl_physical_plan.ctemplate"). If its major version stays the same, the old global and its triggers are left.
-	QUIT fmt_"/"_$PIECE($$VERSION^%YDBAIM(),".",1)
-
 upgradeIndexFormat(format)	;
 	; Discard the AIM data of every cross reference if the index format of the database is not "format".
 	;
-	; Called at process start under the DDL lock, with the index format of this Octo (see indexFormat()), when the stored
-	; index format was found to differ (upgrade_index_format_if_needed() C function). Does nothing if it is now the same,
-	; as a concurrent process start then already did the upgrade.
-	; A cross reference that an older Octo or AIM built may be wrong for this one, with its trigger. AIM would reuse it as
-	; it is if only asked to build it. So the trigger, AIM data and bookkeeping of each one is removed here.
-	; This removes the AIM global that "location" names, so it is found even if a new AIM would name it differently.
+	; Called at process start under the DDL lock, with the FMT_INDEX_DEFINITION of this Octo, when the stored index
+	; format was found to differ (upgrade_index_format_if_needed() C function). Does nothing if it is now the same, as
+	; a concurrent process start then already did the upgrade.
+	; A cross reference that an older Octo built may be wrong for this one, with its trigger. AIM would reuse it as it
+	; is if only asked to build it. So the trigger, AIM data and bookkeeping of each one is removed here.
 	; Every index record stays, that of an automatic index too, and the transform routine of each expression.
 	; Killing ^%ydbAIMOctoGen first is what makes this process, or a later one if this one stops, build the cross
 	; references of every index record again, as after a recreated AIM region (repair_index_xrefs() C function).

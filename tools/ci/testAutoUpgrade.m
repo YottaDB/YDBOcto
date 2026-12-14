@@ -68,7 +68,8 @@ batsTestsChooseRandom
 	QUIT
 
 indexFormat
-	; Prints the index format stored in the database, e.g. "1/7", or an empty line if there is none.
+	; Prints the index format stored in the database, i.e. the FMT_INDEX_DEFINITION of the Octo that stored it, or an
+	; empty line if there is none.
 	; The `test-auto-upgrade` job prints it before and after it simulates a bump of FMT_INDEX_DEFINITION.
 	WRITE $GET(^%ydboctoocto("indexfmt")),!
 	QUIT

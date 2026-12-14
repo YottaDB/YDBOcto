@@ -174,7 +174,7 @@ test_index_format_bump() {
 		set -e
 		return 0
 	fi
-	# The format that the new Octo stored at its first start in this directory, e.g. "1/7"
+	# The format that the new Octo stored at its first start in this directory, i.e. its FMT_INDEX_DEFINITION
 	format_before=$($ydb_dist/yottadb -run indexFormat^testAutoUpgrade)
 	# No Octo stores "0", so the new Octo sees it as the format of another Octo
 	$ydb_dist/yottadb -run %XCMD 'set ^%ydboctoocto("indexfmt")=0'

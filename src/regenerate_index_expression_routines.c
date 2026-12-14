@@ -1169,34 +1169,15 @@ static int rekey_indexes(void) {
 	}
 }
 
-/* Gets the index format of this Octo into "current", a buffer of INDEX_FORMAT_MAX bytes, null terminated.
- *
- * It is FMT_INDEX_DEFINITION, "/" and the major version of AIM, e.g. "1/7" (see "indexFormat^%ydboctoDiscard").
- * Returns YDB_OK on success and a YDB_ERR_* status code on failure (already reported).
- */
-static int get_index_format(char *current) {
-	ydb_string_t ret;
-	int	     status;
-
-	ret.address = current;
-	ret.length = INDEX_FORMAT_MAX - 1; /* reserve 1 byte for null terminator */
-	status = ydb_ci("_ydboctoIndexFormat", &ret, (ydb_int_t)FMT_INDEX_DEFINITION);
-	YDB_ERROR_CHECK(status);
-	if (status != YDB_OK)
-		return status;
-	current[ret.length] = '\0';
-	return YDB_OK;
-}
-
 /* Test if the index format that the database stores is that of this Octo
  *
- * Sets "*is_current" to TRUE if ^%ydboctoocto(OCTOLIT_INDEXFMT) is "current", the index format of this Octo (see
- * "get_index_format()"), else to FALSE. A database with no such node is not current.
+ * Sets "*is_current" to TRUE if ^%ydboctoocto(OCTOLIT_INDEXFMT) is FMT_INDEX_DEFINITION, else to FALSE. A database with
+ * no such node is not current.
  * Returns YDB_OK on success and a YDB_ERR_* status code if the node cannot be read (already reported).
  */
-static int index_format_is_current(const char *current, boolean_t *is_current) {
+static int index_format_is_current(boolean_t *is_current) {
 	ydb_buffer_t octo_global, format_subs, format;
-	char	     format_buff[INDEX_FORMAT_MAX];
+	char	     format_buff[INT32_TO_STRING_MAX];
 	int	     status;
 
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
@@ -1208,24 +1189,21 @@ static int index_format_is_current(const char *current, boolean_t *is_current) {
 	status = ydb_get_s(&octo_global, 1, &format_subs, &format);
 	if (YDB_ERR_GVUNDEF == status)
 		return YDB_OK; /* No format is stored, which is not a failure: an Octo from before index formats made it */
-	if (YDB_ERR_INVSTRLEN == status)
-		return YDB_OK; /* The stored format is longer than any this Octo makes, so it is not current */
 
 	YDB_ERROR_CHECK(status);
 	if (YDB_OK != status)
 		return status; /* The format cannot be read. The error was issued just above. */
 
 	format.buf_addr[format.len_used] = '\0';
-	*is_current = strcmp(format.buf_addr, current) == 0;
+	*is_current = (FMT_INDEX_DEFINITION == atoi(format.buf_addr));
 
 	return YDB_OK;
 }
 
 /* Discards every cross reference if this Octo builds them differently from the Octo that built those of this database.
  *
- * That is the case if ^%ydboctoocto(OCTOLIT_INDEXFMT) is not the index format of this Octo (see "get_index_format()"):
- * if FMT_INDEX_DEFINITION was bumped (see its comment in "octo.h" for when), or AIM has a new major version.
- * A database with no such node counts too: it may hold cross references from before the node existed.
+ * That is the case if ^%ydboctoocto(OCTOLIT_INDEXFMT) is not FMT_INDEX_DEFINITION (see its comment in "octo.h" for when
+ * it is bumped). A database with no such node counts too: it may hold cross references from before the node existed.
  * Almost every process start finds the stored format current, so it is read here with no lock. If it is not current,
  * "upgradeIndexFormat^%ydboctoDiscard" discards them under the DDL lock (see there for what it does, and why). The
  * format is read again under that lock, in case a concurrent process start did the upgrade meanwhile.
@@ -1241,16 +1219,12 @@ static int index_format_is_current(const char *current, boolean_t *is_current) {
  */
 static int upgrade_index_format_if_needed(void) {
 	ydb_buffer_t octo_global, locksub, aim_gen_global, aim_cache_global, format_subs, format;
-	ydb_string_t ci_format;
-	char	     current[INDEX_FORMAT_MAX];
+	char	     format_buff[INT32_TO_STRING_MAX];
 	unsigned int data_ret;
 	boolean_t    is_current;
 	int	     status, lock_status;
 
-	status = get_index_format(current);
-	if (status != YDB_OK)
-		return status;
-	status = index_format_is_current(current, &is_current);
+	status = index_format_is_current(&is_current);
 	if ((YDB_OK != status) || is_current) {
 		/* Either the format cannot be read, and the error was issued, or the cross references of this database
 		 * are in the format of this Octo, and there is nothing to do.
@@ -1282,7 +1256,7 @@ static int upgrade_index_format_if_needed(void) {
 	/* A concurrent process start may have done the upgrade while this one waited for the lock. If not, say why this
 	 * start may take a while, but only if there is a cross reference to discard.
 	 */
-	status = index_format_is_current(current, &is_current);
+	status = index_format_is_current(&is_current);
 	if ((YDB_OK == status) && !is_current) {
 		YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
 		status = ydb_data_s(&aim_cache_global, 0, NULL, &data_ret);
@@ -1292,9 +1266,7 @@ static int upgrade_index_format_if_needed(void) {
 			index_format_upgrade_warned = TRUE;
 		}
 		if (YDB_OK == status) {
-			ci_format.address = current;
-			ci_format.length = strlen(current);
-			status = ydb_ci("_ydboctoUpgradeIndexFormat", &ci_format);
+			status = ydb_ci("_ydboctoUpgradeIndexFormat", (ydb_int_t)FMT_INDEX_DEFINITION);
 			YDB_ERROR_CHECK(status);
 		}
 		if (YDB_OK == status)
@@ -1305,7 +1277,9 @@ static int upgrade_index_format_if_needed(void) {
 	if ((YDB_OK == status) && !is_current) {
 		/* Every cross reference is discarded and every index has its keys, so the upgrade is done: store the format */
 		YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXFMT, &format_subs);
-		YDB_STRING_TO_BUFFER(current, &format);
+		format.buf_addr = format_buff;
+		format.len_alloc = sizeof(format_buff);
+		format.len_used = snprintf(format_buff, sizeof(format_buff), "%d", FMT_INDEX_DEFINITION);
 		status = ydb_set_s(&octo_global, 1, &format_subs, &format);
 		YDB_ERROR_CHECK(status);
 	}

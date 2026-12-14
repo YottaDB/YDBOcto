@@ -37,9 +37,10 @@
  * function name. "visit" may modify the leaf in place or replace "*leaf_ptr" outright.
  * A leaf is a "value_STATEMENT", or a "column_alias_STATEMENT" in a qualified query's WHERE clause.
  * "visit" also gets each COERCE_TYPE value, which holds a cast's size and scale. It may modify that but not replace it.
- * Walks the expression as "qualify_create_index_expression_helper()" (src/qualify_create_index.c) does, which
- * has already confirmed (before this is ever called) that the expression contains exactly one distinct column
- * reference and none of the node types that would make this unreachable (aggregates, subqueries). Callers
+ * Walks the expression as "qualify_create_index_expression_helper()" (src/qualify_create_index.c) does. Before this
+ * is ever called, that function (for a CREATE INDEX expression) or "is_index_expression_candidate()" (for a query
+ * expression) has confirmed that the expression contains exactly one distinct column reference and none of the node
+ * types that would make this unreachable (aggregates, subqueries). Callers
  * operate on a private copy of the expression, not the AST as persisted to the catalog, which stays in its
  * portable form, as it was before any rewrite.
  */
@@ -441,7 +442,8 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
  * which DISCARD ALL discards.
  *
  * Not "tableplans": CREATE INDEX/DROP INDEX sweep that list with "_ydboctoDiscardTablePlans".
- * Not "tablexrefplans": DISCARD ALL sweeps that list.
+ * Not "tablexrefplans": a plan-format upgrade sweeps that list (see "discardAllPlans^%ydboctoDiscard"), while it keeps
+ * every index and its trigger.
  * AIM's trigger calls "$$XFORM^<this routine>" for as long as the cross reference exists.
  * Deleting the file under a live trigger would fail every INSERT/UPDATE/DELETE on the table with ZLINKFILE.
  * See comments on OCTOLIT_INDEXXFORMPLANS in octo.h for who does delete it.

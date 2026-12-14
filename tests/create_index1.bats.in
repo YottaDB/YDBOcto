@@ -910,8 +910,8 @@ store_stale_body_hash() {
 	store_stale_body_hash
 	yottadb -run %XCMD 'set ^%ydboctoocto("indexxformcheck")=1'
 	echo " ; tci48marker" >> $routine
-	#: Mark the AIM global. Simulate an upgrade that died after DISCARD ALL but before checking a changed routine:
-	#: store a wrong body hash, leave the check pending, and mark the routine file.
+	#: Mark the AIM global. Simulate a plan-format upgrade that died after it discarded the plans but before checking a
+	#: changed routine: store a wrong body hash, leave the check pending, and mark the routine file.
 	#: Expect the next octo start to run the check, and the write to succeed.
 	log octo -p <<-OCTO
 		UPDATE names SET firstName = 'Neo' WHERE id = 0;
@@ -933,7 +933,8 @@ store_stale_body_hash() {
 		CREATE INDEX idx_upper ON names (upper(firstName));
 	OCTO
 	yottadb -run %XCMD "set ^%ydboctoocto(\"indexxformplans\",\"names\",\"%ydboctoTorphan\")=\"$PWD/_ydboctoTorphan.m\""
-	#: Register an orphan routine, as left by a failed CREATE INDEX, with no file. Expect the write to succeed.
+	#: Register an orphan routine, as left by a CREATE INDEX that stopped before it removed it, with no file. Expect the
+	#: write to succeed.
 	log octo -p <<-OCTO
 		UPDATE names SET firstName = 'Neo' WHERE id = 0;
 	OCTO

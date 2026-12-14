@@ -233,12 +233,48 @@ static void release_index_build_lock(char *table_name) {
 	YDB_ERROR_CHECK(status);
 }
 
+/* Room for the description "describeLiveBuild^%ydboctoLock" returns, which names a table and an index */
+#define LIVE_BUILD_DESCRIPTION_MAX (2 * OCTO_MAX_IDENT + 128)
+
+/* Issue an error for a CREATE INDEX on "table_name" that could not take the build lock of the table.
+ *
+ * Issues ERR_INDEX_BUILD_IN_PROGRESS, which names the build that holds the lock, as DDL on the table does (see
+ * "lock_ddl_after_builds_of()"). If no live build holds it, issues the generic lock timeout error.
+ */
+static void issue_index_build_lock_error(char *table_name) {
+	ydb_string_t ci_table, ci_result;
+	char	     result[LIVE_BUILD_DESCRIPTION_MAX + 1];
+	int	     status;
+
+	ci_table.address = table_name;
+	ci_table.length = strlen(table_name);
+	ci_result.address = result;
+	ci_result.length = LIVE_BUILD_DESCRIPTION_MAX;
+	status = ydb_ci("_ydboctoDescribeLiveBuild", &ci_result, &ci_table);
+	YDB_ERROR_CHECK(status);
+	if (YDB_OK != status) {
+		/* The call-in failed, and YDB_ERROR_CHECK reported it */
+		return;
+	}
+
+	result[ci_result.length] = '\0';
+	if (0 == strcmp(result, "0")) {
+		YDB_ERROR_CHECK(YDB_LOCK_TIMEOUT); /* No live build holds it, so issue the generic lock timeout error */
+	} else {
+		ERROR(ERR_INDEX_BUILD_IN_PROGRESS, result);
+	}
+}
+
 /* Takes the build lock ^%ydboctoocto("indexbuild",table_name) for a CREATE INDEX of "index_name", and sets its marker
  * "index <pid> <index_name>" (see "_ydboctoLock.m"). The marker names the build in the errors of DDL that waits for it,
  * and reserves the index name until its record is stored.
- * The caller holds the exclusive DDL lock, which every build takes to start. So no other process can hold the build
- * lock, and a zero timeout suffices.
- * Returns YDB_OK, or a YDB_ERR_* status (already reported). On an error, holds no build lock.
+ * The caller holds the exclusive DDL lock, which keeps a new CREATE INDEX or startup repair from starting. But an
+ * automatic build takes only the build lock (see "autoBuild^%ydboctoLock"). So a query that waited for an earlier
+ * build of the table can take it as soon as "ddlLock^%ydboctoLock" releases it. A process whose DDL timed out also
+ * holds it for a moment, to see whether a build is live (see "buildLockFree^%ydboctoLock").
+ * So this waits up to one second: long enough for that check, but short, as no query can start meanwhile. If another
+ * build still holds the lock, issues ERR_INDEX_BUILD_IN_PROGRESS, as DDL on the table does.
+ * Returns YDB_OK, or another status (already reported). On an error, holds no build lock.
  */
 static int start_index_build(char *table_name, char *index_name) {
 	ydb_buffer_t octo_global, subs[2], marker;
@@ -248,8 +284,14 @@ static int start_index_build(char *table_name, char *index_name) {
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXBUILD, &subs[0]);
 	YDB_STRING_TO_BUFFER(table_name, &subs[1]);
-	/* M: LOCK +^%ydboctoocto("indexbuild",tableName):0 */
-	status = ydb_lock_incr_s(0, &octo_global, 2, &subs[0]);
+	/* M: LOCK +^%ydboctoocto("indexbuild",tableName):1 */
+	status = ydb_lock_incr_s(TIMEOUT_1_SEC, &octo_global, 2, &subs[0]);
+	if (YDB_LOCK_TIMEOUT == status) {
+		/* Another build holds the lock. Name it in the error. */
+		issue_index_build_lock_error(table_name);
+		return status;
+	}
+
 	YDB_ERROR_CHECK(status);
 	if (status != YDB_OK)
 		return status;
@@ -951,7 +993,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 
 			/* DISCARD ALL is DISCARD XREFS, and then the discard of every plan.
 			 *
-			 * First discard every cross reference, with a warning that names each one. That drops every index,
+			 * First discard every cross reference, with an INFO message that names each one. That drops every index,
 			 * automatic or made by CREATE INDEX. FALSE: the last call below discards every plan anyway.
 			 */
 			status = discard_indexes_and_xrefs(NULL, FALSE);
@@ -971,7 +1013,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				status = plans_status; /* Otherwise, the first failure is the one to report */
 		} else if (tablename[0] == '\0') {
 			/* DISCARD XREFS of all tables.
-			 * First discard every cross reference, with a warning that names each one, and the plans of
+			 * First discard every cross reference, with an INFO message that names each one, and the plans of
 			 * each table that had one. The M routine then does what is left for each table.
 			 */
 			status = discard_indexes_and_xrefs(NULL, TRUE);
@@ -2036,7 +2078,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 * tables, keep running while AIM builds. It runs in these steps:
 			 *   1. Under the exclusive DDL lock, validate the statement (done above).
 			 *   2. Still under it, take the table's build lock and set its marker (see "_ydboctoLock.m"). Write the
-			 *      transform routines, set each column's cross reference metadata, and discard the table's plans.
+			 *      transform routines, set each column's cross reference metadata, and discard the table's plans if
+			 *      any cross reference needs building.
 			 *   3. Release the exclusive DDL lock, and build each cross reference. Meanwhile the build lock keeps
 			 *      DDL that the build depends on waiting, and the planner off the unfinished cross references.
 			 *   4. With no DDL lock, store the index's record, mark its cross references complete, kill the marker,
@@ -2093,9 +2136,10 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				}
 			}
 
-			/* Discard a table's M plans if this index has any xref that needs building (unbuilt or unfinished).
-			 * Otherwise another process's query that runs the old autoindexing plan would autocreate the index itself
-			 * -- which blocks queries. Our build, however, allows queries while building, albeit unindexed.
+			/* Discard the table's plans if this index has any cross reference that needs building (unbuilt or
+			 * unfinished). A cached plan would otherwise build it itself (see "autoBuild^%ydboctoLock"), so wait for
+			 * this statement's build lock until the build ends. A new plan scans the table instead (see
+			 * "index_build_in_progress()").
 			 */
 			ydb_string_t discard_plans_ci_table;
 			YDB_STRING_TO_BUFFER(idx_tablename, &idx_tablename_buff);

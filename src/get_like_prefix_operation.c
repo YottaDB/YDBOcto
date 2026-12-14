@@ -243,7 +243,8 @@ BinaryOperations get_like_prefix_operation(SqlStatement *stmt, ParseContext *par
 	 * Such a literal gets here when a query on the view checks a subquery of the view again (e.g. a LIKE in a scalar
 	 * subquery of the view's select list). That LIKE's pattern had no prefix at CREATE VIEW (one with a prefix is no longer
 	 * a LIKE then), so this returns the same operation as at CREATE VIEW. A view saved by an older Octo is created again
-	 * at upgrade, as this MR bumps FMT_BINARY_DEFINITION. A CHECK constraint literal (also not a plan parameter) does not
+	 * at upgrade, as FMT_BINARY_DEFINITION was bumped when LIKE prefix operations on expressions were added. A CHECK
+	 * constraint literal (also not a plan parameter) does not
 	 * get here, as its columns are still COLUMN_REFERENCE values, not column aliases.
 	 */
 	return get_like_prefix_operation_of_pattern(value->v.string_literal, strlen(value->v.string_literal), case_insensitive);

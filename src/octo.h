@@ -240,7 +240,7 @@
 #define OCTOLIT_FORMAT_CODE		    "format_code"
 #define OCTOLIT_IDENTITY		    "identity"
 /* ^%ydboctoocto("indexxformplans",tableName,cachekey)=plan_filename registers an expression index's transform
- * routine (see "generate_index_column_expression_routine()"). The routine belongs to the index, not the plan cache.
+ * routine (see "write_index_column_expression_routine()"). The routine belongs to the index, not the plan cache.
  * AIM's trigger on the table calls it on every write, so it lives exactly as long as that trigger.
  * A plan-format upgrade keeps it. The last DROP INDEX of "cachekey" deletes it (see "dropIndex^%ydboctoIndex"), as do
  * DISCARD XREFS and DISCARD ALL, which drop the index (see "discard_indexes_and_xrefs()" in run_query.c).
@@ -280,8 +280,9 @@
 #define OCTOLIT_OUTPUT_COLUMNS		    "output_columns"
 #define OCTOLIT_OUTPUT_KEY		    "output_key"
 /* ^%ydboctoocto("plan_metadata",plan,"stale") says that the plan is out of date, so the next query regenerates it.
- * A CREATE INDEX or an automatic index build sets it with no DDL lock (see "flagTablePlans^%ydboctoDiscard" and
- * "flagUnbuiltPlans^%ydboctoDiscard").
+ * A CREATE INDEX, an automatic index build, a startup index repair, or the storing of a plan whose cross reference was
+ * built meanwhile sets it, with no DDL lock (see "flagTablePlans^%ydboctoDiscard", "flagUnbuiltPlans^%ydboctoDiscard"
+ * and "flagPlanIfXrefsBuilt^%ydboctoDiscard").
  */
 #define OCTOLIT_STALE			    "stale"
 #define OCTOLIT_PERMISSIONS		    "permissions"

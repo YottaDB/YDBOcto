@@ -1341,7 +1341,7 @@ print_routine_headers() {
 	#: Expect the AIM cache entry of firstName to be gone, and that of lastName to exist
 	log_exists '^%ydbAIMOctoCache("names","firstname")'
 	log_exists '^%ydbAIMOctoCache("names","lastname")'
-	#: Expect the next start to finish the upgrade: WARN_INDEX_REBUILD and a rebuild of the three indexes
+	#: Expect the next start to finish the upgrade: WARN_INDEX_FORMAT_UPGRADE and a rebuild of the three indexes
 	log start_and_print_index_rebuilds
 	[[ $(yottadb -run %XCMD 'write ^%ydboctoocto("indexfmt"),!') == "$indexfmt" ]]
 	#: Expect the marker to be gone, and rows 0, 5 and 6 from the query. Row 3 is not under "Cool": the start

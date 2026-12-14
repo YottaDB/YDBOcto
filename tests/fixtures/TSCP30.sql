@@ -10,7 +10,7 @@
 #								#
 #################################################################
 
--- TSF01 : Test UPPER() and LOWER() string functions
+-- TSCP30 : Test UPPER() and LOWER() string functions
 
 select upper('hello world');
 select upper('Hello World');

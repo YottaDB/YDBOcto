@@ -59,7 +59,8 @@ print_aim_marker() {
 	yottadb -run %XCMD "write \"AIM marker present: \",\$select(\$data($(aim_global)(\"marker\")):\"yes\",1:\"no\"),!"
 }
 
-# Simulates an Octo upgrade that changed FMT_PLAN_DEFINITION. The next octo process then runs DISCARD ALL.
+# Simulates an Octo upgrade that changed FMT_PLAN_DEFINITION. The next octo process then discards every generated plan,
+# and keeps every index (see auto_upgrade_plan_definition_if_needed()).
 simulate_plan_format_upgrade() {
 	yottadb -run %XCMD 'set ^%ydboctoocto("planfmt")=^%ydboctoocto("planfmt")-1'
 }
@@ -179,7 +180,8 @@ show_file_state() {
 	fi
 }
 
-# Simulates an Octo upgrade that changed FMT_INDEX_DEFINITION. The next octo process then discards every cross reference.
+# Simulates an Octo upgrade that changed FMT_INDEX_DEFINITION. The next octo process then discards every cross reference,
+# and builds again that of every index record (see upgrade_index_format_if_needed()).
 simulate_index_format_upgrade() {
 	yottadb -run %XCMD 'set ^%ydboctoocto("indexfmt")=^%ydboctoocto("indexfmt")-1'
 }

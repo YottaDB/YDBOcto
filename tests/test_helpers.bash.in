@@ -809,7 +809,8 @@ verify_plans_xrefs_gvns_triggers() {
 	echo "# Verify db nodes for plans that are reusable (i.e. do not need to be regenerated)" >> $referencefile
 	grep -w "plan_metadata.*output_key" $mupipextractfile >> $referencefile || true
 	echo "# Verify db nodes correctly represent cross-references" >> $referencefile
-	# Leave out ^%ydbAIMOctoGen, which every index record sets (see "storeRecord^%ydboctoIndex"), as it is always 1
+	# Leave out ^%ydbAIMOctoGen, which the first index record sets (see "storeRecord^%ydboctoIndex") and a startup repair
+	# sets again (see "finishRebuilds^%ydboctoIndex"), as it is always 1
 	grep "^\^%ydbAIM" $mupipextractfile | grep -v "^\^%ydbAIMOctoGen=" >> $referencefile || true
 	echo "# Verify db nodes correctly represent src/obj dirs of generated plans (including xref plans)" >> $referencefile
 	grep "plandirs" $mupipextractfile >> $referencefile || true

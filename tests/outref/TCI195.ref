@@ -31,8 +31,8 @@ SMI%: 1 2 3 5 6 7
 12%: 8 9 10 11
 SMI%TH: 1 2 6 7
 
-# Expect CREATE INDEX to have discarded both plans, as it does every plan of the table. Expect two new plans, both
-# walking the index: one for SMI% and 12%, which differ only in the prefix, and one for SMI%TH, which also checks
-# the regex on each row found.
+# Expect CREATE INDEX to have discarded both plans, as it does every plan of the table when it builds a cross
+# reference. Expect two new plans, both walking the index: one for SMI% and 12%, which differ only in the prefix,
+# and one for SMI%TH, which also checks the regex on each row found.
   Plan that walks an index, with: likeprefix
   Plan that walks an index, with: likeprefix regexmatch

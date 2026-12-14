@@ -5,8 +5,8 @@ OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
 CREATE INDEX
 OCTO> 
 
-# Mark the AIM global. Simulate an upgrade that died after DISCARD ALL but before checking a changed routine:
-# store a wrong body hash, leave the check pending, and mark the routine file.
+# Mark the AIM global. Simulate a plan-format upgrade that died after it discarded the plans but before checking a
+# changed routine: store a wrong body hash, leave the check pending, and mark the routine file.
 # Expect the next octo start to run the check, and the write to succeed.
 OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
 UPDATE 1

@@ -757,9 +757,9 @@ two_sessions() {
 	stop_rocto
 	#: Expect the rows of each pattern, the same for SMI% before and after CREATE INDEX
 	log cat go.txt
-	#: Expect CREATE INDEX to have discarded both plans, as it does every plan of the table. Expect two new plans, both
-	#: walking the index: one for SMI% and 12%, which differ only in the prefix, and one for SMI%TH, which also checks
-	#: the regex on each row found.
+	#: Expect CREATE INDEX to have discarded both plans, as it does every plan of the table when it builds a cross
+	#: reference. Expect two new plans, both walking the index: one for SMI% and 12%, which differ only in the prefix,
+	#: and one for SMI%TH, which also checks the regex on each row found.
 	log print_prepared_like_plans
 	verify_output TCI195 output.txt noinfo nodebug
 }

@@ -33,7 +33,7 @@
  *	 -1 if there was an error
  *
  * Note: "get_index_expression_display_text()" also uses this function to build the stored text of index expressions.
- * So a change to its output needs an FMT_PLAN_DEFINITION bump. See that function's comments.
+ * So a change to its output needs an FMT_INDEX_DEFINITION bump. See that function's comments.
  */
 int emit_check_constraint(char **buffer, int *buffer_size, char **buff_ptr, struct SqlStatement *stmt) {
 	char *operation_name;

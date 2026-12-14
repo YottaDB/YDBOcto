@@ -1291,7 +1291,7 @@ Indexes
 
   To build indexes only on request, set :code:`autoindex = false` in :code:`octo.conf` (see :ref:`config-autoindex`) and use `CREATE INDEX`_.
 
-  ``\d`` lists the indexes of a table. Octo names an automatic index :code:`<table>_<column>_autoindex`:
+  ``\d`` lists the indexes of a table. Octo names an automatic index :code:`<table>_<column>_autoindex`, shortened to fit 63 characters, with a number appended if that name is taken:
 
   .. code-block:: none
 
@@ -1314,7 +1314,7 @@ Indexes
 
   To remove an index, use `DROP INDEX`_. To remove every index of a table, use `DISCARD XREFS`_.
 
-  Building an index of a large table can take a while. Meanwhile, other queries keep running, and queries on that table read every row until the index is done building. However, DDL changes on that table will wait for up to 10 seconds for the indexing to end, and give up with :code:`ERR_INDEX_BUILD_IN_PROGRESS`.
+  Building an index of a large table can take a while. Meanwhile, other queries keep running, and new queries on that table read every row until the index is built. A query whose plan was cached before the build may wait for it to end instead. However, DDL changes on that table will wait for up to 10 seconds for the indexing to end, and give up with :code:`ERR_INDEX_BUILD_IN_PROGRESS`.
 
 Extracting a nested piece (DELIMS / PIECES)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

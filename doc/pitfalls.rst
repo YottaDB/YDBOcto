@@ -44,7 +44,7 @@ An index is out of sync with its data
      DROP INDEX names_lastname;
      CREATE INDEX names_lastname ON names (lastName);
 
-  An automatic index has a name that ends in :code:`_autoindex`. Drop it, and the next query that needs it builds it again:
+  An automatic index has a name that ends in :code:`_autoindex`, maybe followed by a number. Drop it, and the next query that needs it builds it again:
 
   .. code-block:: SQL
 

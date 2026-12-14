@@ -35,7 +35,8 @@ discardAllPlans	;
 	; transform routines. That is what a plan-format upgrade needs (auto_upgrade_plan_definition_if_needed() C function):
 	; an Octo upgrade does not drop an index, whoever made it.
 	; DISCARD ALL drops every index before it calls this, and names each one as it goes (discard_indexes_and_xrefs()
-	; C function and then discardXREFS() of this routine). So nothing is left of them by the time it gets here.
+	; C function and then discardXREFS() of this routine). So normally nothing is left of them by the time it gets here.
+	; If that drop failed part way, DISCARD ALL still calls this, and the indexes left keep their routines (see below).
 	NEW tableOrViewName
 	; Go through list of all tables and views
 	SET tableOrViewName="" FOR  SET tableOrViewName=$ORDER(^%ydboctoschema(tableOrViewName))  QUIT:""=tableOrViewName  DO
@@ -47,7 +48,7 @@ discardAllPlans	;
 	; every plan, we just KILL all such possible out-of-sync global nodes and delete all known plans etc.
 	; Keep the transform routine of every live expression index (see comments on OCTOLIT_INDEXXFORMPLANS in octo.h).
 	; Its AIM trigger was kept above and calls it, so deleting it would fail every write to the table.
-	; Discard the routine only if no index uses it any more (e.g. left behind by a failed CREATE INDEX).
+	; Discard the routine only if no index uses it any more (e.g. left by a CREATE INDEX that stopped before it removed it).
 	NEW srcPlan,keepPlan,tableName,cacheKey
 	SET tableName="" FOR  SET tableName=$ORDER(^%ydboctoocto("indexxformplans",tableName))  QUIT:""=tableName  DO
 	. SET cacheKey="" FOR  SET cacheKey=$ORDER(^%ydboctoocto("indexxformplans",tableName,cacheKey))  QUIT:""=cacheKey  DO
@@ -332,7 +333,8 @@ discardTablePlans(tableName)	;
 	; Delete all regular _ydboctoP*.m SELECT M plans and their metadata associated with "tableName" --
 	; but not its cross references (see discardXREFTable() and discardTableXREFPlans() for those).
 	;
-	; Used by DROP TABLE, CREATE/DROP INDEX and DISCARD XREFS.
+	; Used by DROP TABLE, CREATE/DROP INDEX, DISCARD XREFS and DISCARD ALL, by a plan-format or index-format upgrade, and
+	; by the startup repair of indexes (listRebuilds^%ydboctoIndex, mark_index_xref_incomplete() C function).
 	; Discarding a plan forces the table's next query to replan against the new index state.
 	NEW planName
 	SET planName="" FOR  SET planName=$ORDER(^%ydboctoocto("tableplans",tableName,planName))  QUIT:""=planName  DO

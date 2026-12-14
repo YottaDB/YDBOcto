@@ -1,4 +1,4 @@
-# TCI079 : an automatic index rebuilt by a cached plan after DISCARD XREFS shows again in \d and pg_catalog
+# TCI079 : an automatic index rebuilt by the next query after DISCARD XREFS shows again in \d and pg_catalog
 # Source data: ^names
 ^names(0)="Zero|Cool"
 ^names(1)="Acid|Burn"

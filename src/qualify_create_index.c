@@ -334,7 +334,8 @@ static int qualify_create_index_expression_helper(SqlStatement *stmt, SqlTable *
 
 /* "qualify_check_constraint()" records each function it resolves under %ydboctoTblConstraint("functions",key,hash).
  * CREATE TABLE later stores those as dependencies. The "key" is read from %ydboctoTblConstraint("functions"),
- * and the call fails if that node is missing. CREATE INDEX stores no such dependencies yet.
+ * and the call fails if that node is missing. CREATE INDEX does not read these: it records its functions in
+ * %ydboctoIndexDependency instead (see the function_call_STATEMENT case of "qualify_create_index_expression_helper()").
  * So set the node to any key here, and delete the whole lvn afterwards with "end_index_function_tracking()".
  * CREATE TABLE deletes this lvn at its start anyway, so no CREATE TABLE can be using it now.
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).

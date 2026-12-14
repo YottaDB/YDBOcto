@@ -134,7 +134,8 @@ FILE
 # It expects
 #	a) the two records to be the same but for the build stamps. If they differ, the new Octo builds a cross reference
 #	   differently from the older commit, and the commit needs the bump,
-#	b) that start to exit with status 0, and to drop no index (WARN_INDEX_NOT_REBUILT, WARN_AUTOINDEX_NOT_REBUILT),
+#	b) that start to exit with status 0, to drop no index or fail to (WARN_INDEX_NOT_REBUILT, WARN_AUTOINDEX_NOT_REBUILT,
+#	   WARN_INDEX_NOT_DROPPED), and to issue no error,
 #	c) that start to store the index format that the new Octo had stored before, and
 #	d) each AIM global to have a new build stamp, i.e. every cross reference to be built again.
 # b), c) and d) test the upgrade that a bump causes. See "indexState^testAutoUpgrade" for what a record holds.
@@ -1340,7 +1341,8 @@ else
 				../newsrc/octo -f $tabledefsqlfile > $outfile 2>&1 || true
 			fi
 			# TEST1 and TEST2 below together test that Octo automatically recreates any
-			# binary-definitions/plans/xrefs/triggers as needed thereby testing YDBOcto#90.
+			# binary-definitions/plans as needed thereby testing YDBOcto#90. TEST3 tests the rebuild of
+			# cross references after an index-format bump.
 			errors_found=0
 			# YDBOcto#1174 changed `||`: a NULL operand is now treated as the empty string, where the result used
 			# to be NULL. So if the older commit is or before 7963f469 (1 commit before the #1174 commit), a query

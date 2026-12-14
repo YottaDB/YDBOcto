@@ -67,17 +67,19 @@ nullparameters(cursorId)
   SET parm="" FOR  SET parm=$ORDER(%ydboctocursor(cursorId,"nullparameters",parm)) QUIT:""=parm  SET %ydboctocursor(cursorId,"parameters",parm)=$ZYSQLNULL
   QUIT
   ;
-xrefBuild(routine) ; Octo entry point (CREATE INDEX) to force the real (nmonly=0) AIM xref build immediately,
+xrefBuild(routine) ; Octo entry point (CREATE INDEX, and a startup rebuild of an index) to force the real (nmonly=0)
+  ; AIM xref build immediately,
   ; instead of leaving it to whenever a matching query triggers it lazily.
   ; "routine" is of the same form as in "xrefMetadata" below; see that tag's comment for why the ZLINK is needed.
   NEW entryref
   SET entryref="xrefPlan^"_routine
   ZLINK "_"_$ZEXTRACT(routine,2,31)
-  ; Tell "run^%ydboctoCleanup" to keep the cross reference's AIM cache entry if this build is canceled by rocto.
+  ; Tell "run^%ydboctoCleanup" to keep the cross reference's AIM cache entry if this build is canceled (Ctrl-C or a
+  ; rocto CancelRequest).
   ; The caller then needs it to tear the cross reference down. "build_index_via_aim.c" deletes this afterwards.
   SET %ydboctoForcedIndexBuild=1
   ; 0 is passed as cursorId here because cursorId is unused for xrefs on globals (only local xrefs use it).
-  ; (see TEMPLATE() comment in src/m_templates/templ_physical_plan.ctemplate)
+  ; (see the comment on the xrefPlan entry point in src/m_templates/tmpl_physical_plan.ctemplate)
   DO @entryref@(0)
   QUIT
   ;

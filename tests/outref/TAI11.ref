@@ -7,7 +7,7 @@
 ^names(4)="Joey|"
 ^names(5)="Zero|Cool"
 
-# These are the steps doc/config.rst gives to turn automatic cross references off.
+# Turn automatic cross references off: discard them with DISCARD XREFS, then set "autoindex = false".
 # First, with autoindex unset, run three queries that each build a cross reference, then DISCARD XREFS.
 OCTO> SELECT * FROM names WHERE firstName = 'Zero';
 id|firstname|lastname

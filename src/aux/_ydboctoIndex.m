@@ -216,6 +216,7 @@ deleteAutoIndex(tableName,cacheKey)	;
 
 dropIndex(indexName,countIsBuilt)	;
 	; Called by DROP INDEX, the DROP TABLE cascade, DISCARD XREFS and DISCARD ALL (drop_index_and_xrefs() C function).
+	; Also called by dropFailedRebuild(), for an index that a process start could not rebuild.
 	; Deletes an index record, and tears down each cross reference it named, unless another CREATE INDEX record names it.
 	; Both happen in one transaction, so a crash cannot leave a built cross reference that no record names.
 	; Transform routine files are deleted after the commit, since a rollback cannot restore a deleted file.

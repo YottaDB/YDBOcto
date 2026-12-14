@@ -959,9 +959,9 @@ typedef struct SqlCreateIndexStatement {
 	struct SqlStatement *indexName;
 	// SqlValue
 	struct SqlStatement *tableName;
-	// SqlColumnList (multi-column ready; phase 1 enforces length == 1 in C)
+	// SqlColumnList; 1 to OCTO_MAX_INDEX_COLUMNS elements, each a column or an expression
 	struct SqlStatement *columns;
-	// SqlValue; GLOBAL clause; NULL in phase 1, rejected if set
+	// SqlValue; GLOBAL clause; rejected with ERR_FEATURE_NOT_IMPLEMENTED if set
 	struct SqlStatement *global_name;
 } SqlCreateIndexStatement;
 
@@ -1004,7 +1004,8 @@ typedef struct SqlBinaryOperation {
 	struct SqlStatement  *operands[2];
 	group_by_fields_t     group_by_fields;
 	SqlValueType	      date_time_return_type; // Only used when the operation is date/time operation
-	/* Non-NULL only on "expr = value", "expr IN (...)" or "expr IS NULL" in a query, when an expression index on
+	/* Non-NULL only on "expr = value", "expr IN (...)", "expr IS NULL" or a LIKE or ILIKE prefix match of "expr" in a
+	 * query, when an expression index on
 	 * "expr" exists. Set just before the query plan hash, which includes it. Never set in a stored tree.
 	 */
 	SqlIndexExpressionMatch *index_expression_match;

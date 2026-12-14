@@ -679,7 +679,8 @@ OCTO
 #
 # Most of these tests run query (4) alone, as the last query of their fixture.
 # It is the query real psql sends for the "Indexes:" section, without its pg_constraint LEFT JOIN.
-# PRIMARY KEY and UNIQUE constraints are not implemented yet, so that join would find nothing.
+# Octo stores no rows in pg_catalog.pg_constraint, even for PRIMARY KEY and UNIQUE constraints, so that join would find
+# nothing.
 # The fixture names the table "names", where real psql would use the oid that query (1) found.
 # Running query (4) alone separates catalog correctness from psql's output formatting, which varies between versions.
 # TPC039 and TPC040 run a literal "\d names" through real psql, so they run all nine queries.

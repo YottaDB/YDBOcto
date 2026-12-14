@@ -18,7 +18,7 @@
 #include "physical_plan.h"
 
 /* Prints the shared "Indexes:\n" header exactly once.
- * It prints the first time any of the three index-listing sections has an entry.
+ * It prints the first time either index-listing section (UNIQUE constraints, or index records) has an entry.
  *
  * Uses a function-local "static" instead of threading a pointer through every caller.
  * "describe_table_or_view_name()" is never reentered while a call is in progress, so this is safe.

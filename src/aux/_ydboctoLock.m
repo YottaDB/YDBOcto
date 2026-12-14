@@ -61,6 +61,7 @@ liveBuild(table)	;
 
 describeLiveBuild(table)	;
 	; Returns the description of the build that holds the build lock of "table", from its marker, or "0" if none does.
+	; Also called by issue_index_build_lock_error() C function, when CREATE INDEX cannot take that lock.
 	; A build lock held without a marker belongs to a build not yet past its first step. That counts as none.
 	; Reads the marker first, and probes the build lock only if its process is alive. A build starts by taking that lock
 	; with no marker yet. So a probe then could make it fail, and the usual case, with no build, needs no probe.

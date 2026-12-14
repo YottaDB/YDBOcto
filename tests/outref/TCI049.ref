@@ -5,7 +5,8 @@ OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
 CREATE INDEX
 OCTO> 
 
-# Register an orphan routine, as left by a failed CREATE INDEX, with no file. Expect the write to succeed.
+# Register an orphan routine, as left by a CREATE INDEX that stopped before it removed it, with no file. Expect the
+# write to succeed.
 OCTO> UPDATE names SET firstName = 'Neo' WHERE id = 0;
 UPDATE 1
 OCTO> 

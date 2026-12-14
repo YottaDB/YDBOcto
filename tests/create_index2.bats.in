@@ -387,7 +387,7 @@ print_index_function_dependencies() {
 	verify_output TCI078 output.txt noinfo nodebug
 }
 
-@test "TCI079 : an automatic index rebuilt by a cached plan after DISCARD XREFS shows again in \d and pg_catalog" {
+@test "TCI079 : an automatic index rebuilt by the next query after DISCARD XREFS shows again in \d and pg_catalog" {
 	log_source_data ^names
 	#: A query on firstName builds an automatic index. Expect \d to list it.
 	#: Then DISCARD XREFS. Expect \d to list only the primary key.

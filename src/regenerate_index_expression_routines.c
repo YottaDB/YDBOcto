@@ -98,7 +98,8 @@ static int release_rebuilding_lock(void) {
 }
 
 /* Takes the build lock of "table_name" for a repair, unless this process already holds it (see "lockTableForRepair^%ydboctoLock").
- * Sets "*locked" to FALSE if a CREATE INDEX holds it. The caller then skips the table.
+ * Sets "*locked" to FALSE if another process holds it, e.g. a CREATE INDEX or a query's automatic build. The caller then
+ * skips the table.
  * Returns YDB_OK, or a YDB_ERR_* status (already reported).
  */
 static int lock_table_for_repair(char *table_name, boolean_t *locked) {
@@ -336,7 +337,8 @@ static int reparse_and_regenerate(char *table_name, char *cache_key, char *index
 	if (status != YDB_OK)
 		return 1;
 	if (!found) {
-		/* No index uses the routine, e.g. one left by a failed CREATE INDEX. DISCARD ALL or DISCARD XREFS deletes it.
+		/* No index uses the routine, e.g. one left by a CREATE INDEX that stopped before it removed it.
+		 * DISCARD ALL or DISCARD XREFS deletes it.
 		 * If its file is already gone, delete its registration now. Else every process start finds it missing,
 		 * and takes the DDL lock for it again.
 		 */
@@ -662,7 +664,9 @@ static int repair_missing_index_expression_routines(void) {
 			if (!missing)
 				continue;
 		}
-		/* Skip a table that a CREATE INDEX is building. Its file stays missing, so the next process startup retries it. */
+		/* Skip a table whose build lock another process holds, e.g. a CREATE INDEX or a query's automatic build.
+		 * Its file stays missing, so the next process startup retries it.
+		 */
 		status = lock_table_for_repair(table_name, &table_locked);
 		if (status != YDB_OK)
 			break;
@@ -933,7 +937,8 @@ static int rebuild_listed_indexes(boolean_t *incomplete) {
  * Index records live in Octo's regions, but their cross references and ^%ydbAIMOctoCache live in the AIM region.
  * If the AIM region is recreated empty, e.g. on crash recovery if it is not journaled, or on a restore, the records survive.
  * Then "\d" lists indexes that hold no data, and queries never read an expression index again, as only CREATE INDEX
- * builds one. Each index record write also sets ^%ydbAIMOctoGen in the AIM region (see "storeRecord^%ydboctoIndex").
+ * builds one. The first index record write sets ^%ydbAIMOctoGen in the AIM region, and so does the end of a full repair
+ * (see "storeRecord^%ydboctoIndex" and "finishRebuilds^%ydboctoIndex").
  * So if it is missing while any index record exists, the AIM region was recreated. An index-format upgrade kills it
  * for the same effect, once it has discarded every cross reference. So the two causes need the same repair: build the
  * cross references of every index record again, automatic or made by CREATE INDEX.
@@ -1300,7 +1305,8 @@ static int upgrade_index_format_if_needed(void) {
  *
  * Then checks the transform routines of all expression indexes.
  * After a plan-format upgrade (^%ydboctoocto(OCTOLIT_INDEXXFORMCHECK) is set), regenerates every stale routine.
- * It also refreshes the stored display text of every expression index, in case this Octo prints it differently.
+ * It also restores the stored display text of every expression index, in case it was changed outside Octo. A change in
+ * how Octo prints an expression needs an FMT_INDEX_DEFINITION bump instead (see "rekey_indexes()").
  * Otherwise only recreates routines whose ".m" file is missing, which is cheap enough for every start.
  * A routine that cannot be regenerated only gets a warning, so one bad index does not stop Octo from starting.
  *

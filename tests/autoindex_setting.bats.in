@@ -203,7 +203,7 @@ show_min_max_xref() {
 
 @test "TAI11 : DISCARD XREFS then autoindex = false keeps cached plans from rebuilding the cross references" {
 	log_source_data ^names
-	#: These are the steps doc/config.rst gives to turn automatic cross references off.
+	#: Turn automatic cross references off: discard them with DISCARD XREFS, then set "autoindex = false".
 	#: First, with autoindex unset, run three queries that each build a cross reference, then DISCARD XREFS.
 	log octo -p <<-OCTO
 		SELECT * FROM names WHERE firstName = 'Zero';
@@ -255,7 +255,7 @@ show_min_max_xref() {
 
 @test "TAI13 : a change of autoindex to true leaves a query's plan as it is, until a new query builds its cross reference" {
 	log_source_data ^names
-	#: This is the example doc/config.rst gives for a change of "autoindex".
+	#: A change of "autoindex" does not reach a query that already has a plan.
 	#: octo.conf has "autoindex = false". Expect rows 0 and 5.
 	echo 'autoindex = false' > octo.conf
 	log octo -p <<-OCTO

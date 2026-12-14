@@ -20,8 +20,8 @@ verbosity = "ERROR"
  */
 // tabletype = "READWRITE"
 
-/* autoindex=true (the default) allows Octo to automatically build an AIM cross reference the first time a qualifying
- * WHERE clause is seen on a column with none yet. Setting autoindex=false disables this for all tables. This does not
+/* autoindex=true (the default) allows Octo to automatically build an AIM cross reference the first time a query that
+ * could use one (a WHERE or ON condition, ORDER BY, MIN or MAX) runs on a column with none yet. Setting autoindex=false disables this for all tables. This does not
  * delete cross references already built; use DISCARD XREFS for that.
  * Explicit CREATE INDEX / DROP INDEX commands are unaffected either way.
  */

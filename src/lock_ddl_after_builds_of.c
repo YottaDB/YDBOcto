@@ -30,8 +30,10 @@
  * Waits up to TIMEOUT_DDL_EXCLUSIVELOCK for all those locks at once, holding none of them meanwhile. So a builder that
  * retakes the exclusive DDL lock to finish never deadlocks with a waiting DDL statement.
  *
- * Then releases the build locks it took, and holds only the exclusive DDL lock. That alone stops a new build from
- * starting, since each starts under it. The caller only needs to release the exclusive DDL lock.
+ * Then releases the build locks it took, and holds only the exclusive DDL lock. That stops a new CREATE INDEX or
+ * startup repair from starting, as each starts under it. An automatic build takes only the build lock (see
+ * "autoBuild^%ydboctoLock"), so one may start meanwhile. If DDL discards its plan, its query then fails with
+ * ERR_AUTOINDEX_PLAN_DISCARDED. The caller only needs to release the exclusive DDL lock.
  * CREATE INDEX re-takes the table-specific build lock once it has validated the index (see "start_index_build()").
  *
  * On a timeout, issues ERR_INDEX_BUILD_IN_PROGRESS if a live build held a lock it waited for.

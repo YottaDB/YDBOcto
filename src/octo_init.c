@@ -1413,10 +1413,11 @@ int octo_init(int argc, char **argv) {
 				/* Error message would have been printed already inside the above function call */
 				break;
 			}
-			/* Regenerate expression index routines that are missing, or after a plan-format upgrade also stale.
-			 * The plan-format upgrade above kept them, but code generation may have changed since. And a deleted ".m"
-			 * file would fail every write to the table. Then rebuild the cross references of all indexes, if the AIM
-			 * region was recreated. This needs the upgraded table definitions, so do it last.
+			/* Upgrade the index format if FMT_INDEX_DEFINITION changed. Then regenerate expression index routines
+			 * that are missing, or after a plan-format upgrade also stale. The plan-format upgrade above kept them,
+			 * but code generation may have changed since. And a deleted ".m" file would fail every write to the table.
+			 * Then rebuild the cross references of all indexes, if the AIM region was recreated or the index format
+			 * changed. This needs the upgraded table definitions, so do it last.
 			 */
 			status = check_index_definitions();
 			if (status != YDB_OK) {

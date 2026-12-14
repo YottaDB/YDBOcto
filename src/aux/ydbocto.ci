@@ -31,6 +31,7 @@ _ydboctoFinishIndexRebuilds   :void        finishRebuilds^%ydboctoIndex(I:ydb_in
 _ydboctoUpgradeIndexFormat    :void        upgradeIndexFormat^%ydboctoDiscard(I:ydb_int_t)
 _ydboctoDDLLock               :ydb_string_t* ddlLock^%ydboctoLock(I:ydb_string_t*,I:ydb_int_t)
 _ydboctoBuildingIndex         :ydb_int_t*  buildingIndex^%ydboctoLock(I:ydb_string_t*)
+_ydboctoDescribeLiveBuild     :ydb_string_t* describeLiveBuild^%ydboctoLock(I:ydb_string_t*)
 _ydboctoLockTableForRepair    :ydb_int_t*  lockTableForRepair^%ydboctoLock(I:ydb_string_t*)
 _ydboctoUnlockTablesForRepair :void        unlockTablesForRepair^%ydboctoLock()
 _ydboctoAutoBuildEnd          :void        autoBuildEnd^%ydboctoLock()

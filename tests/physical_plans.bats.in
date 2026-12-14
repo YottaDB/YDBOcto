@@ -125,8 +125,7 @@ teardown() {
 	echo "# Run TPP08.sql again. Verify that no error occurs and xref plan gets regenerated" >> output.txt
 	octo -f @PROJECT_SOURCE_DIR@/tests/fixtures/TPP08.sql >> output.txt 2>&1
 	echo '# Verify internal gvns in Octo corresponding to xref plans did get regenerated' >> output.txt
-	yottadb -run %XCMD 'zwrite ^%ydboctoocto("plandirs",*) zwrite ^%ydboctoocto("plan_metadata",*) zwrite ^%ydbAIMOctoCache' 2>&1 \
-		| tee -a output.txt
+	yottadb -run %XCMD 'zwrite ^%ydboctoocto("plandirs",*) zwrite ^%ydboctoocto("plan_metadata",*) zwrite ^%ydbAIMOctoCache' 2>&1 | tee -a output.txt
 	verify_output TPP09 output.txt
 }
 

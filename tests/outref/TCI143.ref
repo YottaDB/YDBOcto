@@ -53,7 +53,7 @@ id
 OCTO> 
 AIM:  SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
 scan: SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-stale: SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
+scan: SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
 
 # Then let the build on names end. Expect its CREATE INDEX to succeed, and no marker to remain.
 OCTO> CREATE INDEX names_hold ON names ((tcibuild(lastName)));
@@ -74,5 +74,5 @@ id
 OCTO> 
 AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
 AIM:  SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
-stale: SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-stale: SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;
+scan: SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+scan: SELECT id FROM other WHERE tcibuild(v) = 'one' ORDER BY id;

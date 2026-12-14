@@ -19,7 +19,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan18(cursorId)
     DO octoPlan19(cursorId)
     DO octoPlan20(cursorId)
-    QUIT 6
+    QUIT
 octoPlan1(cursorId)
     QUIT
 octoPlan2(cursorId)

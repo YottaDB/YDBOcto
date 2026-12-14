@@ -24,7 +24,7 @@ octoPlan0(cursorId,wrapInTp)
     TSTART:wrapInTp ():(serial)
     DO octoPlan1(cursorId)
     TCOMMIT:wrapInTp
-    QUIT 5
+    QUIT
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr,%ydboctozlikeprefix KILL %ydboctocursor(cursorId,"keys",5,"","")

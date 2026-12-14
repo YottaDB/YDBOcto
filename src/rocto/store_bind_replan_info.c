@@ -21,20 +21,22 @@
 #include "message_formats.h"
 #include "rocto.h"
 
-/* Called by "handle_parse()" after the query of a Parse message was parsed, if the parse set
- * "parse_context->plan_depends_on_bind_values" (YDBOcto#1158).
+/* Store what a Bind message needs to parse the query of a Parse message again.
  *
- * The plan of such a query depends on the values of bind parameters. The parse used the plan that is right for any value
- * (for example the table scan for "col LIKE $1", see "get_like_prefix_operation()"). The best plan depends on the values
- * that a later Bind message supplies, so "get_bind_replan_routine()" parses the query again at Bind, with the same data
- * types as here:
+ * Called by "handle_parse()" after the query of a Parse message was parsed. "get_bind_replan_routine()" parses the query
+ * again at Bind, with the same data types as here, in two cases:
+ *   1. The plan depends on the values of bind parameters ("plan_depends_on_bind_values", YDBOcto#1158). The parse used
+ *      the plan that is right for any value (for example the table scan for "col LIKE $1", see
+ *      "get_like_prefix_operation()"). The best plan depends on the values that a later Bind message supplies.
+ *   2. DDL discarded the plan since the Parse message, e.g. a CREATE INDEX that builds a cross reference of its table.
+ * The nodes:
  *	^session(id, OCTOLIT_PREPARED, <name>, OCTOLIT_PARSETYPES)	: number of data types in the Parse message
  *	^session(id, OCTOLIT_PREPARED, <name>, OCTOLIT_PARSETYPES, <i>) : data type of $i in the Parse message
- * These nodes exist only for such a query, so they also tell "get_bind_replan_routine()" whether to parse again.
+ *	^session(id, OCTOLIT_PREPARED, <name>, OCTOLIT_BINDVALUEPLAN)	: exists only in case 1
  *
  * Returns 0 on success and 1 on error.
  */
-int32_t store_bind_replan_info(Parse *parse, RoctoSession *session) {
+int32_t store_bind_replan_info(Parse *parse, RoctoSession *session, boolean_t plan_depends_on_bind_values) {
 	ydb_buffer_t statement_subs[6], value_buffer;
 	char	     parm_num_str[INT16_TO_STRING_MAX], value_str[INT32_TO_STRING_MAX];
 	int32_t	     status;
@@ -62,6 +64,15 @@ int32_t store_bind_replan_info(Parse *parse, RoctoSession *session) {
 		OCTO_INT16_TO_BUFFER((int16_t)(parm_index + 1), &statement_subs[5]); // $i is 1-indexed
 		OCTO_INT32_TO_BUFFER((int32_t)parse->parm_data_types[parm_index], &value_buffer);
 		status = ydb_set_s(&statement_subs[0], 5, &statement_subs[1], &value_buffer);
+		YDB_ERROR_CHECK(status);
+		if (YDB_OK != status) {
+			return 1;
+		}
+	}
+	if (plan_depends_on_bind_values) {
+		// SET %ydboctosession(id,"prepared",<name>,"bindvalueplan")=""
+		YDB_STRING_TO_BUFFER(OCTOLIT_BINDVALUEPLAN, &statement_subs[4]);
+		status = ydb_set_s(&statement_subs[0], 4, &statement_subs[1], NULL);
 		YDB_ERROR_CHECK(status);
 		if (YDB_OK != status) {
 			return 1;

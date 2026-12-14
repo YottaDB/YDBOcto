@@ -11,7 +11,7 @@ Build lock of names free: yes
 
 # Expect the query to fail with the ZLINKFILE error, and the next query to run
 OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-[ERROR]: ERR_YOTTADB: YottaDB error: 150373978,autoBuild+22^%ydboctoLock,%YDB-E-ZLINKFILE, Error while zlinking "%ydboctoX*",%YDB-E-FILENOTFND, File _ydboctoX*.m not found,%YDB-E-FILENOTFND, File _ydboctoX*.o not found
+[ERROR]: ERR_YOTTADB: YottaDB error: 150373978,autoBuild+20^%ydboctoLock,%YDB-E-ZLINKFILE, Error while zlinking "%ydboctoX*",%YDB-E-FILENOTFND, File _ydboctoX*.m not found,%YDB-E-FILENOTFND, File _ydboctoX*.o not found
 OCTO> SELECT tciwait('held');
 tciwait
 held

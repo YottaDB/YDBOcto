@@ -37,3 +37,4 @@ id
 (2 rows)
 OCTO> 
 AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+scan: SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;

@@ -228,7 +228,6 @@ PhysicalPlan *get_physical_plan_from_unique_id(PhysicalPlan *pplan, int unique_i
 PhysicalPlan *get_physical_plan_and_key_for_unique_id(PhysicalPlan *pplan, int unique_id, SqlKey **matching_key);
 PhysicalPlan *emit_sql_statement(SqlStatement *stmt, char *plan_filename);
 int emit_physical_or_xref_plan(char *plan_filename, SqlStatement *stmt, char *tableName, char *columnName, PhysicalPlan *xref_plan);
-int	  get_plan_output_key_id(PhysicalPlan *pplan);
 int emit_xref_plan(char *plan_filename, char *tableName, char *columnName, PhysicalPlan *xref_plan);
 void	  get_xref_routine_name(char *table_name, char *cache_key, char *routine_name);
 char	 *get_xref_column_text(char *column_text, char *transform_routine, char *text);

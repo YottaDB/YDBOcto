@@ -138,20 +138,20 @@ int emit_and_reserve_xref_plan(PhysicalPlan *cur_plan, char **routine_name_out) 
 }
 
 int emit_physical_plan(PhysicalPlan *pplan, char *plan_filename, PhysicalPlan **xref_plans) {
-	int		plan_id, len, fd, status;
-	uint64_t	buffer_index, buffer_len;
-	PhysicalPlan   *cur_plan = pplan, *first_plan, xrefplan, nondeferredplan, deferredplan, *tmp_plan;
-	PhysicalPlan   *prev_plan, *next_plan;
-	char	       *buffer, plan_name_buffer[MAX_PLAN_NAME_LEN];
-	char	       *tableName, *columnName;
-	char	       *tmp_plan_filename = NULL;
-	unsigned int	plan_filename_len;
-	SqlValue       *value;
-	FILE	       *output_file;
-	char	       *linestart, *lineend;
-	FILE	       *memstream;
-	char	       *outbuf;
-	size_t		outsize;
+	int	      plan_id, len, fd, status;
+	uint64_t      buffer_index, buffer_len;
+	PhysicalPlan *cur_plan = pplan, *first_plan, xrefplan, nondeferredplan, deferredplan, *tmp_plan;
+	PhysicalPlan *prev_plan, *next_plan;
+	char	     *buffer, plan_name_buffer[MAX_PLAN_NAME_LEN];
+	char	     *tableName, *columnName;
+	char	     *tmp_plan_filename = NULL;
+	unsigned int  plan_filename_len;
+	SqlValue     *value;
+	FILE	     *output_file;
+	char	     *linestart, *lineend;
+	FILE	     *memstream;
+	char	     *outbuf;
+	size_t	      outsize;
 
 	memstream = open_memstream(&outbuf, &outsize);
 	if (NULL == memstream) {
@@ -403,10 +403,7 @@ int emit_physical_plan(PhysicalPlan *pplan, char *plan_filename, PhysicalPlan **
 				   */
 		fprintf(memstream, "    DO regfreeIfAny^%%ydboctoplanhelpers\n");
 	}
-	/* Return the output key, which "run^%ydboctoselect" stores in the cursor. The rows are read from that key, not from
-	 * the plan's metadata, as a plan that is regenerated while this one runs may change the metadata.
-	 */
-	fprintf(memstream, "    QUIT %d\n", get_plan_output_key_id(pplan));
+	fprintf(memstream, "    QUIT\n");
 	// Emit Non-Deferred and Deferred plans in that order
 	for (cur_plan = first_plan; NULL != cur_plan; cur_plan = cur_plan->next) {
 		assert(cur_plan == cur_plan->lp_select_query->extra_detail.lp_select_query.physical_plan);

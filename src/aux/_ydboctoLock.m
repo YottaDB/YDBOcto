@@ -170,14 +170,12 @@ autoBuild(table,column,routine,cursorId)	;
 	SET %ydboctoAutoBuildTable=table
 	; Recheck: another builder may have just finished it
 	IF '$GET(^%ydbAIMOctoCache(table,column,"completed?"))  DO
-	. ; This plan reads the cross reference, so the end of the build need not flag it (see flagUnbuiltPlans^%ydboctoDiscard).
-	. ; Else its next run would regenerate the same code.
-	. KILL:$GET(%ydboctoPlanFile)'="" ^%ydboctoocto("plan_metadata",%ydboctoPlanFile,"unbuilt",table,column)
 	. ; Set the marker only once the build lock is held, as CREATE INDEX does. A marker set first would make a probe by
 	. ; a planner or by describeLiveBuild() look like a build.
 	. SET ^%ydboctoocto("indexbuild",table)="autoindex "_$JOB_" "_column
-	. ; xrefPlan marks the cross reference complete and flags stale the plans that found it incomplete, in one
-	. ; transaction (see storeAutoIndex^%ydboctoIndex). Plans that scan the table, cached meanwhile, then plan again.
+	. ; xrefPlan marks the cross reference complete, in a transaction that also starts a new index generation of the table
+	. ; if a plan scans it because the cross reference was incomplete (see storeAutoIndex^%ydboctoIndex). Queries that
+	. ; scanned the table meanwhile then get a new plan.
 	. SET entryref="xrefPlan^"_routine
 	. DO @entryref@(cursorId)
 	DO autoBuildEnd
@@ -186,7 +184,8 @@ autoBuild(table,column,routine,cursorId)	;
 	LOCK +^%ydboctoocto("ddl",$JOB):timeout
 	ZMESSAGE:'$TEST %ydboctoerror("DDLLOCKTIMEOUT")
 	; DDL on a table that the plan reads discards the plan. So a plan whose metadata is gone may read a dropped table, or
-	; a dropped cross reference. Stop the query with an error. A plan flagged stale still gives correct results.
+	; a dropped cross reference. Stop the query with an error. A plan of an old index generation still gives correct
+	; results.
 	ZMESSAGE:'$DATA(^%ydboctoocto("plan_metadata",%ydboctoPlanFile,"output_key")) %ydboctoerror("PLANDISCARDED")
 	QUIT
 

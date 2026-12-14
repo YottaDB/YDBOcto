@@ -1,0 +1,34 @@
+# TCI188 : a rocto connection that ran a query before a CREATE INDEX in another session reads the index from its next run
+
+# autoindex=false, so that the first plan scans names. One rocto connection, through psql, runs a query on
+# firstName. Then psql runs other_session.sh with \!, while the connection stays open. In another octo process,
+# that runs CREATE INDEX on firstName, which starts a new index generation of names. It then deletes the index
+# entry of row 5. A plan that reads the index then returns row 0 only, and one that scans rows 0 and 5. The
+# connection then runs the query again.
+
+# Expect the first query to return rows 0 and 5 by a scan, and the second to get a new plan that reads the index,
+# so row 0 only. A connection that ran its old plan would return rows 0 and 5. The notices of rocto, which psql
+# prints to stderr, are left out.
+ id 
+----
+  0
+  5
+(2 rows)
+
+ id 
+----
+  0
+(1 row)
+
+
+# Expect the second query to say that it reads names_first
+
+# Expect the CREATE INDEX of the other session to succeed
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> 
+
+# Expect one plan of the query, which reads the index, named after index generation 1. The CREATE INDEX discarded
+# the plan from before it, which scanned names, as it built a cross reference.
+Index generation of names: 1
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;

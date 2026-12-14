@@ -31,5 +31,5 @@ id
 OCTO> 
 no marker
 
-# Expect the plan to read the cross reference, and not to be flagged stale
+# Expect the plan to read the cross reference
 AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;

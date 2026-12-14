@@ -53,6 +53,26 @@
 		BUFFER.buf_addr[parm_len] = '\0';                              \
 	}
 
+/* Switch the portal to the plan of a new parse of the query, if "get_bind_replan_routine()" made one.
+ *
+ * "routine_buf" holds the plan of the Parse message, and on return the plan of the portal.
+ * Returns 0 on success, and -1 on error (already issued).
+ */
+static int32_t set_bind_replan_routine(Bind *bind, RoctoSession *session, ydb_buffer_t *routine_buf, ydb_buffer_t *portal_subs) {
+	int32_t status;
+
+	status = get_bind_replan_routine(bind, session, routine_buf);
+	if (1 != status) {
+		/* The plan of the Parse message is used (0), or an error was issued (-1) */
+		return status;
+	}
+	// SET %ydboctosession(id,"bound",<portal>,"routine")=<plan of the new parse>
+	YDB_STRING_TO_BUFFER(OCTOLIT_ROUTINE, &portal_subs[4]);
+	status = ydb_set_s(&portal_subs[0], 4, &portal_subs[1], routine_buf);
+	YDB_ERROR_CHECK(status);
+	return (YDB_OK == status) ? 0 : -1;
+}
+
 // Args:
 //	Bind *bind: A PostgreSQL Bind message
 //	RoctoSession *session: Structu containing data for the current client session
@@ -367,6 +387,13 @@ int handle_bind(Bind *bind, RoctoSession *session) {
 	//	2. This is a SET, SHOW, or CREATE statement (and therefore has no physical plan or parameters)
 	// Just copy the query as-is and use the routine from above
 	if ((0 == num_parms) || (0 == strncmp(routine_buf.buf_addr, OCTOLIT_NONE, MAX_ROUTINE_LEN))) {
+		/* DDL may have discarded the plan since the Parse message. Then use the plan of a new parse. */
+		if (0 != set_bind_replan_routine(bind, session, &routine_buf, portal_subs)) {
+			status = ydb_delete_s(&portal_subs[0], 3, &portal_subs[1], YDB_DEL_TREE);
+			YDB_ERROR_CHECK(status);
+			YDB_FREE_BUFFER(&sql_expression);
+			return GENERIC_ERROR;
+		}
 		// Store the query for command tag generation in handle_execute
 		status = ydb_set_s(&portal_subs[0], 3, &portal_subs[1], &sql_expression);
 		YDB_FREE_BUFFER(&sql_expression);
@@ -534,23 +561,11 @@ int handle_bind(Bind *bind, RoctoSession *session) {
 	/* If the plan of the query depends on the values of bind parameters (e.g. "col LIKE $1"), the plan from the Parse
 	 * message is one that is right for any value (a table scan for "col LIKE $1"). Now that the values are known, switch the
 	 * portal to the plan for them (e.g. one that walks a cross reference for 'PAT%'). See "get_bind_replan_routine()"
-	 * (YDBOcto#1158).
+	 * (YDBOcto#1158). Also switch it if DDL discarded the plan since the Parse message.
 	 */
-	OCTO_SET_BUFFER(routine_buf, routine_str);
-	status = get_bind_replan_routine(bind, session, &routine_buf);
-	if (0 > status) {
+	if (0 != set_bind_replan_routine(bind, session, &routine_buf, portal_subs)) {
 		CLEANUP_FROM_BIND();
 		return GENERIC_ERROR;
-	}
-	if (1 == status) {
-		// SET %ydboctosession(id,"bound",<portal>,"routine")=<plan routine for the bound values>
-		YDB_STRING_TO_BUFFER(OCTOLIT_ROUTINE, &portal_subs[4]);
-		status = ydb_set_s(&portal_subs[0], 4, &portal_subs[1], &routine_buf);
-		YDB_ERROR_CHECK(status);
-		if (YDB_OK != status) {
-			CLEANUP_FROM_BIND();
-			return GENERIC_ERROR;
-		}
 	}
 	YDB_FREE_BUFFER(&parm_value_buf);
 	YDB_FREE_BUFFER(&sql_expression);

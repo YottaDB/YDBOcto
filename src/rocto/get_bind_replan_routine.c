@@ -32,8 +32,49 @@
 		YDB_FREE_BUFFER(&sql_expression);      \
 	}
 
-/* Called by "handle_bind()" once the values of the Bind message are known (YDBOcto#1158).
+/* Returns TRUE if DDL discarded the plan "routine" (e.g. "%ydboctoP..."), i.e. its "output_key" metadata node is gone, as
+ * "emit_physical_or_xref_plan()" checks before it reuses a plan.
  *
+ * Returns FALSE for OCTOLIT_NONE, and on an error.
+ */
+static boolean_t plan_discarded(ydb_buffer_t *routine) {
+	ydb_buffer_t varname, subs[3];
+	char	     filename[OCTO_PATH_MAX], routine_str[MAX_ROUTINE_LEN + 1];
+	unsigned int data_ret;
+	int	     status;
+
+	if (0 == strncmp(routine->buf_addr, OCTOLIT_NONE, MAX_ROUTINE_LEN)) {
+		/* A statement with no plan (e.g. SET or SHOW) */
+		return FALSE;
+	}
+	assert(routine->len_used <= MAX_ROUTINE_LEN);
+	memcpy(routine_str, routine->buf_addr, routine->len_used);
+	routine_str[routine->len_used] = '\0';
+
+	/* The below call updates "filename" to be the full path including the routine name (without its "%") at the end */
+	if (get_full_path_of_generated_m_file(filename, sizeof(filename), &routine_str[1])) {
+		/* The error was issued in the above call */
+		return FALSE;
+	}
+
+	// $DATA(^%ydboctoocto("plan_metadata",<filename>,"output_key"))
+	YDB_STRING_TO_BUFFER(config->global_names.octo, &varname);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_PLAN_METADATA, &subs[0]);
+	YDB_STRING_TO_BUFFER(filename, &subs[1]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_OUTPUT_KEY, &subs[2]);
+	status = ydb_data_s(&varname, 3, subs, &data_ret);
+	YDB_ERROR_CHECK(status);
+	return (YDB_OK == status) && (0 == data_ret);
+}
+
+/* Return the plan for a Bind message, if it differs from the plan of the Parse message.
+ *
+ * Called by "handle_bind()" once the values of the Bind message are known. "routine_buf" holds the plan from the Parse
+ * message. The query is parsed again in two cases (see "store_bind_replan_info()"):
+ *   1. Its plan depends on the values of bind parameters (YDBOcto#1158), as described below.
+ *   2. DDL discarded its plan since the Parse message, e.g. a CREATE INDEX that builds a cross reference of its table.
+ *      The plan of the new parse is right for the tables and indexes that exist now. It has a new name if the DDL
+ *      started a new index generation of a table (see "hash_canonical_query()").
  * A query whose plan depends on the values of bind parameters (see "plan_depends_on_bind_values" in "ParseContext") was
  * parsed for the Parse message without knowing those values, and got the plan that is right for any value.
  * "store_bind_replan_info()" stored the data types of the Parse message for such a query. Here, the query is parsed again
@@ -51,8 +92,8 @@
  * once and finds it on later Bind messages.
  *
  * Returns
- *	0 if the plan does not depend on the bound values ("routine_buf" is untouched; the plan from the Parse message is used),
- *	1 if "routine_buf" was set to the plan for the values of this Bind message,
+ *	0 if the plan of the Parse message is used ("routine_buf" is untouched),
+ *	1 if "routine_buf" was set to the plan of a new parse,
  *	-1 on error.
  */
 int32_t get_bind_replan_routine(Bind *bind, RoctoSession *session, ydb_buffer_t *routine_buf) {
@@ -70,21 +111,26 @@ int32_t get_bind_replan_routine(Bind *bind, RoctoSession *session, ydb_buffer_t 
 	YDB_STRING_TO_BUFFER(session->session_id->buf_addr, &statement_subs[1]);
 	YDB_STRING_TO_BUFFER(OCTOLIT_PREPARED, &statement_subs[2]);
 	YDB_STRING_TO_BUFFER(bind->source, &statement_subs[3]);
-	YDB_STRING_TO_BUFFER(OCTOLIT_PARSETYPES, &statement_subs[4]);
-	// $DATA(%ydboctosession(id,"prepared",<name>,"parsetypes")) (see "store_bind_replan_info()")
+	YDB_STRING_TO_BUFFER(OCTOLIT_BINDVALUEPLAN, &statement_subs[4]);
+	// $DATA(%ydboctosession(id,"prepared",<name>,"bindvalueplan")) (see "store_bind_replan_info()")
 	status = ydb_data_s(&statement_subs[0], 4, &statement_subs[1], &data_ret);
 	YDB_ERROR_CHECK(status);
 	if (YDB_OK != status) {
 		return -1;
 	}
 	if (0 == data_ret) {
-		/* The plan does not depend on the bound values. The plan from the Parse message is right for any value. */
-		return 0;
+		/* The plan does not depend on the bound values. The plan from the Parse message is right for any value, unless
+		 * DDL discarded it.
+		 */
+		if (!plan_discarded(routine_buf))
+			return 0;
+	} else {
+		/* The query has at least one bind parameter (whose value the plan depends on), and "handle_bind()" already
+		 * checked that the Bind message has one value per bind parameter.
+		 */
+		assert(0 < bind->num_parms);
 	}
-	/* The query has at least one bind parameter (whose value the plan depends on), and "handle_bind()" already checked
-	 * that the Bind message has one value per bind parameter.
-	 */
-	assert(0 < bind->num_parms);
+	YDB_STRING_TO_BUFFER(OCTOLIT_PARSETYPES, &statement_subs[4]);
 
 	memset(&parse_context, 0, sizeof(ParseContext));
 	parse_context_array = (int32_t *)calloc((INT16_MAX * 2), sizeof(int32_t));

@@ -25,18 +25,13 @@
 
 /* Returns whether a table has a cross reference (i.e. "^%ydbAIMOctoCache(table_name,column_name,"completed?")" is 1).
  *
- * If not, it notes that in %ydboctoUnbuiltXrefs(table_name,column_name). This is the only reader of that node for the
- * planner. A CREATE INDEX marks its cross references complete with no DDL lock, so it can do that while a plan is
- * generated. Once the plan is stored, "flagPlanIfXrefsBuilt^%ydboctoDiscard" reads each noted node again, and flags
- * the plan stale if one is now complete. Only a cross reference found to be incomplete is noted: no DDL lock is
- * missing for the reverse change (DROP INDEX holds it). A plan's own "xrefMetadata" keeps a complete one complete,
- * unless an AIM upgrade gave its AIM global a new name.
- * "emit_sql_statement()" clears the list before it plans. Other callers add to it harmlessly.
+ * A CREATE INDEX marks its cross references complete with no DDL lock, so it can do that while a plan is generated. The
+ * plan then reads the table some other way, under a name that hashes the index generation from before (see
+ * "hash_canonical_query()"). Marking the cross references complete starts a new one, so the next query gets a new plan.
  */
 boolean_t aim_xref_already_built(const char *table_name, const char *column_name) {
-	ydb_buffer_t aim_cache_global, subs[3], value_buff, unbuilt_xrefs;
+	ydb_buffer_t aim_cache_global, subs[3], value_buff;
 	char	     value_buff_str[1];
-	boolean_t    built;
 
 	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
 	YDB_STRING_TO_BUFFER((char *)table_name, &subs[0]);
@@ -45,13 +40,30 @@ boolean_t aim_xref_already_built(const char *table_name, const char *column_name
 	OCTO_SET_BUFFER(value_buff, value_buff_str);
 	int status = ydb_get_s(&aim_cache_global, 3, &subs[0], &value_buff);
 	/* GVUNDEF/LVUNDEF means no cross reference -- the expected case for most columns */
-	built = status == YDB_OK && value_buff.len_used == 1 && value_buff_str[0] == '1';
-	if (!built) {
-		YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOUNBUILTXREFS, &unbuilt_xrefs);
-		status = ydb_set_s(&unbuilt_xrefs, 2, &subs[0], NULL);
-		YDB_ERROR_CHECK(status);
-	}
-	return built;
+	return status == YDB_OK && value_buff.len_used == 1 && value_buff_str[0] == '1';
+}
+
+/* Note that a plan is about to scan a table because a cross reference of it is incomplete, and return whether that cross
+ * reference is complete by now.
+ *
+ * The cross reference is being built by another process, or "autoindex" is off in this one. Sets
+ * ^%ydboctoocto("indexgen",table_name,"scanned"). An automatic build that completes a cross reference of the table starts
+ * a new index generation only if that node exists (see "newIndexGenIfScanned^%ydboctoDiscard"). So the next query gets a
+ * new plan, which reads the cross reference. Without the node, the build does not, as no plan gains by it.
+ * The node is set before "completed?" is read again. So either the build's transaction sees the node, or this sees the
+ * cross reference complete, and the caller uses it.
+ */
+boolean_t note_scan_of_incomplete_xref(const char *table_name, const char *cache_key) {
+	ydb_buffer_t octo_global, subs[3];
+	int	     status;
+
+	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXGEN, &subs[0]);
+	YDB_STRING_TO_BUFFER((char *)table_name, &subs[1]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_SCANNED, &subs[2]);
+	status = ydb_set_s(&octo_global, 3, &subs[0], NULL);
+	YDB_ERROR_CHECK(status);
+	return aim_xref_already_built(table_name, cache_key);
 }
 
 /* Returns TRUE if another process holds the build lock ^%ydboctoocto("indexbuild",table_name), as it builds an index of
@@ -139,13 +151,13 @@ SqlKey *lp_insert_xref_key(LogicalPlan *plan, SqlTable *table, SqlColumnAlias *c
 	 * as PostgreSQL does. With "autoindex" on, this plan would otherwise wait for the build lock, as long as the build
 	 * runs, then use the cross reference (see "autoBuild^%ydboctoLock"). And a failed build would undo it mid-scan.
 	 * A CREATE INDEX build marks no column complete until all are built (see "tmpl_physical_plan.ctemplate").
-	 * Plans are cached, so this runs only at plan generation. CREATE INDEX discards the table's plans before it builds.
-	 * Each build flags plans stale once its cross reference is complete, so queries then replan and use it. CREATE INDEX
-	 * flags every plan of the table, and an automatic build each plan that found the cross reference incomplete.
+	 * Plans are cached, so this runs only at plan generation. Once a build completes its cross reference, it starts a new
+	 * index generation of the table, so queries get a new plan, which uses it (see "newIndexGen^%ydboctoDiscard"). CREATE
+	 * INDEX always does, and an automatic build only if a plan noted that it scans the table.
+	 * With "autoindex" off, a plan uses a cross reference only if it is complete, and else scans the table too.
 	 */
-	if (!config->autoindex && routine == NULL && !built)
-		return NULL;
-	if (!built && index_build_in_progress(table_name->v.reference))
+	if (!built && ((!config->autoindex && routine == NULL) || index_build_in_progress(table_name->v.reference))
+	    && !note_scan_of_incomplete_xref(table_name->v.reference, routine != NULL ? routine : column_name->v.reference))
 		return NULL;
 	generated_xref_keys = lp_generate_xref_keys(plan, table, column_alias, table_alias, routine);
 	if (NULL == generated_xref_keys) {

@@ -28,8 +28,8 @@ CREATE INDEX
 OCTO> 
 # Prepared, not executed
 
-# Expect the CREATE INDEX to flag each plan stale, but to discard none, as it builds no cross reference. Before the
-# fix, it found the cross reference incomplete, so it discarded the plans of the prepared statement and the first query.
-stale: SELECT firstName FROM names WHERE firstName = 'Acid';
-stale: SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-stale: SELECT id, lastName FROM names WHERE firstName = $1
+# Expect the CREATE INDEX to discard no plan, as it builds no cross reference. Before the fix, it found the cross
+# reference incomplete, so it discarded the plans of the prepared statement and the first query.
+AIM:  SELECT firstName FROM names WHERE firstName = 'Acid';
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT id, lastName FROM names WHERE firstName = $1

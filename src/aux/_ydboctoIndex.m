@@ -51,9 +51,9 @@ storeIndex(indexName,tableName,indkey,text)	;
 	; The same transaction marks each column's cross reference complete, which its build did not (see the
 	; "%ydboctoForcedIndexBuild" check in "tmpl_physical_plan.ctemplate"). So the planner ignores an xref until it's built.
 	; It also kills the build marker (see "_ydboctoLock.m"), whose index name the stored record now reserves.
-	; And it flags the table's plans stale, so queries replan and use the index. The caller holds no DDL lock, so plans
-	; are not discarded: a query may run one meanwhile. A crash then leaves either no index and valid plans, or the
-	; index and every plan stale.
+	; And it starts a new index generation of the table, so the next query on it gets a new plan, which uses the index
+	; (see newIndexGen^%ydboctoDiscard). The caller holds no DDL lock, so plans are not discarded: a query may run one
+	; meanwhile. A crash then leaves either no index and the old generation, or the index and a new one.
 	NEW num,fn,hash,len,i,key
 	TSTART ()
 	SET num="" FOR  SET num=$ORDER(%ydboctoIndexDef("cachekeys",num))  QUIT:""=num  DO
@@ -61,7 +61,7 @@ storeIndex(indexName,tableName,indkey,text)	;
 	. DO deleteAutoIndex(tableName,key)
 	. SET:$DATA(^%ydbAIMOctoCache(tableName,key)) ^%ydbAIMOctoCache(tableName,key,"completed?")=1
 	KILL ^%ydboctoocto("indexbuild",tableName)
-	DO flagTablePlans^%ydboctoDiscard(tableName)
+	DO newIndexGen^%ydboctoDiscard(tableName)
 	DO storeRecord(indexName,tableName,"INDEX",indkey)
 	; Store the CREATE INDEX text
 	SET len=$ZLENGTH(text)
@@ -80,12 +80,11 @@ storeAutoIndex(tableName,column,indexName,attnum)	;
 	; Called by a generated xrefPlan after a query builds a cross reference (see autoBuild^%ydboctoLock), including a
 	; rebuild from a cached plan. A CREATE INDEX build does not call it (see the "%ydboctoForcedIndexBuild" check in
 	; "tmpl_physical_plan.ctemplate").
-	; In one transaction, it records the automatic index, marks the cross reference complete, and flags stale each plan of
-	; the table that found it incomplete (see flagUnbuiltPlans^%ydboctoDiscard). So plans that scan the table, cached
-	; while it was built, plan again and use it. A crash then leaves either an incomplete cross reference, which the next
-	; query builds again, or a complete one with those plans stale.
-	; autoBuild^%ydboctoLock deletes the note of the building query's own plan before it builds, so that plan is not
-	; flagged. rocto's extended-protocol Execute does not name its plan, so that plan is flagged, and regenerated once.
+	; In one transaction, it records the automatic index, marks the cross reference complete, and starts a new index
+	; generation of the table if a plan scans the table because the cross reference was incomplete (see
+	; newIndexGenIfScanned^%ydboctoDiscard). So queries that scanned the table while it was built get a new plan, which
+	; uses it. A crash then leaves either an incomplete cross reference, which the next query builds again, or a complete
+	; one and a new generation.
 	; So the cross reference has a record whichever query path built it. The record outlives the cross reference only
 	; when the AIM region is recreated or an index-format upgrade discards the AIM data. The next process start then
 	; builds the cross reference again (see listRebuilds()).
@@ -100,7 +99,7 @@ storeAutoIndex(tableName,column,indexName,attnum)	;
 	; Store only if index not already recorded
 	IF indexName'="" DO:'$$indexOnXref(tableName,column,0) storeRecord($$freeAutoIndexName(indexName),tableName,"AUTOINDEX",attnum)
 	SET ^%ydbAIMOctoCache(tableName,column,"completed?")=1
-	DO flagUnbuiltPlans^%ydboctoDiscard(tableName,column)
+	DO newIndexGenIfScanned^%ydboctoDiscard(tableName)
 	TCOMMIT
 	QUIT
 
@@ -281,7 +280,8 @@ listRebuilds()	;
 	; Called at process start under the DDL lock, once ^%ydbAIMOctoGen was found missing (repair_index_xrefs() C function).
 	; Returns 0 if ^%ydbAIMOctoGen now exists, as a concurrent process start then already repaired. Else returns 1.
 	; In that case, it first lists in %ydboctoIndexRebuild the work for that C function and for finishRebuilds():
-	;   %ydboctoIndexRebuild(table)="" for each table that has an index record, so finishRebuilds() flags its plans stale
+	;   %ydboctoIndexRebuild(table)="" for each table that has an index record, so finishRebuilds() starts a new index generation
+	;   of it
 	;   %ydboctoIndexRebuild(table,name)="" for each CREATE INDEX index with an incomplete cross reference
 	;   %ydboctoIndexRebuild(table,name)=column for each automatic index whose cross reference is not complete
 	; The C function rebuilds each listed index, as only it can re-parse the stored CREATE INDEX text. It drops one that
@@ -332,17 +332,17 @@ dropFailedRebuild(indexName)	;
 
 finishRebuilds(incomplete)	;
 	; Called by repair_index_xrefs() C function after it rebuilt, or dropped, each index that listRebuilds() listed.
-	; Flags the cached plans of each listed table stale, so each query replans against the cross references that now exist.
-	; The caller holds no DDL lock, so plans are not discarded: a query may run one during the repair.
-	; A plan generated during the repair, from an incomplete cross reference, is flagged here if it is listed by now.
-	; Else flagPlanIfXrefsBuilt^%ydboctoDiscard flags it when it is stored.
+	; Starts a new index generation of each listed table, so each query gets a new plan, made against the cross references
+	; that now exist (see newIndexGen^%ydboctoDiscard). The caller holds no DDL lock, so plans are not discarded: a query
+	; may run one during the repair. A plan generated during the repair has the old generation in its name, so it is not
+	; used once this is done.
 	; Sets ^%ydbAIMOctoGen unless "incomplete" is 1, which says that an error stopped the repair before the last listed
 	; index, or unless listRebuilds() skipped a table. The next process start then does what is left. So does it after a
 	; process that was stopped during the repair, as that process did not get here.
 	; Then releases the build locks that listRebuilds() took.
 	NEW table
 	SET table=""
-	FOR  SET table=$ORDER(%ydboctoIndexRebuild(table))  QUIT:table=""  DO flagTablePlans^%ydboctoDiscard(table)
+	FOR  SET table=$ORDER(%ydboctoIndexRebuild(table))  QUIT:table=""  DO newIndexGen^%ydboctoDiscard(table)
 	SET:'incomplete&'$DATA(%ydboctoIndexRebuildSkipped) ^%ydbAIMOctoGen=1
 	KILL %ydboctoIndexRebuild,%ydboctoIndexRebuildSkipped
 	DO unlockTablesForRepair^%ydboctoLock

@@ -204,10 +204,11 @@
  */
 #define OCTOLIT_BINDNUMBER "bindnumber"
 
-/* Prepared statement node for a plan that depends on the values of bind parameters (YDBOcto#1158).
- * See "store_bind_replan_info()".
+/* Prepared statement nodes that let a Bind message parse the query again: the data types of the Parse message, and a note
+ * that the plan depends on the values of bind parameters (YDBOcto#1158). See "store_bind_replan_info()".
  */
-#define OCTOLIT_PARSETYPES "parsetypes"
+#define OCTOLIT_PARSETYPES    "parsetypes"
+#define OCTOLIT_BINDVALUEPLAN "bindvalueplan"
 
 #define OCTOLIT_0			    "0"
 #define OCTOLIT_ALL			    "all"
@@ -264,6 +265,12 @@
  * See and keep in sync with "_ydboctoLock.m".
  */
 #define OCTOLIT_INDEXBUILD "indexbuild"
+/* ^%ydboctoocto("indexgen",table) is the index generation of the table, which the name of each plan that reads it hashes
+ * (see "hash_canonical_query()" and "newIndexGen^%ydboctoDiscard"). ^%ydboctoocto("indexgen",table,"scanned") says that a
+ * plan scans the table because a cross reference was incomplete (see "note_scan_of_incomplete_xref()").
+ */
+#define OCTOLIT_INDEXGEN "indexgen"
+#define OCTOLIT_SCANNED	 "scanned"
 /* ^%ydboctoocto("rebuilding") names the M lock that a process startup holds while it repairs indexes.
  * See "regenerate_index_expression_routines.c".
  */
@@ -279,12 +286,6 @@
 #define OCTOLIT_OCTOONEROWTABLE		    "octoonerowtable"
 #define OCTOLIT_OUTPUT_COLUMNS		    "output_columns"
 #define OCTOLIT_OUTPUT_KEY		    "output_key"
-/* ^%ydboctoocto("plan_metadata",plan,"stale") says that the plan is out of date, so the next query regenerates it.
- * A CREATE INDEX, an automatic index build, a startup index repair, or the storing of a plan whose cross reference was
- * built meanwhile sets it, with no DDL lock (see "flagTablePlans^%ydboctoDiscard", "flagUnbuiltPlans^%ydboctoDiscard"
- * and "flagPlanIfXrefsBuilt^%ydboctoDiscard").
- */
-#define OCTOLIT_STALE			    "stale"
 #define OCTOLIT_PERMISSIONS		    "permissions"
 #define OCTOLIT_PG_ATTRIBUTE		    "pg_attribute"
 #define OCTOLIT_PG_CATALOG		    "pg_catalog"
@@ -338,10 +339,6 @@
 #define OCTOLIT_YDBOCTOCANCEL		    "%ydboctoCancel"
 #define OCTOLIT_YDBOCTOCANCELLOCALXF	    "localTableXref"
 #define OCTOLIT_YDBOCTODISCARDED	    "%ydboctoDiscarded"
-/* %ydboctoUnbuiltXrefs(table,cache_key) lists each cross reference that the plan being generated found to be incomplete.
- * See "aim_xref_already_built()" and "flagPlanIfXrefsBuilt^%ydboctoDiscard".
- */
-#define OCTOLIT_YDBOCTOUNBUILTXREFS	    "%ydboctoUnbuiltXrefs"
 #define OCTOLIT_YDBOCTOSECRETKEYLIST	    "%ydboctoSecretKeyList"
 #define OCTOLIT_YDBOCTOTBLCONSTRAINT	    "%ydboctoTblConstraint"
 #define OCTOLIT_YDBOCTOSCHEMA		    "^%ydboctoschema"
@@ -1639,6 +1636,7 @@ int	      mark_index_xref_complete(char *table_name, char *cache_key);
 int	      mark_index_xref_incomplete(char *table_name, char *cache_key);
 boolean_t     aim_xref_already_built(const char *table_name, const char *column_name);
 boolean_t     index_build_in_progress(const char *table_name);
+boolean_t     note_scan_of_incomplete_xref(const char *table_name, const char *cache_key);
 SqlFunction  *find_function(const char *function_name, const char *function_hash);
 void	      get_function_name_and_parmtypes(char *ret_buff, int ret_buff_len, char *function_name, SqlStatement *parm_list_stmt);
 int	   drop_schema_from_local_cache(ydb_buffer_t *name_buffer, SqlSchemaType schema_type, ydb_buffer_t *function_hash_buffer);

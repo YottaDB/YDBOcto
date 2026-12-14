@@ -1896,10 +1896,10 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			char	 *cache_keys[OCTO_MAX_INDEX_COLUMNS];
 			boolean_t is_expression[OCTO_MAX_INDEX_COLUMNS];
 			/* The transform routine of an expression element, generated in memory while validating */
-			char			*routine_texts[OCTO_MAX_INDEX_COLUMNS] = {NULL};
-			char			*body_hashes[OCTO_MAX_INDEX_COLUMNS] = {NULL};
-			int			 num_columns, col_i;
-			ydb_buffer_t		 idx_tablename_buff;
+			char	    *routine_texts[OCTO_MAX_INDEX_COLUMNS] = {NULL};
+			char	    *body_hashes[OCTO_MAX_INDEX_COLUMNS] = {NULL};
+			int	     num_columns, col_i;
+			ydb_buffer_t idx_tablename_buff;
 
 			UNPACK_SQL_STATEMENT(create_index, result, create_index);
 			UNPACK_SQL_STATEMENT(value, create_index->indexName, value);
@@ -2014,9 +2014,9 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				 */
 				if (!IS_KEY_COLUMN(columns[num_columns])
 				    && get_column_global_key_prefix(columns[num_columns], idx_table) <= 0) {
-					ERROR(ERR_FEATURE_NOT_IMPLEMENTED,
-					      "CREATE INDEX on a column whose GLOBAL does not start with the table's first key columns,"
-					      " in key order");
+					ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on a column whose GLOBAL does not start "
+									   "with the table's first key columns,"
+									   " in key order");
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}
@@ -2083,10 +2083,11 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 *   3. Release the exclusive DDL lock, and build each cross reference. Meanwhile the build lock keeps
 			 *      DDL that the build depends on waiting, and the planner off the unfinished cross references.
 			 *   4. With no DDL lock, store the index's record, mark its cross references complete, kill the marker,
-			 *      and flag the table's plans stale, in one transaction. Nothing the build depends on can have changed,
-			 *      as the build lock kept that DDL out. The stored record reserves the index's name. Queries then
-			 *      replan to use the index. A query that runs an old plan meanwhile still works, as its plan file and
-			 *      metadata stay (see "flagTablePlans^%ydboctoDiscard"). So this step never waits for a query.
+			 *      and start a new index generation of the table, in one transaction. Nothing the build depends on can
+			 *      have changed, as the build lock kept that DDL out. The stored record reserves the index's name.
+			 *      Queries then get plans with new names, which use the index. A query that runs an old plan meanwhile
+			 *      still works, as its plan file and metadata stay (see "newIndexGen^%ydboctoDiscard"). So this step
+			 *      never waits for a query.
 			 *      Release the build lock.
 			 *   5. On a failure or cancel from step 2 on, undo with no DDL lock (see "discard_failed_index_columns()").
 			 *      That releases the build lock only once the undo ends. So no other CREATE INDEX on the table can
@@ -2200,8 +2201,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 * changes. It adopts any automatic index on these cross references. There is no combined AIM location
 			 * for a multi-column index: each column's own independent AIM location already lives in
 			 * ^%ydbAIMOctoCache(table,key,"location").
-			 * The same transaction marks each cross reference complete, kills the build marker, and flags the table's
-			 * plans stale. A plan made during the build would otherwise never use the new cross reference.
+			 * The same transaction marks each cross reference complete, kills the build marker, and starts a new index
+			 * generation of the table. A plan made during the build would otherwise never use the new cross reference.
 			 */
 			status = store_index_in_pg_catalog(indexname, idx_table, columns, display_texts, cache_keys, is_expression,
 							   num_columns, input_buffer_combined + old_input_index,

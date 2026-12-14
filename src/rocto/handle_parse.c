@@ -131,11 +131,11 @@ int handle_parse(Parse *parse, RoctoSession *session) {
 	response_parms.session = session;
 	response_parms.parm_name = parse->dest;
 	status = run_query(&handle_query_response, (void *)&response_parms, PSQL_Parse, &parse_context);
-	if ((0 == status) && parse_context.plan_depends_on_bind_values) {
-		/* The plan depends on the values of bind parameters (e.g. "col LIKE $1"). Note that, so "handle_bind()" can
-		 * pick the plan for the bound values (YDBOcto#1158).
+	if (0 == status) {
+		/* Store what "handle_bind()" needs to parse the query again: to pick the plan for the bound values if the plan
+		 * depends on them (e.g. "col LIKE $1", YDBOcto#1158), or to replace a plan that DDL discarded meanwhile.
 		 */
-		status = store_bind_replan_info(parse, session);
+		status = store_bind_replan_info(parse, session, parse_context.plan_depends_on_bind_values);
 		if (0 != status) {
 			status = ydb_delete_s(&statement_subs[0], 3, &statement_subs[1], YDB_DEL_TREE);
 			YDB_ERROR_CHECK(status);

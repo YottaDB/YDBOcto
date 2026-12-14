@@ -37,6 +37,7 @@ id
 (2 rows)
 OCTO> 
 AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
 AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
 scan: INSERT INTO other VALUES (1, 'one');
 scan: SELECT 'started';

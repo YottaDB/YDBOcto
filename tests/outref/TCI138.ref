@@ -21,4 +21,4 @@ id
 (0 rows)
 OCTO> 
 AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool';
-stale: SELECT count(*) FROM names;
+scan: SELECT count(*) FROM names;

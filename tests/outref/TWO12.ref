@@ -17,7 +17,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan3(cursorId)
     DO octoPlan4(cursorId)
     TCOMMIT:wrapInTp
-    QUIT 3
+    QUIT
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",3,"","")

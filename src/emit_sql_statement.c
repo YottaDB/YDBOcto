@@ -87,16 +87,6 @@ PhysicalPlan *emit_sql_statement(SqlStatement *stmt, char *plan_filename) {
 	       && ((table_alias_STATEMENT == stmt->type) || (set_operation_STATEMENT == stmt->type)
 		   || (insert_STATEMENT == stmt->type) || (delete_from_STATEMENT == stmt->type)
 		   || (update_STATEMENT == stmt->type)));
-	/* Discard working by an earlier call in this process. "aim_xref_already_built()" then lists only the cross
-	 * references that this plan finds to be incomplete. "emit_physical_or_xref_plan()" checks each again once the plan
-	 * is stored.
-	 */
-	ydb_buffer_t unbuilt_xrefs;
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOUNBUILTXREFS, &unbuilt_xrefs);
-	status = ydb_delete_s(&unbuilt_xrefs, 0, NULL, YDB_DEL_TREE);
-	YDB_ERROR_CHECK(status);
-	if (status != YDB_OK)
-		return NULL;
 	plan = generate_logical_plan(stmt);
 	if (NULL == plan) {
 		return NULL;
@@ -155,30 +145,12 @@ PhysicalPlan *emit_sql_statement(SqlStatement *stmt, char *plan_filename) {
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &plan_meta[0]);
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_PLAN_METADATA, &plan_meta[1]);
 	YDB_STRING_TO_BUFFER(plan_filename, &plan_meta[2]);
-	/* Kill any prior data for this given plan. It exists if the plan was flagged "stale" (see
-	 * "flagTablePlans^%ydboctoDiscard"), or in the rare case that the plan and its db nodes are out of sync. Killing it
-	 * fixes the latter.
-	 * Keep "output_columns", which is set again below, with the same values for the same query. A query that still runs
-	 * the old plan reads it once its rows are ready, so it must not vanish meanwhile.
-	 * Kill every other subscript, not a fixed list, so that a subscript added later is not kept by mistake. "output_key"
-	 * sorts before "stale", so it is killed first, as "GET_PLAN_METADATA_DB_NODE" relies on.
-	 * The subscripts are Octo's own short literals (e.g. OCTOLIT_OUTPUT_COLUMNS), so 32 bytes hold any of them.
+	/* Kill any prior data for this given plan (in the rare case it exists).
+	 * This will fix any out-of-sync situation between the plan and corresponding db nodes.
 	 */
-	char plan_meta_sub[32];
-	OCTO_SET_BUFFER(plan_meta[3], plan_meta_sub);
-	for (;;) {
-		/* Any error but the expected YDB_ERR_NODEEND also ends the loop. Just proceed with "ydb_set_s". */
-		status = ydb_subscript_next_s(&plan_meta[0], 3, &plan_meta[1], &plan_meta[3]);
-		assert(status != YDB_ERR_INVSTRLEN);
-		if (status != YDB_OK)
-			break;
-		if (plan_meta[3].len_used == LIT_LEN(OCTOLIT_OUTPUT_COLUMNS)
-		    && memcmp(plan_meta_sub, OCTOLIT_OUTPUT_COLUMNS, LIT_LEN(OCTOLIT_OUTPUT_COLUMNS)) == 0)
-			continue;
-		status = ydb_delete_s(&plan_meta[0], 3, &plan_meta[1], YDB_DEL_TREE);
-		/* Ignore any non-zero return value from "ydb_delete_s". Just proceed with "ydb_set_s". */
-		UNUSED(status); /* UNUSED macro needed to avoid unused-variable warning from clang-analyzer */
-	}
+	status = ydb_delete_s(&plan_meta[0], 2, &plan_meta[1], YDB_DEL_TREE);
+	/* Ignore any non-zero return value from "ydb_delete_s". Just proceed with "ydb_set_s". */
+	UNUSED(status); /* UNUSED macro needed to avoid unused-variable warning from clang-analyzer */
 
 	/* "xref_plan" points to the start of the linked list of cross reference plans of the entire query.
 	 * Note down each cross reference that the plan reads, so "octo -v" can say which indexes they are

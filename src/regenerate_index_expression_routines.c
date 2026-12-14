@@ -996,7 +996,8 @@ static int rebuild_listed_indexes(boolean_t *incomplete) {
  * indexes to rebuild, and takes the build locks of their tables.
  * This function rebuilds those with no DDL lock, as only C can re-parse a stored CREATE INDEX text (see
  * "rebuild_listed_indexes()"), and drops one that cannot be rebuilt.
- * Then, still with no DDL lock, "finishRebuilds^%ydboctoIndex" flags stale the plans of each table with an index record.
+ * Then, still with no DDL lock, "finishRebuilds^%ydboctoIndex" starts a new index generation of each table with an index
+ * record, so its queries get new plans.
  * So the end of the repair never waits for a query.
  * It sets ^%ydbAIMOctoGen only after the last listed index, and only if no table was skipped. So a repair that a YottaDB
  * error or the end of the process stops partway runs again at the next start, and skips the cross references already
@@ -1044,7 +1045,8 @@ static int repair_index_xrefs(void) {
 			status = rebuild_listed_indexes(&incomplete);
 		else
 			status = 1; /* An error was already issued */
-		/* Flag plans stale even after an error, as some cross references may have been rebuilt. That needs no DDL lock.
+		/* Start new index generations even after an error, as some cross references may have been rebuilt. That needs
+		 * no DDL lock.
 		 * After an error, or an index that could be neither rebuilt nor dropped ("incomplete"), this leaves the AIM
 		 * region sentinel unset, so the next start reruns the repair. That rerun skips
 		 * the cross references already complete. This also releases the tables' build locks.

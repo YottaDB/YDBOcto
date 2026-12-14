@@ -1,25 +1,24 @@
-# TCI140 : a UNION over a view, running while CREATE INDEX ends and its plan is regenerated, returns its rows
+# TCI140 : a UNION over a view, running while CREATE INDEX ends and the same query gets a new plan, returns its rows
 
 # Hold a CREATE INDEX at lastName 'Burn'. Its first column, firstName, is then built, but not marked complete.
 
 # Start a UNION over a view on names. Expect it to plan a table scan, as the index is not complete. Hold it at the
 # value 'Zero' of firstName.
 
-# Then let the build end. Expect CREATE INDEX to succeed, and to flag the plan of the query stale.
+# Then let the build end. Expect CREATE INDEX to succeed, and to start index generation 1 of names.
 OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
 CREATE INDEX
 OCTO> 
-Plans flagged stale: 1
+Index generation of names: 1
 
-# Run the same query in another process. Expect it to regenerate the plan under the same name, which then reads the
-# index of firstName. It holds at 'Zero' too.
-Regenerated plan reads the index: yes
+# Run the same query in another process. Expect it to get a new plan, under a new name, which reads the index of
+# firstName. It holds at 'Zero' too.
+New plan reads the index: yes
 
-# Expect the output key of the regenerated plan to differ from that of the plan that the first query still runs
-Output key changed: yes
+# Expect the plan that the first query runs to be unchanged: it still scans
+Old plan reads the index: no
 
-# Let both queries end. Expect each to return Zero and Nikon. The first reads its rows from the output key that its
-# own plan returned, not from the metadata of the regenerated plan.
+# Let both queries end. Expect each to return Zero and Nikon.
 OCTO> SELECT tciwait(firstName) FROM names_view UNION SELECT lastName FROM names WHERE id = 3;
 tciwait
 Zero

@@ -590,8 +590,8 @@ teardown() {
 @test "TCI118 : an octo session that ran a query before a CREATE INDEX or a DROP INDEX runs the query's new plan after it" {
 	local i
 	#: autoindex=false, so that the first plan scans names. One octo process runs a query on names.firstName, and
-	#: CREATE INDEX on that column, which discards the plan. It then waits for the file "go" before it runs the query
-	#: again, which generates the plan again, under the same routine name, to read the index.
+	#: CREATE INDEX on that column. It then waits for the file "go" before it runs the query again. The index generation
+	#: of names is new, so that generates a new plan, under a new routine name, to read the index.
 	echo 'autoindex = false' > octo.conf
 	query="SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
 	{
@@ -613,9 +613,9 @@ teardown() {
 	#: Expect the first query to return rows 0 and 5 by a scan, and the second to run the new plan, so row 0 only.
 	#: A process that ran its old plan would return rows 0 and 5.
 	log cat session.txt
-	#: Another octo process runs the query, whose plan reads the index, then DROP INDEX, then the query again, which
-	#: generates the plan again, to scan. Expect row 0 before the DROP INDEX, as the index still lacks row 5, and rows
-	#: 0 and 5 after it.
+	#: Another octo process runs the query, whose plan reads the index, then DROP INDEX, then the query again. DROP INDEX
+	#: starts a new index generation of names, so that generates a new plan, to scan. Expect row 0 before the DROP
+	#: INDEX, as the index still lacks row 5, and rows 0 and 5 after it.
 	log octo -p <<-OCTO
 		$query
 		DROP INDEX names_first;
@@ -629,7 +629,7 @@ teardown() {
 	verify_output TCI118 output.txt noinfo nodebug
 }
 
-@test "TCI119 : a plan made from an incomplete index, but listed only after CREATE INDEX ends, is flagged stale" {
+@test "TCI119 : a plan made from an incomplete index, but stored only after CREATE INDEX ends, is not used by the next query" {
 	setup_holds
 	# A trigger on the listing of a plan under names holds the process that lists it, while ^tcihold("listing") exists.
 	# YottaDB runs a trigger and its update in one transaction, so no other process sees the listing until it returns.
@@ -648,18 +648,18 @@ teardown() {
 	octo -p <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" > query.txt 2>&1 &
 	query_pid=$!
 	log wait_until_held listing
-	#: Then let the build end. Expect CREATE INDEX to succeed. It flags no plan stale, as the query's plan is not listed.
+	#: Expect names to have no index generation yet. The query named its plan after that.
+	log print_index_generation names
+	#: Then let the build end. Expect CREATE INDEX to succeed, and to start index generation 1 of names.
 	release Burn
 	wait $build_pid
 	log cat build.txt
-	log print_stale_plan_count
-	#: Let the query go on. Expect it to list its plan, to find that the index is now complete, and so to flag its own
-	#: plan stale. Expect it to return rows 0 and 5, by its table scan.
+	log print_index_generation names
+	#: Let the query go on. Expect it to store its plan, and to return rows 0 and 5, by its table scan.
 	release listing
 	wait $query_pid
 	log cat query.txt
-	log print_stale_plan_count
-	#: Expect the next run of the query to regenerate its plan, and to read the index
+	#: Expect the next run of the query to get a new plan, named after generation 1, and to read the index
 	log print_index_messages "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
 	verify_output TCI119 output.txt noinfo nodebug
 }
@@ -713,31 +713,31 @@ teardown() {
 	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
 	log cat go.txt
 	stop_rocto
-	#: Expect the CREATE INDEX to flag each plan stale, but to discard none, as it builds no cross reference. Before the
-	#: fix, it found the cross reference incomplete, so it discarded the plans of the prepared statement and the first query.
+	#: Expect the CREATE INDEX to discard no plan, as it builds no cross reference. Before the fix, it found the cross
+	#: reference incomplete, so it discarded the plans of the prepared statement and the first query.
 	log print_plan_aim_use
 	verify_output TCI120 output.txt noinfo nodebug
 }
 
-@test "TCI121 : another octo session runs the new plan of a query, made after an index build, only if the plan directory auto-relinks" {
+@test "TCI121 : another octo session runs the new plan of a query, made after an automatic index build, whether or not the plan directory auto-relinks" {
 	log_source_data ^names
 	#: Each part below does the same, on another column:
 	#:   1) With autoindex=false, one octo session runs a query on the column, whose plan scans names. It then waits
 	#:      for the file "go.<column>". An octo that waits for input holds the shared DDL lock, so no CREATE INDEX can
 	#:      run meanwhile, but a query can build an automatic index.
-	#:   2) With autoindex=true, another octo process runs another query on the column, which builds its index and
-	#:      flags the plan of the first query. It then runs the first query. That generates its plan again, under the
-	#:      same routine name, to read the index, and links it.
+	#:   2) With autoindex=true, another octo process runs another query on the column, which builds its index. As the
+	#:      plan of the first query scans names because the cross reference was incomplete, the build starts a new
+	#:      index generation of names. The process then runs the first query, which gets a new plan, under a new
+	#:      routine name, to read the index.
 	#:   3) The index entry of row 5 is deleted. A plan that reads the index then returns row 0 only, and one that
 	#:      scans rows 0 and 5.
 	#:   4) The first session runs its query again.
 	#: The output is that of the first session.
-	#: firstName = 'Zero', and the plan directory is not auto-relink enabled. Expect rows 0 and 5 from both runs of the
-	#: first session: it keeps the plan that it linked, which scans.
+	#: firstName = 'Zero', and the plan directory is not auto-relink enabled. Expect rows 0 and 5 from the first run of
+	#: the first session, and row 0 only from its second run: it runs the new plan, as it has a new name.
 	log two_sessions firstName Zero lastName
 	#: lastName = 'Cool', and the plan directory is auto-relink enabled: "*" after the first directory of ydb_routines.
-	#: The link of the new plan by the other process then publishes it. Expect rows 0 and 5 from the first run of the
-	#: first session, and row 0 only from its second run: it runs the new plan.
+	#: Expect the same.
 	export ydb_routines=".*${ydb_routines#.}"
 	log two_sessions lastName Cool firstName
 	verify_output TCI121 output.txt noinfo nodebug

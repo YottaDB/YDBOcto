@@ -65,28 +65,21 @@ simulate_plan_format_upgrade() {
 	yottadb -run %XCMD 'set ^%ydboctoocto("planfmt")=^%ydboctoocto("planfmt")-1'
 }
 
-# Prints the number of plans flagged stale. A CREATE INDEX or a startup rebuild flags the plans of a table stale (see
-# flagTablePlans^%ydboctoDiscard), and the next query that uses one regenerates it, which clears its flag.
-print_stale_plan_count() {
-	local loop='set n=0,p="" for  set p=$order(^%ydboctoocto("plan_metadata",p)) write:p="" "Plans flagged stale: ",n,!'
-	yottadb -run %XCMD "$loop quit:p=\"\"  set:\$data(^%ydboctoocto(\"plan_metadata\",p,\"stale\")) n=n+1"
+# Prints the index generation of table "$1" (see newIndexGen^%ydboctoDiscard), or "none". The name of each plan that reads
+# the table hashes it, so a query planned in a new generation gets a new plan.
+print_index_generation() {
+	yottadb -run %XCMD "write \"Index generation of $1: \",\$get(^%ydboctoocto(\"indexgen\",\"$1\"),\"none\"),!"
 }
 
-# Prints the SQL query of each query plan, sorted, each after "stale" if the plan is flagged stale, else after "AIM" if
-# the plan reads an AIM cross reference, else "scan"
+# Prints the SQL query of each query plan, sorted, each after "AIM" if the plan reads an AIM cross reference, else "scan".
+# A plan of an old index generation stays on disk until DDL on its table deletes it. So a query may be listed twice: once
+# for the plan from before an index was built, and once for the plan from after.
 print_plan_aim_use() {
-	local plan stale loop
-	# A plan flagged stale (see print_stale_plan_count) stays on disk until a query regenerates it, or DDL deletes it.
-	# A query that now matches an expression index gets a new plan, so its old one stays stale (see TCI141). List the
-	# file name of each.
-	loop='set p="" for  set p=$order(^%ydboctoocto("plan_metadata",p)) quit:p=""'
-	stale=$(yottadb -run %XCMD "$loop  write:\$data(^(p,\"stale\")) \$piece(p,\"/\",\$length(p,\"/\")),!")
+	local plan
 	for plan in _ydboctoP*.m; do
 		[[ -e $plan ]] || continue
 		# A key column's cross reference is a ^%ydbAIMS global (YDBOcto#660), and any other column's is a ^%ydbAIMD global
-		if grep -qxF "$plan" <<< "$stale"; then
-			echo "stale: $(sed -n '3s/^;  //p' "$plan")"
-		elif grep -q 'ydbAIM[DS]' "$plan"; then
+		if grep -q 'ydbAIM[DS]' "$plan"; then
 			echo "AIM:  $(sed -n '3s/^;  //p' "$plan")"
 		else
 			echo "scan: $(sed -n '3s/^;  //p' "$plan")"
@@ -623,21 +616,6 @@ add_wrong_lastname_entry() {
 print_routine_headers() {
 	grep -h "^;; Generated M code\|^;; Transform routine" _ydboctoX*.m _ydboctoT*.m \
 		| sed 's/ydbocto\([XT]\)[A-Za-z0-9]*/ydbocto\1*/g'
-}
-
-# Prints the "QUIT <key>" line that ends the "octoPlan0" label of the plan file "$1". The key holds the rows of the query.
-print_plan_output_key() {
-	awk '/^octoPlan0/ { in_label = 1 } in_label && /^    QUIT/ { print; exit }' "$1"
-}
-
-# Waits up to 10 s until no plan is flagged stale. On a timeout, prints a line that the reference lacks.
-wait_until_no_stale_plan() {
-	local i
-	for ((i = 0; i < 100; i++)); do
-		[[ $(print_stale_plan_count) == "Plans flagged stale: 0" ]] && return 0
-		sleep 0.1
-	done
-	echo "TIMED OUT waiting for no plan to be flagged stale"
 }
 
 # Prints the build marker of each table, with "<pid>" for the number of the process that builds

@@ -33,7 +33,7 @@ discardAllPlans	;
 	; Discard the plans and the cross reference plans of ALL tables, and the plans of ALL views.
 	; This keeps every index, automatic or made by CREATE INDEX, with its cross references, their triggers and its
 	; transform routines. That is what a plan-format upgrade needs (auto_upgrade_plan_definition_if_needed() C function):
-	; an Octo upgrade does not drop an index, whoever made it.
+	; an Octo upgrade does not drop an index.
 	; DISCARD ALL drops every index before it calls this, and names each one as it goes (discard_indexes_and_xrefs()
 	; C function and then discardXREFS() of this routine). So normally nothing is left of them by the time it gets here.
 	; If that drop failed part way, DISCARD ALL still calls this, and the indexes left keep their routines (see below).
@@ -336,61 +336,40 @@ discardTablePlans(tableName)	;
 	; Used by DROP TABLE, CREATE/DROP INDEX, DISCARD XREFS and DISCARD ALL, by a plan-format or index-format upgrade, and
 	; by the startup repair of indexes (listRebuilds^%ydboctoIndex, mark_index_xref_incomplete() C function).
 	; Discarding a plan forces the table's next query to replan against the new index state.
+	; If the table has an index generation, it starts a new one too (see newIndexGen()). So the new plan has a new name,
+	; and a process that linked the old plan before the DDL cannot run it in its place. A table with none never had a
+	; plan whose code depends on which cross references were complete.
 	NEW planName
 	SET planName="" FOR  SET planName=$ORDER(^%ydboctoocto("tableplans",tableName,planName))  QUIT:""=planName  DO
 	.  DO discardPlan(planName)
 	KILL ^%ydboctoocto("tableplans",tableName)
+	DO:$DATA(^%ydboctoocto("indexgen",tableName))#10 newIndexGen(tableName)
 	QUIT
 
-flagTablePlans(tableName)	;
-	; Flag each _ydboctoP*.m plan of "tableName" stale, so that the next query that uses it regenerates it.
-	; Used by CREATE INDEX, inside the transaction that stores the index (see storeIndex^%ydboctoIndex), with no DDL lock.
-	; Also used at the end of the startup rebuild of indexes (see finishRebuilds^%ydboctoIndex), with no DDL lock.
-	; Unlike discardTablePlans(), it deletes no file or metadata, so a query that runs the old plan meanwhile still works:
-	; it reads its output key from its cursor (see run^%ydboctoselect), and "output_columns" stays.
-	; A regenerated plan overwrites its file, and kills "stale" (see emit_sql_statement() C function).
-	; A join's plan is listed under each of its tables, so it is flagged too.
-	; A query that now matches an expression index hashes to a new plan name (see hash_canonical_query() C function).
-	; So its old plan is never regenerated, and stays flagged stale and unused. Later DDL on the table, or DISCARD ALL,
-	; deletes it.
-	NEW planName
-	SET planName="" FOR  SET planName=$ORDER(^%ydboctoocto("tableplans",tableName,planName))  QUIT:planName=""  DO
-	.  SET:$DATA(^%ydboctoocto("plan_metadata",planName,"output_key")) ^%ydboctoocto("plan_metadata",planName,"stale")=""
+newIndexGen(tableName)	;
+	; Start a new index generation of "tableName": increment ^%ydboctoocto("indexgen",tableName).
+	; The name of a plan hashes the index generation of each table it reads (hash_canonical_query() C function), so the
+	; next query on the table gets a new plan name, and a new plan that reads the cross references that exist now.
+	; Its old plans stay, under their old names, so a query that runs one meanwhile is not disturbed. Later DDL on the
+	; table, or DISCARD ALL, deletes them.
+	; Used by CREATE INDEX, inside the transaction that marks its cross references complete (storeIndex^%ydboctoIndex),
+	; and at the end of the startup rebuild of indexes (finishRebuilds^%ydboctoIndex), with no DDL lock.
+	; Also kills the "scanned" note of the table (see newIndexGenIfScanned()).
+	IF $INCREMENT(^%ydboctoocto("indexgen",tableName))
+	KILL ^%ydboctoocto("indexgen",tableName,"scanned")
 	QUIT
 
-flagUnbuiltPlans(tableName,key)	;
-	; Flag stale each _ydboctoP*.m plan of "tableName" that found the cross reference (tableName,key) incomplete when it
-	; was generated, as flagPlanIfXrefsBuilt() noted under "unbuilt". The next query that uses it then plans again, and
-	; may read the cross reference instead of scanning the table.
-	; Used by a query's automatic index build, in the transaction that marks the cross reference complete (see
-	; storeAutoIndex^%ydboctoIndex), with no DDL lock, as flagTablePlans() is used.
-	; It flags only those plans, not every plan of the table: the others gain nothing from this cross reference.
-	NEW planName
-	SET planName="" FOR  SET planName=$ORDER(^%ydboctoocto("tableplans",tableName,planName))  QUIT:planName=""  DO
-	.  QUIT:'$DATA(^%ydboctoocto("plan_metadata",planName,"unbuilt",tableName,key))
-	.  SET:$DATA(^%ydboctoocto("plan_metadata",planName,"output_key")) ^%ydboctoocto("plan_metadata",planName,"stale")=""
-	QUIT
-
-flagPlanIfXrefsBuilt(planName)	;
-	; Called once a new plan is stored (emit_physical_or_xref_plan() C function).
-	; %ydboctoUnbuiltXrefs(table,key) lists each cross reference that the plan found to be incomplete (see
-	; aim_xref_already_built() C function). If a CREATE INDEX or an automatic build marked one complete since, the plan is
-	; flagged stale. This flags the plan if storeIndex^%ydboctoIndex or storeAutoIndex^%ydboctoIndex ended before
-	; flagTablePlans() or flagUnbuiltPlans() could see the plan.
-	; Each is also noted in the plan's metadata, for flagUnbuiltPlans():
-	;   ^%ydboctoocto("plan_metadata",planName,"unbuilt",table,key)=""
-	; It is noted before "completed?" is read. So a build that commits in between is seen by one of the two.
-	NEW table,key,built
-	SET table=""
-	FOR  SET table=$ORDER(%ydboctoUnbuiltXrefs(table))  QUIT:table=""  DO
-	.  SET key="" FOR  SET key=$ORDER(%ydboctoUnbuiltXrefs(table,key))  QUIT:key=""  DO
-	.  .  SET ^%ydboctoocto("plan_metadata",planName,"unbuilt",table,key)=""
-	SET built=0,table=""
-	FOR  SET table=$ORDER(%ydboctoUnbuiltXrefs(table))  QUIT:(table="")!built  DO
-	.  SET key="" FOR  SET key=$ORDER(%ydboctoUnbuiltXrefs(table,key))  QUIT:(key="")!built  DO
-	.  .  SET built=($GET(^%ydbAIMOctoCache(table,key,"completed?"))=1)
-	SET:built ^%ydboctoocto("plan_metadata",planName,"stale")=""
-	KILL %ydboctoUnbuiltXrefs
+newIndexGenIfScanned(tableName)	;
+	; Start a new index generation of "tableName" (see newIndexGen()), but only if a plan of the table scans it because a
+	; cross reference was incomplete when it was generated (see note_scan_of_incomplete_xref() C function): another
+	; process was building it, or autoindex was off.
+	; Used by an automatic index build, inside the transaction that marks its cross reference complete
+	; (storeAutoIndex^%ydboctoIndex). The query that built it already reads it, so with no such plan, a new generation
+	; would only make every query on the table generate the same plan again.
+	; The planner notes the scan before it reads "completed?" again. So if it does so after this transaction read the
+	; note, YottaDB restarts the transaction at its commit, and it sees the note. Else the planner sees the cross
+	; reference complete, and reads it.
+	DO:$DATA(^%ydboctoocto("indexgen",tableName,"scanned")) newIndexGen(tableName)
 	QUIT
 
 discardTableXREFPlans(tableName)	;
@@ -425,6 +404,8 @@ discardTable(tableName,tableGVNAME)	;
 	. ; ----------------------
 	. ; If tableGVNAME is not "", it points to an gvn whose subtree needs to be KILLed as part of the DROP TABLE
 	. KILL:(""'=tableGVNAME) @tableGVNAME
+	. ; The plans of the table are gone, so a table created later with its name needs no index generation
+	. KILL ^%ydboctoocto("indexgen",tableName)
 	. ; DROP TABLE's index cascade (run_query.c) already deleted the transform routine of each expression index.
 	. ; discardXREFTable() above deleted the routine that a failed CREATE INDEX may have left with no index.
 	. ; Now that we know we are in the middle of a DROP TABLE and this table is going away, remove global variable nodes

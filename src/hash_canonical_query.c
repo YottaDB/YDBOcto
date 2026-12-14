@@ -28,6 +28,39 @@
 /* 0 OR negative values of "*status" are considered normal. Positive values are considered abnormal. */
 #define ABNORMAL_STATUS 1
 
+/* Add the index generation of a table to the hash, if it has one.
+ *
+ * ^%ydboctoocto("indexgen",table_name) is incremented each time a cross reference of the table is completed (see
+ * "newIndexGen^%ydboctoDiscard"). So a query planned before an index of the table was built hashes to one plan name, and
+ * the same query planned after it to another, whose plan reads the index. No plan is regenerated under the name of a plan
+ * that another process may be running.
+ * A table that never had a cross reference completed has no index generation, and adds nothing, so its plan names are
+ * those of earlier Octo releases.
+ */
+static void hash_index_generation(hash128_state_t *state, char *table_name, int *status) {
+	ydb_buffer_t octo_global, subs[2], gen_buff;
+	char	     gen[INT64_TO_STRING_MAX];
+	int	     ydb_status;
+
+	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXGEN, &subs[0]);
+	YDB_STRING_TO_BUFFER(table_name, &subs[1]);
+	OCTO_SET_BUFFER(gen_buff, gen);
+	ydb_status = ydb_get_s(&octo_global, 2, &subs[0], &gen_buff);
+	if (ydb_status == YDB_ERR_GVUNDEF) {
+		/* No cross reference of the table was ever completed */
+		return;
+	}
+	YDB_ERROR_CHECK(ydb_status);
+	if (ydb_status != YDB_OK) {
+		/* The error was issued above. A plan name that missed the generation could name a plan of another one. */
+		*status = ABNORMAL_STATUS;
+		return;
+	}
+	ADD_INT_HASH(state, create_index_STATEMENT); /* Keeps the generation apart from the column hashes before it */
+	ydb_mmrhash_128_ingest(state, (void *)gen, gen_buff.len_used);
+}
+
 /* This macro is invoked from create_table_STATEMENT case and value_STATEMENT case. In the latter case we do not want to hash
  * date/time as it would have been taken care while parsing the lower levels of the value_STATEMENT parse tree.
  */
@@ -536,6 +569,7 @@ void hash_canonical_query(hash128_state_t *state, SqlStatement *stmt, int *statu
 		 *	hash_canonical_query(state, table->readwrite, status);
 		 */
 		hash_canonical_query(state, table->aim_type, status);
+		hash_index_generation(state, table->tableName->v.value->v.reference, status);
 		break;
 	case table_value_STATEMENT:; /* semicolon for empty statement so we can declare variables in case block */
 		SqlTableValue *table_value;

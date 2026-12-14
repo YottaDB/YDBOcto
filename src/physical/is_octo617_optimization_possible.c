@@ -236,8 +236,8 @@ boolean_t is_octo617_optimization_possible(PhysicalPlan *pplan) {
 				/* With "autoindex" off, use a cross reference only if it is already built (e.g. by CREATE INDEX) */
 				UNPACK_SQL_STATEMENT(table_name, table->tableName, value);
 				UNPACK_SQL_STATEMENT(column_name, aggr_column->columnName, value);
-				if (!config->autoindex
-				    && !aim_xref_already_built(table_name->v.reference, column_name->v.reference))
+				if (!config->autoindex && !aim_xref_already_built(table_name->v.reference, column_name->v.reference)
+				    && !note_scan_of_incomplete_xref(table_name->v.reference, column_name->v.reference))
 					return FALSE;
 				UNPACK_SQL_STATEMENT(table_alias, column_alias->table_alias_stmt, table_alias);
 				af->extra_detail.lp_aggregate_function.octo617_xref_plan

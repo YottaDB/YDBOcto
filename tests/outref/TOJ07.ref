@@ -52,7 +52,7 @@ octoPlan0(cursorId,wrapInTp)
     DO octoPlan1(cursorId)
     DO octoPlan2(cursorId)
 --
-    QUIT 8
+    QUIT
 
 octoPlan1(cursorId)
 --

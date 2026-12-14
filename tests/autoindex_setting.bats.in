@@ -278,7 +278,9 @@ show_min_max_xref() {
 	log octo -p <<-OCTO
 		SELECT id FROM names WHERE firstName = 'Zero';
 	OCTO
-	#: Expect "[xref]" for it now: the build flagged its plan, which found the cross reference not built, for a new plan
+	#: Expect "[xref]" for a new plan of it. Its first plan scanned names because the cross reference was not built, so
+	#: the build started a new index generation of names, and the query got a new plan name. Expect "[scan]" for the
+	#: first plan too: it stays until DDL on names.
 	log show_min_max_xref
 	verify_output TAI13 output.txt noinfo nodebug
 }

@@ -23,36 +23,12 @@
 run(cursorId,routine,wrapInTp,%ydboctoDdlTimeout,%ydboctoPlanFile)
   ; * "routine" variable is of the form "%ydboctoPOyAkV0dwqVINYJD702SbAA"
   ;   where the generated M file name is "_ydboctoPOyAkV0dwqVINYJD702SbAA.m".
-  ;   Its "octoPlan0" label runs the query, and returns the key that holds its rows.
+  ;   We need to prefix a "^" to it before invoking the M program using "DO" with entryref indirection.
   ; * "wrapInTp" is 0 or 1. If 1, the query execution (excluding building any cross references) is wrapped in a TP transaction.
-  ; The output key goes in the cursor, where print_temporary_table() and send_result_rows() C functions read it. They do not
-  ; read it from the plan's metadata, as a CREATE INDEX may flag the plan stale meanwhile, and another process then
-  ; regenerates it, maybe with another output key (see flagTablePlans^%ydboctoDiscard).
-  ; YottaDB has no "$$@x@(args)" form, so the routine name, not the whole entryref, is indirect.
-  NEW zcmpl,%ydboctopgRowNumber KILL %ydboctoCancel	; see the note on %ydboctoCancel above "run"
-  SET zcmpl=$ZCOMPILE DO:$DATA(%ydboctocursor(cursorId,"nullparameters")) nullparameters(cursorId)
+  NEW rtn,zcmpl,%ydboctopgRowNumber KILL %ydboctoCancel	; see the note on %ydboctoCancel above "run"
+  SET rtn="^"_routine,zcmpl=$ZCOMPILE DO:$DATA(%ydboctocursor(cursorId,"nullparameters")) nullparameters(cursorId)
   SET:'$ZFIND($ZCONVERT($zcompile,"l"),"-noline_entry") $ZCOMPILE=$ZCOMPILE_" -noline_entry"
-  SET %ydboctocursor(cursorId,"output_key")=$$octoPlan0^@(routine)(cursorId,wrapInTp)
-  SET $ZCOMPILE=zcmpl
-  QUIT
-  ;
-linkPlan(planName)
-  ; Link the plan that this process has just generated.
-  ;
-  ; Called once a new plan is stored (emit_physical_or_xref_plan() C function). "planName" is the path of its M file,
-  ; e.g. ".../_ydboctoPOyAkV0dwqVINYJD702SbAA.m".
-  ; A CREATE INDEX on a column, a DROP INDEX, or the end of an automatic index build makes the next run of a query
-  ; generate its plan again, under the same routine name. YottaDB links a routine again only when told to. So without
-  ; this ZLINK, a process that had linked the old plan would call that one in "run".
-  ; The ".m" extension makes ZLINK compile the file, whatever the time of the object file that the old plan left. The
-  ; compile has the option that "run" would have given it.
-  ; If the plan directory is auto-relink enabled ("*" in $ZROUTINES), this ZLINK also publishes the new plan, as a
-  ; ZRUPDATE does, and each other process links it at its next call. Else another process that linked the old plan
-  ; keeps it until it ends. Its rows are right, as the old plan builds any cross reference that it reads and misses.
-  NEW file,zcmpl
-  SET file=$ZPIECE(planName,"/",$ZLENGTH(planName,"/")),zcmpl=$ZCOMPILE
-  SET:'$ZFIND($ZCONVERT($ZCOMPILE,"l"),"-noline_entry") $ZCOMPILE=$ZCOMPILE_" -noline_entry"
-  ZLINK file
+  DO @rtn@(cursorId,wrapInTp)
   SET $ZCOMPILE=zcmpl
   QUIT
   ;

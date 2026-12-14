@@ -139,13 +139,20 @@ FILE
 #	d) each AIM global to have a new build stamp, i.e. every cross reference to be built again.
 # b), c) and d) test the upgrade that a bump causes. See "indexState^testAutoUpgrade" for what a record holds.
 # A directory is skipped if it has no index, if one of its indexes is not complete at 1) (the subtest left
-# it that way, and a rebuild of it can fail), or if it has no AIM database file (the upgrade then waits for a start
-# that has one). Sets "exit_status" and "errors_found" to 1 on a failure, and notes it in "errors.log".
+# it that way, and a rebuild of it can fail), if it has no AIM database file (the upgrade then waits for a start
+# that has one), or if one of its .sql files sets "datestyle". The cross reference of a column of a text date/time
+# format reads its values in the date style of the session that builds it. The upgrade builds it in the date style
+# of the configuration, so a cross reference first built in a session with another date style differs.
+# Sets "exit_status" and "errors_found" to 1 on a failure, and notes it in "errors.log".
 test_index_format_bump() {
 	local format_before format_after ret_status field errors_before upgrade_failed=0
 
 	errors_before=$(wc -l < ../errors.log)
 	if [[ ! -e $aimdat ]]; then
+		return 0
+	fi
+	if grep -qi "set datestyle" ./*.sql 2> /dev/null; then
+		echo "SKIPPED TEST3 : $tstdir : a .sql file sets datestyle" >> ../bats_test.txt
 		return 0
 	fi
 	# Use the routine of the new commit. A copy in the build directory can be that of the older commit.

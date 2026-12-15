@@ -50,9 +50,12 @@ xrefBuild(routine) ; Octo entry point (CREATE INDEX, and a startup rebuild of an
   NEW entryref
   SET entryref="xrefPlan^"_routine
   ZLINK "_"_$ZEXTRACT(routine,2,31)
-  ; Tell "run^%ydboctoCleanup" to keep the cross reference's AIM cache entry if this build is canceled (Ctrl-C or a
-  ; rocto CancelRequest).
-  ; The caller then needs it to tear the cross reference down. "build_index_via_aim.c" deletes this afterwards.
+  ; %ydboctoForcedIndexBuild says that CREATE INDEX or a process start runs this build, not a query. It has two effects:
+  ; 1) The build routine called below does not mark the cross reference complete, or record an automatic index.
+  ;    The caller marks it complete later, so no query uses the index before then.
+  ; 2) If the user cancels a CREATE INDEX, "run^%ydboctoCleanup" does not delete the ^%ydbAIMOctoCache entry of the cross
+  ;    reference, or release the table's build lock. CREATE INDEX still needs both, to remove the part-built index.
+  ; "run_index_xref_build()" in "build_index_via_aim.c" deletes %ydboctoForcedIndexBuild once the build ends.
   SET %ydboctoForcedIndexBuild=1
   ; 0 is passed as cursorId here because cursorId is unused for xrefs on globals (only local xrefs use it).
   ; (see the comment on the xrefPlan entry point in src/m_templates/tmpl_physical_plan.ctemplate)

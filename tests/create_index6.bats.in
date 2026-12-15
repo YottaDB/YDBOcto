@@ -9,8 +9,10 @@
 #	the license, please stop and do not read further.	#
 #								#
 #################################################################
-# Subtests TCI169 to TCI187 of CREATE INDEX. In this order, they test:
+# Subtests TCI169 to TCI189 of CREATE INDEX. In this order, they test:
 #   TCI169 to TCI187: Process starts that repair or rebuild indexes
+#   TCI188: A rocto connection that stays open during a CREATE INDEX
+#   TCI189: Starts of rocto that repair or rebuild indexes
 # The subtests of CREATE INDEX are split over the create_index[1-6].bats.in files, grouped by topic, so that
 # they run in parallel. Their helper functions are in create_index_helpers.bash.in.
 
@@ -785,4 +787,60 @@ teardown() {
 	log print_index_generation names
 	log print_plan_aim_use
 	verify_output TCI188 output.txt noinfo nodebug
+}
+
+# Starts rocto with no --allowschemachanges, as by default, runs session.sql through psql, and stops rocto.
+# Prints the repairs that the start reported, the results of the session, and what the plans of its queries read.
+# No octo process starts before rocto stops, as its start would do any repair that the start of rocto did not.
+run_session_in_default_rocto() {
+	test_port=$(start_rocto 1337 quiet --readwrite)
+	# The CREATE INDEX of the session fails, and the notices of rocto name files, so keep stderr apart
+	run_psql $test_port "" --no-align < session.sql 2> psql_stderr.txt || true
+	stop_rocto > stop_rocto.txt 2>&1
+	grep -o 'Rocto is not allowed.*' psql_stderr.txt
+	echo "# Repairs at the start:"
+	sed '/rocto started/q' rocto.log > start.txt
+	print_index_rebuilds start.txt
+	echo "# Plans:"
+	print_plan_aim_use | grep SELECT
+}
+
+@test "TCI189 : a start of rocto without --allowschemachanges repairs indexes, and does not drop them" {
+	create_default_user
+	cat > session.sql <<-'PSQL'
+		INSERT INTO names VALUES (6, 'Zero', 'Cool');
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+		SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+		DELETE FROM names WHERE id = 6;
+		CREATE INDEX names_last ON names (lastName);
+	PSQL
+	log_source_data ^names
+	#: Make an index on a plain column and one on an expression. Octo generates a routine for the expression.
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+		CREATE INDEX names_upper ON names (upper(lastName));
+	OCTO
+	routine=$(xform_routine_file names_upper)
+	objfile=$(xform_object_file names_upper)
+	#: Each step that follows makes the next start repair the indexes. It then starts rocto without
+	#: --allowschemachanges, and runs session.sql through psql. Expect each session to INSERT row 6, to find rows 0, 5
+	#: and 6 by each index ("AIM:"), and to DELETE row 6. Expect its CREATE INDEX to fail with ERR_ROCTO_NO_SCHEMA, as
+	#: rocto may make schema changes only during its start.
+	log cat session.sql
+	#: 1. Recreate the AIM region empty. Expect the start to rebuild both indexes, and not to drop one: no
+	#: WARN_INDEX_NOT_REBUILT.
+	recreate_aim_region
+	log run_session_in_default_rocto
+	#: 2. Simulate an index-format upgrade. Expect the start to rebuild both indexes again.
+	simulate_index_format_upgrade
+	log run_session_in_default_rocto
+	#: 3. Delete the .m and .o files of the expression's routine outside Octo, and simulate a plan-format upgrade.
+	#: Expect no message, as a start does not report a routine that it recreates.
+	rm -f $routine $objfile
+	simulate_plan_format_upgrade
+	log run_session_in_default_rocto
+	#: Expect the routine file to exist again, and no check of the routines to be pending
+	log show_file_state "routine of names_upper" "$routine"
+	log print_check_pending
+	verify_output TCI189 output.txt noinfo nodebug
 }

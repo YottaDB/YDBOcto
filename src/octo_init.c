@@ -964,7 +964,7 @@ int octo_init(int argc, char **argv) {
 	const char    *src_path;
 	ydb_long_t     ci_return;
 	uintptr_t      ci_tab_handle_new, ci_tab_handle_old;
-	boolean_t      verbosity_set;
+	boolean_t      verbosity_set, save_allow_schema_changes;
 	config_t      *config_file;
 	ssize_t	       exe_path_len;
 	char	       ci_path[OCTO_PATH_MAX], exe_path[OCTO_PATH_MAX], cwd[OCTO_PATH_MAX], xc_path[OCTO_PATH_MAX];
@@ -1418,8 +1418,13 @@ int octo_init(int argc, char **argv) {
 			 * but code generation may have changed since. And a deleted ".m" file would fail every write to the table.
 			 * Then rebuild the cross references of all indexes, if the AIM region was recreated or the index format
 			 * changed. This needs the upgraded table definitions, so do it last.
+			 * All this parses stored CREATE INDEX statements again, but a rocto process is not allowed to make schema
+			 * changes by default. So allow them meanwhile. Else each rebuild would fail, which drops the index.
 			 */
+			save_allow_schema_changes = config->allow_schema_changes;
+			config->allow_schema_changes = TRUE;
 			status = check_index_definitions();
+			config->allow_schema_changes = save_allow_schema_changes;
 			if (status != YDB_OK) {
 				/* Error message would have been printed already inside the above function call */
 				break;

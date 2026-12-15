@@ -1,0 +1,94 @@
+# TCI189 : a start of rocto without --allowschemachanges repairs indexes, and does not drop them
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make an index on a plain column and one on an expression. Octo generates a routine for the expression.
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> CREATE INDEX names_upper ON names (upper(lastName));
+CREATE INDEX
+OCTO> 
+
+# Each step that follows makes the next start repair the indexes. It then starts rocto without
+# --allowschemachanges, and runs session.sql through psql. Expect each session to INSERT row 6, to find rows 0, 5
+# and 6 by each index ("AIM:"), and to DELETE row 6. Expect its CREATE INDEX to fail with ERR_ROCTO_NO_SCHEMA, as
+# rocto may make schema changes only during its start.
+INSERT INTO names VALUES (6, 'Zero', 'Cool');
+SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+DELETE FROM names WHERE id = 6;
+CREATE INDEX names_last ON names (lastName);
+
+# 1. Recreate the AIM region empty. Expect the start to rebuild both indexes, and not to drop one: no
+# WARN_INDEX_NOT_REBUILT.
+INSERT 0 1
+id
+0
+5
+6
+(3 rows)
+id
+0
+5
+6
+(3 rows)
+DELETE 1
+Rocto is not allowed to make schema changes without startup flag --allowschemachanges
+# Repairs at the start:
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_upper on table names
+# Plans:
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+
+# 2. Simulate an index-format upgrade. Expect the start to rebuild both indexes again.
+INSERT 0 1
+id
+0
+5
+6
+(3 rows)
+id
+0
+5
+6
+(3 rows)
+DELETE 1
+Rocto is not allowed to make schema changes without startup flag --allowschemachanges
+# Repairs at the start:
+WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_upper on table names
+# Plans:
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+
+# 3. Delete the .m and .o files of the expression's routine outside Octo, and simulate a plan-format upgrade.
+# Expect no message, as a start does not report a routine that it recreates.
+INSERT 0 1
+id
+0
+5
+6
+(3 rows)
+id
+0
+5
+6
+(3 rows)
+DELETE 1
+Rocto is not allowed to make schema changes without startup flag --allowschemachanges
+# Repairs at the start:
+# Plans:
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+
+# Expect the routine file to exist again, and no check of the routines to be pending
+routine of names_upper: exists
+Check for changed routines pending: no

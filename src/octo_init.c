@@ -974,6 +974,7 @@ int octo_init(int argc, char **argv) {
 	int	       status, i;
 	DIR	      *dir;
 	ConfigFileList config_file_list;
+	struct sigaction ignore_action, save_action;
 
 	config = (OctoConfig *)malloc(sizeof(OctoConfig));
 	memset(config, 0, sizeof(OctoConfig));
@@ -1420,10 +1421,19 @@ int octo_init(int argc, char **argv) {
 			 * changed. This needs the upgraded table definitions, so do it last.
 			 * All this parses stored CREATE INDEX statements again, but a rocto process is not allowed to make schema
 			 * changes by default. So allow them meanwhile. Else each rebuild would fail, which drops the index.
+			 * Also ignore SIGUSR2 (QUERY_CANCEL_SIGNAL) meanwhile: it cancels a query, and no query runs yet.
+			 * On a SIGUSR2, AIM stops its build, and waits for the $ZINTERRUPT handler of Octo to unwind it. But that
+			 * handler is only set after this function returns, so the start would hang.
+			 * A Ctrl-C or a SIGTERM still stops the start.
 			 */
 			save_allow_schema_changes = config->allow_schema_changes;
 			config->allow_schema_changes = TRUE;
+			memset(&ignore_action, 0, sizeof(ignore_action));
+			sigemptyset(&ignore_action.sa_mask);
+			ignore_action.sa_handler = SIG_IGN;
+			sigaction(QUERY_CANCEL_SIGNAL, &ignore_action, &save_action);
 			status = check_index_definitions();
+			sigaction(QUERY_CANCEL_SIGNAL, &save_action, NULL);
 			config->allow_schema_changes = save_allow_schema_changes;
 			if (status != YDB_OK) {
 				/* Error message would have been printed already inside the above function call */

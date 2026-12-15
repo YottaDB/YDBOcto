@@ -1,0 +1,34 @@
+# TCI191 : a start that gets SIGUSR2, the signal that cancels a query, during its startup rebuild ignores it
+
+# Recreate the AIM region, so that the next start rebuilds both indexes. Hold its build of names_hold at row 2,
+# 'Killer'. Then send the start SIGUSR2, and let the build continue a second later.
+
+# Expect the start to finish, and then to run its query. If it hung, it is killed here.
+Finished: yes
+started
+
+# Expect it to have rebuilt both indexes, and not to have dropped one: no WARN_INDEX_NOT_REBUILT
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_first on table names
+INFO_INDEX_REBUILDING: Rebuilding index names_hold on table names
+
+# Expect no dump file, which the default interrupt handler of YottaDB writes
+Dump files: 0
+
+# Expect the next start to rebuild nothing, and queries to read each index: rows 0 and 5 by "AIM:" each
+octo -v < /dev/null
+no index rebuild
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+AIM:  SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+scan: SELECT 'started';

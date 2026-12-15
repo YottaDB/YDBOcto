@@ -9,11 +9,12 @@
 #	the license, please stop and do not read further.	#
 #								#
 #################################################################
-# Subtests TCI169 to TCI190 of CREATE INDEX. In this order, they test:
+# Subtests TCI169 to TCI191 of CREATE INDEX. In this order, they test:
 #   TCI169 to TCI187: Process starts that repair or rebuild indexes
 #   TCI188: A rocto connection that stays open during a CREATE INDEX
 #   TCI189: Starts of rocto that repair or rebuild indexes
 #   TCI190: Triggers of an index that a process start drops
+#   TCI191: A cancel signal during a process start
 # The subtests of CREATE INDEX are split over the create_index[1-6].bats.in files, grouped by topic, so that
 # they run in parallel. Their helper functions are in create_index_helpers.bash.in.
 
@@ -909,4 +910,41 @@ run_session_in_default_rocto() {
 	OCTO
 	log print_names_trigger_count
 	verify_output TCI190 output.txt noinfo nodebug
+}
+
+@test "TCI191 : a start that gets SIGUSR2, the signal that cancels a query, during its startup rebuild ignores it" {
+	setup_holds
+	octo <<-OCTO > setup.txt 2>&1
+		CREATE INDEX names_first ON names (firstName);
+		CREATE INDEX names_hold ON names ((tcibuild(lastName)));
+	OCTO
+	#: Recreate the AIM region, so that the next start rebuilds both indexes. Hold its build of names_hold at row 2,
+	#: 'Killer'. Then send the start SIGUSR2, and let the build continue a second later.
+	recreate_aim_region
+	hold_at Killer
+	start_repair
+	log wait_until_held Killer
+	kill -USR2 $start_pid
+	sleep 1
+	release Killer
+	for ((i = 0; i < 100; i++)); do
+		kill -0 $start_pid 2> /dev/null || break
+		sleep 0.1
+	done
+	#: Expect the start to finish, and then to run its query. If it hung, it is killed here.
+	log echo "Finished: $(kill -9 $start_pid 2> /dev/null && echo no || echo yes)"
+	wait $start_pid || true
+	log eval 'grep -o "^started" start.txt || true'
+	#: Expect it to have rebuilt both indexes, and not to have dropped one: no WARN_INDEX_NOT_REBUILT
+	log print_index_rebuilds start.txt
+	#: Expect no dump file, which the default interrupt handler of YottaDB writes
+	log echo "Dump files: $(find . -name 'YDB_JOBEXAM*' | wc -l)"
+	#: Expect the next start to rebuild nothing, and queries to read each index: rows 0 and 5 by "AIM:" each
+	log start_and_print_index_rebuilds
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	verify_output TCI191 output.txt noinfo nodebug
 }

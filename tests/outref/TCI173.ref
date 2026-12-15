@@ -1,4 +1,4 @@
-# TCI173 : a start with no indexes and a moved-away AIM database file succeeds, with no error or warning
+# TCI173 : with no indexes and a moved-away AIM database file, a query that needs no index succeeds, and one that needs one fails
 # Source data: ^names
 ^names(0)="Zero|Cool"
 ^names(1)="Acid|Burn"
@@ -7,10 +7,20 @@
 ^names(4)="Joey|"
 ^names(5)="Zero|Cool"
 
-# Move the AIM database file away. Octo has no indexes, so it does not need the AIM region.
+# Move the AIM database file away. Octo has no indexes, so its start does not need the AIM region.
 # Expect the query to return row 1, with no error or warning.
 OCTO> SELECT id, firstName FROM names WHERE id = 1;
 id|firstname
 1|Acid
 (1 row)
+OCTO> 
+
+# A query on firstName needs an automatic index, and a CREATE INDEX on it builds a cross reference. AIM stores both
+# in the AIM region. Expect each to fail with DBFILERR, naming the missing file.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+[ERROR]: ERR_YOTTADB: YottaDB error: <M location>,%YDB-E-DBFILERR, Error with database file $PWD/aim.dat,%SYSTEM-E-ENO2, No such file or directory
+OCTO> 
+OCTO> CREATE INDEX names_first ON names (firstName);
+[ERROR]: ERR_YOTTADB: YottaDB error: <M location>,%YDB-E-DBFILERR, Error with database file $PWD/aim.dat,%SYSTEM-E-ENO2, No such file or directory
+[ERROR]: ERR_YOTTADB: YottaDB error: <M location>,%YDB-E-DBFILERR, Error with database file $PWD/aim.dat,%SYSTEM-E-ENO2, No such file or directory
 OCTO> 

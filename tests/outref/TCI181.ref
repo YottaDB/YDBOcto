@@ -12,7 +12,7 @@
 ^%ydbAIMOctoCache("names","firstname","completed?")=0
 
 # Then move the AIM database file away. The index-format upgrade discards the cross references of the AIM
-# region, which now has no file. Octo has no indexes, so it does not need the AIM region.
+# region, which now has no file. Octo has no indexes, so its start does not need the AIM region.
 # Expect the query to return row 1, with no error or warning.
 OCTO> SELECT id, firstName FROM names WHERE id = 1;
 id|firstname

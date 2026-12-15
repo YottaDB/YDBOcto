@@ -1,9 +1,11 @@
-# TCI187 : a startup rebuild that ends during a long query on another table finishes at once
+# TCI187 : a start that rebuilds indexes ends without waiting for a long query on another table
 
 # Recreate the AIM region, so that the next start rebuilds names_hold. Hold that rebuild at 'Burn'.
 
-# Start a query on another table that holds at its value 'Long', and so holds the shared DDL lock. It skips the
-# repair, as the first start is doing it.
+# Start a query on another table, which holds at its value 'Long'. Its process start finds the M lock
+# ^%ydboctoocto("rebuilding") held by the first start, so it skips the rebuild, and runs the query. The rebuild holds
+# no DDL lock while it builds, as CREATE INDEX does, so the query takes the shared DDL lock, and holds it while it
+# waits.
 
 # Then let the rebuild end. Expect the start to finish while the query still holds, as it takes no DDL lock to
 # finish. So it does not wait the 10 s of a DDL lock timeout.

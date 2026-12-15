@@ -230,7 +230,7 @@ static int refresh_index_display_text(char *table_name, char *cache_key, char *d
 }
 
 /* Deletes the routine registered under ^%ydboctoocto("indexxformplans",table_name,cache_key): its ".m" file, every ".o"
- * file and its registration.
+ * file, its registration and any trigger that still calls it. So call it only if no index uses the routine.
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
  */
 static int discard_routine(char *table_name, char *cache_key) {
@@ -246,6 +246,21 @@ static int discard_routine(char *table_name, char *cache_key) {
 	if (status != YDB_OK)
 		return 1;
 	return 0;
+}
+
+/* Deletes the ".m" file and every ".o" file of the routine in "filename", which the caller is about to write again.
+ * Keeps its registration, and the triggers that call it, as an index still uses them.
+ * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
+ */
+static int discard_routine_files(char *filename) {
+	ydb_string_t ci_filename;
+	int	     status;
+
+	ci_filename.address = filename;
+	ci_filename.length = strlen(filename);
+	status = ydb_ci("_ydboctoDiscardPlan", &ci_filename);
+	YDB_ERROR_CHECK(status);
+	return status != YDB_OK;
 }
 
 /* Re-parses the stored CREATE INDEX text of index "index_name" on table "table_name", without executing it.
@@ -445,7 +460,7 @@ static int reparse_and_regenerate(char *table_name, char *cache_key, char *index
 	 * If the AIM data needs a rebuild, store an empty hash until that rebuild succeeds. Then a rebuild that is
 	 * interrupted, e.g. as the process is killed, still counts as changed, so the next check retries it.
 	 */
-	if (discard_routine(table_name, cache_key)) {
+	if (discard_routine_files(filename)) {
 		free(routine_text);
 		return 1;
 	}

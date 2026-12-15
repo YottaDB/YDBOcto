@@ -1,0 +1,81 @@
+# TCI190 : an index that a process start drops, before it reached every column, leaves no trigger that fails each write
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# The M function behind tci190() returns its argument, and fails with DIVZERO while ^tci190fail is set.
+# In each step, the AIM region is recreated empty, and the next start cannot rebuild index names_two. So it drops
+# the index, but did not reach the column upper(lastName). The triggers of that column are still in the region of
+# ^names. Expect the drop to delete them, and the routine that they call. So expect INSERT and DELETE to work.
+OCTO> CREATE FUNCTION tci190(VARCHAR) RETURNS VARCHAR AS $$fail^tci190;
+CREATE FUNCTION
+OCTO> 
+
+# 1. The rebuild of the first column fails. Expect no trigger to be left.
+OCTO> CREATE INDEX names_two ON names (tci190(firstName), upper(lastName));
+CREATE INDEX
+OCTO> 
+Triggers on ^names: 6
+octo -v < /dev/null
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_two on table names
+ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^names; cross reference is incomplete
+WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_two on table names; the index was dropped; to create it again run: CREATE INDEX names_two ON names (tci190(firstName), upper(lastName));
+Triggers on ^names: 0
+OCTO> INSERT INTO names VALUES (6, 'Zero', 'Cool');
+INSERT 0 1
+OCTO> DELETE FROM names WHERE id = 6;
+DELETE 1
+OCTO> 
+
+# 2. The stored CREATE INDEX statement cannot be parsed, so no column is reached. Expect no trigger to be left.
+OCTO> CREATE INDEX names_two ON names (tci190(firstName), upper(lastName));
+CREATE INDEX
+OCTO> 
+octo -v < /dev/null
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_two on table names
+ERR_PARSE_FAILED: syntax error, unexpected SEMICOLON
+WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_two on table names; the index was dropped; to create it again run: CREATE INDEX names_two ON;
+Triggers on ^names: 0
+OCTO> INSERT INTO names VALUES (6, 'Zero', 'Cool');
+INSERT 0 1
+OCTO> DELETE FROM names WHERE id = 6;
+DELETE 1
+OCTO> 
+
+# 3. As step 1, but index names_upper is on upper(lastName) too. Expect its triggers to be left, and to keep it
+# current: the query reads it ("AIM:"), and finds the new row 6.
+OCTO> CREATE INDEX names_two ON names (tci190(firstName), upper(lastName));
+CREATE INDEX
+OCTO> CREATE INDEX names_upper ON names (upper(lastName));
+CREATE INDEX
+OCTO> 
+octo -v < /dev/null
+WARN_INDEX_REBUILD: Rebuilding indexes whose data is missing, e.g. after the AIM region was recreated; this may take a while
+INFO_INDEX_REBUILDING: Rebuilding index names_two on table names
+ERR_YOTTADB: YottaDB error: 150379506,xrefwork+NN^%YDBAIM,%YDBAIM-F-SCANINCOMPLETE Process N of N did not complete its scan of ^names; cross reference is incomplete
+WARN_INDEX_NOT_REBUILT: Cannot rebuild index names_two on table names; the index was dropped; to create it again run: CREATE INDEX names_two ON names (tci190(firstName), upper(lastName));
+INFO_INDEX_REBUILDING: Rebuilding index names_upper on table names
+Triggers on ^names: 3
+OCTO> INSERT INTO names VALUES (6, 'Zero', 'Cool');
+INSERT 0 1
+OCTO> SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+id
+0
+5
+6
+(3 rows)
+OCTO> 
+AIM:  SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+scan: INSERT INTO names VALUES (6, 'Zero', 'Cool');
+
+# Drop names_upper. Expect no trigger to be left.
+OCTO> DROP INDEX names_upper;
+DROP INDEX
+OCTO> 
+Triggers on ^names: 0

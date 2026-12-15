@@ -240,10 +240,38 @@ upgradeIndexFormat(format)	;
 discardIndexXformPlan(tableName,cacheKey)	;
 	; Delete the expression-index transform routine registered under (tableName,cacheKey), if any.
 	; Also delete its OCTOLIT_INDEXXFORMPLANS bookkeeping, including the "bodyhash" subnode.
+	; Call this only once no index uses the routine. To replace the routine of a live index, use discardPlan() instead.
 	NEW srcPlan
 	SET srcPlan=$GET(^%ydboctoocto("indexxformplans",tableName,cacheKey))
-	DO:srcPlan'="" discardPlan(srcPlan)
+	IF srcPlan'="" DO discardXformTriggers(cacheKey,srcPlan_".triggers"_$JOB),discardPlan(srcPlan)
 	KILL ^%ydboctoocto("indexxformplans",tableName,cacheKey)
+	QUIT
+
+discardXformTriggers(routine,listFile)	;
+	; Delete any trigger left that calls the transform routine "routine", with the other triggers of its cross reference.
+	; Else each later write to the table would fail with ZLINKFILE, once the routine is deleted.
+	;
+	; Normally, discardXREFAIMData() already deleted them. But it finds them through the AIM region. If that was recreated
+	; empty, the triggers are still in the table's region. So this looks for them in the list of all triggers.
+	; $ZTRIGGER() can only write that list to the current device, so write it to the temporary file "listFile".
+	; AIM names the triggers of one cross reference "%ydb", a hash of 22 characters, and a suffix that tells them apart.
+	NEW io,output,line,name,found,unused
+	SET io=$IO,output=$VIEW("ZTRIGGER_OUTPUT")
+	OPEN listFile:NEWVERSION
+	USE listFile
+	VIEW "ZTRIGGER_OUTPUT":1
+	SET unused=$ZTRIGGER("SELECT")
+	VIEW "ZTRIGGER_OUTPUT":output
+	CLOSE listFile
+	OPEN listFile:READONLY
+	USE listFile
+	; Each trigger is a line like ";trigger name: %ydb<hash>S (region DEFAULT)  cycle: 1", then its definition
+	SET name="" FOR  READ line QUIT:$ZEOF  DO
+	. IF $EXTRACT(line,1,15)=";trigger name: " SET name=$PIECE(line," ",3) QUIT
+	. SET:line[("$$XFORM^"_routine_"(") found($EXTRACT(name,1,26))=""
+	CLOSE listFile:DELETE
+	USE io
+	SET name="" FOR  SET name=$ORDER(found(name))  QUIT:""=name  SET unused=$ZTRIGGER("item","-"_name_"*")
 	QUIT
 
 aimGblFromLocation(location)	;

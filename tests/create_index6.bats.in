@@ -9,10 +9,11 @@
 #	the license, please stop and do not read further.	#
 #								#
 #################################################################
-# Subtests TCI169 to TCI189 of CREATE INDEX. In this order, they test:
+# Subtests TCI169 to TCI190 of CREATE INDEX. In this order, they test:
 #   TCI169 to TCI187: Process starts that repair or rebuild indexes
 #   TCI188: A rocto connection that stays open during a CREATE INDEX
 #   TCI189: Starts of rocto that repair or rebuild indexes
+#   TCI190: Triggers of an index that a process start drops
 # The subtests of CREATE INDEX are split over the create_index[1-6].bats.in files, grouped by topic, so that
 # they run in parallel. Their helper functions are in create_index_helpers.bash.in.
 
@@ -843,4 +844,68 @@ run_session_in_default_rocto() {
 	log show_file_state "routine of names_upper" "$routine"
 	log print_check_pending
 	verify_output TCI189 output.txt noinfo nodebug
+}
+
+@test "TCI190 : an index that a process start drops, before it reached every column, leaves no trigger that fails each write" {
+	log_source_data ^names
+	cat > tci190.m <<-'M'
+		fail(x)
+		 quit:$get(^tci190fail) 1/0
+		 quit x
+	M
+	cat > write.sql <<-SQL
+		INSERT INTO names VALUES (6, 'Zero', 'Cool');
+		DELETE FROM names WHERE id = 6;
+	SQL
+	#: The M function behind tci190() returns its argument, and fails with DIVZERO while ^tci190fail is set.
+	#: In each step, the AIM region is recreated empty, and the next start cannot rebuild index names_two. So it drops
+	#: the index, but did not reach the column upper(lastName). The triggers of that column are still in the region of
+	#: ^names. Expect the drop to delete them, and the routine that they call. So expect INSERT and DELETE to work.
+	log octo -p <<-OCTO
+		CREATE FUNCTION tci190(VARCHAR) RETURNS VARCHAR AS \$\$fail^tci190;
+	OCTO
+	#: 1. The rebuild of the first column fails. Expect no trigger to be left.
+	log octo -p <<-OCTO
+		CREATE INDEX names_two ON names (tci190(firstName), upper(lastName));
+	OCTO
+	log print_names_trigger_count
+	recreate_aim_region
+	yottadb -run %XCMD 'set ^tci190fail=1'
+	log start_and_print_index_rebuilds
+	yottadb -run %XCMD 'kill ^tci190fail'
+	log print_names_trigger_count
+	log octo -p -f write.sql
+	#: 2. The stored CREATE INDEX statement cannot be parsed, so no column is reached. Expect no trigger to be left.
+	log octo -p <<-OCTO
+		CREATE INDEX names_two ON names (tci190(firstName), upper(lastName));
+	OCTO
+	recreate_aim_region
+	# Also set the length of the text. Otherwise octo prints uninitialized memory after this shorter text.
+	yottadb -run %XCMD 'set x="CREATE INDEX names_two ON;",^%ydboctoschema("names_two","text",0)=x,'`
+		`'^%ydboctoschema("names_two","text_length")=$length(x)'
+	log start_and_print_index_rebuilds
+	log print_names_trigger_count
+	log octo -p -f write.sql
+	#: 3. As step 1, but index names_upper is on upper(lastName) too. Expect its triggers to be left, and to keep it
+	#: current: the query reads it ("AIM:"), and finds the new row 6.
+	log octo -p <<-OCTO
+		CREATE INDEX names_two ON names (tci190(firstName), upper(lastName));
+		CREATE INDEX names_upper ON names (upper(lastName));
+	OCTO
+	recreate_aim_region
+	yottadb -run %XCMD 'set ^tci190fail=1'
+	log start_and_print_index_rebuilds
+	yottadb -run %XCMD 'kill ^tci190fail'
+	log print_names_trigger_count
+	log octo -p <<-OCTO
+		INSERT INTO names VALUES (6, 'Zero', 'Cool');
+		SELECT id FROM names WHERE upper(lastName) = 'COOL' ORDER BY id;
+	OCTO
+	log print_plan_aim_use
+	#: Drop names_upper. Expect no trigger to be left.
+	log octo -p <<-OCTO
+		DROP INDEX names_upper;
+	OCTO
+	log print_names_trigger_count
+	verify_output TCI190 output.txt noinfo nodebug
 }

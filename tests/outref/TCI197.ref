@@ -1,0 +1,34 @@
+# TCI197 : a binary-definition upgrade skips index records, upgrades a table stored by an older Octo, and fails on one stored before r1.0.0
+
+# Make an index, so that ^%ydboctoschema holds an index record, and a table
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> CREATE TABLE tci197 (id INTEGER PRIMARY KEY, name VARCHAR) GLOBAL "^tci197";
+CREATE TABLE
+OCTO> INSERT INTO tci197 VALUES (1, 'one');
+INSERT 0 1
+OCTO> 
+
+# Store table tci197 as an Octo older than the bare ^%ydboctoschema(table)="table" node did: only its "text"
+# nodes. Also store a node of ^%ydboctoschema with neither a value nor a "text" node.
+
+# Simulate an Octo upgrade that changed FMT_BINARY_DEFINITION. Expect the start to upgrade tci197, to skip the
+# index record and the other node, and to run both queries.
+OCTO> SELECT * FROM tci197;
+id|name
+1|one
+(1 row)
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+
+# Expect the upgrade to be done, and the other node to be left as it was
+Binary format current: yes
+^%ydboctoschema("tci197stray","other")="x"
+
+# Now store tci197 as an Octo before r1.0.0 did: in a "t" node, not a "text" node. Simulate the same upgrade.
+# Expect the start to fail with ERR_AUTO_UPGRADE, as such a definition cannot be upgraded.
+[ERROR]: ERR_AUTO_UPGRADE: Cannot auto upgrade binary table/function definitions. Please manually upgrade.

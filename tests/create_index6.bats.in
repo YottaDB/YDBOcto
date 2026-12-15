@@ -1145,3 +1145,57 @@ run_session_in_default_rocto() {
 	log print_plan_aim_use
 	verify_output TCI195 output.txt noinfo nodebug
 }
+
+@test "TCI196 : an index-format upgrade drops, with warnings, an index whose stored CREATE INDEX statement names a missing column, and octo still starts" {
+	#: Make an index on an expression, and change its stored CREATE INDEX statement to name a column that names does not have
+	log octo -p <<-OCTO
+		CREATE INDEX idx_upper ON names (upper(firstName));
+	OCTO
+	yottadb -run %XCMD 'set x="CREATE INDEX idx_upper ON names (upper(nosuchcol));",^%ydboctoschema("idx_upper","text",0)=x'
+	yottadb -run %XCMD 'set ^%ydboctoschema("idx_upper","text_length")=$length(^%ydboctoschema("idx_upper","text",0))'
+	simulate_index_format_upgrade
+	#: Simulate an index-format upgrade. Expect the start to show the error of the stored text twice: first as it
+	#: gives the index the keys of this Octo, with WARN_INDEX_NOT_REGENERATED, and then as it rebuilds the index,
+	#: which it then drops, with WARN_INDEX_NOT_REBUILT and the statement to create it again. Expect it to still run
+	#: the query, and count the 6 rows.
+	log octo -p <<-OCTO
+		SELECT COUNT(*) FROM names;
+	OCTO
+	verify_output TCI196 output.txt noinfo nodebug
+}
+
+@test "TCI197 : a binary-definition upgrade skips index records, upgrades a table stored by an older Octo, and fails on one stored before r1.0.0" {
+	local binfmt
+	#: Make an index, so that ^%ydboctoschema holds an index record, and a table
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+		CREATE TABLE tci197 (id INTEGER PRIMARY KEY, name VARCHAR) GLOBAL "^tci197";
+		INSERT INTO tci197 VALUES (1, 'one');
+	OCTO
+	#: Store table tci197 as an Octo older than the bare ^%ydboctoschema(table)="table" node did: only its "text"
+	#: nodes. Also store a node of ^%ydboctoschema with neither a value nor a "text" node.
+	yottadb -run %XCMD 'zkill ^%ydboctoschema("tci197") set ^%ydboctoschema("tci197stray","other")="x"'
+	#: Simulate an Octo upgrade that changed FMT_BINARY_DEFINITION. Expect the start to upgrade tci197, to skip the
+	#: index record and the other node, and to run both queries.
+	binfmt=$(yottadb -run %XCMD 'write ^%ydboctoocto("binfmt")')
+	yottadb -run %XCMD 'set ^%ydboctoocto("binfmt")=^%ydboctoocto("binfmt")-1'
+	log octo -p <<-OCTO
+		SELECT * FROM tci197;
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	#: Expect the upgrade to be done, and the other node to be left as it was
+	if [[ $(yottadb -run %XCMD 'write ^%ydboctoocto("binfmt")') == "$binfmt" ]]; then
+		log echo "Binary format current: yes"
+	else
+		log echo "Binary format current: no"
+	fi
+	log yottadb -run %XCMD 'zwrite ^%ydboctoschema("tci197stray",*)'
+	#: Now store tci197 as an Octo before r1.0.0 did: in a "t" node, not a "text" node. Simulate the same upgrade.
+	#: Expect the start to fail with ERR_AUTO_UPGRADE, as such a definition cannot be upgraded.
+	yottadb -run %XCMD 'set ^%ydboctoschema("tci197","t")=^%ydboctoschema("tci197","text",0) kill ^%ydboctoschema("tci197","text") zkill ^%ydboctoschema("tci197")'
+	yottadb -run %XCMD 'set ^%ydboctoocto("binfmt")=^%ydboctoocto("binfmt")-1'
+	log octo -p <<-OCTO
+		SELECT * FROM tci197;
+	OCTO
+	verify_output TCI197 output.txt noinfo nodebug
+}

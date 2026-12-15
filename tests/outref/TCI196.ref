@@ -1,0 +1,25 @@
+# TCI196 : an index-format upgrade drops, with warnings, an index whose stored CREATE INDEX statement names a missing column, and octo still starts
+
+# Make an index on an expression, and change its stored CREATE INDEX statement to name a column that names does not have
+OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
+CREATE INDEX
+OCTO> 
+
+# Simulate an index-format upgrade. Expect the start to show the error of the stored text twice: first as it
+# gives the index the keys of this Octo, with WARN_INDEX_NOT_REGENERATED, and then as it rebuilds the index,
+# which it then drops, with WARN_INDEX_NOT_REBUILT and the statement to create it again. Expect it to still run
+# the query, and count the 6 rows.
+[ WARN]: WARN_INDEX_FORMAT_UPGRADE: The index format changed with an Octo upgrade; removing and rebuilding the indexes may take a while
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcol" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+                                                 ^^^^^^^^^
+[ WARN]: WARN_INDEX_NOT_REGENERATED: Cannot regenerate the routine of index idx_upper on table names
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcol" of table "names" does not exist
+LINE 1:1: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+                                                 ^^^^^^^^^
+[ WARN]: WARN_INDEX_NOT_REBUILT: Cannot rebuild index idx_upper on table names; the index was dropped; to create it again run: CREATE INDEX idx_upper ON names (upper(nosuchcol));
+OCTO> SELECT COUNT(*) FROM names;
+count(*)
+6
+(1 row)
+OCTO> 

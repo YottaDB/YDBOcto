@@ -7,13 +7,16 @@
 ^names(4)="Joey|"
 ^names(5)="Zero|Cool"
 
-# Before CREATE INDEX. Expect rows 0 and 5.
+# Before CREATE INDEX, with autoindex off. Expect rows 0 and 5.
 OCTO> SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
 id|firstname|lastname
 0|Zero|Cool
 5|Zero|Cool
 (2 rows)
 OCTO> 
+
+# Expect "scan:" before the query: its plan reads no index
+scan: SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
 
 # Make an index on the column the query filters on
 OCTO> CREATE INDEX names_firstName ON names (firstName);
@@ -27,3 +30,6 @@ id|firstname|lastname
 5|Zero|Cool
 (2 rows)
 OCTO> 
+
+# Expect "AIM:" before the query: its new plan reads the index
+AIM:  SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;

@@ -64,11 +64,15 @@ teardown() {
 }
 
 @test "TCI003 : a query's results are unchanged by CREATE INDEX on the column it filters on" {
+	# With "autoindex" on, the first query would build the cross reference, and CREATE INDEX would only adopt it
+	echo 'autoindex = false' > octo.conf
 	log_source_data ^names
-	#: Before CREATE INDEX. Expect rows 0 and 5.
+	#: Before CREATE INDEX, with autoindex off. Expect rows 0 and 5.
 	log octo -p <<-OCTO
 		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
 	OCTO
+	#: Expect "scan:" before the query: its plan reads no index
+	log print_plan_aim_use
 	#: Make an index on the column the query filters on
 	log octo -p <<-OCTO
 		CREATE INDEX names_firstName ON names (firstName);
@@ -77,6 +81,8 @@ teardown() {
 	log octo -p <<-OCTO
 		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
 	OCTO
+	#: Expect "AIM:" before the query: its new plan reads the index
+	log print_plan_aim_use
 	verify_output TCI003 output.txt noinfo nodebug
 }
 

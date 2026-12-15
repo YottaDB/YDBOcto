@@ -18,9 +18,9 @@ run
   ; Note: _ydboctoX*.m has the corresponding sets of %ydboctoCancel lvn which are used here.
   NEW tableName,columnName
   SET tableName="",columnName=""
-  ; %ydboctoForcedIndexBuild is set while a CREATE INDEX or a process start builds a cross reference (see
-  ; "xrefBuild^%ydboctoselect"). If this cancel stopped such a build, keep these entries: the build's caller needs them
-  ; to tear its cross references down. Else delete them, as described above.
+  ; If %ydboctoForcedIndexBuild is set here, this cancel stopped a CREATE INDEX build (see "xrefBuild^%ydboctoselect").
+  ; Then keep these entries: CREATE INDEX needs them to tear its cross references down. Else delete them, as described above.
+  ; A build at process start sets it too, but no cancel comes here then: $ZINTERRUPT is set only after "octo_init()".
   IF '$DATA(%ydboctoForcedIndexBuild) FOR  SET tableName=$ORDER(%ydboctoCancel(tableName)) QUIT:""=tableName  DO
   . FOR  SET columnName=$ORDER(%ydboctoCancel(tableName,columnName)) QUIT:""=columnName  DO
   . . KILL:$DATA(%ydboctoCancel(tableName,columnName,"aimXref")) ^%ydbAIMOctoCache(tableName,columnName)
@@ -31,12 +31,10 @@ run
   ; Rollback TP transaction if active (note: we don't know of a case why it won't be active).
   TROLLBACK:$TLEVEL
   ; Release any existing locks as they are no longer needed for the canceled query.
-  ; But if %ydboctoForcedIndexBuild is set, i.e. this cancel stopped a CREATE INDEX build or a rebuild at process
-  ; start, keep the locks until its undo ends. CREATE INDEX holds its table's build lock (see "_ydboctoLock.m").
-  ; A process start holds the build lock of each table it repairs, and ^%ydboctoocto("rebuilding"). Else another build
-  ; could start on such a table before that undo.
-  ; Such a build holds no other lock now: no DDL lock while AIM builds, and AIM's interrupt handler released AIM's.
-  ; So there is nothing else to release. Releasing all, then retaking the build locks, would leave that gap open.
+  ; But if %ydboctoForcedIndexBuild is set, i.e. this cancel stopped a CREATE INDEX build, keep its table's build lock
+  ; until its undo ends (see "_ydboctoLock.m"). Else another build could start on the table before that undo.
+  ; CREATE INDEX holds no other lock now: no DDL lock while AIM builds, and AIM's interrupt handler released AIM's.
+  ; So there is nothing else to release. Releasing all, then retaking the build lock, would leave that gap open.
   ; A canceled automatic index build needs no undo, so it releases its build lock. But first it kills its marker,
   ; ^%ydboctoocto("indexbuild",<table>), which names this process. A planner that finds a marker of a live process
   ; probes the table's build lock, to see whether the build still runs (see "index_build_in_progress()" C function).

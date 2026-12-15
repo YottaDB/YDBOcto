@@ -38,8 +38,9 @@
  * CREATE INDEX runs the two halves separately, "prepare_index_xref()" and "run_index_xref_build()". It prepares every
  * column under the exclusive DDL lock, and then builds them all with no DDL lock (see comments in "run_query.c").
  *
- * No forced build, by either path, marks its cross reference complete, as "%ydboctoForcedIndexBuild" is set while it runs
- * (see "tmpl_physical_plan.ctemplate"). So the planner does not use it until the caller marks it complete afterwards.
+ * Neither a CREATE INDEX build nor a rebuild at process start marks its cross reference complete, as
+ * "%ydboctoForcedIndexBuild" is set while it runs (see "tmpl_physical_plan.ctemplate").
+ * So the planner does not use the cross reference until the caller marks it complete afterwards.
  * CREATE INDEX does that for every column at once, as it stores the index ("storeIndex^%ydboctoIndex").
  * A startup rebuild's index is already stored, so it calls "mark_index_xref_complete()" instead.
  *

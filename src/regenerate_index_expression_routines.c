@@ -816,8 +816,9 @@ static int aim_sentinel_exists(boolean_t *exists) {
 /* Rebuilds the cross reference of the automatic index on column "column_name" of "table_name", as a query would.
  *
  * "build_index_via_aim()" runs the plan that a query runs for a column with no cross reference. The index keeps its
- * record, and so its name: that plan stores no record in a forced build (see "tmpl_physical_plan.ctemplate"). Nor does
- * it mark the cross reference complete, so this function does that once it is built.
+ * record, and so its name: that plan stores no record while "%ydboctoForcedIndexBuild" is set, as it is during this rebuild
+ * (see "tmpl_physical_plan.ctemplate"). Nor does it mark the cross reference complete, so this function does that once it
+ * is built.
  * "index_name", "index_defn" and "parse_context" are unused: they are there to match "reparse_fn_t".
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
  */

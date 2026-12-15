@@ -994,8 +994,9 @@ run_session_in_default_rocto() {
 	touch go1
 	log wait_until_file step2
 	log echo "Shared DDL locks: $(count_shared_ddl_locks)"
-	#: Another process takes the exclusive DDL lock, as DDL does, and holds it. Expect the third query to fail after 10
-	#: seconds, as it cannot take the shared lock, and the rocto process to hold none after that.
+	#: The Go program prepares a third query. Another process then takes the exclusive DDL lock, as DDL does, and holds
+	#: it. Expect the Execute of the third query to fail after 10 seconds, as it cannot take the shared lock, and the
+	#: rocto process to hold none after that.
 	hold_at lock
 	yottadb -run %XCMD 'do lock^tcihold("^%ydboctoocto(""ddl"")")' &
 	lock_pid=$!
@@ -1003,7 +1004,7 @@ run_session_in_default_rocto() {
 	touch go2
 	log wait_until_file step3
 	log echo "Shared DDL locks: $(count_shared_ddl_locks)"
-	#: Release the exclusive lock. Expect the same query to run in the same connection.
+	#: Release the exclusive lock. Expect another Execute of the same statement to run in the same connection.
 	release lock
 	wait $lock_pid
 	touch go3
@@ -1012,7 +1013,7 @@ run_session_in_default_rocto() {
 	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
 	stop_rocto
 	#: The output of the Go program: expect the first query to return all 6 rows, the second to fail with a division by
-	#: zero, the third with a lock timeout, and the fourth to return rows 0 and 1.
+	#: zero, the first Execute of the third with a lock timeout, and the second to return rows 0 and 1.
 	log cat go.txt
 	verify_output TCI192 output.txt noinfo nodebug
 }

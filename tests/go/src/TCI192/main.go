@@ -15,8 +15,9 @@
 // After each step, creates the file "step<n>" and waits for the file "go<n>", so that the test can act in between:
 //   1. A query that the test holds while it runs CREATE INDEX
 //   2. A query that fails with an M error
-//   3. A query while another process holds the exclusive DDL lock
-//   4. The same query once that process released the lock
+//   3. A statement prepared before another process took the exclusive DDL lock, executed while it holds it. Its Parse
+//      took the shared lock before that, so it is the Execute that times out on it.
+//   4. The same statement once that process released the lock
 
 package main
 
@@ -29,6 +30,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
+
+const ids = "SELECT id FROM names WHERE id < 2 ORDER BY id"
 
 // Runs "query" with the extended query protocol, and prints its rows, each as its values joined with "|"
 func run(conn *pgconn.PgConn, query string) {
@@ -46,6 +49,20 @@ func run(conn *pgconn.PgConn, query string) {
 		rows = append(rows, strings.Join(values, "|"))
 	}
 	fmt.Printf("%s\n  -> [%s]\n", query, strings.Join(rows, " "))
+}
+
+// Executes the prepared statement "name", and prints its rows
+func execute(conn *pgconn.PgConn, name string) {
+	result := conn.ExecPrepared(context.Background(), name, nil, nil, nil).Read()
+	if result.Err != nil {
+		fmt.Printf("Execute %s\n  -> ERROR: %v\n", name, result.Err)
+		return
+	}
+	rows := []string{}
+	for _, row := range result.Rows {
+		rows = append(rows, string(row[0]))
+	}
+	fmt.Printf("Execute %s\n  -> [%s]\n", name, strings.Join(rows, " "))
 }
 
 // Creates the file "step<n>", and waits up to 60 s for the file "go<n>"
@@ -74,8 +91,12 @@ func main() {
 	run(conn, "SELECT id, tciwait(firstName) FROM names ORDER BY id")
 	step(1)
 	run(conn, "SELECT 1 / (id - id) FROM names")
+	if _, err := conn.Prepare(ctx, "ids", ids, nil); err != nil {
+		fmt.Printf("Prepare %s\n  -> ERROR: %v\n", ids, err)
+		os.Exit(1)
+	}
 	step(2)
-	run(conn, "SELECT id FROM names WHERE id < 2 ORDER BY id")
+	execute(conn, "ids")
 	step(3)
-	run(conn, "SELECT id FROM names WHERE id < 2 ORDER BY id")
+	execute(conn, "ids")
 }

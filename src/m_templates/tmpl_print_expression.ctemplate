@@ -1939,11 +1939,10 @@ TEMPLATE(tmpl_print_expression, LogicalPlan *plan, PhysicalPlan *pplan, int dot_
 		}
 		break;
 	case LP_INDEX_EXPRESSION_COL:
-		/* The column of an index expression is the parameter of the routine that computes the expression */
-		if (dot_count) {
-			TMPL(tmpl_print_dots, dot_count);
-			%{}SET {{ PP_YDB_OCTO_EXPR }}={}%
-		}
+		/* The column of an index expression is the parameter of the routine that computes the expression. That routine
+		 * is the only plan with this node, and "build_index_column_expression_routine()" prints it with no dots.
+		 */
+		assert(0 == dot_count);
 		%{}{{ PP_INDEX_RAW_VALUE }}{}%
 		break;
 	case LP_INSERT_INTO_COL:

@@ -14,19 +14,20 @@ OCTO>
 # The second query fails with an M error. Expect the rocto process to hold no shared DDL lock after it.
 Shared DDL locks: 0
 
-# Another process takes the exclusive DDL lock, as DDL does, and holds it. Expect the third query to fail after 10
-# seconds, as it cannot take the shared lock, and the rocto process to hold none after that.
+# The Go program prepares a third query. Another process then takes the exclusive DDL lock, as DDL does, and holds
+# it. Expect the Execute of the third query to fail after 10 seconds, as it cannot take the shared lock, and the
+# rocto process to hold none after that.
 Shared DDL locks: 0
 
-# Release the exclusive lock. Expect the same query to run in the same connection.
+# Release the exclusive lock. Expect another Execute of the same statement to run in the same connection.
 
 # The output of the Go program: expect the first query to return all 6 rows, the second to fail with a division by
-# zero, the third with a lock timeout, and the fourth to return rows 0 and 1.
+# zero, the first Execute of the third with a lock timeout, and the second to return rows 0 and 1.
 SELECT id, tciwait(firstName) FROM names ORDER BY id
   -> [0|Zero 1|Acid 2|Cereal 3|Lord 4|Joey 5|Zero]
 SELECT 1 / (id - id) FROM names
   -> ERROR: ERROR: YottaDB error: 150373210,octoPlan1+14^%ydboctoP*,%YDB-E-DIVZERO, Attempt to divide by zero (SQLSTATE XX000)
-SELECT id FROM names WHERE id < 2 ORDER BY id
+Execute ids
   -> ERROR: ERROR: YottaDB error: ydb_lock_s()/ydb_lock_incr_s() call timed out likely due to a concurrent long-running query. (SQLSTATE XX000)
-SELECT id FROM names WHERE id < 2 ORDER BY id
+Execute ids
   -> [0 1]

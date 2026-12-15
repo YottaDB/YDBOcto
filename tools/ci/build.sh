@@ -1532,7 +1532,7 @@ else
 							echo "ERROR : [diff $reffile $logfile] returned non-zero diff. See $difffile for details" | tee -a ../errors.log
 							echo "ERROR :   --> It is likely that bumping up FMT_PLAN_DEFINITION would fix such failures" | tee -a ../errors.log
 							echo "ERROR :   --> If the query reads a cross reference that the older commit built, bump up FMT_INDEX_DEFINITION instead:" | tee -a ../errors.log
-							echo "ERROR :       a FMT_PLAN_DEFINITION bump keeps every cross reference" | tee -a ../errors.log
+							echo "ERROR :       a FMT_PLAN_DEFINITION bump keeps most cross references" | tee -a ../errors.log
 							exit_status=1
 							errors_found=1
 						fi

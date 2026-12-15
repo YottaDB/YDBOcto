@@ -96,22 +96,28 @@ teardown() {
 	verify_output TCI063 output.txt noinfo nodebug
 }
 
-@test "TCI064 : an expression index key never stands in for its column" {
+@test "TCI064 : a query that uses an index on upper(firstName) still returns firstName itself, not its uppercase" {
 	log_source_data ^names
 	#: Make indexes on upper(firstName) and on firstName, and add a row 'zero'.
-	#: With both indexes, each comparison reads its own cross reference.
-	#: Expect the column's value to still come from the table, e.g. in the select list and ORDER BY.
+	#: The index on upper(firstName) holds only 'ZERO' for both 'Zero' and 'zero'.
 	log octo -p <<-OCTO
 		CREATE INDEX idx_upper ON names (upper(firstName));
 		CREATE INDEX idx_first ON names (firstName);
 		INSERT INTO names VALUES (6, 'zero', 'Low');
+	OCTO
+	cat > queries.sql <<-OCTO
 		SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY firstName, id;
 		SELECT * FROM names WHERE upper(firstName) = 'ZERO' AND firstName = 'zero';
 		SELECT * FROM names WHERE firstName = 'Zero' AND upper(firstName) = 'ZERO';
 		SELECT firstName, count(*) FROM names WHERE upper(firstName) = 'ZERO' GROUP BY firstName ORDER BY firstName;
 	OCTO
-	#: Expect every query plan to read an index, and the INSERT plan to read none
-	log print_plan_aim_use
+	#: Expect the queries to show, sort and group by 'Zero' and 'zero', never 'ZERO'.
+	#: Expect the right rows too when a query compares both upper(firstName) and firstName.
+	log octo -p -f queries.sql
+	#: Run the queries again, and print only which index each one reads.
+	#: Expect a query that compares both to read the index of its first comparison.
+	# Leave out the "INFO:" before the message, as the "noinfo" of verify_output deletes each line that has it
+	log eval "octo -v -p -f queries.sql 2>&1 | grep -oE '^OCTO> SELECT.*|Using existing index \\[[a-z_, ]*\\]'"
 	verify_output TCI064 output.txt noinfo nodebug
 }
 
@@ -264,19 +270,22 @@ teardown() {
 	verify_output TCI070 output.txt noinfo nodebug
 }
 
-@test "TCI071 : octo -v and \d say (not set) for a cross reference that is gone from the AIM cache, and a new query on its expression does a full scan" {
+@test "TCI071 : if AIM loses its record of an index, a query rebuilds the index or scans the table" {
 	local routine
-	#: PART 1 : a query builds an automatic index on lastName. Expect INFO_XREF_BUILD with the AIM global.
+	#: AIM keeps a record of each index in ^%ydbAIMOctoCache, which says which global holds the index.
+	#: The record can be lost while Octo still knows of the index, e.g. if the AIM region is recreated.
+	#: This test deletes the record to imitate that. Octo then shows the index's global as "(not set)".
+	#: PART 1 : an automatic index on a column. A query that needs it can rebuild it.
+	#: Expect the first query to build the index, and to name its global.
 	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
 	yottadb -run %XCMD 'kill ^%ydbAIMOctoCache("names","lastname")'
-	#: The same query, with the AIM cache entry of that cross reference deleted outside Octo, as it is for a plan
-	#: that was kept when the AIM region was recreated.
-	#: Expect INFO_REUSE_M_PLAN, then INFO_XREF_BUILD with "(not set)" in place of the AIM global: the plan
-	#: builds the cross reference again when it runs.
+	#: Delete AIM's record of the index, and run the same query again.
+	#: Expect it to reuse its plan and rebuild the index, with "(not set)" as the global.
 	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
-	#: The same query again. Expect INFO_INDEX_USE with the AIM global.
+	#: Run the same query again. Expect it to use the rebuilt index, and to name its global.
 	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
-	#: PART 2 : an index on an expression, and a query that reads it. Expect rows 0 and 5, and "AIM:" for the query.
+	#: PART 2 : an index on an expression. Only CREATE INDEX or a process start builds it, never a query.
+	#: Expect the query to find rows 0 and 5, and to read the index ("AIM:").
 	log octo -p <<-OCTO
 		CREATE INDEX names_upper ON names (upper(firstName));
 		SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
@@ -285,18 +294,17 @@ teardown() {
 	routine=$(yottadb -run %XCMD 'write ^%ydboctoschema("names_upper","cachekeys",1)')
 	yottadb -run %XCMD "kill ^%ydbAIMOctoCache(\"names\",\"$routine\")"
 	rm _ydboctoP*.m
-	#: The AIM cache entry of the index is deleted outside Octo. A query never builds the cross reference of an
-	#: expression, so a new query on the expression must not read the index.
-	#: Expect rows 0 and 5, "scan:" for the query, and \d to list the index with "(not set)" in place of its AIM
-	#: global, with no error.
+	#: Delete AIM's record of the index and the query's plan, and run a query on the same expression.
+	#: Expect it to find rows 0 and 5 by scanning the table ("scan:").
+	#: Expect \d to still list the index, with "(not set)" as its global.
 	log octo -p <<-OCTO
 		SELECT id, firstName FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
 		\d names;
 	OCTO
 	log print_plan_aim_use
 	rm _ydboctoP*.m
-	#: Expect DROP INDEX and CREATE INDEX to build the index again: \d lists its AIM global, and the query has the
-	#: same rows and "AIM:".
+	#: Drop the index and create it again. Expect \d to name its global again.
+	#: Expect the query to find the same rows, and to read the index ("AIM:").
 	log octo -p <<-OCTO
 		DROP INDEX names_upper;
 		CREATE INDEX names_upper ON names (upper(firstName));
@@ -1068,7 +1076,7 @@ teardown() {
 	verify_output TCI095 output.txt noinfo nodebug
 }
 
-@test "TCI096 : a plan-format upgrade rebuilds a changed expression index on a key column" {
+@test "TCI096 : an Octo upgrade rebuilds an index on upper(b), with b a key column, if its M code for upper(b) changed" {
 	#: Make table kv, with key columns (a, b), where b holds strings that differ only in case
 	log
 	create_string_later_key_table
@@ -1081,9 +1089,11 @@ teardown() {
 	`'set n=g_"(""marker"")" set @n=1'
 	yottadb -run %XCMD 'set ^%ydboctoocto("indexxformplans","kv",^%ydboctoschema("kv_upper","cachekeys",1),"bodyhash")="stale"'
 	simulate_plan_format_upgrade
-	#: Mark the AIM global: a rebuild of its AIM data deletes the mark.
-	#: Simulate a code generator change: store a wrong body hash. Then simulate a plan-format upgrade.
-	#: Expect the next octo process to rebuild the index, so the INSERT succeeds and the mark is gone.
+	#: A change of FMT_PLAN_DEFINITION keeps most indexes as they are. But an index on an expression has an M routine
+	#: that computes its values. If the new Octo generates different code for that routine, it rebuilds the index.
+	#: Imitate such an upgrade: store a wrong hash of the routine's code, and an older FMT_PLAN_DEFINITION.
+	#: Also put a marker node in the index's AIM global, which only a rebuild deletes.
+	#: Expect the next octo process to rebuild the index, so the marker is gone, and the INSERT to succeed.
 	log octo -p <<-OCTO
 		INSERT INTO kv VALUES (4, 'R', 6);
 	OCTO

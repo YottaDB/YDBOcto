@@ -1,25 +1,28 @@
-# TCI071 : octo -v and \d say (not set) for a cross reference that is gone from the AIM cache, and a new query on its expression does a full scan
+# TCI071 : if AIM loses its record of an index, a query rebuilds the index or scans the table
 
-# PART 1 : a query builds an automatic index on lastName. Expect INFO_XREF_BUILD with the AIM global.
+# AIM keeps a record of each index in ^%ydbAIMOctoCache, which says which global holds the index.
+# The record can be lost while Octo still knows of the index, e.g. if the AIM region is recreated.
+# This test deletes the record to imitate that. Octo then shows the index's global as "(not set)".
+# PART 1 : an automatic index on a column. A query that needs it can rebuild it.
+# Expect the first query to build the index, and to name its global.
 octo -v <<< "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
 INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
 INFO_GENERATING_XREF: Generating helper cross reference M file [_ydboctoX*.m] for table [names] and column [lastname]
 INFO_XREF_BUILD: Building cross reference for table [names] and column [lastname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)] with routine [%ydboctoX*]
 
-# The same query, with the AIM cache entry of that cross reference deleted outside Octo, as it is for a plan
-# that was kept when the AIM region was recreated.
-# Expect INFO_REUSE_M_PLAN, then INFO_XREF_BUILD with "(not set)" in place of the AIM global: the plan
-# builds the cross reference again when it runs.
+# Delete AIM's record of the index, and run the same query again.
+# Expect it to reuse its plan and rebuild the index, with "(not set)" as the global.
 octo -v <<< "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
 INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoP*.m] (to execute SQL query)
 INFO_XREF_BUILD: Building cross reference for table [names] and column [lastname] in global [(not set)] with routine [%ydboctoX*]
 
-# The same query again. Expect INFO_INDEX_USE with the AIM global.
+# Run the same query again. Expect it to use the rebuilt index, and to name its global.
 octo -v <<< "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
 INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoP*.m] (to execute SQL query)
 INFO_INDEX_USE: Using existing index [names_lastname_autoindex] for table [names] and column [lastname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)]
 
-# PART 2 : an index on an expression, and a query that reads it. Expect rows 0 and 5, and "AIM:" for the query.
+# PART 2 : an index on an expression. Only CREATE INDEX or a process start builds it, never a query.
+# Expect the query to find rows 0 and 5, and to read the index ("AIM:").
 OCTO> CREATE INDEX names_upper ON names (upper(firstName));
 CREATE INDEX
 OCTO> SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
@@ -30,10 +33,9 @@ id
 OCTO> 
 AIM:  SELECT id FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
 
-# The AIM cache entry of the index is deleted outside Octo. A query never builds the cross reference of an
-# expression, so a new query on the expression must not read the index.
-# Expect rows 0 and 5, "scan:" for the query, and \d to list the index with "(not set)" in place of its AIM
-# global, with no error.
+# Delete AIM's record of the index and the query's plan, and run a query on the same expression.
+# Expect it to find rows 0 and 5 by scanning the table ("scan:").
+# Expect \d to still list the index, with "(not set)" as its global.
 OCTO> SELECT id, firstName FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
 id|firstname
 0|Zero
@@ -52,8 +54,8 @@ Indexes:
 OCTO> 
 scan: SELECT id, firstName FROM names WHERE upper(firstName) = 'ZERO' ORDER BY id;
 
-# Expect DROP INDEX and CREATE INDEX to build the index again: \d lists its AIM global, and the query has the
-# same rows and "AIM:".
+# Drop the index and create it again. Expect \d to name its global again.
+# Expect the query to find the same rows, and to read the index ("AIM:").
 OCTO> DROP INDEX names_upper;
 DROP INDEX
 OCTO> CREATE INDEX names_upper ON names (upper(firstName));

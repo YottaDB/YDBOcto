@@ -1,4 +1,4 @@
-# TCI096 : a plan-format upgrade rebuilds a changed expression index on a key column
+# TCI096 : an Octo upgrade rebuilds an index on upper(b), with b a key column, if its M code for upper(b) changed
 
 # Make table kv, with key columns (a, b), where b holds strings that differ only in case
 OCTO> CREATE TABLE kv (a INTEGER, b VARCHAR, c INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kv";
@@ -18,9 +18,11 @@ OCTO> CREATE INDEX kv_upper ON kv (upper(b));
 CREATE INDEX
 OCTO> 
 
-# Mark the AIM global: a rebuild of its AIM data deletes the mark.
-# Simulate a code generator change: store a wrong body hash. Then simulate a plan-format upgrade.
-# Expect the next octo process to rebuild the index, so the INSERT succeeds and the mark is gone.
+# A change of FMT_PLAN_DEFINITION keeps most indexes as they are. But an index on an expression has an M routine
+# that computes its values. If the new Octo generates different code for that routine, it rebuilds the index.
+# Imitate such an upgrade: store a wrong hash of the routine's code, and an older FMT_PLAN_DEFINITION.
+# Also put a marker node in the index's AIM global, which only a rebuild deletes.
+# Expect the next octo process to rebuild the index, so the marker is gone, and the INSERT to succeed.
 OCTO> INSERT INTO kv VALUES (4, 'R', 6);
 INSERT 0 1
 OCTO> 

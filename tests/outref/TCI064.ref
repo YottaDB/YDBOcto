@@ -1,4 +1,4 @@
-# TCI064 : an expression index key never stands in for its column
+# TCI064 : a query that uses an index on upper(firstName) still returns firstName itself, not its uppercase
 # Source data: ^names
 ^names(0)="Zero|Cool"
 ^names(1)="Acid|Burn"
@@ -8,14 +8,17 @@
 ^names(5)="Zero|Cool"
 
 # Make indexes on upper(firstName) and on firstName, and add a row 'zero'.
-# With both indexes, each comparison reads its own cross reference.
-# Expect the column's value to still come from the table, e.g. in the select list and ORDER BY.
+# The index on upper(firstName) holds only 'ZERO' for both 'Zero' and 'zero'.
 OCTO> CREATE INDEX idx_upper ON names (upper(firstName));
 CREATE INDEX
 OCTO> CREATE INDEX idx_first ON names (firstName);
 CREATE INDEX
 OCTO> INSERT INTO names VALUES (6, 'zero', 'Low');
 INSERT 0 1
+OCTO> 
+
+# Expect the queries to show, sort and group by 'Zero' and 'zero', never 'ZERO'.
+# Expect the right rows too when a query compares both upper(firstName) and firstName.
 OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY firstName, id;
 id|firstname|lastname
 0|Zero|Cool
@@ -38,9 +41,13 @@ zero|1
 (2 rows)
 OCTO> 
 
-# Expect every query plan to read an index, and the INSERT plan to read none
-AIM:  SELECT * FROM names WHERE firstName = 'Zero' AND upper(firstName) = 'ZERO';
-AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZERO' AND firstName = 'zero';
-AIM:  SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY firstName, id;
-AIM:  SELECT firstName, count(*) FROM names WHERE upper(firstName) = 'ZERO' GROUP BY firstName ORDER BY firstName;
-scan: INSERT INTO names VALUES (6, 'zero', 'Low');
+# Run the queries again, and print only which index each one reads.
+# Expect a query that compares both to read the index of its first comparison.
+OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' ORDER BY firstName, id;
+Using existing index [idx_upper]
+OCTO> SELECT * FROM names WHERE upper(firstName) = 'ZERO' AND firstName = 'zero';
+Using existing index [idx_upper]
+OCTO> SELECT * FROM names WHERE firstName = 'Zero' AND upper(firstName) = 'ZERO';
+Using existing index [idx_first]
+OCTO> SELECT firstName, count(*) FROM names WHERE upper(firstName) = 'ZERO' GROUP BY firstName ORDER BY firstName;
+Using existing index [idx_upper]

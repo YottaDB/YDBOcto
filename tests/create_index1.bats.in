@@ -194,7 +194,7 @@ teardown() {
 	verify_output TCI010 output.txt noinfo nodebug
 }
 
-@test "TCI011 : CREATE INDEX with a GLOBAL clause is not yet implemented (phase 1)" {
+@test "TCI011 : CREATE INDEX with a GLOBAL clause is not supported" {
 	#: Expect ERR_FEATURE_NOT_IMPLEMENTED, as AIM chooses the global of each cross reference itself
 	log octo -p <<-OCTO
 		CREATE INDEX idx1 ON names (firstName) GLOBAL "^myindex";

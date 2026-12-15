@@ -26,7 +26,7 @@ setup() {
 }
 
 teardown() {
-	# TCI156 starts rocto. This does nothing if no rocto runs.
+	# Each subtest that starts rocto also stops it. This stops it if the subtest failed before that, else does nothing.
 	stop_rocto
 	corecheck
 }

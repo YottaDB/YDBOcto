@@ -31,6 +31,8 @@ setup() {
 teardown() {
 	# A subtest of concurrent builds that failed midway may leave processes held, so release and stop them
 	[[ -e tcihold.m ]] && stop_held_processes
+	# Each subtest that starts rocto also stops it. This stops it if the subtest failed before that, else does nothing.
+	stop_rocto
 	corecheck
 }
 

@@ -593,6 +593,8 @@ typedef struct IndexDefinition {
  * every index, automatic or made by CREATE INDEX: the cross references that the plans of 2) built, and their triggers of
  * 3). So a change to what a cross reference holds, or to its trigger, does not reach an existing one through this bump.
  * Such a change needs a bump of FMT_INDEX_DEFINITION (see below) as well.
+ * The exception is an index on an expression, whose values a generated routine (_ydboctoT*.m) computes. If this Octo
+ * generates different code for that routine, the bump does rebuild that index ("regenerate_index_expression_routines()").
  * The "test-auto-upgrade" pipeline job (that automatically runs) will alert us if it detects the need for the bump.
  * And that is considered good enough for now (i.e. no manual review of code necessary to detect the need for a bump).
  */
@@ -609,8 +611,9 @@ typedef struct IndexDefinition {
  * treated as one that has an older value. A cross reference that has no index record, as an Octo from before automatic
  * indexes had records left it, is only discarded: the queries that need it build it again.
  * If the change is also to a generated routine or to the name or contents of a trigger, bump FMT_PLAN_DEFINITION too.
- * A bump of that one alone keeps every cross reference as it is. If unsure whether an existing cross reference is still
- * right, bump this: the cost is only the time to build the cross references again.
+ * A bump of that one alone keeps every cross reference as it is, except that of an expression whose generated routine
+ * changed. If unsure whether an existing cross reference is still right, bump this: the cost is only the time to build the
+ * cross references again.
  * Bump it too when Octo moves to a new major version of AIM, whose cross references or triggers differ, as AIM reuses
  * an AIM global of the same name as it is.
  * The "test-auto-upgrade" pipeline job (that automatically runs) will alert us if it detects the need for the bump.

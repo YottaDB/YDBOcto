@@ -11,9 +11,11 @@
 # no index record, for a cross reference on names.firstName, and delete the stored index format.
 ^%ydbAIMOctoCache("names","firstname","completed?")=0
 
-# Then move the AIM database file away. The index-format upgrade discards the cross references of the AIM
-# region, which now has no file. Octo has no indexes, so its start does not need the AIM region.
-# Expect the query to return row 1, with no error or warning.
+# Then move the AIM database file away. The next start owes an index-format upgrade, which discards the cross
+# references in the AIM region. That region now has no file, so the start cannot do the upgrade. It leaves it to
+# the first start that can open the region, as the file, once back, may hold cross references of an older Octo.
+# It issues no error: Octo has no indexes, and a database with none runs without the AIM region (TCI173).
+# Expect the query, which needs no index, to return row 1, with no error or warning.
 OCTO> SELECT id, firstName FROM names WHERE id = 1;
 id|firstname
 1|Acid

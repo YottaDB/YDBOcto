@@ -249,5 +249,5 @@ teardown() {
 	#: Run the queries of TSCP30.sql in Octo and PostgreSQL. The test fails unless each returns the same rows in both.
 	run_query_in_octo_and_postgres_and_crosscheck_multiple_queries names TSCP30.sql
 	log_octo_fixture TSCP30_empty_string.sql
-	verify_output TSCP30_empty_string output.txt noinfo nodebug
+	verify_output TSCP30 output.txt noinfo nodebug
 }

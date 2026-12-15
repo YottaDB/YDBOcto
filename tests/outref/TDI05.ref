@@ -7,11 +7,25 @@
 ^names(4)="Joey|"
 ^names(5)="Zero|Cool"
 
-# Expect DROP TABLE to drop both indexes with the table
+# Make two indexes on names. Expect a record of each to name names.
 OCTO> CREATE INDEX names_firstName ON names (firstName);
 CREATE INDEX
 OCTO> CREATE INDEX names_lastName ON names (lastName);
 CREATE INDEX
+OCTO> 
+^%ydboctoocto("tableindexdependency","names","names_firstname")=""
+^%ydboctoocto("tableindexdependency","names","names_lastname")=""
+
+# Expect DROP TABLE to drop both indexes with the table
 OCTO> DROP TABLE names;
 DROP TABLE
 OCTO> 
+
+# Expect the record of each index, the entry of names in the AIM cache, and the cross reference of each index to
+# be gone
+^%ydboctoschema("names_firstname") exists: false
+^%ydboctoschema("names_lastname") exists: false
+^%ydboctoocto("tableindexdependency","names") exists: false
+^%ydbAIMOctoCache("names") exists: false
+Cross reference of names_firstName exists: false
+Cross reference of names_lastName exists: false

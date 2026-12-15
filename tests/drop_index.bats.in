@@ -72,13 +72,28 @@ teardown() {
 }
 
 @test "TDI05 : DROP TABLE cascades to more than one dependent index" {
+	local first_xref last_xref
 	log_source_data ^names
-	#: Expect DROP TABLE to drop both indexes with the table
+	#: Make two indexes on names. Expect a record of each to name names.
 	log octo -p <<-OCTO
 		CREATE INDEX names_firstName ON names (firstName);
 		CREATE INDEX names_lastName ON names (lastName);
+	OCTO
+	log yottadb -run %XCMD 'zwrite ^%ydboctoocto("tableindexdependency","names",*)'
+	first_xref=$(yottadb -run %XCMD 'write ^%ydbAIMOctoCache("names","firstname","location")')
+	last_xref=$(yottadb -run %XCMD 'write ^%ydbAIMOctoCache("names","lastname","location")')
+	#: Expect DROP TABLE to drop both indexes with the table
+	log octo -p <<-OCTO
 		DROP TABLE names;
 	OCTO
+	#: Expect the record of each index, the entry of names in the AIM cache, and the cross reference of each index to
+	#: be gone
+	log_exists '^%ydboctoschema("names_firstname")'
+	log_exists '^%ydboctoschema("names_lastname")'
+	log_exists '^%ydboctoocto("tableindexdependency","names")'
+	log_exists '^%ydbAIMOctoCache("names")'
+	log yottadb -run %XCMD "write \"Cross reference of names_firstName exists: \",\$select(\$data($first_xref):\"true\",1:\"false\"),!"
+	log yottadb -run %XCMD "write \"Cross reference of names_lastName exists: \",\$select(\$data($last_xref):\"true\",1:\"false\"),!"
 	verify_output TDI05 output.txt noinfo nodebug
 }
 
@@ -294,6 +309,12 @@ show_index_dependencies() {
 	OCTO
 	#: Expect the index to depend on the function
 	log show_index_dependencies
+	#: In the opposite order, expect DROP FUNCTION to fail with ERR_DROP_FUNCTION_DEPENDS, as the index still uses the
+	#: function. The error line is split at "because" to keep the reference file within 132 columns.
+	octo -p > drop_function.txt 2>&1 <<-OCTO || true # Fails, as expected
+		DROP FUNCTION ACNPAD(VARCHAR);
+	OCTO
+	log sed 's/ because /\n    because /' drop_function.txt
 	#: Expect DROP TABLE, and then DROP FUNCTION, to succeed
 	log octo -p <<-OCTO
 		DROP TABLE gsimple;

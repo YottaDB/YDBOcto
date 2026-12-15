@@ -13,6 +13,13 @@ OCTO>
 ^%ydboctoocto("functionindexdependency","acnpad","%ydboctoF...","gsimple_pad")="gsimple"
 ^%ydboctoocto("indexdependency","gsimple_pad","functions","acnpad","%ydboctoF...")=""
 
+# In the opposite order, expect DROP FUNCTION to fail with ERR_DROP_FUNCTION_DEPENDS, as the index still uses the
+# function. The error line is split at "because" to keep the reference file within 132 columns.
+OCTO> DROP FUNCTION ACNPAD(VARCHAR);
+[ERROR]: ERR_DROP_FUNCTION_DEPENDS: Cannot DROP function acnpad(VARCHAR)
+    because other objects (index "gsimple_pad" on table "gsimple") depend on it
+OCTO> 
+
 # Expect DROP TABLE, and then DROP FUNCTION, to succeed
 OCTO> DROP TABLE gsimple;
 DROP TABLE

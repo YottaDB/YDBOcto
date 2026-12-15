@@ -338,7 +338,8 @@ teardown() {
 	yottadb -run %XCMD 'do UNXREFDATA^%YDBAIM($qsubscript(^%ydbAIMOctoCache("names","firstname","location"),0))'
 	yottadb -run %XCMD 'kill ^%ydbAIMOctoCache("names","firstname")'
 	rm _ydboctoX*.{m,o}
-	#: In one octo process, run the query, then a query that holds at tciwait('held')
+	#: In one octo process, run the query, which fails, then a second query. The second query takes no part in the
+	#: failure: it only holds at tciwait('held'), so that the process is still alive for the checks below.
 	hold_at held
 	octo -p <<-OCTO > session.txt 2>&1 &
 		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
@@ -346,12 +347,14 @@ teardown() {
 	OCTO
 	session_pid=$!
 	log wait_until_held held
-	#: While that process lives, expect no marker on names, and its build lock to be free
+	#: While that process lives, expect no marker on names, and its build lock to be free: the failed build left
+	#: neither behind
 	log print_build_marker names $session_pid
 	log print_build_lock_state names
 	release held
 	wait $session_pid || true # octo exits with an error status, as its first query failed
-	#: Expect the query to fail with the ZLINKFILE error, and the next query to run
+	#: Expect the first query to fail with the ZLINKFILE error, as the routine that builds the cross reference is gone,
+	#: and the second query to run in the same process
 	log sed 's/ydboctoX[A-Za-z0-9]*/ydboctoX*/g' session.txt
 	verify_output TCI155 output.txt noinfo nodebug
 }

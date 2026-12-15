@@ -3,13 +3,16 @@
 # As in TPP07, remove the cross reference and the routine that builds it, so that the next build fails with an M
 # error once it has its build lock and its marker
 
-# In one octo process, run the query, then a query that holds at tciwait('held')
+# In one octo process, run the query, which fails, then a second query. The second query takes no part in the
+# failure: it only holds at tciwait('held'), so that the process is still alive for the checks below.
 
-# While that process lives, expect no marker on names, and its build lock to be free
+# While that process lives, expect no marker on names, and its build lock to be free: the failed build left
+# neither behind
 no marker
 Build lock of names free: yes
 
-# Expect the query to fail with the ZLINKFILE error, and the next query to run
+# Expect the first query to fail with the ZLINKFILE error, as the routine that builds the cross reference is gone,
+# and the second query to run in the same process
 OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
 [ERROR]: ERR_YOTTADB: YottaDB error: 150373978,autoBuild+20^%ydboctoLock,%YDB-E-ZLINKFILE, Error while zlinking "%ydboctoX*",%YDB-E-FILENOTFND, File _ydboctoX*.m not found,%YDB-E-FILENOTFND, File _ydboctoX*.o not found
 OCTO> SELECT tciwait('held');

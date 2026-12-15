@@ -271,6 +271,12 @@
  */
 #define OCTOLIT_INDEXGEN "indexgen"
 #define OCTOLIT_SCANNED	 "scanned"
+/* %ydboctoPlanIndexGen(table) is the index generation of each table that the plan name of the current query hashed, or ""
+ * for a table with none (see "hash_index_generation()"). The plan stores it in its metadata, as
+ * ^%ydboctoocto("plan_metadata",plan,"indexgen",table), so rocto can tell at Bind whether a table that a prepared statement
+ * reads started a new index generation since its Parse (see "storePlanIndexGen^%ydboctoDiscard").
+ */
+#define OCTOLIT_YDBOCTOPLANINDEXGEN "%ydboctoPlanIndexGen"
 /* ^%ydboctoocto("rebuilding") names the M lock that a process startup holds while it repairs indexes.
  * See "regenerate_index_expression_routines.c".
  */

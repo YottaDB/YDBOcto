@@ -80,6 +80,43 @@ int32_t plan_discarded(ydb_buffer_t *routine) {
  * "sameColumns^%ydboctoDiscard" compares the columns.
  * Returns 0 if the columns are the same or unknown, and -1 if they differ or on error (already issued).
  */
+/* Test if a table that the plan "routine" reads started a new index generation since the plan was generated.
+ *
+ * E.g. a statement prepared while a CREATE INDEX built a cross reference of its table got a plan that scans the table. The
+ * end of the build started a new generation, but discarded no plan (see "indexGenChanged^%ydboctoDiscard").
+ * Returns 1 if a generation changed, 0 if not or for OCTOLIT_NONE, and -1 on error (already issued).
+ */
+static int32_t plan_index_gen_changed(ydb_buffer_t *routine) {
+	char	     filename[OCTO_PATH_MAX], routine_str[MAX_ROUTINE_LEN + 1];
+	ydb_string_t ci_filename;
+	ydb_int_t    changed;
+	int32_t	     status;
+
+	if (0 == strncmp(routine->buf_addr, OCTOLIT_NONE, MAX_ROUTINE_LEN)) {
+		/* A statement with no plan (e.g. SET or SHOW) */
+		return 0;
+	}
+	assert(routine->len_used <= MAX_ROUTINE_LEN);
+	memcpy(routine_str, routine->buf_addr, routine->len_used);
+	routine_str[routine->len_used] = '\0';
+
+	/* The below call updates "filename" to be the full path including the routine name (without its "%") at the end */
+	if (get_full_path_of_generated_m_file(filename, sizeof(filename), &routine_str[1])) {
+		/* The error was issued in the above call */
+		return -1;
+	}
+
+	ci_filename.address = filename;
+	ci_filename.length = strlen(filename);
+	status = ydb_ci("_ydboctoIndexGenChanged", &changed, &ci_filename);
+	YDB_ERROR_CHECK(status);
+	if (YDB_OK != status) {
+		/* The error was issued above */
+		return -1;
+	}
+	return changed ? 1 : 0;
+}
+
 static int32_t check_result_columns(char *old_routine, char *new_routine) {
 	char	     old_filename[OCTO_PATH_MAX], new_filename[OCTO_PATH_MAX];
 	ydb_string_t ci_old_filename, ci_new_filename;
@@ -119,6 +156,9 @@ static int32_t check_result_columns(char *old_routine, char *new_routine) {
  *   2. DDL discarded its plan since the Parse message, e.g. a CREATE INDEX that builds a cross reference of its table.
  *      The plan of the new parse is right for the tables and indexes that exist now. It has a new name if the DDL
  *      started a new index generation of a table (see "hash_canonical_query()").
+ *   3. A table that its plan reads started a new index generation since the plan was generated, e.g. the statement was
+ *      prepared while a CREATE INDEX built a cross reference of the table, and the build has ended since. The plan of
+ *      the new parse reads the new index.
  * A query whose plan depends on the values of bind parameters (see "plan_depends_on_bind_values" in "ParseContext") was
  * parsed for the Parse message without knowing those values, and got the plan that is right for any value.
  * "store_bind_replan_info()" stored the data types of the Parse message for such a query. Here, the query is parsed again
@@ -172,11 +212,20 @@ int32_t get_bind_replan_routine(Bind *bind, RoctoSession *session, ydb_buffer_t 
 	}
 	if (0 == data_ret) {
 		/* The plan does not depend on the bound values. The plan from the Parse message is right for any value, unless
-		 * DDL discarded it.
+		 * DDL discarded it, or a table that it reads started a new index generation since it was generated.
 		 */
 		if (!discarded) {
-			/* The plan of the Parse message is still there */
-			return 0;
+			int32_t changed;
+
+			changed = plan_index_gen_changed(routine_buf);
+			if (-1 == changed) {
+				/* The error was issued in the above call */
+				return -1;
+			}
+			if (!changed) {
+				/* The plan of the Parse message is still the plan of the query */
+				return 0;
+			}
 		}
 	} else {
 		/* The query has at least one bind parameter (whose value the plan depends on), and "handle_bind()" already
@@ -311,8 +360,9 @@ int32_t get_bind_replan_routine(Bind *bind, RoctoSession *session, ydb_buffer_t 
 	memcpy(routine_buf->buf_addr, new_routine, MAX_ROUTINE_LEN);
 	routine_buf->len_used = MAX_ROUTINE_LEN;
 
-	/* A plan that DDL discarded is gone for good. So store the new plan on the prepared statement too, unless the plan
-	 * depends on the bound values. Else each later Bind would parse the query again.
+	/* A plan that DDL discarded is gone for good, and one of an old index generation is no longer the plan of the query.
+	 * So store the new plan on the prepared statement too, unless the plan depends on the bound values. Else each later
+	 * Bind would parse the query again.
 	 *	SET %ydboctosession(id,"prepared",<name>,"routine")=<plan of the new parse>
 	 */
 	if (0 == data_ret) {

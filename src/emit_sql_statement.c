@@ -78,6 +78,7 @@ PhysicalPlan *emit_sql_statement(SqlStatement *stmt, char *plan_filename) {
 	int		    status;
 	int16_t		    num_columns = 0;
 	ydb_buffer_t	    plan_meta[6], value_buffer;
+	ydb_string_t	    ci_filename;
 	PhysicalPlanOptions physical_options;
 	PSQL_TypeOid	    column_type;
 	PSQL_TypeSize	    type_size;
@@ -151,6 +152,18 @@ PhysicalPlan *emit_sql_statement(SqlStatement *stmt, char *plan_filename) {
 	status = ydb_delete_s(&plan_meta[0], 2, &plan_meta[1], YDB_DEL_TREE);
 	/* Ignore any non-zero return value from "ydb_delete_s". Just proceed with "ydb_set_s". */
 	UNUSED(status); /* UNUSED macro needed to avoid unused-variable warning from clang-analyzer */
+
+	/* Store the index generation of each table that the plan name hashed, so rocto can tell at Bind whether one changed
+	 * since a Parse got this plan (see OCTOLIT_YDBOCTOPLANINDEXGEN in octo.h).
+	 */
+	ci_filename.address = plan_filename;
+	ci_filename.length = strlen(plan_filename);
+	status = ydb_ci("_ydboctoStorePlanIndexGen", &ci_filename);
+	YDB_ERROR_CHECK(status);
+	if (YDB_OK != status) {
+		/* The error was issued above */
+		return NULL;
+	}
 
 	/* "xref_plan" points to the start of the linked list of cross reference plans of the entire query.
 	 * Note down each cross reference that the plan reads, so "octo -v" can say which indexes they are

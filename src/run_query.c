@@ -631,7 +631,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 	size_t		buffer_size = 0;
 	ydb_buffer_t	query_lock[3], *null_query_lock;
 	ydb_string_t	ci_param1, ci_param2;
-	ydb_buffer_t	cursor_ydb_buff;
+	ydb_buffer_t		  cursor_ydb_buff, plan_index_gen;
 	ydb_buffer_t	schema_global;
 	ydb_buffer_t	octo_global;
 	boolean_t	canceled = FALSE, cursor_used;
@@ -812,6 +812,19 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			CLEANUP_QUERY_LOCK_AND_MEMORY_CHUNKS(query_lock, memory_chunks, &cursor_ydb_buff);
 			return 1;
 		}
+		/* The hash below sets %ydboctoPlanIndexGen for each table that the query reads. Remove any left by a query that
+		 * failed before its plan was generated, so the plan stores only the tables of this one (see
+		 * OCTOLIT_YDBOCTOPLANINDEXGEN in octo.h).
+		 *	KILL %ydboctoPlanIndexGen
+		 */
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOPLANINDEXGEN, &plan_index_gen);
+		status = ydb_delete_s(&plan_index_gen, 0, NULL, YDB_DEL_TREE);
+		YDB_ERROR_CHECK(status);
+		if (YDB_OK != status) {
+			/* The error was issued above */
+			CLEANUP_QUERY_LOCK_AND_MEMORY_CHUNKS(query_lock, memory_chunks, &cursor_ydb_buff);
+			return 1;
+		}
 		TRACE(INFO_ENTERING_FUNCTION, "hash_canonical_query");
 		INVOKE_HASH_CANONICAL_QUERY(state, result, status); /* "state" holds final hash */
 		if (0 != status) {
@@ -828,6 +841,18 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			return 1;
 		}
 		status = emit_physical_or_xref_plan(filename, result, NULL, NULL, NULL);
+		/* The plan stored %ydboctoPlanIndexGen if it was generated just now. Remove it, so it does not stay in the
+		 * process until the next query.
+		 */
+		if (0 == status) {
+			status = ydb_delete_s(&plan_index_gen, 0, NULL, YDB_DEL_TREE);
+			YDB_ERROR_CHECK(status);
+			if (YDB_OK != status) {
+				/* The error was issued above */
+				CLEANUP_QUERY_LOCK_AND_MEMORY_CHUNKS(query_lock, memory_chunks, &cursor_ydb_buff);
+				return 1;
+			}
+		}
 		if (status) {
 			/* A CancelRequest (rocto) or a Ctrl-C (octo) arrived while the plan was generated, and
 			 * "emit_physical_plan()" stopped generating the plan because of that (see the "ctrlc_pressed"

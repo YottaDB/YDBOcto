@@ -1,0 +1,27 @@
+# TCI195 : a statement prepared through rocto during a CREATE INDEX build reads the index once the build ended
+
+# Hold a CREATE INDEX at lastName 'Burn'. Its first column, firstName, is then built, but not marked complete.
+
+# The Go program tests/go/src/TCI195 prepares "SELECT id FROM names WHERE firstName = $1 ORDER BY id" through
+# rocto. Expect its plan to scan names, as the index is not complete.
+
+# Let the build end. Expect CREATE INDEX to succeed, and to start a new index generation of names, but to discard
+# no plan. Then delete the index entry of row 5. A plan that reads the index then returns row 0 only, and one that
+# scans rows 0 and 5.
+OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
+CREATE INDEX
+OCTO> 
+
+# Expect each Execute of the statement to return row 0 only, as the Bind found that names started a new index
+# generation since the Parse, and planned the query again. A Bind that kept the plan of the Parse would return rows
+# 0 and 5.
+Prepare SELECT id FROM names WHERE firstName = $1 ORDER BY id
+Execute byfirst with $1 = 'Zero'
+  -> [0]
+Execute byfirst with $1 = 'Zero'
+  -> [0]
+
+# Expect two plans of the query: the one of the Parse, which scans names, and the one of the Binds, which reads the
+# index.
+AIM:  SELECT id FROM names WHERE firstName = $1 ORDER BY id
+scan: SELECT id FROM names WHERE firstName = $1 ORDER BY id

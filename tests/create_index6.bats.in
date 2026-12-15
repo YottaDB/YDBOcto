@@ -1091,3 +1091,44 @@ run_session_in_default_rocto() {
 	log echo "New plan name: $([[ $before != "$after" ]] && echo yes || echo no)"
 	verify_output TCI194 output.txt noinfo nodebug
 }
+
+@test "TCI195 : a statement prepared through rocto during a CREATE INDEX build reads the index once the build ended" {
+	if ! command -v go > /dev/null; then
+		skip
+	fi
+	#: Hold a CREATE INDEX at lastName 'Burn'. Its first column, firstName, is then built, but not marked complete.
+	setup_holds
+	create_default_user
+	hold_at Burn
+	start_build "names_both ON names (firstName, (tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: The Go program tests/go/src/TCI195 prepares "SELECT id FROM names WHERE firstName = $1 ORDER BY id" through
+	#: rocto. Expect its plan to scan names, as the index is not complete.
+	test_port=$(start_rocto 1337)
+	setup_go
+	build_go TCI195
+	$GOPATH/bin/TCI195 $test_port > go.txt 2>&1 &
+	go_pid=$!
+	log wait_until_file step1
+	#: Let the build end. Expect CREATE INDEX to succeed, and to start a new index generation of names, but to discard
+	#: no plan. Then delete the index entry of row 5. A plan that reads the index then returns row 0 only, and one that
+	#: scans rows 0 and 5.
+	release Burn
+	wait $build_pid
+	log cat build.txt
+	location=$(yottadb -run %XCMD 'write ^%ydbAIMOctoCache("names","firstname","location"),!')
+	yottadb -run %XCMD "kill ${location%)},\"#Zero\",5)"
+	touch go1
+	wait $go_pid
+	rm -f $GOPATH/bin/TCI195
+	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
+	stop_rocto
+	#: Expect each Execute of the statement to return row 0 only, as the Bind found that names started a new index
+	#: generation since the Parse, and planned the query again. A Bind that kept the plan of the Parse would return rows
+	#: 0 and 5.
+	log cat go.txt
+	#: Expect two plans of the query: the one of the Parse, which scans names, and the one of the Binds, which reads the
+	#: index.
+	log print_plan_aim_use
+	verify_output TCI195 output.txt noinfo nodebug
+}

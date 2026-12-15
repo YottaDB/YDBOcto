@@ -13,6 +13,7 @@ Lord
 # Verify internal gvns in Octo corresponding to xref plans did get regenerated
 ^%ydboctoocto("plandirs","$PWD/_ydboctoP*.m","$PWD/_ydboctoP*.o")=""
 ^%ydboctoocto("plandirs","$PWD/_ydboctoX*.m","$PWD/_ydboctoX*.o")=""
+^%ydboctoocto("plan_metadata","$PWD/_ydboctoP*.m","indexgen","names")=""
 ^%ydboctoocto("plan_metadata","$PWD/_ydboctoP*.m","output_columns")=1
 ^%ydboctoocto("plan_metadata","$PWD/_ydboctoP*.m","output_columns",1,"column_id")=0
 ^%ydboctoocto("plan_metadata","$PWD/_ydboctoP*.m","output_columns",1,"data_type")=1043

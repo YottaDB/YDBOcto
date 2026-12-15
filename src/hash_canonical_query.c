@@ -37,9 +37,11 @@
  * of a plan that another process may be running.
  * A table that never had a cross reference has no index generation, and adds nothing, so its plan names are those of
  * earlier Octo releases.
+ * Also sets %ydboctoPlanIndexGen(table_name) to the generation, or to "" if the table has none. The plan stores it in its
+ * metadata (see OCTOLIT_YDBOCTOPLANINDEXGEN in octo.h).
  */
 static void hash_index_generation(hash128_state_t *state, char *table_name, int *status) {
-	ydb_buffer_t octo_global, subs[2], gen_buff;
+	ydb_buffer_t octo_global, subs[2], gen_buff, plan_index_gen;
 	char	     gen[INT64_TO_STRING_MAX];
 	int	     ydb_status;
 
@@ -49,17 +51,29 @@ static void hash_index_generation(hash128_state_t *state, char *table_name, int 
 	OCTO_SET_BUFFER(gen_buff, gen);
 	ydb_status = ydb_get_s(&octo_global, 2, &subs[0], &gen_buff);
 	if (ydb_status == YDB_ERR_GVUNDEF) {
-		/* No cross reference of the table was ever completed */
-		return;
+		/* The table never had a cross reference. Note that, as it may have one by the time a prepared statement that
+		 * reads it is bound.
+		 */
+		gen_buff.len_used = 0;
+	} else {
+		YDB_ERROR_CHECK(ydb_status);
+		if (ydb_status != YDB_OK) {
+			/* The error was issued above. A plan name that missed the generation could name a plan of another one. */
+			*status = ABNORMAL_STATUS;
+			return;
+		}
+		ADD_INT_HASH(state, create_index_STATEMENT); /* Keeps the generation apart from the column hashes before it */
+		ydb_mmrhash_128_ingest(state, (void *)gen, gen_buff.len_used);
 	}
+
+	// SET %ydboctoPlanIndexGen(table_name)=gen
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOPLANINDEXGEN, &plan_index_gen);
+	ydb_status = ydb_set_s(&plan_index_gen, 1, &subs[1], &gen_buff);
 	YDB_ERROR_CHECK(ydb_status);
 	if (ydb_status != YDB_OK) {
-		/* The error was issued above. A plan name that missed the generation could name a plan of another one. */
+		/* The error was issued above */
 		*status = ABNORMAL_STATUS;
-		return;
 	}
-	ADD_INT_HASH(state, create_index_STATEMENT); /* Keeps the generation apart from the column hashes before it */
-	ydb_mmrhash_128_ingest(state, (void *)gen, gen_buff.len_used);
 }
 
 /* This macro is invoked from create_table_STATEMENT case and value_STATEMENT case. In the latter case we do not want to hash

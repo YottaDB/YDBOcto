@@ -1,0 +1,58 @@
+# TCI194 : after DISCARD XREFS or DROP TABLE, a query whose plan read a cross reference gets a plan with a new name
+
+# With autoindex on, run a query on firstName. Its plan builds and reads the cross reference. No plan scanned names
+# meanwhile, so the build starts no index generation.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+Index generation of names: none
+
+# Run DISCARD XREFS. Expect it to start an index generation of names, as a plan of names read a cross reference.
+OCTO> DISCARD XREFS names;
+DISCARD XREFS
+OCTO> 
+Index generation of names: 1
+
+# With autoindex off, run the same query. Expect its plan to scan names, under a new name. A process that linked the
+# old plan, which reads the cross reference, would else run it under the name of the new one.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+New plan name: yes
+scan: SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+
+# Make table dt, and with autoindex on, run a query on its column v, whose plan builds and reads the cross reference
+OCTO> CREATE TABLE dt (id INTEGER PRIMARY KEY, v VARCHAR) GLOBAL "^dt" READWRITE;
+CREATE TABLE
+OCTO> INSERT INTO dt VALUES (1, 'x');
+INSERT 0 1
+OCTO> SELECT id FROM dt WHERE v = 'x';
+id
+1
+(1 row)
+OCTO> 
+
+# Drop dt, and make it again. Expect the DROP TABLE to start an index generation of dt, and to keep it, so that the
+# plans of the new table do not take the names of the plans of the old one.
+OCTO> DROP TABLE dt;
+DROP TABLE
+OCTO> CREATE TABLE dt (id INTEGER PRIMARY KEY, v VARCHAR) GLOBAL "^dt" READWRITE;
+CREATE TABLE
+OCTO> INSERT INTO dt VALUES (1, 'x');
+INSERT 0 1
+OCTO> 
+Index generation of dt: 1
+
+# With autoindex off, run the same query. Expect its plan to scan dt, under a new name.
+OCTO> SELECT id FROM dt WHERE v = 'x';
+id
+1
+(1 row)
+OCTO> 
+New plan name: yes

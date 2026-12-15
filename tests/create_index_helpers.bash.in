@@ -281,6 +281,21 @@ wait_until_lock_waiter() {
 	echo "TIMED OUT waiting for process $1 to wait for an M lock"
 }
 
+# Waits up to 60 s until the file "$1" exists. On a timeout, prints a line that the reference lacks.
+wait_until_file() {
+	local i
+	for ((i = 0; i < 600; i++)); do
+		[[ -e $1 ]] && return 0
+		sleep 0.1
+	done
+	echo "TIMED OUT waiting for the file $1"
+}
+
+# Prints the number of shared DDL locks, ^%ydboctoocto("ddl",<pid>), that processes hold, as LKE shows them
+count_shared_ddl_locks() {
+	"$ydb_dist/lke" show -all 2>&1 | grep -c '^\^%ydboctoocto("ddl",'
+}
+
 # Prints the number of processes that wait for the build lock of table "$1", as LKE shows them after the lock
 count_build_lock_waiters() {
 	"$ydb_dist/lke" show -all -wait 2>&1 | sed -n "/^\\^%ydboctoocto(\"indexbuild\",\"$1\")/,/^[^ ]/p" | grep -c "^ Request"

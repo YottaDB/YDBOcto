@@ -354,6 +354,11 @@ discardXREFAIMData(tableName,column)	;
 	.  ; The cross reference is gone, with its AIM global or not. Count it for the INFO_DISCARD_COUNTS message.
 	.  ; An entry with no "location" node had no cross reference, so it is not counted.
 	.  IF $INCREMENT(%ydboctoDiscarded("xrefs"))
+	; A plan of the table may have read the cross reference. Start a new index generation (see newIndexGen()), so the next
+	; plan of its query, which cannot read it, gets a new name. Else a process that linked the old plan would run it under
+	; the name of the new one. The caller discards the plans of the table after this, when the entry is gone, so
+	; discardTablePlans() cannot tell that the table had a cross reference.
+	DO:$DATA(^%ydbAIMOctoCache(tableName,column)) newIndexGen(tableName)
 	KILL ^%ydbAIMOctoCache(tableName,column)
 	QUIT
 
@@ -364,14 +369,16 @@ discardTablePlans(tableName)	;
 	; Used by DROP TABLE, CREATE/DROP INDEX, DISCARD XREFS and DISCARD ALL, by a plan-format or index-format upgrade, and
 	; by the startup repair of indexes (listRebuilds^%ydboctoIndex, mark_index_xref_incomplete() C function).
 	; Discarding a plan forces the table's next query to replan against the new index state.
-	; If the table has an index generation, it starts a new one too (see newIndexGen()). So the new plan has a new name,
-	; and a process that linked the old plan before the DDL cannot run it in its place. A table with none never had a
-	; plan whose code depends on which cross references were complete.
+	; If the table has a cross reference, a plan of it may read it, so it starts a new index generation too (see
+	; newIndexGen()). So the new plan has a new name, and a process that linked the old plan before the DDL cannot run it
+	; in its place. A cross reference that DDL removed started one already (see discardXREFAIMData()). A table that never
+	; had a cross reference never had a plan whose code depends on one, so its plan names stay those of earlier Octo
+	; releases.
 	NEW planName
 	SET planName="" FOR  SET planName=$ORDER(^%ydboctoocto("tableplans",tableName,planName))  QUIT:""=planName  DO
 	.  DO discardPlan(planName)
 	KILL ^%ydboctoocto("tableplans",tableName)
-	DO:$DATA(^%ydboctoocto("indexgen",tableName))#10 newIndexGen(tableName)
+	DO:$DATA(^%ydbAIMOctoCache(tableName)) newIndexGen(tableName)
 	QUIT
 
 newIndexGen(tableName)	;
@@ -382,9 +389,12 @@ newIndexGen(tableName)	;
 	; table, or DISCARD ALL, deletes them.
 	; Used by CREATE INDEX, inside the transaction that marks its cross references complete (storeIndex^%ydboctoIndex),
 	; and at the end of the startup rebuild of indexes (finishRebuilds^%ydboctoIndex), with no DDL lock.
-	; Also kills the "scanned" note of the table (see newIndexGenIfScanned()).
-	IF $INCREMENT(^%ydboctoocto("indexgen",tableName))
+	; Also kills the "scanned" note of the table (see newIndexGenIfScanned()), before the increment. A planner that reads
+	; the old generation, and notes its scan after this kill, then leaves its note for the next build to see. The other
+	; order would lose that note when the caller holds no transaction (finishRebuilds^%ydboctoIndex), and the plan would
+	; scan the table for good.
 	KILL ^%ydboctoocto("indexgen",tableName,"scanned")
+	IF $INCREMENT(^%ydboctoocto("indexgen",tableName))
 	QUIT
 
 newIndexGenIfScanned(tableName)	;
@@ -432,8 +442,9 @@ discardTable(tableName,tableGVNAME)	;
 	. ; ----------------------
 	. ; If tableGVNAME is not "", it points to an gvn whose subtree needs to be KILLed as part of the DROP TABLE
 	. KILL:(""'=tableGVNAME) @tableGVNAME
-	. ; The plans of the table are gone, so a table created later with its name needs no index generation
-	. KILL ^%ydboctoocto("indexgen",tableName)
+	. ; Keep the index generation, which discardTablePlans() above incremented if a plan could depend on the cross
+	. ; references. A process may still have a plan of the table linked. A table created later with this name then
+	. ; continues from it, so its plans never take the name of such a plan.
 	. ; DROP TABLE's index cascade (run_query.c) already deleted the transform routine of each expression index.
 	. ; discardXREFTable() above deleted the routine that a failed CREATE INDEX may have left with no index.
 	. ; Now that we know we are in the middle of a DROP TABLE and this table is going away, remove global variable nodes
@@ -580,9 +591,10 @@ discardPlan(srcPlan)
 	. DO deleteFile(objPlan)
 	KILL ^%ydboctoocto("plandirs",srcPlan)
 	;
-	; 3) Delete the M nodes corresponding to the plan, except "output_columns". A rocto server that prepared a statement
-	; before the discard still has the routine linked, and its Execute runs it. send_result_rows() C function then reads
-	; "output_columns" to send the rows. A regenerated plan sets it again (see emit_sql_statement() C function).
+	; 3) Delete the M nodes corresponding to the plan, except "output_columns". A rocto Bind of a statement prepared
+	; before the discard parses its query again, and compares the columns of the new plan with these (see sameColumns()
+	; below, and get_bind_replan_routine() C function). A regenerated plan sets the node again (see emit_sql_statement()
+	; C function).
 	NEW sub
 	SET sub="" FOR  SET sub=$ORDER(^%ydboctoocto("plan_metadata",srcPlan,sub)) QUIT:sub=""  DO
 	. KILL:sub'="output_columns" ^%ydboctoocto("plan_metadata",srcPlan,sub)
@@ -590,6 +602,23 @@ discardPlan(srcPlan)
 	; unless it was gone already.
 	IF existed,$INCREMENT(%ydboctoDiscarded("routines"))
 	QUIT
+
+sameColumns(oldPlan,newPlan)	;
+	; Test if the plan "newPlan" returns the same columns as the plan "oldPlan", which DDL discarded.
+	;
+	; "oldPlan" and "newPlan" are the full paths of the plans' M files. Compares each node of the "output_columns"
+	; metadata of the plans (see emit_sql_statement() C function): the name, type and format of each column.
+	; discardPlan() keeps that node of a discarded plan. DISCARD ALL deletes it, and a plan with no output (e.g. INSERT) has
+	; none. The columns of the old plan are then unknown, and count as the same.
+	; Called by get_bind_replan_routine() C function. Returns 1 if the columns are the same or unknown, else 0.
+	NEW old,new,same,column,field
+	SET old=$NAME(^%ydboctoocto("plan_metadata",oldPlan,"output_columns"))
+	SET new=$NAME(^%ydboctoocto("plan_metadata",newPlan,"output_columns"))
+	QUIT:'$DATA(@old) 1
+	SET same=($GET(@old)=$GET(@new))
+	FOR column=1:1:$GET(@old) QUIT:'same  SET field="" FOR  SET field=$ORDER(@old@(column,field)) QUIT:""=field  DO  QUIT:'same
+	. SET:@old@(column,field)'=$GET(@new@(column,field)) same=0
+	QUIT same
 
 deleteFile(fileName)
 	; Deletes the input file.

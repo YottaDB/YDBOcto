@@ -648,9 +648,10 @@ teardown() {
 	octo -p <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" > query.txt 2>&1 &
 	query_pid=$!
 	log wait_until_held listing
-	#: Expect names to have no index generation yet. The query named its plan after that.
+	#: Expect names to be at index generation 1, which the CREATE INDEX started as it discarded the plans of names at its
+	#: start, as names has a cross reference then. The query named its plan after that.
 	log print_index_generation names
-	#: Then let the build end. Expect CREATE INDEX to succeed, and to start index generation 1 of names.
+	#: Then let the build end. Expect CREATE INDEX to succeed, and to start index generation 2 of names.
 	release Burn
 	wait $build_pid
 	log cat build.txt

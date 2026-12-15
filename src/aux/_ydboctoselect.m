@@ -17,8 +17,8 @@
 ; left.
 ; "%ydboctoDdlTimeout" and "%ydboctoPlanFile" are for autoBuild^%ydboctoLock, which the plan calls. M passes them down, as
 ; formal parameters are visible to the routines that "run" calls. %ydboctoDdlTimeout is the timeout in seconds to retake
-; the shared DDL lock ^%ydboctoocto("ddl",pid) after a build, or 0 if this process does not hold it (rocto's Execute).
-; %ydboctoPlanFile is the path of the plan's M file, or "" if unknown (rocto's Execute).
+; the shared DDL lock ^%ydboctoocto("ddl",pid) after a build, which the caller holds (run_query() and handle_execute() C
+; functions). %ydboctoPlanFile is the path of the plan's M file.
 ; These notes are not inside "run", so that its line offsets, which M stack traces show, stay.
 run(cursorId,routine,wrapInTp,%ydboctoDdlTimeout,%ydboctoPlanFile)
   ; * "routine" variable is of the form "%ydboctoPOyAkV0dwqVINYJD702SbAA"

@@ -1,0 +1,45 @@
+# TCI193 : a statement prepared through rocto fails at Bind if its table is created again with other columns
+
+# Make table rt with two columns
+OCTO> CREATE TABLE rt (id INTEGER PRIMARY KEY, name VARCHAR) GLOBAL "^rt" READWRITE;
+CREATE TABLE
+OCTO> INSERT INTO rt VALUES (1, 'one'), (2, 'two');
+INSERT 0 2
+OCTO> 
+
+# The Go program tests/go/src/TCI193 prepares "SELECT * FROM rt" and "SELECT id FROM rt" through rocto, and
+# executes each. It binds "SELECT id" to a portal, with no Execute yet. Then rt is dropped and created again with
+# a third column, and the program executes the portal, then each statement again, "SELECT id" twice.
+OCTO> DROP TABLE rt KEEPDATA;
+DROP TABLE
+OCTO> CREATE TABLE rt (id INTEGER PRIMARY KEY, name VARCHAR, extra VARCHAR) GLOBAL "^rt" READWRITE;
+CREATE TABLE
+OCTO> 
+
+# Expect the Execute of the portal "held" to fail with ERR_ROCTO_PORTAL_PLAN_DISCARDED, as the DROP TABLE discarded
+# its plan after its Bind. Expect "SELECT *" to fail at Bind with ERR_ROCTO_PLAN_RESULT_TYPE_CHANGED, as its
+# columns are now id, name and extra. Expect "SELECT id" to return rows 1 and 2 each time.
+Prepare SELECT * FROM rt ORDER BY id
+  -> columns [id,name]
+Prepare SELECT id FROM rt ORDER BY id
+  -> columns [id]
+# Before DROP TABLE and CREATE TABLE
+SELECT *
+  -> [1|one 2|two]
+SELECT id
+  -> [1 2]
+Bind SELECT id to the portal held
+  -> bound
+# After DROP TABLE and CREATE TABLE with another column
+Execute the portal held
+  -> ERROR: DDL discarded the plan of the portal after its Bind message (SQLSTATE 0A000)
+SELECT *
+  -> ERROR: ERROR: Cached plan must not change result type (SQLSTATE 0A000)
+SELECT id
+  -> [1 2]
+SELECT id, again
+  -> [1 2]
+
+# Expect rocto to have parsed "SELECT id" twice: for the Parse message, and at the first Bind after the DROP TABLE,
+# which discarded its plan. The new plan is stored on the prepared statement, so the next Bind uses it.
+Parses of SELECT id: 2

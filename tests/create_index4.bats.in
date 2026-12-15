@@ -565,7 +565,8 @@ teardown() {
 	query_pid=$!
 	log wait_until_held Zero
 	plan=$(grep -l "names_view" _ydboctoP*.m)
-	#: Then let the build end. Expect CREATE INDEX to succeed, and to start index generation 1 of names.
+	#: Then let the build end. Expect CREATE INDEX to succeed, and to start index generation 2 of names. The discard of
+	#: the plans of names at its start started generation 1, as names has a cross reference then.
 	release Burn
 	wait $build_pid
 	log cat build.txt

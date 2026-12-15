@@ -2266,6 +2266,22 @@ ERR_ROCTO_PERMISSIONS_LOOKUP_FAILED
 
   Description/Action: Indicates that a rocto server was unable to determine access permissions for the user indicated. This may occur because the user does not exist, or because permissions were not defined for that user. Accordingly, the user should be created and/or permissions set for that user. PSQL Error Code: 28000
 
+++++++++++++++++++++++++++++++++++
+ERR_ROCTO_PLAN_RESULT_TYPE_CHANGED
+++++++++++++++++++++++++++++++++++
+
+  Text: Cached plan must not change result type
+
+  Description/Action: This error is issued for a Bind message of a prepared statement (Extended Query Protocol) whose plan DDL discarded since the Parse message, if the query, parsed again, now returns other columns, e.g. after a DROP TABLE and a CREATE TABLE of a table that a :code:`SELECT *` reads. The client may have described the statement already, and would decode the rows wrongly. Prepare the statement again. PostgreSQL issues the same error in this case. PSQL Error Code: 0A000
+
++++++++++++++++++++++++++++++++
+ERR_ROCTO_PORTAL_PLAN_DISCARDED
++++++++++++++++++++++++++++++++
+
+  Text: DDL discarded the plan of the portal after its Bind message
+
+  Description/Action: This error is issued for an Execute message (Extended Query Protocol) if DDL, e.g. a CREATE INDEX or a DROP TABLE, discarded the plan of the portal after its Bind message. Send the Bind message again, which plans the query again. PSQL Error Code: 0A000
+
 ++++++++++++++++++++++++
 ERR_ROCTO_QUERY_TOO_LONG
 ++++++++++++++++++++++++

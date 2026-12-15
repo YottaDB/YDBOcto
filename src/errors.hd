@@ -367,6 +367,8 @@ ERROR_DEF(ERR_TRANSACTION_IN_PROGRESS, "There is already a transaction in progre
 ERROR_DEF(ERR_NO_TRANSACTION_IN_PROGRESS, "There is no transaction in progress", PSQL_No_Active_Sql_Transaction)
 ERROR_DEF(ERR_ROCTO_NO_SUCH_PARAMETER, "There is no parameter %s", PSQL_Code_Undefined_Parameter)
 ERROR_DEF(ERR_ROCTO_UNDETERMINED_PARAMETER_TYPE, "Could not determine data type of parameter $%d", PSQL_Code_Indeterminate_Datatype)
+ERROR_DEF(ERR_ROCTO_PLAN_RESULT_TYPE_CHANGED, "Cached plan must not change result type", PSQL_Code_Feature_Not_Supported)
+ERROR_DEF(ERR_ROCTO_PORTAL_PLAN_DISCARDED, "DDL discarded the plan of the portal after its Bind message", PSQL_Code_Feature_Not_Supported)
 
 // End of errors
 ERROR_END(CUSTOM_ERROR, "Error not found", PSQL_Code_Internal_Error)

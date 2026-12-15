@@ -5,11 +5,12 @@
 # Start a UNION over a view on names. Expect it to plan a table scan, as the index is not complete. Hold it at the
 # value 'Zero' of firstName.
 
-# Then let the build end. Expect CREATE INDEX to succeed, and to start index generation 1 of names.
+# Then let the build end. Expect CREATE INDEX to succeed, and to start index generation 2 of names. The discard of
+# the plans of names at its start started generation 1, as names has a cross reference then.
 OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
 CREATE INDEX
 OCTO> 
-Index generation of names: 1
+Index generation of names: 2
 
 # Run the same query in another process. Expect it to get a new plan, under a new name, which reads the index of
 # firstName. It holds at 'Zero' too.

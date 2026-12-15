@@ -23,7 +23,11 @@
 #include "rocto.h"
 #include "helpers.h"
 
-int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *cursorId) {
+/* Run the portal that an Execute message names, and send its rows or its command tag.
+ *
+ * The caller, "handle_execute()", holds the shared DDL lock. Returns as "handle_execute()" does.
+ */
+static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_t *cursorId) {
 	CommandComplete	   *command_complete;
 	PortalSuspended	   *portal_suspended;
 	QueryResponseParms  parms;
@@ -99,6 +103,20 @@ int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *curs
 
 		assert((select_STATEMENT == command_tag) || (insert_STATEMENT == command_tag)
 		       || (delete_from_STATEMENT == command_tag) || (update_STATEMENT == command_tag));
+
+		/* DDL may have discarded the plan since the Bind message, which checked it (see "get_bind_replan_routine()").
+		 * This process may still have the old routine linked, but its metadata is gone, and it may read a dropped table
+		 * or cross reference. This process now holds the shared DDL lock, so the plan cannot be discarded after this.
+		 */
+		status = plan_discarded(&routine_buffer);
+		if (0 != status) {
+			if (1 == status) {
+				/* A new Bind parses the query again, and gets a new plan */
+				ERROR(ERR_ROCTO_PORTAL_PLAN_DISCARDED, "");
+			}
+			/* Else the error was issued in the above call */
+			return GENERIC_ERROR;
+		}
 		// Fetch number of parameters
 		YDB_STRING_TO_BUFFER(OCTOLIT_PARAMETERS, &portal_subs[4]);
 		YDB_STRING_TO_BUFFER(OCTOLIT_ALL, &portal_subs[5]);
@@ -232,12 +250,17 @@ int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *curs
 			YDB_LITERAL_TO_BUFFER("1", &cancel_value);
 			status = ydb_set_s(&ydbocto_cancel, 0, NULL, &cancel_value);
 		} else {
-			ydb_string_t no_plan_file = {0, ""};
+			ydb_string_t plan_file;
 
-			/* An Execute holds no shared DDL lock (YDBOcto#1214). So pass 0 for the DDL lock timeout: an automatic
-			 * index build in the plan then has no DDL lock to release (see "autoBuild^%ydboctoLock").
+			/* This process holds the shared DDL lock (see "handle_execute()"). An automatic index build in the plan
+			 * releases it while it builds, then retakes it with this timeout, in seconds. If DDL discarded the plan
+			 * meanwhile, the build stops the query with an error, as the plan file has no metadata any more (see
+			 * "autoBuild^%ydboctoLock").
 			 */
-			status = ydb_ci("_ydboctoselect", *cursorId, &ci_routine, (ydb_int_t)wrapInTp, (ydb_int_t)0, &no_plan_file);
+			plan_file.address = filename;
+			plan_file.length = strlen(filename);
+			status = ydb_ci("_ydboctoselect", *cursorId, &ci_routine, (ydb_int_t)wrapInTp,
+					(ydb_int_t)(TIMEOUT_DDL_EXCLUSIVELOCK / TIMEOUT_1_SEC), &plan_file);
 		}
 		YDB_ERROR_CHECK(status);
 		if (YDB_OK != status) {
@@ -329,4 +352,43 @@ int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *curs
 		free(empty);
 	}
 	return ret;
+}
+
+/* Handle an Execute message: run the portal it names, while this process holds the shared DDL lock.
+ *
+ * "run_query()" takes the same lock, ^%ydboctoocto("ddl",<pid>), for a query sent with the simple query protocol, and for
+ * the Parse message of the extended one. It releases it when the Parse ends. Without the lock here, DDL could run while
+ * the query of an Execute message runs or sends its rows (YDBOcto#1214). It could discard the plan, and its metadata that
+ * "send_result_rows()" reads, or kill a cross reference that the plan reads, which would return only some of the rows.
+ * The lock is taken for each Execute message, and released before the next message is read.
+ * Returns 0 on success, GENERIC_ERROR, QUERY_CANCELED, or a "send_message()" status.
+ */
+int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *cursorId) {
+	ydb_buffer_t query_lock[3];
+	char	     pid_buffer[INT64_TO_STRING_MAX];
+	int32_t	     status, lock_status;
+
+	YDB_STRING_TO_BUFFER(config->global_names.octo, &query_lock[0]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_DDL, &query_lock[1]);
+	query_lock[2].buf_addr = pid_buffer;
+	query_lock[2].len_alloc = sizeof(pid_buffer);
+	query_lock[2].len_used = snprintf(query_lock[2].buf_addr, query_lock[2].len_alloc, "%lld", (long long)config->process_id);
+	assert(query_lock[2].len_used < query_lock[2].len_alloc);
+
+	/* Wait as long as "run_query()" does. A timeout means that DDL held the exclusive lock throughout. */
+	status = ydb_lock_incr_s(TIMEOUT_DDL_EXCLUSIVELOCK, &query_lock[0], 2, &query_lock[1]);
+	YDB_ERROR_CHECK(status);
+	if (YDB_OK != status) {
+		/* The error is issued, which sends an ErrorResponse. The client then skips to the Sync message. */
+		return GENERIC_ERROR;
+	}
+
+	status = execute_portal(execute, session, cursorId);
+
+	/* Release the lock even if the Execute failed. An automatic index build that could not retake it holds none, and
+	 * releasing a lock that is not held does nothing.
+	 */
+	lock_status = ydb_lock_decr_s(&query_lock[0], 2, &query_lock[1]);
+	YDB_ERROR_CHECK(lock_status);
+	return status;
 }

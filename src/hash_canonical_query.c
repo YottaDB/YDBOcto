@@ -30,12 +30,13 @@
 
 /* Add the index generation of a table to the hash, if it has one.
  *
- * ^%ydboctoocto("indexgen",table_name) is incremented each time a cross reference of the table is completed (see
- * "newIndexGen^%ydboctoDiscard"). So a query planned before an index of the table was built hashes to one plan name, and
- * the same query planned after it to another, whose plan reads the index. No plan is regenerated under the name of a plan
- * that another process may be running.
- * A table that never had a cross reference completed has no index generation, and adds nothing, so its plan names are
- * those of earlier Octo releases.
+ * ^%ydboctoocto("indexgen",table_name) is incremented each time a cross reference of the table is completed or removed,
+ * and each time the plans of a table that has a cross reference are discarded (see "newIndexGen^%ydboctoDiscard" and
+ * "discardTablePlans^%ydboctoDiscard"). So a query planned before an index of the table was built hashes to one plan
+ * name, and the same query planned after it to another, whose plan reads the index. No plan is regenerated under the name
+ * of a plan that another process may be running.
+ * A table that never had a cross reference has no index generation, and adds nothing, so its plan names are those of
+ * earlier Octo releases.
  */
 static void hash_index_generation(hash128_state_t *state, char *table_name, int *status) {
 	ydb_buffer_t octo_global, subs[2], gen_buff;
@@ -539,7 +540,13 @@ void hash_canonical_query(hash128_state_t *state, SqlStatement *stmt, int *statu
 		save_status = *status;
 		*status = HASH_LITERAL_VALUES;
 		hash_canonical_query(state, view->src_table_alias_stmt, status);
-		*status = save_status;
+		if (HASH_LITERAL_VALUES == *status) {
+			*status = save_status;
+		} else {
+			/* *status was changed by the "hash_canonical_query()" call, e.g. to ABNORMAL_STATUS by a failed read of an
+			 * index generation of a table that the view reads. Retain changed value.
+			 */
+		}
 		break;
 	case create_table_STATEMENT:; /* semicolon for empty statement so we can declare variables in case block */
 		SqlTable *table;

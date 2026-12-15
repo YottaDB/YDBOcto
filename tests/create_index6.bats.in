@@ -787,8 +787,9 @@ teardown() {
 	stop_rocto
 	#: Expect the CREATE INDEX of the other session to succeed
 	log cat other_session.txt
-	#: Expect one plan of the query, which reads the index, named after index generation 1. The CREATE INDEX discarded
-	#: the plan from before it, which scanned names, as it built a cross reference.
+	#: Expect one plan of the query, which reads the index, named after index generation 2. The CREATE INDEX discarded
+	#: the plan from before it, which scanned names, as it built a cross reference. names had that cross reference then,
+	#: so the discard started generation 1. The end of the build started generation 2.
 	log print_index_generation names
 	log print_plan_aim_use
 	verify_output TCI188 output.txt noinfo nodebug
@@ -949,4 +950,144 @@ run_session_in_default_rocto() {
 	OCTO
 	log print_plan_aim_use
 	verify_output TCI191 output.txt noinfo nodebug
+}
+
+@test "TCI192 : DDL waits for a query that rocto runs for an Execute message" {
+	if ! command -v go > /dev/null; then
+		skip
+	fi
+	#: The Go program tests/go/src/TCI192 runs queries through rocto, with the extended query protocol, in one
+	#: connection. The first is "SELECT id, tciwait(firstName) FROM names ORDER BY id". Hold it at 'Zero', so that it
+	#: runs for an Execute message. Meanwhile, run CREATE INDEX on firstName in another process. Expect it to wait for
+	#: the shared DDL lock of the rocto process, as it does for a query sent with the simple query protocol. Then let
+	#: the query go on.
+	setup_holds
+	create_default_user
+	test_port=$(start_rocto 1337 --readwrite)
+	setup_go
+	build_go TCI192
+	hold_at Zero
+	$GOPATH/bin/TCI192 $test_port > go.txt 2>&1 &
+	go_pid=$!
+	log wait_until_held Zero
+	octo -p <<< "CREATE INDEX names_first ON names (firstName);" > create_index.txt 2>&1 &
+	ddl_pid=$!
+	log wait_until_lock_waiter $ddl_pid
+	release Zero
+	wait $ddl_pid
+	log wait_until_file step1
+	#: Expect the CREATE INDEX to succeed once the query ended
+	log cat create_index.txt
+	#: The second query fails with an M error. Expect the rocto process to hold no shared DDL lock after it.
+	touch go1
+	log wait_until_file step2
+	log echo "Shared DDL locks: $(count_shared_ddl_locks)"
+	#: Another process takes the exclusive DDL lock, as DDL does, and holds it. Expect the third query to fail after 10
+	#: seconds, as it cannot take the shared lock, and the rocto process to hold none after that.
+	hold_at lock
+	yottadb -run %XCMD 'do lock^tcihold("^%ydboctoocto(""ddl"")")' &
+	lock_pid=$!
+	log wait_until_held lock
+	touch go2
+	log wait_until_file step3
+	log echo "Shared DDL locks: $(count_shared_ddl_locks)"
+	#: Release the exclusive lock. Expect the same query to run in the same connection.
+	release lock
+	wait $lock_pid
+	touch go3
+	wait $go_pid
+	rm -f $GOPATH/bin/TCI192
+	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
+	stop_rocto
+	#: The output of the Go program: expect the first query to return all 6 rows, the second to fail with a division by
+	#: zero, the third with a lock timeout, and the fourth to return rows 0 and 1.
+	log cat go.txt
+	verify_output TCI192 output.txt noinfo nodebug
+}
+
+@test "TCI193 : a statement prepared through rocto fails at Bind if its table is created again with other columns" {
+	if ! command -v go > /dev/null; then
+		skip
+	fi
+	#: Make table rt with two columns
+	log octo -p <<-OCTO
+		CREATE TABLE rt (id INTEGER PRIMARY KEY, name VARCHAR) GLOBAL "^rt" READWRITE;
+		INSERT INTO rt VALUES (1, 'one'), (2, 'two');
+	OCTO
+	#: The Go program tests/go/src/TCI193 prepares "SELECT * FROM rt" and "SELECT id FROM rt" through rocto, and
+	#: executes each. It binds "SELECT id" to a portal, with no Execute yet. Then rt is dropped and created again with
+	#: a third column, and the program executes the portal, then each statement again, "SELECT id" twice.
+	export octo_dbg_drop_cache_expected=1	# needed to let rocto know that a concurrent DROP TABLE runs in this test
+	create_default_user
+	test_port=$(start_rocto 1337 --readwrite)
+	setup_go
+	build_go TCI193
+	$GOPATH/bin/TCI193 $test_port > go.txt 2>&1 &
+	go_pid=$!
+	wait_until_file prepared
+	log octo -p <<-OCTO
+		DROP TABLE rt KEEPDATA;
+		CREATE TABLE rt (id INTEGER PRIMARY KEY, name VARCHAR, extra VARCHAR) GLOBAL "^rt" READWRITE;
+	OCTO
+	touch recreated
+	wait $go_pid
+	rm -f $GOPATH/bin/TCI193
+	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
+	stop_rocto
+	#: Expect the Execute of the portal "held" to fail with ERR_ROCTO_PORTAL_PLAN_DISCARDED, as the DROP TABLE discarded
+	#: its plan after its Bind. Expect "SELECT *" to fail at Bind with ERR_ROCTO_PLAN_RESULT_TYPE_CHANGED, as its
+	#: columns are now id, name and extra. Expect "SELECT id" to return rows 1 and 2 each time.
+	log cat go.txt
+	#: Expect rocto to have parsed "SELECT id" twice: for the Parse message, and at the first Bind after the DROP TABLE,
+	#: which discarded its plan. The new plan is stored on the prepared statement, so the next Bind uses it.
+	log echo "Parses of SELECT id: $(grep -c 'INFO_PARSING_DONE: Parsing done for SQL command \[SELECT id FROM rt ORDER BY id\]' rocto.log)"
+	verify_output TCI193 output.txt noinfo nodebug
+}
+
+@test "TCI194 : after DISCARD XREFS or DROP TABLE, a query whose plan read a cross reference gets a plan with a new name" {
+	#: With autoindex on, run a query on firstName. Its plan builds and reads the cross reference. No plan scanned names
+	#: meanwhile, so the build starts no index generation.
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	before=$(grep -lx ";  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" _ydboctoP*.m)
+	log print_index_generation names
+	#: Run DISCARD XREFS. Expect it to start an index generation of names, as a plan of names read a cross reference.
+	log octo -p <<-OCTO
+		DISCARD XREFS names;
+	OCTO
+	log print_index_generation names
+	#: With autoindex off, run the same query. Expect its plan to scan names, under a new name. A process that linked the
+	#: old plan, which reads the cross reference, would else run it under the name of the new one.
+	echo 'autoindex = false' > octo.conf
+	log octo -p <<-OCTO
+		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+	OCTO
+	after=$(grep -lx ";  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" _ydboctoP*.m)
+	log echo "New plan name: $([[ $before != "$after" ]] && echo yes || echo no)"
+	log print_plan_aim_use
+	#: Make table dt, and with autoindex on, run a query on its column v, whose plan builds and reads the cross reference
+	rm octo.conf
+	log octo -p <<-OCTO
+		CREATE TABLE dt (id INTEGER PRIMARY KEY, v VARCHAR) GLOBAL "^dt" READWRITE;
+		INSERT INTO dt VALUES (1, 'x');
+		SELECT id FROM dt WHERE v = 'x';
+	OCTO
+	before=$(grep -lx ";  SELECT id FROM dt WHERE v = 'x';" _ydboctoP*.m)
+	#: Drop dt, and make it again. Expect the DROP TABLE to start an index generation of dt, and to keep it, so that the
+	#: plans of the new table do not take the names of the plans of the old one.
+	log octo -p <<-OCTO
+		DROP TABLE dt;
+		CREATE TABLE dt (id INTEGER PRIMARY KEY, v VARCHAR) GLOBAL "^dt" READWRITE;
+		INSERT INTO dt VALUES (1, 'x');
+	OCTO
+	log print_index_generation dt
+	#: With autoindex off, run the same query. Expect its plan to scan dt, under a new name.
+	echo 'autoindex = false' > octo.conf
+	log octo -p <<-OCTO
+		SELECT id FROM dt WHERE v = 'x';
+	OCTO
+	after=$(grep -lx ";  SELECT id FROM dt WHERE v = 'x';" _ydboctoP*.m)
+	log echo "New plan name: $([[ $before != "$after" ]] && echo yes || echo no)"
+	verify_output TCI194 output.txt noinfo nodebug
 }

@@ -29,7 +29,8 @@ OCTO> CREATE INDEX names_first ON names (firstName);
 CREATE INDEX
 OCTO> 
 
-# Expect one plan of the query, which reads the index, named after index generation 1. The CREATE INDEX discarded
-# the plan from before it, which scanned names, as it built a cross reference.
-Index generation of names: 1
+# Expect one plan of the query, which reads the index, named after index generation 2. The CREATE INDEX discarded
+# the plan from before it, which scanned names, as it built a cross reference. names had that cross reference then,
+# so the discard started generation 1. The end of the build started generation 2.
+Index generation of names: 2
 AIM:  SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;

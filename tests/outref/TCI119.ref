@@ -6,14 +6,15 @@
 # its plan is written, as it lists the plan under names. Until the trigger returns, other processes cannot see that
 # listing.
 
-# Expect names to have no index generation yet. The query named its plan after that.
-Index generation of names: none
+# Expect names to be at index generation 1, which the CREATE INDEX started as it discarded the plans of names at its
+# start, as names has a cross reference then. The query named its plan after that.
+Index generation of names: 1
 
-# Then let the build end. Expect CREATE INDEX to succeed, and to start index generation 1 of names.
+# Then let the build end. Expect CREATE INDEX to succeed, and to start index generation 2 of names.
 OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
 CREATE INDEX
 OCTO> 
-Index generation of names: 1
+Index generation of names: 2
 
 # Let the query go on. Expect it to store its plan, and to return rows 0 and 5, by its table scan.
 OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;

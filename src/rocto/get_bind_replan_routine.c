@@ -32,12 +32,13 @@
 		YDB_FREE_BUFFER(&sql_expression);      \
 	}
 
-/* Returns TRUE if DDL discarded the plan "routine" (e.g. "%ydboctoP..."), i.e. its "output_key" metadata node is gone, as
- * "emit_physical_or_xref_plan()" checks before it reuses a plan.
+/* Test if DDL discarded the plan "routine" (e.g. "%ydboctoP...").
  *
- * Returns FALSE for OCTOLIT_NONE, and on an error.
+ * The plan is discarded if its "output_key" metadata node is gone, as "emit_physical_or_xref_plan()" checks before it
+ * reuses a plan.
+ * Returns 1 if the plan was discarded, 0 if not or for OCTOLIT_NONE, and -1 on error (already issued).
  */
-static boolean_t plan_discarded(ydb_buffer_t *routine) {
+int32_t plan_discarded(ydb_buffer_t *routine) {
 	ydb_buffer_t varname, subs[3];
 	char	     filename[OCTO_PATH_MAX], routine_str[MAX_ROUTINE_LEN + 1];
 	unsigned int data_ret;
@@ -45,7 +46,7 @@ static boolean_t plan_discarded(ydb_buffer_t *routine) {
 
 	if (0 == strncmp(routine->buf_addr, OCTOLIT_NONE, MAX_ROUTINE_LEN)) {
 		/* A statement with no plan (e.g. SET or SHOW) */
-		return FALSE;
+		return 0;
 	}
 	assert(routine->len_used <= MAX_ROUTINE_LEN);
 	memcpy(routine_str, routine->buf_addr, routine->len_used);
@@ -54,7 +55,7 @@ static boolean_t plan_discarded(ydb_buffer_t *routine) {
 	/* The below call updates "filename" to be the full path including the routine name (without its "%") at the end */
 	if (get_full_path_of_generated_m_file(filename, sizeof(filename), &routine_str[1])) {
 		/* The error was issued in the above call */
-		return FALSE;
+		return -1;
 	}
 
 	// $DATA(^%ydboctoocto("plan_metadata",<filename>,"output_key"))
@@ -64,7 +65,50 @@ static boolean_t plan_discarded(ydb_buffer_t *routine) {
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_OUTPUT_KEY, &subs[2]);
 	status = ydb_data_s(&varname, 3, subs, &data_ret);
 	YDB_ERROR_CHECK(status);
-	return (YDB_OK == status) && (0 == data_ret);
+	if (YDB_OK != status) {
+		/* The error was issued above */
+		return -1;
+	}
+	return (0 == data_ret) ? 1 : 0;
+}
+
+/* Test if the plan "new_routine" returns the same columns as the plan "old_routine", which DDL discarded.
+ *
+ * A client may have described the prepared statement (a Describe message) for the plan of its Parse message. A new parse
+ * at Bind may return other columns, e.g. after DROP TABLE and CREATE TABLE of a table that "SELECT *" reads. The client
+ * would then decode the rows wrongly. So issue ERR_ROCTO_PLAN_RESULT_TYPE_CHANGED, as PostgreSQL does.
+ * "sameColumns^%ydboctoDiscard" compares the columns.
+ * Returns 0 if the columns are the same or unknown, and -1 if they differ or on error (already issued).
+ */
+static int32_t check_result_columns(char *old_routine, char *new_routine) {
+	char	     old_filename[OCTO_PATH_MAX], new_filename[OCTO_PATH_MAX];
+	ydb_string_t ci_old_filename, ci_new_filename;
+	ydb_int_t    same;
+	int32_t	     status;
+
+	/* The below calls update each file name to be the full path including the routine name (without its "%") */
+	if (get_full_path_of_generated_m_file(old_filename, sizeof(old_filename), &old_routine[1])
+	    || get_full_path_of_generated_m_file(new_filename, sizeof(new_filename), &new_routine[1])) {
+		/* The error was issued in the above calls */
+		return -1;
+	}
+
+	ci_old_filename.address = old_filename;
+	ci_old_filename.length = strlen(old_filename);
+	ci_new_filename.address = new_filename;
+	ci_new_filename.length = strlen(new_filename);
+	status = ydb_ci("_ydboctoSameColumns", &same, &ci_old_filename, &ci_new_filename);
+	YDB_ERROR_CHECK(status);
+	if (YDB_OK != status) {
+		/* The error was issued above */
+		return -1;
+	}
+	if (!same) {
+		/* The client would decode the rows of the new plan with the columns of the old one */
+		ERROR(ERR_ROCTO_PLAN_RESULT_TYPE_CHANGED, "");
+		return -1;
+	}
+	return 0;
 }
 
 /* Return the plan for a Bind message, if it differs from the plan of the Parse message.
@@ -103,9 +147,17 @@ int32_t get_bind_replan_routine(Bind *bind, RoctoSession *session, ydb_buffer_t 
 	ydb_buffer_t	   statement_subs[6], cursor_subs[2], sql_expression, value_buffer;
 	char		   parm_num_str[INT16_TO_STRING_MAX], value_str[INT32_TO_STRING_MAX];
 	char		   cursor_str[INT64_TO_STRING_MAX];
-	int32_t		   status, *parse_context_array, cur_type;
+	char		   parse_routine[MAX_ROUTINE_LEN + 1], new_routine[MAX_ROUTINE_LEN + 1];
+	int32_t		   status, discarded, *parse_context_array, cur_type;
 	int16_t		   cur_parm;
 	unsigned int	   data_ret;
+
+	/* Test if DDL discarded the plan of the Parse message. Only then may the new parse return other columns. */
+	discarded = plan_discarded(routine_buf);
+	if (-1 == discarded) {
+		/* The error was issued in the above call */
+		return -1;
+	}
 
 	YDB_STRING_TO_BUFFER(config->global_names.session, &statement_subs[0]);
 	YDB_STRING_TO_BUFFER(session->session_id->buf_addr, &statement_subs[1]);
@@ -122,8 +174,10 @@ int32_t get_bind_replan_routine(Bind *bind, RoctoSession *session, ydb_buffer_t 
 		/* The plan does not depend on the bound values. The plan from the Parse message is right for any value, unless
 		 * DDL discarded it.
 		 */
-		if (!plan_discarded(routine_buf))
+		if (!discarded) {
+			/* The plan of the Parse message is still there */
 			return 0;
+		}
 	} else {
 		/* The query has at least one bind parameter (whose value the plan depends on), and "handle_bind()" already
 		 * checked that the Bind message has one value per bind parameter.
@@ -235,9 +289,40 @@ int32_t get_bind_replan_routine(Bind *bind, RoctoSession *session, ydb_buffer_t 
 	status = ydb_delete_s(&cursor_subs[0], 1, &cursor_subs[1], YDB_DEL_TREE);
 	YDB_ERROR_CHECK(status);
 
-	assert(MAX_ROUTINE_LEN <= routine_buf->len_alloc);
-	memcpy(routine_buf->buf_addr, parse_context.routine, MAX_ROUTINE_LEN);
-	routine_buf->len_used = MAX_ROUTINE_LEN;
 	CLEANUP_BIND_REPLAN_ROUTINE();
-	return ((YDB_OK == status) ? 1 : -1);
+	if (YDB_OK != status) {
+		/* The error was issued above */
+		return -1;
+	}
+
+	/* Fail the Bind if DDL discarded the plan of the Parse message, and the new plan returns other columns. A plan that
+	 * depends on the bound values differs from that of the Parse message, but returns the same columns, unless DDL
+	 * changed a table since.
+	 */
+	assert((MAX_ROUTINE_LEN >= routine_buf->len_used) && (MAX_ROUTINE_LEN <= routine_buf->len_alloc));
+	memcpy(parse_routine, routine_buf->buf_addr, routine_buf->len_used);
+	parse_routine[routine_buf->len_used] = '\0';
+	memcpy(new_routine, parse_context.routine, MAX_ROUTINE_LEN);
+	new_routine[MAX_ROUTINE_LEN] = '\0';
+	if (discarded && (0 != strcmp(parse_routine, new_routine)) && (0 != check_result_columns(parse_routine, new_routine))) {
+		/* The error was issued in the above call */
+		return -1;
+	}
+	memcpy(routine_buf->buf_addr, new_routine, MAX_ROUTINE_LEN);
+	routine_buf->len_used = MAX_ROUTINE_LEN;
+
+	/* A plan that DDL discarded is gone for good. So store the new plan on the prepared statement too, unless the plan
+	 * depends on the bound values. Else each later Bind would parse the query again.
+	 *	SET %ydboctosession(id,"prepared",<name>,"routine")=<plan of the new parse>
+	 */
+	if (0 == data_ret) {
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_ROUTINE, &statement_subs[4]);
+		status = ydb_set_s(&statement_subs[0], 4, &statement_subs[1], routine_buf);
+		YDB_ERROR_CHECK(status);
+		if (YDB_OK != status) {
+			/* The error was issued above */
+			return -1;
+		}
+	}
+	return 1;
 }

@@ -1,0 +1,32 @@
+# TCI192 : DDL waits for a query that rocto runs for an Execute message
+
+# The Go program tests/go/src/TCI192 runs queries through rocto, with the extended query protocol, in one
+# connection. The first is "SELECT id, tciwait(firstName) FROM names ORDER BY id". Hold it at 'Zero', so that it
+# runs for an Execute message. Meanwhile, run CREATE INDEX on firstName in another process. Expect it to wait for
+# the shared DDL lock of the rocto process, as it does for a query sent with the simple query protocol. Then let
+# the query go on.
+
+# Expect the CREATE INDEX to succeed once the query ended
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> 
+
+# The second query fails with an M error. Expect the rocto process to hold no shared DDL lock after it.
+Shared DDL locks: 0
+
+# Another process takes the exclusive DDL lock, as DDL does, and holds it. Expect the third query to fail after 10
+# seconds, as it cannot take the shared lock, and the rocto process to hold none after that.
+Shared DDL locks: 0
+
+# Release the exclusive lock. Expect the same query to run in the same connection.
+
+# The output of the Go program: expect the first query to return all 6 rows, the second to fail with a division by
+# zero, the third with a lock timeout, and the fourth to return rows 0 and 1.
+SELECT id, tciwait(firstName) FROM names ORDER BY id
+  -> [0|Zero 1|Acid 2|Cereal 3|Lord 4|Joey 5|Zero]
+SELECT 1 / (id - id) FROM names
+  -> ERROR: ERROR: YottaDB error: 150373210,octoPlan1+14^%ydboctoP*,%YDB-E-DIVZERO, Attempt to divide by zero (SQLSTATE XX000)
+SELECT id FROM names WHERE id < 2 ORDER BY id
+  -> ERROR: ERROR: YottaDB error: ydb_lock_s()/ydb_lock_incr_s() call timed out likely due to a concurrent long-running query. (SQLSTATE XX000)
+SELECT id FROM names WHERE id < 2 ORDER BY id
+  -> [0 1]

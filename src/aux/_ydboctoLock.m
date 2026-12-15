@@ -163,9 +163,9 @@ autoBuild(table,column,routine,cursorId)	;
 	; So CREATE TABLE and other DDL on other tables run meanwhile. DDL on "table" waits for the build lock, then fails.
 	; If another process holds the build lock, a build of the table runs there, and this waits for it to end.
 	NEW timeout,entryref
-	SET timeout=+$GET(%ydboctoDdlTimeout)
+	SET timeout=%ydboctoDdlTimeout
 	; Release the shared DDL lock while this waits for the build lock and builds. A build may take hours.
-	LOCK:timeout -^%ydboctoocto("ddl",$JOB)
+	LOCK -^%ydboctoocto("ddl",$JOB)
 	LOCK +^%ydboctoocto("indexbuild",table)
 	SET %ydboctoAutoBuildTable=table
 	; Recheck: another builder may have just finished it
@@ -179,7 +179,6 @@ autoBuild(table,column,routine,cursorId)	;
 	. SET entryref="xrefPlan^"_routine
 	. DO @entryref@(cursorId)
 	DO autoBuildEnd
-	QUIT:'timeout
 	; The query still reads other tables after the build: joins, subqueries and views. The shared DDL lock covers them.
 	LOCK +^%ydboctoocto("ddl",$JOB):timeout
 	ZMESSAGE:'$TEST %ydboctoerror("DDLLOCKTIMEOUT")

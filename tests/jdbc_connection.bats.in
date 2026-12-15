@@ -349,6 +349,10 @@ teardown() {
 	load_fixture northwind.zwr
 	load_fixture northwind.sql
 
+	# With ENABLE_COVERAGE, M-profiling makes the rocto server run the long query below about 16 times slower, so
+	# after the client is killed it can outlast the 300 seconds wait_for_rocto_server_pids_to_die() allows it to exit.
+	# So start rocto with M-profiling off, as TPC032 in psql_connection.bats.in does for the same query.
+	unset ydb_trace_gbl_name
 	test_port=$(start_rocto $test_port verbose)
 	echo "# Run big query (TPC032) using Java in the background" >> output.txt
 	run_java_bg run_query $test_port TPC032.sql useextended

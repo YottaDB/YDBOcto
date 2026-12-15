@@ -15,6 +15,10 @@ load test_helpers
 setup() {
 	init_test
 	createdb
+	# With ENABLE_COVERAGE, M-profiling makes a query about 16 times slower. A random query can take a few minutes
+	# even without it (e.g. a correlated sub-query on a join with no common column), and with it can outlast the
+	# ctest timeout. So run octo and rocto with M-profiling off. This is done after createdb(), which turns it on.
+	unset ydb_trace_gbl_name
 	test_port=$(start_rocto 1344 quiet -aw)
 }
 

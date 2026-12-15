@@ -966,7 +966,7 @@ run_session_in_default_rocto() {
 
 @test "TCI192 : DDL waits for a query that rocto runs for an Execute message" {
 	if ! command -v go > /dev/null; then
-		skip
+		skip "Go not installed"
 	fi
 	#: The Go program tests/go/src/TCI192 runs queries through rocto, with the extended query protocol, in one
 	#: connection. The first is "SELECT id, tciwait(firstName) FROM names ORDER BY id". Hold it at 'Zero', so that it
@@ -1020,7 +1020,7 @@ run_session_in_default_rocto() {
 
 @test "TCI193 : a statement prepared through rocto fails at Bind if its table is created again with other columns" {
 	if ! command -v go > /dev/null; then
-		skip
+		skip "Go not installed"
 	fi
 	#: Make table rt with two columns
 	log octo -p <<-OCTO
@@ -1107,7 +1107,7 @@ run_session_in_default_rocto() {
 
 @test "TCI195 : a statement prepared through rocto during a CREATE INDEX build reads the index once the build ended" {
 	if ! command -v go > /dev/null; then
-		skip
+		skip "Go not installed"
 	fi
 	#: Hold a CREATE INDEX at lastName 'Burn'. Its first column, firstName, is then built, but not marked complete.
 	setup_holds

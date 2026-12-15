@@ -1,4 +1,4 @@
-# TCI119 : a plan made from an incomplete index, but stored only after CREATE INDEX ends, is not used by the next query
+# TCI119 : a query that scans during a CREATE INDEX build, but stores its plan only after the build ended, does not make the next run of the query scan
 
 # Hold a CREATE INDEX at lastName 'Burn'. Its first column, firstName, is then built, but not marked complete.
 
@@ -24,7 +24,8 @@ id
 (2 rows)
 OCTO> 
 
-# Expect the next run of the query to get a new plan, named after generation 1, and to read the index
+# Its plan, though stored after the build ended, is named after generation 1. Expect the next run of the query to
+# get a new plan, named after generation 2, and to read the index.
 octo -v <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
 INFO_M_PLAN: Generating M file [_ydboctoP*.m] (to execute SQL query)
 INFO_INDEX_USE: Using existing index [names_both] for table [names] and column [firstname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)]

@@ -592,10 +592,16 @@ teardown() {
 	verify_output TCI140 output.txt noinfo nodebug
 }
 
-@test "TCI141 : a process that keeps checking for a build on names makes no CREATE INDEX fail, and no plan skip its index" {
+@test "TCI141 : a process that keeps asking whether a build of names runs makes no CREATE INDEX fail, and no plan scan names" {
 	local i fails=0 aims=0
-	#: M code checks in a loop whether a build of names runs, as DDL does after its wait for a lock times out.
-	#: Meanwhile CREATE INDEX runs 10 times, and a query that builds an automatic index is planned 10 times.
+	#: describeLiveBuild^%ydboctoLock says whether a build of a table runs. DDL calls it after its wait for a lock timed
+	#: out, to name the build in its error. If the marker of a build names a live process, it takes the build lock for a
+	#: moment, to see whether the build still holds it. A planner does the same, to decide whether to plan a scan. Such a
+	#: check must not make a CREATE INDEX fail, as CREATE INDEX takes the build lock with a short wait. Nor must it make a
+	#: planner see a build where there is none, as the planner would then plan a scan.
+	#: Here M code calls describeLiveBuild^%ydboctoLock("names") in a loop. Meanwhile CREATE INDEX on firstName runs 10
+	#: times, each followed by DROP INDEX and DISCARD ALL, and a query on lastName, which builds an automatic index, is
+	#: planned 10 times.
 	yottadb -run %XCMD 'for  if $$describeLiveBuild^%ydboctoLock("names")' > prober.txt 2>&1 &
 	prober_pid=$!
 	for ((i = 0; i < 10; i++)); do
@@ -618,9 +624,10 @@ teardown() {
 	verify_output TCI141 output.txt noinfo nodebug
 }
 
-@test "TCI142 : the marker of a dead builder on names makes no CREATE INDEX fail, and no plan skip its index" {
+@test "TCI142 : the marker of a dead builder on names makes no CREATE INDEX fail, and no plan scan names" {
 	local i fails=0 aims=0 dead_pid set_marker
 	#: A builder that died leaves its marker behind. Here the marker names a process that has exited.
+	# Start a process that exits at once, and wait for it, so that $dead_pid is the pid of a process that is gone
 	sh -c : &
 	dead_pid=$!
 	wait $dead_pid

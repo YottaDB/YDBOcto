@@ -1,4 +1,4 @@
-# TCI142 : the marker of a dead builder on names makes no CREATE INDEX fail, and no plan skip its index
+# TCI142 : the marker of a dead builder on names makes no CREATE INDEX fail, and no plan scan names
 
 # A builder that died leaves its marker behind. Here the marker names a process that has exited.
 

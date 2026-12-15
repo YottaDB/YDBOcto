@@ -8,7 +8,9 @@ id
 (2 rows)
 OCTO> 
 
-# During the build, drop the other table of the join. Expect it to run at once, and to discard the plan of the join.
+# During the build, drop the other table of the join. The query released its shared DDL lock for the build, so that
+# DDL does not wait hours for it (see autoBuild^%ydboctoLock). So expect DROP TABLE to run at once, although the
+# query reads the table, and to discard the plan of the join.
 OCTO> DROP TABLE namesWithAges;
 DROP TABLE
 OCTO> 

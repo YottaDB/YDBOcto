@@ -8,8 +8,8 @@ OCTO> CREATE INDEX idx_both ON names (lastName, upper(firstName));
 CREATE INDEX
 OCTO> 
 
-# Mark the AIM global. Store an old spelling of the expression text, as an older octo might have printed it.
-# Expect \d to show the old spelling.
+# Mark the AIM global. Store an old spelling of the expression text, "UPPER ( FIRSTNAME )", as an older Octo might
+# have stored it. Expect \d to show the old spelling.
 OCTO> \d names
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
@@ -18,11 +18,11 @@ firstname|VARCHAR(30)|||
 lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
-    "idx_both" btree (lastname, UPPER(firstName)), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2), ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
-    "idx_upper" btree (UPPER(firstName)), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+    "idx_both" btree (lastname, UPPER ( FIRSTNAME )), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2), ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
+    "idx_upper" btree (UPPER ( FIRSTNAME )), Global ^%ydbAIMDGQxpJtobNApMb9Ng80vmG5(1)
 
 # Expect pg_get_indexdef() to show it too
-CREATE INDEX idx_both ON names USING btree (lastname, UPPER(firstName))
+CREATE INDEX idx_both ON names USING btree (lastname, UPPER ( FIRSTNAME ))
 
 # Simulate a plan-format upgrade. Expect \d to show the canonical text again for both indexes.
 OCTO> \d names

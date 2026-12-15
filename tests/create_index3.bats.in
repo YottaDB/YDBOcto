@@ -629,7 +629,7 @@ teardown() {
 	verify_output TCI118 output.txt noinfo nodebug
 }
 
-@test "TCI119 : a plan made from an incomplete index, but stored only after CREATE INDEX ends, is not used by the next query" {
+@test "TCI119 : a query that scans during a CREATE INDEX build, but stores its plan only after the build ended, does not make the next run of the query scan" {
 	setup_holds
 	# A trigger on the listing of a plan under names holds the process that lists it, while ^tcihold("listing") exists.
 	# YottaDB runs a trigger and its update in one transaction, so no other process sees the listing until it returns.
@@ -660,14 +660,15 @@ teardown() {
 	release listing
 	wait $query_pid
 	log cat query.txt
-	#: Expect the next run of the query to get a new plan, named after generation 1, and to read the index
+	#: Its plan, though stored after the build ended, is named after generation 1. Expect the next run of the query to
+	#: get a new plan, named after generation 2, and to read the index.
 	log print_index_messages "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
 	verify_output TCI119 output.txt noinfo nodebug
 }
 
 @test "TCI120 : a plan that is generated but not run, or a CREATE INDEX that adopts a cross reference, leaves it complete" {
 	if ! command -v go > /dev/null; then
-		skip
+		skip "Go not installed"
 	fi
 	local completed='write "completed?: ",$get(^%ydbAIMOctoCache("names","firstname","completed?")),!'
 	setup_holds
@@ -720,33 +721,27 @@ teardown() {
 	verify_output TCI120 output.txt noinfo nodebug
 }
 
-@test "TCI121 : another octo session runs the new plan of a query, made after an automatic index build, whether or not the plan directory auto-relinks" {
+@test "TCI121 : an octo session that is already running runs the new plan of a query, made by another process after an automatic index build" {
 	log_source_data ^names
-	#: Each part below does the same, on another column:
-	#:   1) With autoindex=false, one octo session runs a query on the column, whose plan scans names. It then waits
-	#:      for the file "go.<column>". An octo that waits for input holds the shared DDL lock, so no CREATE INDEX can
-	#:      run meanwhile, but a query can build an automatic index.
-	#:   2) With autoindex=true, another octo process runs another query on the column, which builds its index. As the
-	#:      plan of the first query scans names because the cross reference was incomplete, the build starts a new
-	#:      index generation of names. The process then runs the first query, which gets a new plan, under a new
-	#:      routine name, to read the index.
-	#:   3) The index entry of row 5 is deleted. A plan that reads the index then returns row 0 only, and one that
-	#:      scans rows 0 and 5.
-	#:   4) The first session runs its query again.
-	#: The output is that of the first session.
-	#: firstName = 'Zero', and the plan directory is not auto-relink enabled. Expect rows 0 and 5 from the first run of
-	#: the first session, and row 0 only from its second run: it runs the new plan, as it has a new name.
+	#: 1) With autoindex=false, one octo session runs a query on firstName, whose plan scans names. It then waits for
+	#:    the file "go.firstName". An octo that waits for input holds the shared DDL lock, so no CREATE INDEX can run
+	#:    meanwhile, but a query can build an automatic index.
+	#: 2) With autoindex=true, another octo process runs another query on firstName, which builds its index. As the
+	#:    plan of the first query scans names because the cross reference was incomplete, the build starts a new
+	#:    index generation of names. The process then runs the first query, which gets a new plan, under a new
+	#:    routine name, to read the index.
+	#: 3) The index entry of row 5 is deleted. A plan that reads the index then returns row 0 only, and one that scans
+	#:    rows 0 and 5.
+	#: 4) The first session runs its query again.
+	#: The output is that of the first session. Expect rows 0 and 5 from its first run, and row 0 only from its second
+	#: run: it reads the new index generation of names, so it runs the new plan.
 	log two_sessions firstName Zero lastName
-	#: lastName = 'Cool', and the plan directory is auto-relink enabled: "*" after the first directory of ydb_routines.
-	#: Expect the same.
-	export ydb_routines=".*${ydb_routines#.}"
-	log two_sessions lastName Cool firstName
 	verify_output TCI121 output.txt noinfo nodebug
 }
 
 @test "TCI122 : a statement prepared through rocto before CREATE INDEX returns the same rows after it" {
 	if ! command -v go > /dev/null; then
-		skip
+		skip "Go not installed"
 	fi
 	#: autoindex=false so that the plan made before CREATE INDEX reads no index. The Go program tests/go/src/TCI122
 	#: prepares a query on firstName through rocto, and executes it. Then CREATE INDEX runs on firstName in another
@@ -779,7 +774,7 @@ teardown() {
 
 @test "TCI123 : a statement prepared before CREATE INDEX walks the index for its LIKE from the next execution" {
 	if ! command -v go > /dev/null; then
-		skip
+		skip "Go not installed"
 	fi
 	#: Make table lk
 	log

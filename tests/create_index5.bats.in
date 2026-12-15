@@ -287,7 +287,9 @@ teardown() {
 	octo -v -p <<< "$query" > first.txt 2>&1 &
 	first_pid=$!
 	log wait_until_lock_waiter $first_pid
-	#: During the build, drop the other table of the join. Expect it to run at once, and to discard the plan of the join.
+	#: During the build, drop the other table of the join. The query released its shared DDL lock for the build, so that
+	#: DDL does not wait hours for it (see autoBuild^%ydboctoLock). So expect DROP TABLE to run at once, although the
+	#: query reads the table, and to discard the plan of the join.
 	log octo -p <<-OCTO
 		DROP TABLE namesWithAges;
 	OCTO
@@ -356,7 +358,7 @@ teardown() {
 
 @test "TCI156 : a statement prepared through rocto, executed during an automatic index build, waits for the build" {
 	if ! command -v go > /dev/null; then
-		skip
+		skip "Go not installed"
 	fi
 	setup_holds
 	#: The Go program tests/go/src/TCI156 prepares a query on firstName through rocto, and executes it, which builds an
@@ -683,10 +685,10 @@ teardown() {
 		CREATE INDEX idx_both ON names (lastName, upper(firstName));
 	OCTO
 	mark_aim_global
-	yottadb -run %XCMD 'set ^%ydboctoschema("idx_upper","columns",1)="UPPER(firstName)"'
-	yottadb -run %XCMD 'set ^%ydboctoschema("idx_both","columns",2)="UPPER(firstName)"'
-	#: Mark the AIM global. Store an old spelling of the expression text, as an older octo might have printed it.
-	#: Expect \d to show the old spelling.
+	yottadb -run %XCMD 'set ^%ydboctoschema("idx_upper","columns",1)="UPPER ( FIRSTNAME )"'
+	yottadb -run %XCMD 'set ^%ydboctoschema("idx_both","columns",2)="UPPER ( FIRSTNAME )"'
+	#: Mark the AIM global. Store an old spelling of the expression text, "UPPER ( FIRSTNAME )", as an older Octo might
+	#: have stored it. Expect \d to show the old spelling.
 	log octo -p <<-OCTO
 		\d names
 	OCTO

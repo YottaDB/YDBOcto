@@ -779,7 +779,8 @@ teardown() {
 	#: prints to stderr, are left out.
 	log eval "run_psql $test_port < session.sql 2> psql_stderr.txt"
 	#: Expect the second query to say that it reads names_first
-	log eval "grep -o 'INFO:  Using existing index \\[[a-z_]*\\]' psql_stderr.txt"
+	# Leave out the "INFO:" before the message, as the "noinfo" of verify_output deletes each line that has it
+	log eval "grep -o 'Using existing index \\[[a-z_]*\\]' psql_stderr.txt"
 	stop_rocto
 	#: Expect the CREATE INDEX of the other session to succeed
 	log cat other_session.txt

@@ -22,6 +22,7 @@
 
 
 # Expect the second query to say that it reads names_first
+Using existing index [names_first]
 
 # Expect the CREATE INDEX of the other session to succeed
 OCTO> CREATE INDEX names_first ON names (firstName);

@@ -126,6 +126,8 @@ typedef enum UserColumns {
 } UserColumns;
 
 int32_t	     send_message(RoctoSession *session, BaseMessage *message);
+void	     hold_messages(void);
+void	     send_held_messages(void);
 int32_t	     send_bytes(RoctoSession *session, char *message, size_t length);
 BaseMessage *read_message(RoctoSession *session, char **buffer, int32_t *buffer_size, int32_t *rocto_err);
 int32_t	     read_bytes(RoctoSession *session, char **buffer, int32_t *buffer_size, int32_t bytes_to_read, boolean_t allow_resize);
@@ -186,7 +188,8 @@ int32_t handle_password_message(PasswordMessage *password_message, StartupMessag
 int handle_query_response(SqlStatement *stmt, ydb_long_t cursorId, void *_parms, char *plan_name, PSQL_MessageTypeT msg_type);
 // Returns result rows from plan_name stored on cursorId, after row_description if that is not NULL
 int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name, RowDescription *row_description);
-// Lets DDL in other processes run. Call this before sending replies, as that blocks while the client reads none.
+// Lets DDL in other processes run, and sends the held messages. Call this before sending replies, as that blocks while the
+// client reads none.
 void release_shared_ddl_lock(void);
 
 // Helper to indicate that there is no more input

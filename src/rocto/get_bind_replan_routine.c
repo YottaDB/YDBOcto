@@ -322,7 +322,9 @@ int32_t get_bind_replan_routine(Bind *bind, RoctoSession *session, ydb_buffer_t 
 	/* With PSQL_Parse, "run_query()" parses the query and generates its plan (or finds it, if it already exists), but does
 	 * not run it. All this function needs from it is the name of that plan, in "parse_context.routine".
 	 */
+	hold_messages();
 	status = run_query(&handle_query_response, (void *)&response_parms, PSQL_Parse, &parse_context);
+	send_held_messages();
 	if (0 != status) {
 		/* The same query parsed fine for the Parse message, but something it uses can have changed since then (e.g.
 		 * another connection dropped the table). The error was already issued.

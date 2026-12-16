@@ -389,6 +389,7 @@ int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *curs
 		return GENERIC_ERROR;
 	}
 
+	hold_messages();
 	status = execute_portal(execute, session, cursorId);
 
 	/* Release the lock even if the Execute failed. If "execute_portal()" released it, or an automatic index build could
@@ -396,5 +397,6 @@ int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *curs
 	 */
 	lock_status = ydb_lock_decr_s(&query_lock[0], 2, &query_lock[1]);
 	YDB_ERROR_CHECK(lock_status);
+	send_held_messages();
 	return status;
 }

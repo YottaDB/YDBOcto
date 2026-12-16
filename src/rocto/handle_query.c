@@ -52,7 +52,9 @@ int handle_query(Query *query, RoctoSession *session) {
 		memset(&parse_context, 0, sizeof(ParseContext));
 		memset(&parms, 0, sizeof(QueryResponseParms));
 		parms.session = session;
+		hold_messages();
 		run_query_result = run_query(&handle_query_response, (void *)&parms, PSQL_Query, &parse_context);
+		send_held_messages();
 		if (QUERY_CANCELED == run_query_result) {
 			// Exit loop if query was interrupted
 			eof_hit = EOF_CTRLD;

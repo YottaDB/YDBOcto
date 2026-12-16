@@ -5,8 +5,11 @@
 #   - complete: the CommandComplete message of an Execute that returns no rows
 #   - show: the DataRow or CommandComplete message of an Execute of a SHOW
 #   - description: the RowDescription message of a query sent with the simple query protocol
+#   - error: the ErrorResponse message of a query that fails, sent with the simple query protocol
+#   - parse_error: the ErrorResponse message of a Parse that fails
+#   - ddl_error: the ErrorResponse message of a DROP INDEX that fails, while it holds the exclusive DDL lock
 # Meanwhile, run a CREATE TABLE. Expect it to succeed, and not to time out on the DDL lock after 10 seconds.
-# Then let the program read the replies. Expect every statement to complete.
+# Then let the program read the replies. Expect every statement to complete, or to get its error.
 OCTO> CREATE TABLE tci201_complete (id INTEGER PRIMARY KEY);
 CREATE TABLE
 OCTO> 
@@ -22,3 +25,18 @@ CREATE TABLE
 OCTO> 
 # Took 9 s or more: no
 description: every statement completed
+OCTO> CREATE TABLE tci201_error (id INTEGER PRIMARY KEY);
+CREATE TABLE
+OCTO> 
+# Took 9 s or more: no
+error: every statement got its error
+OCTO> CREATE TABLE tci201_parse_error (id INTEGER PRIMARY KEY);
+CREATE TABLE
+OCTO> 
+# Took 9 s or more: no
+parse_error: every statement got its error
+OCTO> CREATE TABLE tci201_ddl_error (id INTEGER PRIMARY KEY);
+CREATE TABLE
+OCTO> 
+# Took 9 s or more: no
+ddl_error: every statement got its error

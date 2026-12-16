@@ -16,6 +16,9 @@
 //   - complete: the CommandComplete message of an Execute that returns no rows
 //   - show: the DataRow or CommandComplete message of an Execute of a SHOW
 //   - description: the RowDescription message of a query sent with the simple query protocol
+//   - error: the ErrorResponse message of a query that fails, sent with the simple query protocol
+//   - parse_error: the ErrorResponse message of a Parse that fails
+//   - ddl_error: the ErrorResponse message of a DROP INDEX that fails, while it holds the exclusive DDL lock
 
 package main
 
@@ -54,9 +57,13 @@ func main() {
 	conn := hijacked.Conn
 	defer conn.Close()
 
-	// "first" is sent once, and "repeated" over and over. Each "repeated" gets one CommandComplete message.
+	// "first" is sent once, and "repeated" over and over. Each "repeated" gets one CommandComplete message, or if it fails,
+	// one ErrorResponse message with the SQLSTATE "expectedError".
 	var first, repeated []byte
+	var expectedError string
 	name := os.Args[2]
+	// Makes a statement long, so that the few that Linux takes per second while rocto blocks do not look like progress below
+	padding := "/* " + strings.Repeat("x", 1000) + " */"
 	switch name {
 	case "complete", "show":
 		query := "SELECT id FROM names WHERE id < 0"
@@ -72,6 +79,15 @@ func main() {
 			columns[i] = fmt.Sprintf("id AS %s%d", strings.Repeat("c", 50), i)
 		}
 		repeated = encode(&pgproto3.Query{String: "SELECT " + strings.Join(columns, ", ") + " FROM names WHERE id < 0;"})
+	case "error":
+		expectedError = "42703" // Undefined column
+		repeated = encode(&pgproto3.Query{String: "SELECT nosuchcolumn " + padding + " FROM names;"})
+	case "parse_error":
+		expectedError = "42703"
+		repeated = encode(&pgproto3.Parse{Query: "SELECT nosuchcolumn " + padding + " FROM names"}, &pgproto3.Sync{})
+	case "ddl_error":
+		expectedError = "42704" // Undefined object
+		repeated = encode(&pgproto3.Query{String: "DROP INDEX " + padding + " nosuchindex;"})
 	}
 
 	// Send until the main thread sets "stop"
@@ -101,8 +117,8 @@ func main() {
 	stall(name)
 	stop.Store(true)
 
-	// Read the replies until every statement completed. This cannot count ReadyForQuery messages, as rocto sends only one
-	// for several simple queries that wait to be read.
+	// Read the replies until every statement completed, or got its error. This cannot count ReadyForQuery messages, as
+	// rocto sends only one for several simple queries that wait to be read (YDBOcto#1227).
 	frontend := pgproto3.NewFrontend(conn, conn)
 	for completed := int64(0); completed < sent.Load(); {
 		reply, err := frontend.Receive()
@@ -111,11 +127,20 @@ func main() {
 		case *pgproto3.CommandComplete:
 			completed++
 		case *pgproto3.ErrorResponse:
-			fmt.Printf("ERROR: %s (SQLSTATE %s)\n", message.Message, message.Code)
-			return
+			if expectedError != "" && message.Code == expectedError {
+				completed++
+			} else if expectedError == "" || message.Code != "XX000" {
+				// For one failed query, rocto also sends ErrorResponse messages with SQLSTATE XX000 that show the query
+				fmt.Printf("ERROR: %s (SQLSTATE %s)\n", message.Message, message.Code)
+				return
+			}
 		}
 	}
-	fmt.Printf("%s: every statement completed\n", name)
+	if expectedError != "" {
+		fmt.Printf("%s: every statement got its error\n", name)
+	} else {
+		fmt.Printf("%s: every statement completed\n", name)
+	}
 }
 
 func check(err error) {

@@ -1314,7 +1314,7 @@ run_session_in_default_rocto() {
 		skip "Go not installed"
 	fi
 	create_default_user
-	test_port=$(start_rocto 1337 --readwrite)
+	test_port=$(start_rocto 1337 --readwrite --allowschemachanges)
 	setup_go
 	build_go TCI201
 	#: The Go program tests/go/src/TCI201 sends statements through rocto and reads no replies, until rocto blocks while it
@@ -1322,9 +1322,12 @@ run_session_in_default_rocto() {
 	#:   - complete: the CommandComplete message of an Execute that returns no rows
 	#:   - show: the DataRow or CommandComplete message of an Execute of a SHOW
 	#:   - description: the RowDescription message of a query sent with the simple query protocol
+	#:   - error: the ErrorResponse message of a query that fails, sent with the simple query protocol
+	#:   - parse_error: the ErrorResponse message of a Parse that fails
+	#:   - ddl_error: the ErrorResponse message of a DROP INDEX that fails, while it holds the exclusive DDL lock
 	#: Meanwhile, run a CREATE TABLE. Expect it to succeed, and not to time out on the DDL lock after 10 seconds.
-	#: Then let the program read the replies. Expect every statement to complete.
-	for reply in complete show description; do
+	#: Then let the program read the replies. Expect every statement to complete, or to get its error.
+	for reply in complete show description error parse_error ddl_error; do
 		$GOPATH/bin/TCI201 $test_port $reply > go.txt 2>&1 &
 		go_pid=$!
 		wait_until_file $reply.stalled

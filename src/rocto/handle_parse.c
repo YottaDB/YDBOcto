@@ -130,7 +130,9 @@ int handle_parse(Parse *parse, RoctoSession *session) {
 	// Parse query to get parameter count, types, and generate plan
 	response_parms.session = session;
 	response_parms.parm_name = parse->dest;
+	hold_messages();
 	status = run_query(&handle_query_response, (void *)&response_parms, PSQL_Parse, &parse_context);
+	send_held_messages();
 	if (0 == status) {
 		/* Store what "handle_bind()" needs to parse the query again: to pick the plan for the bound values if the plan
 		 * depends on them (e.g. "col LIKE $1", YDBOcto#1158), or to replace a plan that DDL discarded meanwhile.

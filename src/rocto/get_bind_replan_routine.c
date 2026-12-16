@@ -72,14 +72,6 @@ int32_t plan_discarded(ydb_buffer_t *routine) {
 	return (0 == data_ret) ? 1 : 0;
 }
 
-/* Test if the plan "new_routine" returns the same columns as the plan "old_routine", which DDL discarded.
- *
- * A client may have described the prepared statement (a Describe message) for the plan of its Parse message. A new parse
- * at Bind may return other columns, e.g. after DROP TABLE and CREATE TABLE of a table that "SELECT *" reads. The client
- * would then decode the rows wrongly. So issue ERR_ROCTO_PLAN_RESULT_TYPE_CHANGED, as PostgreSQL does.
- * "sameColumns^%ydboctoDiscard" compares the columns.
- * Returns 0 if the columns are the same or unknown, and -1 if they differ or on error (already issued).
- */
 /* Test if a table that the plan "routine" reads started a new index generation since the plan was generated.
  *
  * E.g. a statement prepared while a CREATE INDEX built a cross reference of its table got a plan that scans the table. The
@@ -117,6 +109,14 @@ static int32_t plan_index_gen_changed(ydb_buffer_t *routine) {
 	return changed ? 1 : 0;
 }
 
+/* Test if the plan "new_routine" returns the same columns as the plan "old_routine", which DDL discarded.
+ *
+ * A client may have described the prepared statement (a Describe message) for the plan of its Parse message. A new parse
+ * at Bind may return other columns, e.g. after DROP TABLE and CREATE TABLE of a table that "SELECT *" reads. The client
+ * would then decode the rows wrongly. So issue ERR_ROCTO_PLAN_RESULT_TYPE_CHANGED, as PostgreSQL does.
+ * "sameColumns^%ydboctoDiscard" compares the columns.
+ * Returns 0 if the columns are the same or unknown, and -1 if they differ or on error (already issued).
+ */
 static int32_t check_result_columns(char *old_routine, char *new_routine) {
 	char	     old_filename[OCTO_PATH_MAX], new_filename[OCTO_PATH_MAX];
 	ydb_string_t ci_old_filename, ci_new_filename;

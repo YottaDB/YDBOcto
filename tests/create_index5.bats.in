@@ -381,8 +381,8 @@ teardown() {
 	octo -p <<< "SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" > first.txt 2>&1 &
 	first_pid=$!
 	log wait_until_lock_waiter $first_pid
-	#: An Execute of the extended protocol holds no DDL lock, so it has none to release. Expect it to wait for the build
-	#: lock of names, as a query of octo does.
+	#: An Execute of the extended protocol releases its shared DDL lock before it waits for a build. Expect it to wait
+	#: for the build lock of names, as a query of octo does.
 	touch held
 	log wait_until_build_lock_waiter names
 	release lock

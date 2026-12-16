@@ -11,7 +11,7 @@
 //////////////////////////////////////////////////////////////////
 
 // YDBOcto#141 : a statement prepared before a CREATE INDEX on its table is executed before and after it (see TCI122 in
-// create_index5.bats.in). Each execution prints the ids of its rows or its error.
+// create_index3.bats.in). Each execution prints the ids of its rows or its error.
 // The program creates the file "prepared" once the statement has run the first time. It then waits until the test creates
 // the file "indexed", once CREATE INDEX is done, to run the statement again.
 // Argument: the port of rocto.

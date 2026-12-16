@@ -5,8 +5,8 @@
 
 # Hold the next build of the cross reference, which a query in another process starts
 
-# An Execute of the extended protocol holds no DDL lock, so it has none to release. Expect it to wait for the build
-# lock of names, as a query of octo does.
+# An Execute of the extended protocol releases its shared DDL lock before it waits for a build. Expect it to wait
+# for the build lock of names, as a query of octo does.
 
 # Expect each execution, and the query of the other process, to return rows 0 and 5
 # Before the build, which this execution starts

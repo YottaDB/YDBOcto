@@ -94,6 +94,21 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 		return GENERIC_ERROR;
 	}
 
+	/* DDL may have discarded the plan since the Bind message, which checked it (see "get_bind_replan_routine()").
+	 * This process may still have the old routine linked, but its metadata is gone, and it may read a dropped table
+	 * or cross reference. This process now holds the shared DDL lock, so the plan cannot be discarded after this.
+	 * This also checks a suspended portal, as DDL can run between two of its Execute messages. Its rows are still on the
+	 * cursor, but "send_result_rows()" needs the metadata of the plan to send them.
+	 */
+	status = plan_discarded(&routine_buffer); /* 0 if there is no plan (e.g. SET or SHOW) */
+	if (status != 0) {
+		/* A new Bind parses the query again, and gets a new plan */
+		if (status == 1)
+			ERROR(ERR_ROCTO_PORTAL_PLAN_DISCARDED, "");
+		/* Else the error was issued in the above call */
+		return GENERIC_ERROR;
+	}
+
 	/* Skip plan execution
 	 * a) for query types that don't have any plans (e.g. SET, SHOW, CREATE) OR
 	 * b) when the portal is suspended (rows remain to return on an existing cursor).
@@ -104,19 +119,6 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 		assert((select_STATEMENT == command_tag) || (insert_STATEMENT == command_tag)
 		       || (delete_from_STATEMENT == command_tag) || (update_STATEMENT == command_tag));
 
-		/* DDL may have discarded the plan since the Bind message, which checked it (see "get_bind_replan_routine()").
-		 * This process may still have the old routine linked, but its metadata is gone, and it may read a dropped table
-		 * or cross reference. This process now holds the shared DDL lock, so the plan cannot be discarded after this.
-		 */
-		status = plan_discarded(&routine_buffer);
-		if (0 != status) {
-			if (1 == status) {
-				/* A new Bind parses the query again, and gets a new plan */
-				ERROR(ERR_ROCTO_PORTAL_PLAN_DISCARDED, "");
-			}
-			/* Else the error was issued in the above call */
-			return GENERIC_ERROR;
-		}
 		// Fetch number of parameters
 		YDB_STRING_TO_BUFFER(OCTOLIT_PARAMETERS, &portal_subs[4]);
 		YDB_STRING_TO_BUFFER(OCTOLIT_ALL, &portal_subs[5]);

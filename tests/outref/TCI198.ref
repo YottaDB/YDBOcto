@@ -1,0 +1,37 @@
+# TCI198 : after a canceled automatic index build and DISCARD ALL, a query gets a plan with a new name
+
+# Run a query that builds the cross reference of firstName, to learn the name of its AIM global. Then discard it.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+OCTO> DISCARD XREFS names;
+DISCARD XREFS
+OCTO> 
+Index generation of names: 1
+
+# M code takes the M lock of the AIM global. Run the query again. Expect its automatic build to wait for that lock.
+
+# Cancel the query, as a Ctrl-C or a CancelRequest does. Expect it to report the cancel, and to remove the AIM cache
+# entry of firstName. Expect that to start a new index generation, as a removal by DDL does.
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+[ERROR]: ERR_QUERY_CANCELED: canceling statement due to user request
+OCTO> 
+^%ydbAIMOctoCache("names") exists: false
+Index generation of names: 2
+
+# Run DISCARD ALL, then the same query with autoindex off. Expect its plan to scan names, under a new name. A process
+# that linked the plan of the canceled query would else run it under the name of the new one.
+OCTO> DISCARD ALL;
+DISCARD ALL
+OCTO> 
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 
+New plan name: yes
+scan: SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;

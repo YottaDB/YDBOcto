@@ -23,7 +23,11 @@ run
   ; A build at process start sets it too, but no cancel comes here then: $ZINTERRUPT is set only after "octo_init()".
   IF '$DATA(%ydboctoForcedIndexBuild) FOR  SET tableName=$ORDER(%ydboctoCancel(tableName)) QUIT:""=tableName  DO
   . FOR  SET columnName=$ORDER(%ydboctoCancel(tableName,columnName)) QUIT:""=columnName  DO
-  . . KILL:$DATA(%ydboctoCancel(tableName,columnName,"aimXref")) ^%ydbAIMOctoCache(tableName,columnName)
+  . . ; The canceled plan stays linked in this process. So start a new index generation, as discardXREFAIMData^%ydboctoDiscard
+  . . ; does when it removes an entry. Else, if DDL discards the plan later, a new plan of the query could reuse its name.
+  . . IF $DATA(%ydboctoCancel(tableName,columnName,"aimXref")),$DATA(^%ydbAIMOctoCache(tableName,columnName)) DO
+  . . . DO newIndexGen^%ydboctoDiscard(tableName)
+  . . . KILL ^%ydbAIMOctoCache(tableName,columnName)
   . . KILL:$DATA(%ydboctoCancel(tableName,columnName,"localTableXref")) @%ydboctoCancel(tableName,columnName,"localTableXref")
   KILL %ydboctoCancel
   ; Set to let run_query know the query was canceled

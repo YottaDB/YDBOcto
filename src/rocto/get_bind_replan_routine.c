@@ -192,7 +192,10 @@ int32_t get_bind_replan_routine(Bind *bind, RoctoSession *session, ydb_buffer_t 
 	int16_t		   cur_parm;
 	unsigned int	   data_ret;
 
-	/* Test if DDL discarded the plan of the Parse message. Only then may the new parse return other columns. */
+	/* Test if DDL discarded the plan of the Parse message. Only then may the new parse return other columns.
+	 * This process does not hold the shared DDL lock yet, so DDL can still discard the plan after this. It is tested again
+	 * after the new parse below. If there is no new parse, "handle_execute()" tests it.
+	 */
 	discarded = plan_discarded(routine_buf);
 	if (-1 == discarded) {
 		/* The error was issued in the above call */
@@ -353,9 +356,17 @@ int32_t get_bind_replan_routine(Bind *bind, RoctoSession *session, ydb_buffer_t 
 	parse_routine[routine_buf->len_used] = '\0';
 	memcpy(new_routine, parse_context.routine, MAX_ROUTINE_LEN);
 	new_routine[MAX_ROUTINE_LEN] = '\0';
-	if (discarded && (0 != strcmp(parse_routine, new_routine)) && (0 != check_result_columns(parse_routine, new_routine))) {
-		/* The error was issued in the above call */
-		return -1;
+	if (strcmp(parse_routine, new_routine) != 0) {
+		if (!discarded) {
+			/* Test again if DDL discarded the plan, as it may have done so after the first test, while this process
+			 * did not yet hold the shared DDL lock that "run_query()" takes. Else the columns would go unchecked.
+			 */
+			discarded = plan_discarded(routine_buf);
+			if (discarded == -1)
+				return -1; /* The error was issued in the above call */
+		}
+		if (discarded && check_result_columns(parse_routine, new_routine) != 0)
+			return -1; /* The error was issued in the above call */
 	}
 	memcpy(routine_buf->buf_addr, new_routine, MAX_ROUTINE_LEN);
 	routine_buf->len_used = MAX_ROUTINE_LEN;

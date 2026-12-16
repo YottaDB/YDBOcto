@@ -371,9 +371,9 @@ discardTablePlans(tableName)	;
 	; Discarding a plan forces the table's next query to replan against the new index state.
 	; If the table has a cross reference, a plan of it may read it, so it starts a new index generation too (see
 	; newIndexGen()). So the new plan has a new name, and a process that linked the old plan before the DDL cannot run it
-	; in its place. A cross reference that DDL removed started one already (see discardXREFAIMData()). A table that never
-	; had a cross reference never had a plan whose code depends on one, so its plan names stay those of earlier Octo
-	; releases.
+	; in its place. A cross reference that DDL or a cancel removed started one already (see discardXREFAIMData() and
+	; run^%ydboctoCleanup). A table that never had a cross reference never had a plan whose code depends on one, so its
+	; plan names stay those of earlier Octo releases.
 	NEW planName
 	SET planName="" FOR  SET planName=$ORDER(^%ydboctoocto("tableplans",tableName,planName))  QUIT:""=planName  DO
 	.  DO discardPlan(planName)

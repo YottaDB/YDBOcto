@@ -1203,3 +1203,71 @@ run_session_in_default_rocto() {
 	OCTO
 	verify_output TCI197 output.txt noinfo nodebug
 }
+
+@test "TCI198 : after a canceled automatic index build and DISCARD ALL, a query gets a plan with a new name" {
+	local query="SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;" gbl before after octo_pid lock_pid
+	setup_holds
+	#: Run a query that builds the cross reference of firstName, to learn the name of its AIM global. Then discard it.
+	log octo -p <<< "$query"
+	gbl=$(aim_global_of names firstname)
+	log octo -p <<-OCTO
+		DISCARD XREFS names;
+	OCTO
+	log print_index_generation names
+	#: M code takes the M lock of the AIM global. Run the query again. Expect its automatic build to wait for that lock.
+	hold_at lock
+	yottadb -run %XCMD "do lock^tcihold(\"$gbl\")" &
+	lock_pid=$!
+	log wait_until_held lock
+	octo -p <<< "$query" > query.txt 2>&1 &
+	octo_pid=$!
+	log wait_until_lock_waiter $octo_pid
+	before=$(grep -lxF ";  $query" _ydboctoP*.m)
+	#: Cancel the query, as a Ctrl-C or a CancelRequest does. Expect it to report the cancel, and to remove the AIM cache
+	#: entry of firstName. Expect that to start a new index generation, as a removal by DDL does.
+	kill -USR2 $octo_pid
+	wait $octo_pid || true
+	release lock
+	wait $lock_pid
+	log cat query.txt
+	log_exists '^%ydbAIMOctoCache("names")'
+	log print_index_generation names
+	#: Run DISCARD ALL, then the same query with autoindex off. Expect its plan to scan names, under a new name. A process
+	#: that linked the plan of the canceled query would else run it under the name of the new one.
+	log octo -p <<-OCTO
+		DISCARD ALL;
+	OCTO
+	echo 'autoindex = false' > octo.conf
+	log octo -p <<< "$query"
+	after=$(grep -lxF ";  $query" _ydboctoP*.m)
+	log echo "New plan name: $([[ $before != "$after" ]] && echo yes || echo no)"
+	log print_plan_aim_use
+	verify_output TCI198 output.txt noinfo nodebug
+}
+
+@test "TCI199 : a suspended portal whose plan a CREATE INDEX discarded fails with an error that says so" {
+	if ! command -v go > /dev/null; then
+		skip "Go not installed"
+	fi
+	#: The Go program tests/go/src/TCI199 executes a UNION through rocto with a limit of 2 rows, which suspends its portal.
+	#: Then a CREATE INDEX discards the plan of the UNION, and the program executes the portal again.
+	create_default_user
+	test_port=$(start_rocto 1337 --readwrite)
+	setup_go
+	build_go TCI199
+	$GOPATH/bin/TCI199 $test_port > go.txt 2>&1 &
+	go_pid=$!
+	wait_until_file suspended
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+	OCTO
+	touch indexed
+	wait $go_pid
+	rm -f $GOPATH/bin/TCI199
+	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
+	stop_rocto
+	#: Expect the second Execute to fail with ERR_ROCTO_PORTAL_PLAN_DISCARDED only, and not with
+	#: ERR_DATABASE_FILES_OOS. Expect a new Bind to plan the query again, and its Execute to return all 6 rows.
+	log cat go.txt
+	verify_output TCI199 output.txt noinfo nodebug
+}

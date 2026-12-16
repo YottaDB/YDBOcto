@@ -634,7 +634,7 @@ teardown() {
 	set_marker="set ^%ydboctoocto(\"indexbuild\",\"names\")=\"index $dead_pid tci142_dead\""
 	#: M code checks in a loop whether a build of names runs, as DDL does after its wait for a lock times out.
 	#: Meanwhile CREATE INDEX runs 30 times, each after the dead builder's marker is set again. The check must not
-	#: probe the build lock, as CREATE INDEX takes it with no wait.
+	#: probe the build lock, as CREATE INDEX takes it with a short wait.
 	yottadb -run %XCMD 'for  if $$describeLiveBuild^%ydboctoLock("names")' > prober.txt 2>&1 &
 	prober_pid=$!
 	for ((i = 0; i < 30; i++)); do

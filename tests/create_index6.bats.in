@@ -1174,9 +1174,11 @@ run_session_in_default_rocto() {
 		CREATE TABLE tci197 (id INTEGER PRIMARY KEY, name VARCHAR) GLOBAL "^tci197";
 		INSERT INTO tci197 VALUES (1, 'one');
 	OCTO
-	#: Store table tci197 as an Octo older than the bare ^%ydboctoschema(table)="table" node did: only its "text"
-	#: nodes. Also store a node of ^%ydboctoschema with neither a value nor a "text" node.
-	yottadb -run %XCMD 'zkill ^%ydboctoschema("tci197") set ^%ydboctoschema("tci197stray","other")="x"'
+	#: Remove the bare ^%ydboctoschema(table)="table" node of tci197, which an older Octo did not store. Its "text" nodes
+	#: stay. Also remove its binary definition, so that a query can read tci197 only if the upgrade makes it again.
+	#: And store a node of ^%ydboctoschema with neither a value nor a "text" node.
+	yottadb -run %XCMD 'zkill ^%ydboctoschema("tci197") kill ^%ydboctoschema("tci197","binary"),^%ydboctoschema("tci197","length")'
+	yottadb -run %XCMD 'set ^%ydboctoschema("tci197stray","other")="x"'
 	#: Simulate an Octo upgrade that changed FMT_BINARY_DEFINITION. Expect the start to upgrade tci197, to skip the
 	#: index record and the other node, and to run both queries.
 	binfmt=$(yottadb -run %XCMD 'write ^%ydboctoocto("binfmt")')

@@ -1271,3 +1271,70 @@ run_session_in_default_rocto() {
 	log cat go.txt
 	verify_output TCI199 output.txt noinfo nodebug
 }
+
+@test "TCI200 : DDL does not wait for a rocto client that stops reading its rows" {
+	local protocol
+	if ! command -v go > /dev/null; then
+		skip "Go not installed"
+	fi
+	#: Make a function that returns 100,000 characters
+	cat > tciwide.m <<-'M'
+		tciwide(x)
+		 quit $justify("",100000)
+	M
+	log octo -p <<-OCTO
+		CREATE FUNCTION tciwide(VARCHAR) RETURNS VARCHAR AS \$\$^tciwide;
+	OCTO
+	create_default_user
+	test_port=$(start_rocto 1337 --readwrite)
+	setup_go
+	build_go TCI200
+	#: With each query protocol, the Go program tests/go/src/TCI200 selects 216 such values from names through rocto, and
+	#: stops reading after the first row. So rocto blocks while it sends the rest. Meanwhile, run a CREATE INDEX on names,
+	#: which discards the plan of that query. Expect it to succeed, and not to time out on the DDL lock after 10 seconds.
+	#: Then let the program read on. Expect it to get all 216 rows.
+	for protocol in simple extended; do
+		$GOPATH/bin/TCI200 $test_port $protocol > go.txt 2>&1 &
+		go_pid=$!
+		wait_until_file $protocol.stalled
+		run_timed "CREATE INDEX names_$protocol ON names (firstName);" ddl.txt
+		touch $protocol.resume
+		wait $go_pid
+		log cat ddl.txt go.txt
+	done
+	rm -f $GOPATH/bin/TCI200
+	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
+	stop_rocto
+	verify_output TCI200 output.txt noinfo nodebug
+}
+
+@test "TCI201 : DDL does not wait for a rocto client that sends many statements and reads no replies" {
+	local reply
+	if ! command -v go > /dev/null; then
+		skip "Go not installed"
+	fi
+	create_default_user
+	test_port=$(start_rocto 1337 --readwrite)
+	setup_go
+	build_go TCI201
+	#: The Go program tests/go/src/TCI201 sends statements through rocto and reads no replies, until rocto blocks while it
+	#: sends one. The statements have no rows to send, or few, so rocto blocks on another reply than in TCI200:
+	#:   - complete: the CommandComplete message of an Execute that returns no rows
+	#:   - show: the DataRow or CommandComplete message of an Execute of a SHOW
+	#:   - description: the RowDescription message of a query sent with the simple query protocol
+	#: Meanwhile, run a CREATE TABLE. Expect it to succeed, and not to time out on the DDL lock after 10 seconds.
+	#: Then let the program read the replies. Expect every statement to complete.
+	for reply in complete show description; do
+		$GOPATH/bin/TCI201 $test_port $reply > go.txt 2>&1 &
+		go_pid=$!
+		wait_until_file $reply.stalled
+		run_timed "CREATE TABLE tci201_$reply (id INTEGER PRIMARY KEY);" ddl.txt
+		touch $reply.resume
+		wait $go_pid || true
+		log cat ddl.txt go.txt
+	done
+	rm -f $GOPATH/bin/TCI201
+	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
+	stop_rocto
+	verify_output TCI201 output.txt noinfo nodebug
+}

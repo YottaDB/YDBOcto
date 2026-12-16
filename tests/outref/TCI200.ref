@@ -1,0 +1,21 @@
+# TCI200 : DDL does not wait for a rocto client that stops reading its rows
+
+# Make a function that returns 100,000 characters
+OCTO> CREATE FUNCTION tciwide(VARCHAR) RETURNS VARCHAR AS $$^tciwide;
+CREATE FUNCTION
+OCTO> 
+
+# With each query protocol, the Go program tests/go/src/TCI200 selects 216 such values from names through rocto, and
+# stops reading after the first row. So rocto blocks while it sends the rest. Meanwhile, run a CREATE INDEX on names,
+# which discards the plan of that query. Expect it to succeed, and not to time out on the DDL lock after 10 seconds.
+# Then let the program read on. Expect it to get all 216 rows.
+OCTO> CREATE INDEX names_simple ON names (firstName);
+CREATE INDEX
+OCTO> 
+# Took 9 s or more: no
+simple query protocol: 216 rows
+OCTO> CREATE INDEX names_extended ON names (firstName);
+CREATE INDEX
+OCTO> 
+# Took 9 s or more: no
+extended query protocol: 216 rows

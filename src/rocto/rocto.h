@@ -184,8 +184,10 @@ int32_t handle_password_message(PasswordMessage *password_message, StartupMessag
 
 // This isn't a handle function in-of itself, but a helper to handle the results of a query
 int handle_query_response(SqlStatement *stmt, ydb_long_t cursorId, void *_parms, char *plan_name, PSQL_MessageTypeT msg_type);
-// Returns result rows from plan_name stored on cursorId
-int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name);
+// Returns result rows from plan_name stored on cursorId, after row_description if that is not NULL
+int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name, RowDescription *row_description);
+// Lets DDL in other processes run. Call this before sending replies, as that blocks while the client reads none.
+void release_shared_ddl_lock(void);
 
 // Helper to indicate that there is no more input
 int no_more(void);

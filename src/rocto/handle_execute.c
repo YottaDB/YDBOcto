@@ -96,7 +96,8 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 
 	/* DDL may have discarded the plan since the Bind message, which checked it (see "get_bind_replan_routine()").
 	 * This process may still have the old routine linked, but its metadata is gone, and it may read a dropped table
-	 * or cross reference. This process now holds the shared DDL lock, so the plan cannot be discarded after this.
+	 * or cross reference. This process now holds the shared DDL lock, so the plan cannot be discarded after this, until
+	 * "send_result_rows()" has read its metadata and releases the lock.
 	 * This also checks a suspended portal, as DDL can run between two of its Execute messages. Its rows are still on the
 	 * cursor, but "send_result_rows()" needs the metadata of the plan to send them.
 	 */
@@ -301,7 +302,7 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 	} else if (0 <= *cursorId) {
 		// There is an active cursor and a PortalSuspended message was previously issued,
 		// So rows remain to be sent
-		status = send_result_rows(*cursorId, &parms, filename);
+		status = send_result_rows(*cursorId, &parms, filename, NULL);
 	} else {
 		switch (command_tag) {
 		case show_STATEMENT:
@@ -321,6 +322,8 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 		}
 	}
 
+	/* The statement has run. "send_result_rows()" released the lock already, but e.g. an INSERT does not call it. */
+	release_shared_ddl_lock();
 	if (0 == status) { // No errors, all rows sent
 		/* We are done sending all rows but we did not go through "run_query()" (because this is an extended query
 		 * and we went through only the early part of "run_query()" for the Parse message, but not for the Bind,
@@ -360,9 +363,10 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
  *
  * "run_query()" takes the same lock, ^%ydboctoocto("ddl",<pid>), for a query sent with the simple query protocol, and for
  * the Parse message of the extended one. It releases it when the Parse ends. Without the lock here, DDL could run while
- * the query of an Execute message runs or sends its rows (YDBOcto#1214). It could discard the plan, and its metadata that
+ * the query of an Execute message runs (YDBOcto#1214). It could discard the plan, and its metadata that
  * "send_result_rows()" reads, or kill a cross reference that the plan reads, which would return only some of the rows.
- * The lock is taken for each Execute message, and released before the next message is read.
+ * The lock is taken for each Execute message. It is released once the statement has run, before its rows or its
+ * CommandComplete message are sent, so a client that reads slowly does not block DDL. After an error, it is released here.
  * Returns 0 on success, GENERIC_ERROR, QUERY_CANCELED, or a "send_message()" status.
  */
 int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *cursorId) {
@@ -387,8 +391,8 @@ int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *curs
 
 	status = execute_portal(execute, session, cursorId);
 
-	/* Release the lock even if the Execute failed. An automatic index build that could not retake it holds none, and
-	 * releasing a lock that is not held does nothing.
+	/* Release the lock even if the Execute failed. If "execute_portal()" released it, or an automatic index build could
+	 * not retake it, this process holds none. Releasing a lock that is not held does nothing.
 	 */
 	lock_status = ydb_lock_decr_s(&query_lock[0], 2, &query_lock[1]);
 	YDB_ERROR_CHECK(lock_status);

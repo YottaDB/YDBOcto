@@ -51,7 +51,35 @@ int get_column_type_oid(ydb_buffer_t *plan_meta, ydb_buffer_t *value_buffer, int
 	return 0;
 }
 
-int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name) {
+/* Release the shared DDL lock, ^%ydboctoocto("ddl",<pid>), that "run_query()" or "handle_execute()" took.
+ *
+ * Each of them releases it again at its end, which does nothing, as this process no longer holds it.
+ * Call this before sending a reply to the client. Sending blocks with no timeout while the client reads no replies, and
+ * DDL in other processes would time out if this process held the lock meanwhile.
+ */
+void release_shared_ddl_lock(void) {
+	ydb_buffer_t octo_global, subs[2];
+	char	     pid_buffer[INT64_TO_STRING_MAX];
+	int	     status;
+
+	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_DDL, &subs[0]);
+	OCTO_SET_BUFFER(subs[1], pid_buffer);
+	subs[1].len_used = snprintf(subs[1].buf_addr, subs[1].len_alloc, "%lld", (long long)config->process_id);
+	/* M: LOCK -^%ydboctoocto("ddl",$JOB) */
+	status = ydb_lock_decr_s(&octo_global, 2, &subs[0]);
+	YDB_ERROR_CHECK(status);
+}
+
+/* Send the rows of the cursor "cursorId", which the plan "plan_name" computed, to the client.
+ *
+ * If "row_description" is not NULL, this function sends that RowDescription message first, even if there are no rows.
+ * The caller must free "row_description".
+ *
+ * The caller holds the shared DDL lock. This function first reads the metadata of the plan, then releases the lock, and
+ * only then sends messages. That is why it sends the RowDescription too: the caller could only do so under the lock.
+ */
+int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name, RowDescription *row_description) {
 	QueryResponseParms *parms = (QueryResponseParms *)_parms;
 	RoctoSession	   *session = parms->session;
 
@@ -147,8 +175,11 @@ int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name) {
 		}
 	}
 	if (0 == total_rows) {
-		// There are no rows to send, just return cleanup and return
-		return 0;
+		// There are no rows to send
+		release_shared_ddl_lock();
+		if (row_description != NULL)
+			result = send_message(session, (BaseMessage *)(&row_description->type));
+		return (result == SOCK_OP_SHUTDOWN) ? SOCK_OP_SHUTDOWN : 0;
 	}
 	if (0 >= parms->max_data_to_send) {
 		// Send all rows if no limit is specified
@@ -314,6 +345,17 @@ int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name) {
 		else
 			last_row = cur_row + parms->max_data_to_send - 1; // Offset the initial cur_row value of 1
 		assert(last_row <= total_rows);
+	}
+
+	/* All rows are in local variables, and the metadata of the plan was read above. So DDL can be unlocked from here on. */
+	release_shared_ddl_lock();
+	if (row_description != NULL) {
+		result = send_message(session, (BaseMessage *)(&row_description->type));
+		if (result == SOCK_OP_SHUTDOWN) {
+			free(col_data_types);
+			free(col_format_codes);
+			return result;
+		}
 	}
 
 	OCTO_SET_BUFFER(cursor_subs[6], cur_row_str);

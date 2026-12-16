@@ -198,6 +198,8 @@ int handle_query_response(SqlStatement *stmt, ydb_long_t cursorId, void *_parms,
 				}
 				return 0;
 			}
+			/* A SHOW reads only local variables, so it does not need the lock */
+			release_shared_ddl_lock();
 			if (PSQL_Query == msg_type) {
 				/* Caller is "handle_query()" (simple query protocol). Do the SHOW right away.
 				 * Set up "parms->parm_name" to hold the name of the variable to show.
@@ -294,24 +296,21 @@ int handle_query_response(SqlStatement *stmt, ydb_long_t cursorId, void *_parms,
 		if (select_STATEMENT == stmt->type) {
 			// Go through and make rows for each row in the output plan
 			// Responses to Execute messages should not send RowDescriptions but Query messages should
-			if (PSQL_Query == msg_type) {
-				RowDescription *row_description;
+			RowDescription *row_description = NULL;
 
-				// Send RowDescription
+			if (msg_type == PSQL_Query) {
 				plan_name_buffer.buf_addr = plan_name;
 				plan_name_buffer.len_alloc = plan_name_buffer.len_used = strnlen(plan_name, OCTO_PATH_MAX);
 				row_description = get_plan_row_description(&plan_name_buffer);
 				if (NULL == row_description) {
 					return GENERIC_ERROR;
 				}
-				result = send_message(parms->session, (BaseMessage *)(&row_description->type));
-				free(row_description);
-				if (SOCK_OP_SHUTDOWN == result) {
-					return result;
-				}
 			}
-			// Send back row data
-			result = send_result_rows(cursorId, parms, plan_name); /* Note: updates parms.row_count */
+			/* Send back the RowDescription, if any, and the row data. "send_result_rows()" sends both, as it must first
+			 * read the metadata of the plan and then release the shared DDL lock. Note: updates parms.row_count
+			 */
+			result = send_result_rows(cursorId, parms, plan_name, row_description);
+			free(row_description);
 		} else if ((insert_STATEMENT == stmt->type) || (delete_from_STATEMENT == stmt->type)
 			   || (update_STATEMENT == stmt->type)) {
 			/* It is of type INSERT INTO, DELETE FROM, UPDATE etc. In that case, there are no rows to send back.

@@ -686,7 +686,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 	 * This is to ensure DDL changes do not happen while we are reading M globals as part of parsing the query.
 	 *
 	 * 1) is implemented by each read-only query getting a lock on ^%ydboctoocto(OCTOLIT_DDL,<pid>) before parsing the query
-	 *    and releasing it after parsing and execution of the query (at the end of "run_query.c").
+	 *    and releasing it after parsing and execution of the query (at the end of "run_query.c"). rocto releases it
+	 *    earlier, once the query ran and before it sends its replies to the client (see "release_shared_ddl_lock()").
 	 * 2) is implemented by getting a lock on ^%ydboctoocto(OCTOLIT_DDL,<pid>) before parsing the query. Once the parse is done
 	 *    and the query is going to be executed, we release this lock and instead get a lock on ^%ydboctoocto(OCTOLIT_DDL)
 	 *    which will be obtainable only if all other shared queries are done releasing ^%ydboctoocto(OCTOLIT_DDL,<pid>)

@@ -1,0 +1,24 @@
+# TCI201 : DDL does not wait for a rocto client that sends many statements and reads no replies
+
+# The Go program tests/go/src/TCI201 sends statements through rocto and reads no replies, until rocto blocks while it
+# sends one. The statements have no rows to send, or few, so rocto blocks on another reply than in TCI200:
+#   - complete: the CommandComplete message of an Execute that returns no rows
+#   - show: the DataRow or CommandComplete message of an Execute of a SHOW
+#   - description: the RowDescription message of a query sent with the simple query protocol
+# Meanwhile, run a CREATE TABLE. Expect it to succeed, and not to time out on the DDL lock after 10 seconds.
+# Then let the program read the replies. Expect every statement to complete.
+OCTO> CREATE TABLE tci201_complete (id INTEGER PRIMARY KEY);
+CREATE TABLE
+OCTO> 
+# Took 9 s or more: no
+complete: every statement completed
+OCTO> CREATE TABLE tci201_show (id INTEGER PRIMARY KEY);
+CREATE TABLE
+OCTO> 
+# Took 9 s or more: no
+show: every statement completed
+OCTO> CREATE TABLE tci201_description (id INTEGER PRIMARY KEY);
+CREATE TABLE
+OCTO> 
+# Took 9 s or more: no
+description: every statement completed

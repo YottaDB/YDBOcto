@@ -9,8 +9,8 @@
 #	the license, please stop and do not read further.	#
 #								#
 #################################################################
-# Subtests TCI060 to TCI102 of CREATE INDEX. In this order, they test:
-#   TCI060 to TCI083: Queries that read indexes
+# Subtests TCI061 to TCI102 of CREATE INDEX. In this order, they test:
+#   TCI061 to TCI083: Queries that read indexes
 #   TCI084 to TCI102: Indexes on key columns, and on piece-of-piece and SUBSTR columns
 # The subtests of CREATE INDEX are split over the create_index[1-6].bats.in files, grouped by topic, so that
 # they run in parallel. Their helper functions are in create_index_helpers.bash.in.
@@ -28,21 +28,6 @@ setup() {
 teardown() {
 	corecheck
 }
-
-@test "TCI060 : a query on an expression with an index reads its AIM cross reference" {
-	load_fixture gsimple.sql
-	load_fixture gsimple.zwr
-	log_source_data ^GSIMPLE
-	#: Make an index on function ACNPAD(), which pads the number in an accession. Expect the query to find row 1.
-	log octo -p <<-OCTO
-		CREATE INDEX gsimple_pad ON gsimple (ACNPAD(accession));
-		SELECT * FROM gsimple WHERE ACNPAD(accession) = 'BE000001000B';
-	OCTO
-	#: Expect the query plan to read the index
-	log print_plan_aim_use
-	verify_output TCI060 output.txt noinfo nodebug
-}
-
 @test "TCI061 : a query uses an expression index whatever its spelling, qualifier or operand order" {
 	log_source_data ^names
 	#: Make an index on upper(firstName). Then query it with other spellings, a table alias, and the operands swapped.

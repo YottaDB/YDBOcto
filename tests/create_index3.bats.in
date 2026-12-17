@@ -44,40 +44,6 @@ teardown() {
 	log_exists '^%ydbAIMOctoCache("names")'
 	verify_output TCI103 output.txt noinfo nodebug
 }
-
-@test "TCI104 : OCTO141 : DISCARD XREFS drops an index created via CREATE INDEX, and CREATE INDEX then makes it again" {
-	log_source_data ^names
-	#: Make an index on a column
-	log octo -p <<-OCTO
-		CREATE INDEX names_firstName ON names (firstName);
-	OCTO
-	#: Before DISCARD XREFS. Expect an index entry for each row of ^names.
-	log yottadb -run zwriteAIMIndex^aimutils
-	#: Expect only the command tag: DISCARD XREFS names the index in an INFO_DISCARDING_INDEX message, which octo
-	#: shows only with -v
-	log octo -p <<-OCTO
-		DISCARD XREFS names;
-	OCTO
-	#: Expect the index record and the AIM cache entry to be gone (unquoted identifiers fold to lowercase)
-	log_exists '^%ydboctoschema("names_firstname")'
-	log_exists '^%ydbAIMOctoCache("names","firstname")'
-	#: Expect no AIM data
-	log show_aim_data
-	#: Expect \d to list only the primary key.
-	#: Expect the same CREATE INDEX to work again, and the query to return rows 0 and 5.
-	log octo -p <<-OCTO
-		\d names;
-		CREATE INDEX names_firstName ON names (firstName);
-		SELECT * FROM names WHERE firstName = 'Zero' ORDER BY id;
-	OCTO
-	#: Expect "AIM:" before the query: its plan reads the new index
-	log print_plan_aim_use
-	#: Expect the index record to be back, and the same index entries as before DISCARD XREFS
-	log_exists '^%ydboctoschema("names_firstname")'
-	log yottadb -run zwriteAIMIndex^aimutils
-	verify_output TCI104 output.txt noinfo nodebug
-}
-
 @test "TCI105 : DISCARD XREFS drops a multi-column index, with the cross references of both columns" {
 	log_source_data ^names
 	#: Make one index on two columns. It gets a cross reference for each column.

@@ -226,7 +226,7 @@ CREATE TABLE
 [ERROR]: ERR_READWRITE_DISALLOWED: READWRITE keyword in CREATE TABLE is disallowed due to an incompatible keyword
 OCTO> create table tmp (id integer primary key, firstname varchar) GLOBAL "^names(keys(""id"")))" READWRITE;
 OCTO> create table tmp (id integer primary key, firstname varchar, comp varchar EXTRACT "$$abcd") GLOBAL "^names(keys(""id"")))" READONLY;
-[ERROR]: ERR_CANNOT_CREATE_TABLE: Table or View "tmp" already exists
+[ERROR]: ERR_CANNOT_CREATE_TABLE: Table, View or Index "tmp" already exists
 [ERROR]: ERR_GLOBAL_MISSING_KEY_COLS: GLOBAL keyword does not specify all KEY column(s)
 OCTO> create table tmp (id integer primary key, firstname varchar) GLOBAL "^names(1)" READONLY;
 [ERROR]: ERR_GLOBAL_MISSING_KEY_COLS: GLOBAL keyword does not specify all KEY column(s)

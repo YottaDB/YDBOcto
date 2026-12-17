@@ -6,11 +6,11 @@
 OCTO> CREATE INDEX names_firstName ON names (firstName);
 CREATE INDEX
 OCTO> CREATE TABLE names_firstName (id INTEGER PRIMARY KEY);
-[ERROR]: ERR_CANNOT_CREATE_TABLE: Table or View "names_firstname" already exists
+[ERROR]: ERR_CANNOT_CREATE_TABLE: Table, View or Index "names_firstname" already exists
 OCTO> CREATE TABLE IF NOT EXISTS names_firstName (id INTEGER PRIMARY KEY);
 CREATE TABLE
 OCTO> CREATE VIEW names_firstName AS SELECT 1;
-[ERROR]: ERR_CANNOT_CREATE_VIEW: View or Table "names_firstname" already exists
+[ERROR]: ERR_CANNOT_CREATE_VIEW: View, Table or Index "names_firstname" already exists
 OCTO> 
 
 # Expect the index's record to still say INDEX (unquoted identifiers fold to lowercase)

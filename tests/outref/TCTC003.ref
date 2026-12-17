@@ -2647,7 +2647,7 @@ CREATE TABLE
 [ERROR]: ERR_DUPLICATE_CONSTRAINT: Constraint name "abcd_id1_check" already exists
 OCTO> CREATE TABLE abcd (id1 INTEGER CHECK (id1 > 1), id2 INTEGER CONSTRAINT abcd_id1_check PRIMARY KEY);
 OCTO> CREATE TABLE abcd (id1 INTEGER PRIMARY KEY, id2 INTEGER CONSTRAINT abcd_id1_key UNIQUE);
-[ERROR]: ERR_CANNOT_CREATE_TABLE: Table or View "abcd" already exists
+[ERROR]: ERR_CANNOT_CREATE_TABLE: Table, View or Index "abcd" already exists
 [ERROR]: ERR_DUPLICATE_CONSTRAINT: Constraint name "abcd_id1_key" already exists
 OCTO> CREATE TABLE abcd (id1 INTEGER UNIQUE, id2 INTEGER CONSTRAINT abcd_id1_key PRIMARY KEY);
 OCTO> DROP TABLE IF EXISTS employees;

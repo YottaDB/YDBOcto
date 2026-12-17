@@ -90,7 +90,7 @@ OCTO> select * from v2;
 1
 (1 row)
 OCTO> create view v1 as select 1;
-[ERROR]: ERR_CANNOT_CREATE_VIEW: View or Table "v1" already exists
+[ERROR]: ERR_CANNOT_CREATE_VIEW: View, Table or Index "v1" already exists
 OCTO> select * from v1;
 ???
 1

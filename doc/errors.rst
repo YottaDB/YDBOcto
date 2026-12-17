@@ -206,7 +206,7 @@ ERR_CANNOT_CREATE_INDEX
 ERR_CANNOT_CREATE_TABLE
 ++++++++++++++++++++++++++++
 
-  Text: Table or View "xxx" already exists
+  Text: Table, View or Index "xxx" already exists
 
   Description/Action: This error indicates an attempt to create an already existing table. PSQL Error Code: 42P07
 
@@ -214,7 +214,7 @@ ERR_CANNOT_CREATE_TABLE
 ERR_CANNOT_CREATE_VIEW
 ++++++++++++++++++++++++++++
 
-  Text: View or Table "xxx" already exists
+  Text: View, Table or Index "xxx" already exists
 
   Description/Action: This error indicates an attempt to create an already existing view. PSQL Error Code: 42P07
 

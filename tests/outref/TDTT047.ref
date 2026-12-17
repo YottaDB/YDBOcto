@@ -166,9 +166,9 @@ select timestamp(zut)'-2554279907000810';
 OCTO> -- 1889-01-21 13:48:12.99919
 
 create table test (id int, dot time);
-[ERROR]: ERR_CANNOT_CREATE_TABLE: Table or View "test" already exists
+[ERROR]: ERR_CANNOT_CREATE_TABLE: Table, View or Index "test" already exists
 OCTO> create table test2(id int, dot timestamp with time zone);
-[ERROR]: ERR_CANNOT_CREATE_TABLE: Table or View "test2" already exists
+[ERROR]: ERR_CANNOT_CREATE_TABLE: Table, View or Index "test2" already exists
 OCTO> insert into test(values(1,time'01:01:01'));
 INSERT 0 1
 OCTO> insert into test2(values(1,timestamp with time zone'2023-01-01 01:01:01'));

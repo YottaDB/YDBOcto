@@ -20,7 +20,7 @@ CREATE VIEW
 [ INFO] PATH:LINENUM DATE TIME: INFO_PARSING_DONE: Parsing done for SQL command [create view v1 as select 2;]
 OCTO> create view v1 as select 2;
 [ INFO] PATH:LINENUM DATE TIME: INFO_CURSOR: Generating SQL for CURSOR_NUM
-[ERROR] PATH:LINENUM DATE TIME: ERR_CANNOT_CREATE_VIEW: View or Table "v1" already exists
+[ERROR] PATH:LINENUM DATE TIME: ERR_CANNOT_CREATE_VIEW: View, Table or Index "v1" already exists
 [ INFO] PATH:LINENUM DATE TIME: INFO_PARSING_DONE: Parsing done for SQL command [drop view v1;]
 OCTO> drop view v1;
 [ INFO] PATH:LINENUM DATE TIME: INFO_CURSOR: Generating SQL for CURSOR_NUM
@@ -35,7 +35,7 @@ CREATE TABLE
 [ INFO] PATH:LINENUM DATE TIME: INFO_PARSING_DONE: Parsing done for SQL command [create view v1 as select 1;]
 OCTO> create view v1 as select 1;
 [ INFO] PATH:LINENUM DATE TIME: INFO_CURSOR: Generating SQL for CURSOR_NUM
-[ERROR] PATH:LINENUM DATE TIME: ERR_CANNOT_CREATE_VIEW: View or Table "v1" already exists
+[ERROR] PATH:LINENUM DATE TIME: ERR_CANNOT_CREATE_VIEW: View, Table or Index "v1" already exists
 [ INFO] PATH:LINENUM DATE TIME: INFO_PARSING_DONE: Parsing done for SQL command [drop table v1;]
 OCTO> drop table v1;
 [ INFO] PATH:LINENUM DATE TIME: INFO_CURSOR: Generating SQL for CURSOR_NUM
@@ -50,7 +50,7 @@ CREATE VIEW
 [ INFO] PATH:LINENUM DATE TIME: INFO_PARSING_DONE: Parsing done for SQL command [create table v1 (id INTEGER);]
 OCTO> create table v1 (id INTEGER);
 [ INFO] PATH:LINENUM DATE TIME: INFO_CURSOR: Generating SQL for CURSOR_NUM
-[ERROR] PATH:LINENUM DATE TIME: ERR_CANNOT_CREATE_TABLE: Table or View "v1" already exists
+[ERROR] PATH:LINENUM DATE TIME: ERR_CANNOT_CREATE_TABLE: Table, View or Index "v1" already exists
 [ INFO] PATH:LINENUM DATE TIME: INFO_PARSING_DONE: Parsing done for SQL command [create table if not exists v1 (id INTEGER);]
 OCTO> create table if not exists v1 (id INTEGER);
 [ INFO] PATH:LINENUM DATE TIME: INFO_CURSOR: Generating SQL for CURSOR_NUM

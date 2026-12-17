@@ -168,6 +168,11 @@ autoBuild(table,column,routine,cursorId)	;
 	LOCK -^%ydboctoocto("ddl",$JOB)
 	LOCK +^%ydboctoocto("indexbuild",table)
 	SET %ydboctoAutoBuildTable=table
+	; DDL on "table" (e.g. DROP TABLE, DROP INDEX or DISCARD XREFS) takes the build lock with its DDL lock, and so may have
+	; run while this waited for the build lock. It discards the plan. Then stop before the build: else it would make an
+	; automatic index of a table that is gone, or bring back a cross reference that the DDL just removed.
+	; The check after the build stays, as DDL on another table that the plan reads may still discard it meanwhile.
+	IF '$DATA(^%ydboctoocto("plan_metadata",%ydboctoPlanFile,"output_key")) DO autoBuildEnd ZMESSAGE %ydboctoerror("PLANDISCARDED")
 	; Recheck: another builder may have just finished it
 	IF '$GET(^%ydbAIMOctoCache(table,column,"completed?"))  DO
 	. ; Set the marker only once the build lock is held, as CREATE INDEX does. A marker set first would make a probe by

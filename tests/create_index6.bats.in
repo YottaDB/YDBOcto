@@ -1403,3 +1403,35 @@ run_session_in_default_rocto() {
 	log print_failed_index_leftovers t203
 	verify_output TCI203 output.txt noinfo nodebug
 }
+
+@test "TCI204 : a query whose plan is discarded while it waits for the build lock stops before its automatic index build" {
+	setup_holds
+	query="SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+	#: Run the query, so that its plan builds the automatic index on names.firstName. Then remove the cross reference, so
+	#: that the next run of the plan builds it again.
+	octo -p <<< "$query" > setup.txt 2>&1
+	auto_gbl=$(aim_global_of names firstname)
+	yottadb -run %XCMD "do UNXREFDATA^%YDBAIM(\"$auto_gbl\") kill ^%ydbAIMOctoCache(\"names\",\"firstname\")"
+	#: Hold the build lock of names, as a build or DDL does, and run the query. Expect it to wait for that lock, having
+	#: released its shared DDL lock.
+	hold_at lock
+	yottadb -run %XCMD 'do lock^tcihold("^%ydboctoocto(""indexbuild"",""names"")")' &
+	lock_pid=$!
+	wait_until_held lock
+	octo -p <<< "$query" > first.txt 2>&1 &
+	first_pid=$!
+	log wait_until_lock_waiter $first_pid
+	#: Discard every plan, as DDL on names that gets the build lock first does (e.g. DROP TABLE, DROP INDEX or
+	#: DISCARD XREFS), and then free the build lock.
+	yottadb -run %XCMD 'set f="" for  set f=$order(^%ydboctoocto("plan_metadata",f)) quit:f=""  kill ^%ydboctoocto("plan_metadata",f,"output_key")'
+	release lock
+	wait $lock_pid
+	wait $first_pid || true
+	#: Expect the query to fail with ERR_AUTOINDEX_PLAN_DISCARDED
+	log cat first.txt
+	#: Expect it not to have built the cross reference: no AIM cache entry and no trigger. Expect its marker to be gone.
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	log echo "AIM triggers: $(yottadb -run %XCMD 'if $ztrigger("select")' | grep -c '^;trigger name: %ydb')"
+	log print_build_marker names $first_pid
+	verify_output TCI204 output.txt noinfo nodebug
+}

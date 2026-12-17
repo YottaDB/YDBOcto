@@ -1,0 +1,20 @@
+# TCI204 : a query whose plan is discarded while it waits for the build lock stops before its automatic index build
+
+# Run the query, so that its plan builds the automatic index on names.firstName. Then remove the cross reference, so
+# that the next run of the plan builds it again.
+
+# Hold the build lock of names, as a build or DDL does, and run the query. Expect it to wait for that lock, having
+# released its shared DDL lock.
+
+# Discard every plan, as DDL on names that gets the build lock first does (e.g. DROP TABLE, DROP INDEX or
+# DISCARD XREFS), and then free the build lock.
+
+# Expect the query to fail with ERR_AUTOINDEX_PLAN_DISCARDED
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+[ERROR]: ERR_AUTOINDEX_PLAN_DISCARDED: DDL discarded the plan while the query built an index
+OCTO> 
+
+# Expect it not to have built the cross reference: no AIM cache entry and no trigger. Expect its marker to be gone.
+^%ydbAIMOctoCache("names","firstname") exists: false
+AIM triggers: 0
+no marker

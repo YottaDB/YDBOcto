@@ -14,7 +14,7 @@ Build lock of names free: yes
 # Expect the first query to fail with the ZLINKFILE error, as the routine that builds the cross reference is gone,
 # and the second query to run in the same process
 OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-[ERROR]: ERR_YOTTADB: YottaDB error: 150373978,autoBuild+20^%ydboctoLock,%YDB-E-ZLINKFILE, Error while zlinking "%ydboctoX*",%YDB-E-FILENOTFND, File _ydboctoX*.m not found,%YDB-E-FILENOTFND, File _ydboctoX*.o not found
+[ERROR]: ERR_YOTTADB: YottaDB error: 150373978,autoBuild+25^%ydboctoLock,%YDB-E-ZLINKFILE, Error while zlinking "%ydboctoX*",%YDB-E-FILENOTFND, File _ydboctoX*.m not found,%YDB-E-FILENOTFND, File _ydboctoX*.o not found
 OCTO> SELECT tciwait('held');
 tciwait
 held

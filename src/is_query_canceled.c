@@ -62,3 +62,25 @@ boolean_t is_query_canceled(callback_fnptr_t callback) {
 	}
 	return FALSE;
 }
+
+/* Make the next M code ignore a cancel (a rocto CancelRequest or a Ctrl-C), or stop ignoring it
+ *
+ * Sets or kills "%ydboctoIgnoreCancel", which "zintr^%ydboctoZinterrupt" tests on a SIGUSR2. For M code that must run to its
+ * end once it starts, e.g. the undo of a canceled CREATE INDEX: a cancel would unwind it through "run^%ydboctoCleanup" midway.
+ * Set from C, before the call-in, as a cancel that came before then is still pending, and runs at the first line of M code.
+ * Errors are issued.
+ */
+void ignore_query_cancel(boolean_t ignore) {
+	ydb_buffer_t ignore_cancel;
+	int	     status;
+
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOIGNORECANCEL, &ignore_cancel);
+	if (ignore) {
+		/* M: SET %ydboctoIgnoreCancel=1 */
+		status = ydb_set_s(&ignore_cancel, 0, NULL, NULL);
+	} else {
+		/* M: KILL %ydboctoIgnoreCancel */
+		status = ydb_delete_s(&ignore_cancel, 0, NULL, YDB_DEL_TREE);
+	}
+	YDB_ERROR_CHECK(status);
+}

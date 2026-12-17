@@ -339,7 +339,13 @@ static void discard_failed_index_columns(char *table_name, char **cache_keys, bo
 	ci_table.length = strlen(table_name);
 	ci_result.address = leftover;
 	ci_result.length = sizeof(leftover) - 1;
+	/* Ignore a second cancel meanwhile. It would unwind the undo midway: its transaction rolled back, and the half-built
+	 * cross reference, its trigger and the build marker left, with no ERR_INDEX_UNDO_INCOMPLETE. The undo is short,
+	 * unless it waits for an AIM global's lock, and then for at most TIMEOUT_DDL_EXCLUSIVELOCK.
+	 */
+	ignore_query_cancel(TRUE);
 	status = ydb_ci("_ydboctoUndoFailedIndex", &ci_result, &ci_table, (ydb_int_t)(TIMEOUT_DDL_EXCLUSIVELOCK / TIMEOUT_1_SEC));
+	ignore_query_cancel(FALSE);
 	YDB_ERROR_CHECK(status);
 	if (status == YDB_OK && ci_result.length != 0) {
 		leftover[ci_result.length] = '\0';

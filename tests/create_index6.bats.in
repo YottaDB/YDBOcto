@@ -1405,3 +1405,38 @@ run_session_in_default_rocto() {
 	log print_build_marker names $first_pid
 	verify_output TCI204 output.txt noinfo nodebug
 }
+
+@test "TCI205 : a second cancel while a canceled CREATE INDEX waits to undo its build is ignored, and the undo ends as without it" {
+	setup_holds
+	hold_at Burn
+	start_build "names_both ON names (firstName, (tcibuild(lastName)))"
+	log wait_until_held Burn
+	#: M code outside Octo takes the M lock of the AIM global of firstName, and keeps it, as in TCI131
+	hold_at lock
+	yottadb -run %XCMD "do lock^tcihold(\"$(aim_global_of names firstname)\")" &
+	lock_pid=$!
+	log wait_until_held lock
+	#: Cancel the CREATE INDEX. Its undo then waits for the lock.
+	start=$SECONDS
+	kill -USR2 $build_pid
+	log wait_until_lock_waiter $build_pid
+	#: Cancel it again while its undo waits. Expect the second cancel to be ignored: the undo still waits 10 s for the
+	#: lock, and then issues ERR_INDEX_UNDO_INCOMPLETE, which names the cross reference of firstName, and no other error
+	kill -USR2 $build_pid
+	wait $build_pid || true
+	log echo "Took 9 s or more: $( ((SECONDS - start >= 9)) && echo yes || echo no)"
+	log cat build.txt
+	release lock
+	wait $lock_pid
+	#: Expect the cross reference of firstName to remain, with its AIM cache entry and its trigger, and no build marker
+	log_exists '^%ydbAIMOctoCache("names","firstname")'
+	log print_failed_index_leftovers names
+	log_exists '^%ydboctoocto("indexbuild")'
+	#: Expect DISCARD XREFS of names to remove it: no AIM cache entry, AIM trigger or AIM data
+	log octo -p <<-OCTO
+		DISCARD XREFS names;
+	OCTO
+	log print_failed_index_leftovers names
+	log show_aim_data
+	verify_output TCI205 output.txt noinfo nodebug
+}

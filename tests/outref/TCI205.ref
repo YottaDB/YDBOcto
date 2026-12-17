@@ -1,0 +1,27 @@
+# TCI205 : a second cancel while a canceled CREATE INDEX waits to undo its build is ignored, and the undo ends as without it
+
+# M code outside Octo takes the M lock of the AIM global of firstName, and keeps it, as in TCI131
+
+# Cancel the CREATE INDEX. Its undo then waits for the lock.
+
+# Cancel it again while its undo waits. Expect the second cancel to be ignored: the undo still waits 10 s for the
+# lock, and then issues ERR_INDEX_UNDO_INCOMPLETE, which names the cross reference of firstName, and no other error
+Took 9 s or more: yes
+OCTO> CREATE INDEX names_both ON names (firstName, (tcibuild(lastName)));
+[ERROR]: ERR_QUERY_CANCELED: canceling statement due to user request
+[ERROR]: ERR_INDEX_UNDO_INCOMPLETE: Undo left cross reference firstname of table names. Run DISCARD XREFS
+OCTO> 
+
+# Expect the cross reference of firstName to remain, with its AIM cache entry and its trigger, and no build marker
+^%ydbAIMOctoCache("names","firstname") exists: true
+indexxformplans 0, AIM cache 10, AIM scan 0
+AIM triggers: 4
+^%ydboctoocto("indexbuild") exists: false
+
+# Expect DISCARD XREFS of names to remove it: no AIM cache entry, AIM trigger or AIM data
+OCTO> DISCARD XREFS names;
+DISCARD XREFS
+OCTO> 
+indexxformplans 0, AIM cache 0, AIM scan 0
+AIM triggers: 0
+no AIM data

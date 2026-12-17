@@ -86,7 +86,12 @@ int store_index_in_pg_catalog(const char *index_name, SqlTable *table, SqlColumn
 	ci_indkey.length = indkey_ptr - indkey;
 	ci_text.address = text;
 	ci_text.length = text_length;
+	/* Ignore a cancel meanwhile. The build is done, and a cancel would roll back the index record, yet CREATE INDEX would
+	 * report success, with no index stored.
+	 */
+	ignore_query_cancel(TRUE);
 	status = ydb_ci("_ydboctoStoreIndex", &ci_index, &ci_table, &ci_indkey, &ci_text);
+	ignore_query_cancel(FALSE);
 	YDB_ERROR_CHECK(status);
 	return status != YDB_OK;
 }

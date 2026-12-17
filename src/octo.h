@@ -345,6 +345,7 @@
 #define OCTOLIT_YDBOCTOCANCEL		    "%ydboctoCancel"
 #define OCTOLIT_YDBOCTOCANCELLOCALXF	    "localTableXref"
 #define OCTOLIT_YDBOCTODISCARDED	    "%ydboctoDiscarded"
+#define OCTOLIT_YDBOCTOIGNORECANCEL	    "%ydboctoIgnoreCancel" /* keep in sync with zintr^%ydboctoZinterrupt */
 #define OCTOLIT_YDBOCTOSECRETKEYLIST	    "%ydboctoSecretKeyList"
 #define OCTOLIT_YDBOCTOTBLCONSTRAINT	    "%ydboctoTblConstraint"
 #define OCTOLIT_YDBOCTOSCHEMA		    "^%ydboctoschema"
@@ -1854,6 +1855,7 @@ char *get_parameter_from_pg_settings(char **variable, ydb_buffer_t *out);
 // Creates a new cursor by assigning a new cursorId
 int64_t	  create_cursor(ydb_buffer_t *schema_global, ydb_buffer_t *cursor_buffer);
 boolean_t is_query_canceled(callback_fnptr_t callback);
+void	  ignore_query_cancel(boolean_t ignore);
 int	  check_relation_name_in_use(const char *name, boolean_t *in_use);
 /* "table" values of "lock_ddl_after_builds_of()" that name no table. See its comments.
  * ALL_TABLES must be "", as "ddlLock^%ydboctoLock" takes it, so test it with table[0] == '\0', not by pointer.

@@ -30,5 +30,7 @@ zintr	; ---------------------------------------------
 	.	.	XECUTE zinterrupt
 	.	ELSE  IF $ZJOBEXAM()
 	ELSE  DO
+	.	; Ignore the cancel while %ydboctoIgnoreCancel is set (see ignore_query_cancel() C function)
+	.	QUIT:$DATA(%ydboctoIgnoreCancel)
 	.	ZGOTO 1:run^%ydboctoCleanup
 	QUIT

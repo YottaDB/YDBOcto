@@ -21,7 +21,7 @@
 
 /* Take the exclusive DDL lock once the builds of a table are done
  *
- * Takes the exclusive DDL lock ^%ydboctoocto("ddl") for a DDL statement or a startup upgrade.
+ * The lock is ^%ydboctoocto("ddl"). The caller is a DDL statement or a startup upgrade.
  * First releases the shared DDL lock ^%ydboctoocto("ddl",<pid>) that "run_query()" holds while it parses.
  * Some callers don't hold that lock, but releasing it is harmless.
  *

@@ -13,9 +13,8 @@
 #include "octo.h"
 #include "octo_types.h"
 
-/* Clear the functions recorded for the index being qualified
+/* Delete the lvn in which "qualify_create_index_expression()" records the functions an index uses
  *
- * Deletes the lvn in which "qualify_create_index_expression()" records the functions an index uses.
  * CREATE INDEX calls this before qualifying its first element, so the lvn holds only that index's functions.
  * Returns YDB_OK on success, or a YDB_ERR_* status (already reported) on failure.
  */

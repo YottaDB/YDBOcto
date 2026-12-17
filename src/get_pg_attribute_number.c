@@ -17,7 +17,7 @@
 
 /* Return the 1-based column number (attnum) of a column
  *
- * Maps an Octo column pointer "column" to a 1-based column number by scanning "table->columns" for a match.
+ * Scans "table->columns" for "column".
  * PostgreSQL calls this number "attnum". pg_index.indkey uses it to name an index's columns.
  * It counts every entry of "table->columns", including table-level constraints, so it can differ from
  * "column->column_number". Keep it in step with how "store_table_or_view_in_pg_class()" numbers pg_attribute rows.

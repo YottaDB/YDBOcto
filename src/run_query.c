@@ -87,8 +87,8 @@
 
 /* Drop an index, and the cross references that no other index names
  *
- * Deletes the record of index "index_name", including its pg_class and pg_index rows and the functions it uses.
- * In the same transaction, tears down each AIM cross reference it named, unless another CREATE INDEX object still names it.
+ * The record of index "index_name" includes its pg_class and pg_index rows and the functions it uses.
+ * One transaction drops the record and the cross references.
  * Wraps dropIndex^%ydboctoIndex, which does the work. See M code in "_ydboctoIndex.m".
  *
  * Multiple independent CREATE INDEX objects can reference the same column's single underlying AIM cross
@@ -141,8 +141,7 @@ static boolean_t report_cancel_during_xref_plan(callback_fnptr_t callback) {
 
 /* Read the name of the table of an index
  *
- * Reads the name of the table that is indexed by "index_name", or "" if no such index exists.
- * Gets it from ^%ydboctoschema(index_name,"table") into "table_name" (OCTO_MAX_IDENT + 1 bytes).
+ * Reads ^%ydboctoschema(index_name,"table") into "table_name" (OCTO_MAX_IDENT + 1 bytes), or "" if no such index exists.
  * Returns YDB_OK, or a YDB_ERR_* status (already reported).
  */
 static int get_index_table_name(char *index_name, char *table_name) {
@@ -168,8 +167,8 @@ static int get_index_table_name(char *index_name, char *table_name) {
 
 /* Return the name under which a table is stored
  *
- * Returns the name under which the table "name" is stored. That drops a schema prefix, e.g. "names" for "public.names"
- * (see "find_view_or_table()"). Returns "name" itself if it names no table, so that errors show the name as typed.
+ * That is "name" without a schema prefix, e.g. "names" for "public.names" (see "find_view_or_table()").
+ * Returns "name" itself if it names no table, so that errors show the name as typed.
  * A build lock names the table as stored, so DDL must lock that name, whichever form the statement used.
  * Returns a copy in the query's memory, not a pointer into the cached table definition. That cache is freed when DROP
  * TABLE drops the table from it, or when the table changes while the caller waits for the DDL lock.
@@ -192,7 +191,7 @@ static char *stored_table_name(char *name) {
 
 /* Take the exclusive DDL lock for DROP INDEX
  *
- * Takes the exclusive DDL lock for DROP INDEX of "index_name", as "lock_ddl_after_builds_of()" does. First waits for any
+ * Works as "lock_ddl_after_builds_of()" does. First waits for any
  * current build on the index's table, as that build may share the index's cross references. Reads that table first, under
  * the shared lock. Once locked, reads it again. If it changed, the index was dropped and recreated meanwhile, so it retries.
  * If no index has that name, it waits for no build, as DROP INDEX will only report the missing index and change nothing.
@@ -228,7 +227,7 @@ static int lock_ddl_for_drop_index(char *index_name) {
 
 /* Release the build lock that "start_index_build()" took
  *
- * Releases the build lock ^%ydboctoocto("indexbuild",table_name) that "start_index_build()" took.
+ * The lock is ^%ydboctoocto("indexbuild",table_name).
  * Errors are issued.
  */
 static void release_index_build_lock(char *table_name) {
@@ -277,8 +276,8 @@ static void issue_index_build_lock_error(char *table_name) {
 
 /* Take the build lock of a table for a CREATE INDEX
  *
- * Takes the build lock ^%ydboctoocto("indexbuild",table_name) for a CREATE INDEX of "index_name", and sets its marker
- * "index <pid> <index_name>" (see "_ydboctoLock.m"). The marker names the build in the errors of DDL that waits for it,
+ * The lock is ^%ydboctoocto("indexbuild",table_name). Also sets its marker "index <pid> <index_name>" (see
+ * "_ydboctoLock.m"). The marker names the build in the errors of DDL that waits for it,
  * and reserves the index name until its record is stored.
  * The caller holds the exclusive DDL lock, which keeps a new CREATE INDEX or startup repair from starting. But an
  * automatic build takes only the build lock (see "autoBuild^%ydboctoLock"). So a query that waited for an earlier
@@ -338,8 +337,8 @@ static int start_index_build(char *table_name, char *index_name) {
 
 /* Undo what a failed or canceled CREATE INDEX set up
  *
- * Undoes what a failed or canceled CREATE INDEX set up for each of its "num_columns" columns whose cross reference it
- * was supposed to build ("needs_build[]"), and clears the state that the failed build left in this process.
+ * Does so for each of its "num_columns" columns whose cross reference it was supposed to build ("needs_build[]").
+ * Also clears the state that the failed build left in this process.
  * Leaves a cross reference that existed before the statement, as an index or a query may be using it.
  * Without this, the half-built cross reference's trigger fails every write of a value its expression rejects.
  * Then kills the build marker, and releases the build lock that "start_index_build()" took.
@@ -640,7 +639,7 @@ static int discard_indexes_and_xrefs(char *table_name, boolean_t discard_plans) 
 
 /* End an automatic index build that an M error cut off
  *
- * Kills the marker and releases the build lock of an automatic index build that an M error in the plan cut off. Else rocto
+ * Kills the build's marker and releases its build lock. Else rocto
  * would hold that build lock until the connection ends, and DDL on the table would fail meanwhile. See
  * "autoBuildEnd^%ydboctoLock". Errors are issued.
  */

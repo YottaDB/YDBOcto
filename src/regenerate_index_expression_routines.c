@@ -39,7 +39,7 @@ static boolean_t index_format_upgrade_warned;
 
 /* Take the exclusive DDL lock for a repair
  *
- * Takes the exclusive DDL lock for a repair. It skips busy tables rather than wait for them, so it waits for no build.
+ * It skips busy tables rather than wait for them, so it waits for no build.
  * Returns TRUE on success, or FALSE on failure (an ERROR will already have been issued).
  */
 static boolean_t lock_ddl(void) {
@@ -49,7 +49,6 @@ static boolean_t lock_ddl(void) {
 
 /* Release the DDL lock that "lock_ddl()" took
  *
- * Releases the exclusive DDL lock that "lock_ddl()" took.
  * Returns TRUE on success, or FALSE on failure (an ERROR will already have been issued).
  */
 static boolean_t release_ddl(void) {
@@ -72,7 +71,7 @@ static void init_rebuilding_lock(ydb_buffer_t *octo_global, ydb_buffer_t *locksu
 
 /* Take the lock that lets one process start do the repair
  *
- * Takes the M lock ^%ydboctoocto("rebuilding") with zero timeout. Sets "*locked" to FALSE if another process holds it.
+ * The lock is ^%ydboctoocto("rebuilding"), taken with zero timeout. Sets "*locked" to FALSE if another process holds it.
  * That process then does the repair, so this one skips it, and starts normally. Its queries may then build automatic
  * indexes concurrently, which AIM allows. A dead repairer's lock vanishes, so the next process startup resumes the repair.
  * Returns YDB_OK, or a YDB_ERR_* status (already reported).
@@ -92,7 +91,6 @@ static int take_rebuilding_lock(boolean_t *locked) {
 
 /* Release the lock that "take_rebuilding_lock()" took
  *
- * Releases the M lock that "take_rebuilding_lock()" took.
  * Returns YDB_OK, or a YDB_ERR_* status (already reported).
  */
 static int release_rebuilding_lock(void) {
@@ -107,7 +105,7 @@ static int release_rebuilding_lock(void) {
 
 /* Take the build lock of a table for a repair
  *
- * Takes the build lock of "table_name" for a repair, unless this process already holds it (see "lockTableForRepair^%ydboctoLock").
+ * Does nothing if this process already holds it (see "lockTableForRepair^%ydboctoLock").
  * Sets "*locked" to FALSE if another process holds it, e.g. a CREATE INDEX or a query's automatic build. The caller then
  * skips the table.
  * Returns YDB_OK, or a YDB_ERR_* status (already reported).
@@ -127,7 +125,7 @@ static int lock_table_for_repair(char *table_name, boolean_t *locked) {
 
 /* Release the build locks that "lock_table_for_repair()" took
  *
- * Releases the build locks that "lock_table_for_repair()" took, and kills their markers.
+ * Also kills their markers.
  * Returns YDB_OK, or a YDB_ERR_* status (already reported).
  */
 static int unlock_tables_for_repair(void) {
@@ -140,7 +138,7 @@ static int unlock_tables_for_repair(void) {
 
 /* Find the next index of a table that names a cross reference
  *
- * Finds index, automatic or made by CREATE INDEX, by walking ^%ydboctoocto("tableindexdependency",table_name,*) to
+ * The index may be automatic or made by CREATE INDEX. Walks ^%ydboctoocto("tableindexdependency",table_name,*) to
  * read each index's "cachekeys".
  * The walk starts after the name that "index_name" holds: an empty string for the first index that uses "cache_key",
  * or the name that the previous call returned for the next one.
@@ -181,8 +179,8 @@ int find_index_using_cache_key(char *table_name, char *cache_key, char *index_na
 
 /* Rewrite the stored display text of an expression element
  *
- * Rewrites the stored display text of each expression element whose routine is "cache_key", in every index on
- * "table_name", when it differs from "display_text". It is ^%ydboctoschema(index,"columns",n), which
+ * The elements are those whose routine is "cache_key", in every index on "table_name". Each text that differs from
+ * "display_text" is rewritten. It is ^%ydboctoschema(index,"columns",n), which
  * setColumnText^%ydboctoIndex writes. Native "\d" and pg_get_indexdef() both read it from there.
  * Indexes that share a routine have the same display text, as the name of the routine is a hash of that text (see
  * "generate_index_column_expression_routine()"). They may be typed differently, e.g. "upper(c)" and "UPPER( c )".
@@ -247,8 +245,8 @@ static int refresh_index_display_text(char *table_name, char *cache_key, char *d
 
 /* Delete a transform routine, its registration and its triggers
  *
- * Deletes the routine registered under ^%ydboctoocto("indexxformplans",table_name,cache_key): its ".m" file, every ".o"
- * file, its registration and any trigger that still calls it. So call it only if no index uses the routine.
+ * The routine is registered under ^%ydboctoocto("indexxformplans",table_name,cache_key). Its ".m" file and every ".o"
+ * file go too. Call this only if no index uses the routine.
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
  */
 static int discard_routine(char *table_name, char *cache_key) {
@@ -268,7 +266,7 @@ static int discard_routine(char *table_name, char *cache_key) {
 
 /* Delete the files of a transform routine
  *
- * Deletes the ".m" file and every ".o" file of the routine in "filename", which the caller is about to write again.
+ * The routine is in "filename", and the caller is about to write it again. Deletes its ".m" file and every ".o" file.
  * Keeps its registration, and the triggers that call it, as an index still uses them.
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
  */
@@ -522,9 +520,8 @@ static int reparse_and_regenerate(char *table_name, char *cache_key, char *index
 typedef int (*reparse_fn_t)(char *table_name, char *cache_key, char *index_name, IndexDefinition *index_defn,
 			    ParseContext *parse_context);
 
-/* Run a function with the parse state that it needs
+/* Run "reparse_fn" with the parse state that it needs, then free that state
  *
- * Runs "reparse_fn" with the parse state it needs, then frees that state.
  * Note: Following code is similar to that in "auto_upgrade_binary_table_or_view_definition_helper.c".
  * Returns what "reparse_fn" returns: 0 on success or 1 on failure.
  */
@@ -625,7 +622,7 @@ static int next_routine(ydb_buffer_t *octo_global, ydb_buffer_t *subs) {
 
 /* Test if the file of a transform routine is missing
  *
- * Sets "*missing" to TRUE if the ".m" file named by the "subs" node does not exist, else FALSE.
+ * The routine is the one that the "subs" node names. Sets "*missing" to TRUE if its ".m" file does not exist.
  * A node deleted meanwhile by a concurrent DROP INDEX counts as not missing, since there is nothing to repair.
  * Returns YDB_OK on success, or a YDB_ERR_* status (already reported) on failure.
  */
@@ -647,9 +644,8 @@ static int routine_file_missing(ydb_buffer_t *octo_global, ydb_buffer_t *subs, b
 	return YDB_OK;
 }
 
-/* Regenerate the stale transform routines after a plan-format upgrade
+/* Regenerate the stale transform routines of all expression indexes after a plan-format upgrade
  *
- * Regenerates the stale transform routines of all expression indexes, after a plan-format upgrade.
  * A newer Octo may generate different code for the same expression, so compare the body hash of every routine
  * to see if it's stale. Regenerates each routine once, even when several indexes share it.
  * The check is necessary because the upgrade keeps these routines (see "discardAllPlans^%ydboctoDiscard"), since AIM's
@@ -829,7 +825,7 @@ static int rebuild_index_columns(char *table_name, char *cache_key, char *index_
 
 /* Test if ^%ydbAIMOctoGen exists
  *
- * Sets "*exists" to TRUE if ^%ydbAIMOctoGen exists, else FALSE. Reading it opens the AIM region.
+ * Sets "*exists". Reading the global opens the AIM region.
  * Returns YDB_OK on success, or a YDB_ERR_* status (already reported) on failure, e.g. DBFILERR if "aim.dat" is missing.
  */
 static int aim_sentinel_exists(boolean_t *exists) {
@@ -1028,8 +1024,8 @@ static int rebuild_listed_indexes(boolean_t *incomplete) {
 
 /* Rebuild the cross references of all indexes at process start, if needed
  *
- * Rebuilds the cross references of all indexes after the AIM region was recreated, or after an index-format upgrade
- * discarded them ("upgrade_index_format_if_needed()"). Runs at every process start.
+ * They need it after the AIM region was recreated, or after an index-format upgrade discarded them
+ * ("upgrade_index_format_if_needed()"). This runs at every process start.
  *
  * Index records live in Octo's regions, but their cross references and ^%ydbAIMOctoCache live in the AIM region.
  * If the AIM region is recreated empty, e.g. on crash recovery if it is not journaled, or on a restore, the records survive.

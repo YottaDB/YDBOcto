@@ -50,7 +50,7 @@ pgQuoteIdent(str) QUIT $$FeatureNotImplemented("pg_catalog.quote_ident()")
 pgStringAgg(val,delim) QUIT $$FeatureNotImplemented("pg_catalog.string_agg()")
 
 FeatureNotImplemented(feature)	; Raise ERR_FEATURE_NOT_IMPLEMENTED for "feature"
-	; Raise ERR_FEATURE_NOT_IMPLEMENTED for "feature". See the FEATURENOTIMPLEMENTED case in "src/ydb_error_check.c".
+	; See the FEATURENOTIMPLEMENTED case in "src/ydb_error_check.c".
 	SET %ydboctoerror("FEATURENOTIMPLEMENTED",1)=feature	; pass parameter to `src/ydb_error_check.c`
 	ZMESSAGE %ydboctoerror("FEATURENOTIMPLEMENTED")
 	QUIT ""	; not reached
@@ -171,7 +171,6 @@ pgFormatType(typeoid,typemod)
 	QUIT "unknown"
 
 pgGetIndexDef(indexrelid,colno,pretty)	; Implement pg_catalog.pg_get_indexdef()
-	; This implements the "pg_catalog.pg_get_indexdef()" function.
 	; See https://pgpedia.info/p/pg_get_indexdef.html for more details.
 	; Octo only supports the whole-index form (colno=0, or NULL).
 	; That's all "\d tablename" ever requests.

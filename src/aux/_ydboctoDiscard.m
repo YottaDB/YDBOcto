@@ -29,8 +29,7 @@ killGvnTree(gvnlist)	;
 	TCOMMIT
 	QUIT
 
-discardAllPlans	; Discard the plans of all tables and views, and keep every index
-	; Discard the plans and the cross reference plans of ALL tables, and the plans of ALL views.
+discardAllPlans	; Discard the plans and cross reference plans of all tables, and the plans of all views
 	; This keeps every index, automatic or made by CREATE INDEX, with its cross references, their triggers and its
 	; transform routines. That is what a plan-format upgrade needs (auto_upgrade_plan_definition_if_needed() C function):
 	; an Octo upgrade does not drop an index.
@@ -114,8 +113,8 @@ discardXREFTable(tableName)
 	QUIT
 
 discardXREFColumn(tableName,column)	; Discard the cross reference on (tableName,column) and its transform routine
-	; Unconditionally discard the AIM cross reference (trigger + AIM backing global + bookkeeping) for a
-	; single (tableName,column), once no CREATE INDEX record names it. dropIndex^%ydboctoIndex does the same two
+	; The cross reference is its trigger, AIM global and bookkeeping. Call this once no CREATE INDEX record names it.
+	; dropIndex^%ydboctoIndex does the same two
 	; steps itself, but deletes the transform routine only after its transaction commits.
 	; Unlike discardXREFTable()'s loop above, this never skips an entry -- by the time it is called,
 	; nothing legitimately owns it any more.
@@ -126,7 +125,7 @@ discardXREFColumn(tableName,column)	; Discard the cross reference on (tableName,
 
 undoFailedIndex(tableName,timeout)	; Undo the cross references that a failed or canceled CREATE INDEX set up
 	; Called by a failed or canceled CREATE INDEX (discard_failed_index_columns() C function).
-	; Undoes what it set up for the cross reference of each key in %ydboctoFailedKeys(key), which the caller sets.
+	; It set up the cross reference of each key in %ydboctoFailedKeys(key), which the caller sets.
 	; Without this, a half-built cross reference's trigger fails every write of a value its expression rejects.
 	; Also kills the build marker ^%ydboctoocto("indexbuild",tableName), in the same transaction as the undo.
 	; The caller holds the table's build lock, so no DDL touches the table meanwhile, but holds no DDL lock.
@@ -192,26 +191,23 @@ waitAimLocks(tableName,timeout,need,locked,skip,leftover)	; Wait for the M lock 
 	. . SET:leftover="" leftover=key
 	QUIT
 
-builtAimGbl(tableName,key)	; Return the AIM global of the cross reference on (tableName,key) if AIM built it
-	; Returns the AIM global of the cross reference on (tableName,key) if AIM built it, else "".
+builtAimGbl(tableName,key)	; Return the AIM global of the cross reference on (tableName,key) if AIM built it, else ""
 	; Only a built one has a trigger to remove, and only its teardown takes AIM's M lock (see discardXREFAIMData()).
 	NEW aimgbl
 	QUIT:'($DATA(^%ydbAIMOctoCache(tableName,key,"location"))#10) ""
 	SET aimgbl=$$aimGblFromLocation(^%ydbAIMOctoCache(tableName,key,"location"))
 	QUIT $SELECT($DATA(@aimgbl)#10:aimgbl,1:"")
 
-discardXREFColumnData(tableName,column)	; Discard the cross reference on (tableName,column) and the record of its automatic index
-	; Discard the trigger, AIM data and bookkeeping of the cross reference on (tableName,column), and the record of
-	; its automatic index, if it has one. A CREATE INDEX object's record stays until DROP INDEX.
+discardXREFColumnData(tableName,column)	; Discard the trigger, AIM data and bookkeeping of a cross reference
+	; Also deletes the record of its automatic index, if it has one.
+	; A CREATE INDEX object's record stays until DROP INDEX.
 	; Unlike discardXREFColumn(), which calls this, keep an expression index's transform routine.
 	; Also used to rebuild the AIM data after a plan-format upgrade regenerated that routine.
 	DO discardXREFAIMData(tableName,column)
 	DO deleteAutoIndex^%ydboctoIndex(tableName,column)
 	QUIT
 
-upgradeIndexFormat(format)	; Discard every cross reference if the index format is not "format"
-	; Discard the AIM data of every cross reference if the index format of the database is not "format".
-	;
+upgradeIndexFormat(format)	; Discard every cross reference if the index format of the database is not "format"
 	; Called at process start under the DDL lock, with the FMT_INDEX_DEFINITION of this Octo, when the stored index
 	; format was found to differ (upgrade_index_format_if_needed() C function). Does nothing if it is now the same, as
 	; a concurrent process start then already did the upgrade.
@@ -237,8 +233,7 @@ upgradeIndexFormat(format)	; Discard every cross reference if the index format i
 	.  DO discardTablePlans(tableName),discardTableXREFPlans(tableName)
 	QUIT
 
-discardIndexXformPlan(tableName,cacheKey)	; Delete the transform routine of an expression index, and its bookkeeping
-	; Delete the expression-index transform routine registered under (tableName,cacheKey), if any.
+discardIndexXformPlan(tableName,cacheKey)	; Delete the transform routine registered under (tableName,cacheKey), if any
 	; Also delete its OCTOLIT_INDEXXFORMPLANS bookkeeping, including the "bodyhash" subnode.
 	; Call this only once no index uses the routine. To replace the routine of a live index, use discardPlan() instead.
 	NEW srcPlan
@@ -247,8 +242,7 @@ discardIndexXformPlan(tableName,cacheKey)	; Delete the transform routine of an e
 	KILL ^%ydboctoocto("indexxformplans",tableName,cacheKey)
 	QUIT
 
-discardXformTriggers(routine,listFile)	; Delete the triggers left that call the transform routine "routine"
-	; Delete any trigger left that calls the transform routine "routine", with the other triggers of its cross reference.
+discardXformTriggers(routine,listFile)	; Delete the triggers left that call the transform routine "routine", with the other triggers of its cross reference
 	; Else each later write to the table would fail with ZLINKFILE, once the routine is deleted.
 	;
 	; Normally, discardXREFAIMData() already deleted them. But it finds them through the AIM region. If that was recreated
@@ -287,8 +281,8 @@ aimGblFromLocation(location)	; Return the AIM global of an ^%ydbAIMOctoCache "lo
 	IF gbleref'="" SET gbl="^|"""_gbleref_"""|"_$ZPIECE(gbl,"^",2)
 	QUIT gbl
 
-buildAimGblRefs	; Count the cache entries that point at each AIM global
-	; Sets aimGblRefs(aimgbl), a variable the caller NEWed, to the number of cache entries that point at each AIM global.
+buildAimGblRefs	; Set aimGblRefs(aimgbl) to the number of cache entries that point at each AIM global
+	; The caller NEWs aimGblRefs, except for DISCARD XREFS and DISCARD ALL (see below).
 	; discardXREFAIMData() decrements these counts. So discarding many columns reads the whole cache only once.
 	; DISCARD XREFS and DISCARD ALL call this by itself (_ydboctoBuildAimGblRefs call-in). The variable is then not NEWed,
 	; and stays for the calls that discard one cross reference each, until discard_indexes_and_xrefs() C function deletes it.
@@ -303,7 +297,6 @@ buildAimGblRefs	; Count the cache entries that point at each AIM global
 	QUIT
 
 discardXREFAIMData(tableName,column)	; Remove the AIM data and triggers of the cross reference on (tableName,column)
-	; Remove AIM data (xref and triggers) stored in the AIM global for (tableName,column).
 	; This keeps the record of an automatic index on it. Only an index-format upgrade wants that (upgradeIndexFormat()).
 	; Every other caller goes through discardXREFColumnData(), which deletes that record too.
 	NEW aimgbl
@@ -362,9 +355,8 @@ discardXREFAIMData(tableName,column)	; Remove the AIM data and triggers of the c
 	KILL ^%ydbAIMOctoCache(tableName,column)
 	QUIT
 
-discardTablePlans(tableName)	; Delete the plans of "tableName", but not its cross references
-	; Delete all regular _ydboctoP*.m SELECT M plans and their metadata associated with "tableName" --
-	; but not its cross references (see discardXREFTable() and discardTableXREFPlans() for those).
+discardTablePlans(tableName)	; Delete the _ydboctoP*.m plans of "tableName" and their metadata
+	; Keeps its cross references (see discardXREFTable() and discardTableXREFPlans() for those).
 	;
 	; Used by DROP TABLE, CREATE/DROP INDEX, DISCARD XREFS and DISCARD ALL, by a plan-format or index-format upgrade, and
 	; by the startup repair of indexes (listRebuilds^%ydboctoIndex, mark_index_xref_incomplete() C function).
@@ -381,8 +373,7 @@ discardTablePlans(tableName)	; Delete the plans of "tableName", but not its cros
 	DO:$DATA(^%ydbAIMOctoCache(tableName)) newIndexGen(tableName)
 	QUIT
 
-newIndexGen(tableName)	; Start a new index generation of "tableName"
-	; Start a new index generation of "tableName": increment ^%ydboctoocto("indexgen",tableName).
+newIndexGen(tableName)	; Start a new index generation of "tableName": increment ^%ydboctoocto("indexgen",tableName)
 	; The name of a plan hashes the index generation of each table it reads (hash_canonical_query() C function), so the
 	; next query on the table gets a new plan name, and a new plan that reads the cross references that exist now.
 	; Its old plans stay, under their old names, so a query that runs one meanwhile is not disturbed. Later DDL on the
@@ -398,9 +389,8 @@ newIndexGen(tableName)	; Start a new index generation of "tableName"
 	QUIT
 
 newIndexGenIfScanned(tableName)	; Start a new index generation of "tableName" if a plan scanned it
-	; Start a new index generation of "tableName" (see newIndexGen()), but only if a plan of the table scans it because a
-	; cross reference was incomplete when it was generated (see note_scan_of_incomplete_xref() C function): another
-	; process was building it, or autoindex was off.
+	; See newIndexGen(). The plan scanned the table because a cross reference was incomplete when it was generated
+	; (see note_scan_of_incomplete_xref() C function): another process was building it, or autoindex was off.
 	; Used by an automatic index build, inside the transaction that marks its cross reference complete
 	; (storeAutoIndex^%ydboctoIndex). The query that built it already reads it, so with no such plan, a new generation
 	; would only make every query on the table generate the same plan again.
@@ -410,10 +400,9 @@ newIndexGenIfScanned(tableName)	; Start a new index generation of "tableName" if
 	DO:$DATA(^%ydboctoocto("indexgen",tableName,"scanned")) newIndexGen(tableName)
 	QUIT
 
-discardTableXREFPlans(tableName)	; Delete the cross reference routines of "tableName"
-	; Delete all _ydboctoX*.m cross-reference build/metadata routines (one per column with a cross
-	; reference) and their metadata associated with "tableName" -- the routine files themselves, as opposed
-	; to the AIM data/triggers they built (see discardXREFTable() for those).
+discardTableXREFPlans(tableName)	; Delete the _ydboctoX*.m cross reference routines of "tableName", and their metadata
+	; There is one per column with a cross reference. This deletes the routine files, not the AIM data and triggers that
+	; they built (see discardXREFTable() for those).
 	;
 	; Used ONLY by DROP TABLE (via discardTable()), by discardAllPlans() and by upgradeIndexFormat() -- unlike
 	; discardTablePlans() above, CREATE INDEX/DROP INDEX must NOT sweep this list: these routines are not invalidated by a
@@ -603,9 +592,7 @@ discardPlan(srcPlan)
 	IF existed,$INCREMENT(%ydboctoDiscarded("routines"))
 	QUIT
 
-sameColumns(oldPlan,newPlan)	; Test if "newPlan" returns the same columns as "oldPlan"
-	; Test if the plan "newPlan" returns the same columns as the plan "oldPlan", which DDL discarded.
-	;
+sameColumns(oldPlan,newPlan)	; Test if "newPlan" returns the same columns as "oldPlan", which DDL discarded
 	; "oldPlan" and "newPlan" are the full paths of the plans' M files. Compares each node of the "output_columns"
 	; metadata of the plans (see emit_sql_statement() C function): the name, type and format of each column.
 	; discardPlan() keeps that node of a discarded plan. DISCARD ALL deletes it, and a plan with no output (e.g. INSERT) has
@@ -620,18 +607,14 @@ sameColumns(oldPlan,newPlan)	; Test if "newPlan" returns the same columns as "ol
 	. SET:@old@(column,field)'=$GET(@new@(column,field)) same=0
 	QUIT same
 
-storePlanIndexGen(plan)	; Store in the metadata of "plan" the index generations that its name hashed
-	; Store the index generation of each table that the name of the plan "plan" hashed in its metadata.
-	;
+storePlanIndexGen(plan)	; Store in the metadata of "plan" the index generation of each table that its name hashed
 	; "plan" is the full path of the plan's M file. hash_index_generation() C function set %ydboctoPlanIndexGen(table) to
 	; the generation of each table, or to "" for a table with none. indexGenChanged() reads these nodes.
 	; Called by emit_sql_statement() C function as it generates the plan.
 	MERGE ^%ydboctoocto("plan_metadata",plan,"indexgen")=%ydboctoPlanIndexGen
 	QUIT
 
-indexGenChanged(plan)	; Test if a table that "plan" reads started a new index generation
-	; Test if a table that the plan "plan" reads started a new index generation since the plan was generated.
-	;
+indexGenChanged(plan)	; Test if a table that "plan" reads started a new index generation since the plan was generated
 	; "plan" is the full path of the plan's M file. A new generation means that a cross reference of the table was
 	; completed or removed (see newIndexGen()). Then a new plan of the same query reads the table another way, e.g. reads
 	; an index that the plan scans for. A plan generated by an earlier Octo release has no "indexgen" nodes, and counts as

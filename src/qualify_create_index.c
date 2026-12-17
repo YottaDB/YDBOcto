@@ -369,7 +369,7 @@ static void end_index_function_tracking(void) {
 /* Return the result type of a CREATE INDEX expression
  *
  * Type-checks a CREATE INDEX expression "stmt" already accepted by "qualify_create_index_expression()".
- * Sets "*type" to its result type, which is never BOOLEAN_OR_STRING_LITERAL (see the assert below).
+ * Sets "*type" to it, which is never BOOLEAN_OR_STRING_LITERAL (see the assert below).
  * Modifies "stmt" (e.g. resets each literal's parameter index to 0), so callers pass a private copy.
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
  */
@@ -392,9 +392,9 @@ int get_index_expression_result_type(SqlStatement *stmt, SqlTable *table, SqlVal
 
 /* Validate one CREATE INDEX column element against its table
  *
- * Validates one CREATE INDEX column element (a plain column reference or an expression) against the target
- * "table", resolving every column reference it contains. Reject anything AIM's cannot support: an expression
- * that reads other than one column, a function that aggregates multiple rows, or a subquery.
+ * The element is a plain column reference or an expression. Resolves every column reference it contains.
+ * Reject anything AIM's cannot support: an expression that reads other than one column, a function that aggregates multiple
+ * rows, or a subquery.
  *
  * On success "*out_column" is set to the single column the expression reads.
  *

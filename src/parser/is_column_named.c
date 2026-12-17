@@ -17,7 +17,7 @@
 
 /* Test if a statement is a reference to a column named "name"
  *
- * Returns TRUE if "stmt" is a reference to a column named "name", with or without a qualifier such as "pol.".
+ * The reference may have a qualifier such as "pol.".
  * The parser uses this to accept a few forms that psql's "\d tablename" queries send, but Octo cannot implement.
  * It runs before columns are matched to tables, so it cannot tell which table the column belongs to.
  */

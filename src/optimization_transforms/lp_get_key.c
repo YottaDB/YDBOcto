@@ -20,7 +20,7 @@
 
 /* Return the key of a column, or of an expression index on it
  *
- * Returns the key of the column "lp_column_alias", or of an expression index on it if "index_expression_match" is non-NULL.
+ * The column is "lp_column_alias". The key is that of an expression index on it if "index_expression_match" is non-NULL.
  * The key of a column and the key of an expression on it are never the same key.
  * If a key of the same table is already fixed, returns that key instead. Returns NULL otherwise.
  */

@@ -17,7 +17,7 @@
 
 /* Test if a table, view or index has the name "name"
  *
- * Checks whether "name" is already taken by a table, view, index or auto-index (returned in '*in_use').
+ * Sets "*in_use" to TRUE if so, else FALSE. An automatic index counts too.
  * Tables, views and indexes share one namespace, as relations do in PostgreSQL.
  * CREATE TABLE, CREATE VIEW and CREATE INDEX call this to reject a duplicate name.
  * Otherwise the new object would overwrite the existing one's ^%ydboctoschema(name) nodes.

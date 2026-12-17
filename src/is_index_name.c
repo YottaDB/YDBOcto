@@ -17,7 +17,7 @@
 
 /* Test if "name" is an index
  *
- * Returns TRUE if "name" is an index or auto-index rather than a table or view.
+ * An automatic index counts too.
  * Callers use it when a table or view lookup fails, to issue ERR_WRONG_TYPE.
  * Otherwise an existing index would be reported as an unknown table.
  */

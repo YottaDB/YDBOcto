@@ -35,8 +35,8 @@
 
 /* Call "visit()" on each leaf of an index expression
  *
- * Recursively calls "visit(leaf_ptr, ctx)" on each leaf inside "*stmt_ptr": every column reference, literal and
- * function name. "visit" may modify the leaf in place or replace "*leaf_ptr" outright.
+ * The leaves of "*stmt_ptr" are every column reference, literal and function name in it.
+ * "visit(leaf_ptr, ctx)" may modify the leaf in place or replace "*leaf_ptr" outright.
  * A leaf is a "value_STATEMENT", or a "column_alias_STATEMENT" in a qualified query's WHERE clause.
  * "visit" also gets each COERCE_TYPE value, which holds a cast's size and scale. It may modify that but not replace it.
  * Walks the expression as "qualify_create_index_expression_helper()" (src/qualify_create_index.c) does. Before this
@@ -162,7 +162,7 @@ void walk_index_expression_leaves(SqlStatement **stmt_ptr, void (*visit)(SqlStat
 
 /* Prepare a leaf of an index expression to print in its transform routine
  *
- * "walk_index_expression_leaves()" visitor. Prepares the expression to print as the body of the transform routine:
+ * "walk_index_expression_leaves()" visitor:
  *   Replaces the single COLUMN_REFERENCE leaf with "column_alias_stmt".
  *   Resets each cast's size and scale parameter index to 0, so "tmpl_print_expression()" prints their values inline,
  *   not as cursor parameters this routine has no cursor for.
@@ -457,8 +457,8 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 
 /* Write the transform routine of an index expression, and register it
  *
- * Writes "routine_text" (from "generate_index_column_expression_routine()") to the "routine_name" M file.
- * Then registers the file under OCTOLIT_PLANDIRS, and under OCTOLIT_INDEXXFORMPLANS with its "body_hash".
+ * "routine_text" comes from "generate_index_column_expression_routine()", and goes to the "routine_name" M file.
+ * The file is registered under OCTOLIT_PLANDIRS, and under OCTOLIT_INDEXXFORMPLANS with its "body_hash".
  * OCTOLIT_PLANDIRS comes first. So a process that stops in between leaves a registered routine that has its "plandirs"
  * node, which "discardPlan()" needs to find its ".o" files and to count it. Or it leaves just the "plandirs" node,
  * which DISCARD ALL discards.

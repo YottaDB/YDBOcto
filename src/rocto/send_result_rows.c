@@ -53,8 +53,8 @@ int get_column_type_oid(ydb_buffer_t *plan_meta, ydb_buffer_t *value_buffer, int
 
 /* Release the shared DDL lock, and send the held messages
  *
- * Release the shared DDL lock, ^%ydboctoocto("ddl",<pid>), that "run_query()" or "handle_execute()" took.
- * Then send the messages that were held while this process had the lock (see "hold_messages()").
+ * The lock is ^%ydboctoocto("ddl",<pid>), which "run_query()" or "handle_execute()" took.
+ * The messages were held while this process had the lock (see "hold_messages()").
  *
  * Each of them releases it again at its end, which does nothing, as this process no longer holds it.
  * Call this before sending a reply to the client. Sending blocks with no timeout while the client reads no replies, and

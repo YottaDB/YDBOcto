@@ -24,10 +24,9 @@
 
 #include "mmrhash.h"
 
-/* Emit the routine of a cross reference plan, and reserve its AIM global name
+/* Emit the _ydboctoX*.m routine of cross reference plan "cur_plan", and reserve its AIM global name
  *
- * Emits the M routine (_ydboctoX*.m) for a single cross-reference physical plan "cur_plan" (whose outputKey->
- * is_cross_reference_key is TRUE), and reserves its AIM global's name via a "_ydboctoxrefMetadata" (nmonly=1)
+ * "cur_plan->outputKey->is_cross_reference_key" is TRUE. The name is reserved by a "_ydboctoxrefMetadata" (nmonly=1)
  * call. This is exactly what "emit_physical_plan()" below has always done, inline, for every cross reference a
  * query's WHERE clause optimization lazily triggers; it is extracted into this standalone function so that
  * "build_index_via_aim.c" (CREATE INDEX) can reuse the exact same logic to build a cross reference eagerly,

@@ -15,7 +15,6 @@
 
 /* Issue the error for a table or view name that was not found
  *
- * Issues the error for a table or view name that the caller's lookup did not find.
  * If "name" is an index or auto-index, issues ERR_WRONG_TYPE instead, since the name does exist.
  * Every statement that needs a table or view calls this, so they all treat index names alike.
  *

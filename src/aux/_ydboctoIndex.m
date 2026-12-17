@@ -103,9 +103,7 @@ storeAutoIndex(tableName,column,indexName,attnum)	; Store the record of an autom
 	TCOMMIT
 	QUIT
 
-freeAutoIndexName(indexName)	; Return a name for an automatic index that nothing else has
-	; Returns a name for an automatic index that no table, view or index has.
-	;
+freeAutoIndexName(indexName)	; Return a name for an automatic index that no table, view or index has
 	; "indexName" is the name that the plan built: "<table>_<column>_autoindex" (build_autoindex_name() C function).
 	; Returns it if it is free. Else returns the first free name with a number after it, as PostgreSQL does for an
 	; index it names: "<table>_<column>_autoindex1", then "<table>_<column>_autoindex2" and so on.
@@ -124,13 +122,12 @@ freeAutoIndexName(indexName)	; Return a name for an automatic index that nothing
 	. SET name=stem_suffix
 	QUIT name
 
-nameFree(name)	; Test if no table, view, index or build has the name "name"
-	; Returns 1 if no table, view or index has the name "name", and no CREATE INDEX build reserves it. Else returns 0.
+nameFree(name)	; Test if no table, view or index has the name "name", and no CREATE INDEX build reserves it
 	QUIT:$DATA(^%ydboctoschema(name)) 0
 	QUIT $$nameMarkerTable^%ydboctoLock(name)=""
 
 storeRecord(indexName,tableName,type,indkey)	; Write a new index record and its derived entries
-	; Writes a new index record and its derived entries from %ydboctoIndexDef. See "octo-seed.sql" for the pg_class and
+	; They come from %ydboctoIndexDef. See "octo-seed.sql" for the pg_class and
 	; pg_index column order. Most fields are placeholders that make the rows look as a psql client expects.
 	; 403 is the btree access method oid. See the "pg_am" seed row in "tests/fixtures/octo-seed.zwr".
 	NEW oid,numColumns,num,rowStart
@@ -157,8 +154,7 @@ storeRecord(indexName,tableName,type,indkey)	; Write a new index record and its 
 	SET ^%ydboctoocto("tableindexdependency",tableName,indexName)=""
 	QUIT
 
-defSuffix(indexName)	; Return the "USING btree (...)" text of pg_get_indexdef()
-	; Returns the "USING btree (...)" tail that pg_get_indexdef() shows, built from the display text in the index record.
+defSuffix(indexName)	; Return the "USING btree (...)" tail that pg_get_indexdef() shows, from the display text in the index record
 	; Building it on each call means it cannot disagree with the record, which native \d reads.
 	NEW suffix,num
 	SET suffix=" USING btree ("
@@ -168,14 +164,12 @@ defSuffix(indexName)	; Return the "USING btree (...)" text of pg_get_indexdef()
 
 setColumnText(indexName,num,text)	; Set the display text of column "num" of an index record
 	; Called by a plan-format upgrade (refresh_index_display_text() C function), when Octo prints an expression differently.
-	; Sets the display text of column "num" of an index record. Native \d and pg_get_indexdef() both read it from there.
+	; Native \d and pg_get_indexdef() both read it from there.
 	; A one-line function may seem unnecessary but having it here keeps _ydboctoIndex.m as the sole writer of index records.
 	SET ^%ydboctoschema(indexName,"columns",num)=text
 	QUIT
 
 rekeyIndexColumn(indexName,num,cacheKey,text)	; Set the cross reference key and display text of column "num" of an index record
-	; Set the cross reference key and the display text of column "num" of an index record.
-	;
 	; Called by an index-format upgrade (rekey_index_columns() C function), for an index expression whose cross reference
 	; this Octo keys differently from the Octo that stored the record. The key is the name of the routine that computes
 	; the expression, which is a hash of the display text.
@@ -186,8 +180,7 @@ rekeyIndexColumn(indexName,num,cacheKey,text)	; Set the cross reference key and 
 	TCOMMIT
 	QUIT
 
-deleteIndex(indexName)	; Delete an index record and its derived entries
-	; Deletes an index record and all its derived entries, but not its cross references (see dropIndex() for those).
+deleteIndex(indexName)	; Delete an index record and its derived entries, but not its cross references (see dropIndex() for those)
 	; Also deletes the entries for the functions the index uses (see the top of this file).
 	; So a crash cannot leave them behind, blocking DROP FUNCTION for an index that no longer exists.
 	NEW oid,tableName,fn,hash
@@ -206,8 +199,7 @@ deleteIndex(indexName)	; Delete an index record and its derived entries
 	TCOMMIT
 	QUIT
 
-deleteAutoIndex(tableName,cacheKey)	; Delete the automatic index record of cross reference (tableName,cacheKey)
-	; Deletes the automatic index record of cross reference (tableName,cacheKey), if it has one.
+deleteAutoIndex(tableName,cacheKey)	; Delete the automatic index record of cross reference (tableName,cacheKey), if it has one
 	NEW name
 	SET name=$$autoIndexOnXref(tableName,cacheKey)
 	DO:""'=name deleteIndex(name)
@@ -216,8 +208,8 @@ deleteAutoIndex(tableName,cacheKey)	; Delete the automatic index record of cross
 dropIndex(indexName,countIsBuilt)	; Drop an index record and the cross references that no other index names
 	; Called by DROP INDEX, the DROP TABLE cascade, DISCARD XREFS and DISCARD ALL (drop_index_and_xrefs() C function).
 	; Also called by dropFailedRebuild(), for an index that a process start could not rebuild.
-	; Deletes an index record, and tears down each cross reference it named, unless another CREATE INDEX record names it.
-	; Both happen in one transaction, so a crash cannot leave a built cross reference that no record names.
+	; The drop of the record and the teardown happen in one transaction, so a crash cannot leave a built cross reference
+	; that no record names.
 	; Transform routine files are deleted after the commit, since a rollback cannot restore a deleted file.
 	; If Octo stops before then, the routine is an orphan that nothing calls, and DISCARD ALL or DISCARD XREFS deletes it.
 	; If "countIsBuilt" is 1, the caller already counted the users of each AIM global ("aimGblRefs"), and this uses and
@@ -244,7 +236,6 @@ dropIndex(indexName,countIsBuilt)	; Drop an index record and the cross reference
 	QUIT ''$DATA(torn)
 
 indexOnXref(tableName,cacheKey,userOnly)	; Test if an index record on "tableName" names cross reference "cacheKey"
-	; Returns 1 if the record of an index on "tableName" names cross reference "cacheKey", and 0 otherwise.
 	; If "userOnly" is 1, it considers only CREATE INDEX objects, and ignores automatic index records.
 	NEW name,num,found
 	SET found=0,name=""
@@ -254,8 +245,7 @@ indexOnXref(tableName,cacheKey,userOnly)	; Test if an index record on "tableName
 	. . SET:cacheKey=^%ydboctoschema(name,"cachekeys",num) found=1
 	QUIT found
 
-autoIndexOnXref(tableName,cacheKey)	; Return the automatic index record of cross reference (tableName,cacheKey)
-	; Returns the name of the automatic index record of cross reference (tableName,cacheKey), or "" if it has none.
+autoIndexOnXref(tableName,cacheKey)	; Return the automatic index record of cross reference (tableName,cacheKey), or "" if it has none
 	NEW name,result
 	SET result="",name=""
 	FOR  SET name=$ORDER(^%ydboctoocto("tableindexdependency",tableName,name))  QUIT:(""=name)!(""'=result)  DO
@@ -263,8 +253,7 @@ autoIndexOnXref(tableName,cacheKey)	; Return the automatic index record of cross
 	. SET:cacheKey=$GET(^%ydboctoschema(name,"cachekeys",1)) result=name
 	QUIT result
 
-deleteStaleAutoIndexes(tableName)	; Delete the automatic index records of "tableName" with no cross reference
-	; Deletes the automatic index records of "tableName" whose cross reference no longer exists.
+deleteStaleAutoIndexes(tableName)	; Delete the automatic index records of "tableName" whose cross reference no longer exists
 	; A cross reference can vanish without its record, e.g. if the AIM region is wiped or recreated.
 	; ^%ydbAIMOctoCache lives in that region, but index records live in Octo's regions, so they stay behind.
 	; Called by DISCARD XREFS. A process start rebuilds such an index instead (see listRebuilds()).
@@ -313,9 +302,7 @@ listRebuilds()	; List the indexes that a process start rebuilds
 	. SET %ydboctoIndexRebuild(table)="",%ydboctoIndexRebuildSkipped=1
 	QUIT 1
 
-dropFailedRebuild(indexName)	; Drop an index that a process start could not rebuild
-	; Drop an index that a process start could not rebuild, automatic or made by CREATE INDEX.
-	;
+dropFailedRebuild(indexName)	; Drop an index that a process start could not rebuild, automatic or made by CREATE INDEX
 	; Called by rebuild_listed_indexes() C function, which retakes the DDL lock for it. The next start would fail on the
 	; index the same way, e.g. on a row whose value its expression rejects. So it is dropped as DROP INDEX would drop it,
 	; and not tried again. That also tears down what the failed build left for each of its columns, as the undo of a

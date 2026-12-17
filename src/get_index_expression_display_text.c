@@ -19,8 +19,8 @@
 
 /* Test if an identifier needs double quotes, as quote_ident() decides
  *
- * Returns TRUE if "name" must be double-quoted to read back as the same identifier, as PostgreSQL's
- * "quote_ident()" decides. A plain identifier is a lowercase letter or "_", then lowercase letters, digits or "_".
+ * That is, if "name" would not read back as the same identifier without them.
+ * A plain identifier is a lowercase letter or "_", then lowercase letters, digits or "_".
  * Unlike "quote_ident()", reserved words are not quoted: the result is only ever displayed, never re-parsed.
  */
 static boolean_t identifier_needs_quotes(char *name) {
@@ -71,8 +71,8 @@ static void canonicalize_leaf(SqlStatement **leaf_ptr, void *column) {
 
 /* Return the canonical display text of an index expression
  *
- * Returns the canonical display text of one CREATE INDEX expression element on "column", as "\d tablename" and
- * "pg_get_indexdef()" show it. For example, "UPPER( names.firstName )" becomes "upper(firstname)".
+ * The expression is one CREATE INDEX expression element on "column". "\d tablename" and "pg_get_indexdef()" show this
+ * text. For example, "UPPER( names.firstName )" becomes "upper(firstname)".
  *
  * The text is rebuilt from a normalized copy of the expression tree by "emit_check_constraint()", so the user's
  * whitespace, keyword case, table qualifiers and unneeded quotes are dropped, and each binary operation gets

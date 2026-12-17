@@ -411,6 +411,22 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	} /* else: no conversion needed -- the raw value is already in its usable form */
 	buffer_index = 0;
 	tmpl_print_expression(&buffer, &buffer_len, &buffer_index, expr_lp, &dummy_pplan, 0, 0);
+	/* A date/time value converted to text (e.g. by CAST or ||) is printed in the output format of the session,
+	 * which is the local variable %ydboctodatetimeoutputformat that only an octo or rocto process sets. The routine
+	 * also runs in the processes that AIM starts to build the cross reference, and in the AIM trigger of any process
+	 * that writes the global, e.g. an M application, where that variable does not exist (LVUNDEF). Where it exists,
+	 * the text would follow the setting of the writer. So reject such an expression, as with pattern matches.
+	 * Every conversion of a date/time value to text prints that variable name, so look for it in the M code.
+	 */
+	if (NULL != strstr(buffer, OCTOLIT_YDBOCTODATETIMEOUTPUTFORMAT)) {
+		ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on an expression that converts a date/time value to text");
+		yyerror(&expr->loc, NULL, NULL, NULL, NULL, NULL);
+		free(buffer);
+		fclose(memstream);
+		free(outbuf);
+		return 1;
+	}
+
 	fprintf(memstream, " SET %s=%s\n", PP_INDEX_RAW_VALUE, buffer);
 	/* Add the "#" of "strcolval2aimsubs^%ydboctoplanhelpers" inline, so a change to it changes the body hash.
 	 * "#"_$ZYSQLNULL is $ZYSQLNULL, so map NULL to "" before adding the "#".

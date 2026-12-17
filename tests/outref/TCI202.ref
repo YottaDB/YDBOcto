@@ -1,0 +1,63 @@
+# TCI202 : CREATE INDEX on an expression that converts a date/time value to text fails, and leaves writes to the table working
+
+# Table dt has two rows. Table dte is empty, so a build of its index would have no row to convert.
+OCTO> CREATE TABLE dt (id INTEGER PRIMARY KEY, d DATE, t TIMESTAMP) GLOBAL "^dt";
+CREATE TABLE
+OCTO> INSERT INTO dt VALUES (1, date'2024-01-02', timestamp'2024-01-02 03:04:05'), (2, date'2024-03-04', NULL);
+INSERT 0 2
+OCTO> CREATE TABLE dte (id INTEGER PRIMARY KEY, d DATE) GLOBAL "^dte";
+CREATE TABLE
+OCTO> 
+
+# Make indexes on a CAST of a date to text, on a || of a date, and on a CAST of a timestamp to text.
+# Expect each to fail with ERR_FEATURE_NOT_IMPLEMENTED: the text follows the datetimeoutputformat of the session,
+# which a process that is not octo or rocto, e.g. one that AIM starts for the build, does not have (LVUNDEF).
+# Expect the same for the index on the empty table dte. Had it been made, every later write to dte would fail.
+OCTO> CREATE INDEX dt_cast ON dt (CAST(d AS VARCHAR));
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on an expression that converts a date/time value to text
+LINE 1:1: CREATE INDEX dt_cast ON dt (CAST(d AS VARCHAR));
+                                      ^^^^^^^^^^^^^^^^^^
+OCTO> CREATE INDEX dt_concat ON dt (d || 'x');
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on an expression that converts a date/time value to text
+LINE 2:1: CREATE INDEX dt_concat ON dt (d || 'x');
+                                        ^^^^^^^^
+OCTO> CREATE INDEX dt_ts ON dt (CAST(t AS VARCHAR));
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on an expression that converts a date/time value to text
+LINE 3:1: CREATE INDEX dt_ts ON dt (CAST(t AS VARCHAR));
+                                    ^^^^^^^^^^^^^^^^^^
+OCTO> CREATE INDEX dte_cast ON dte (CAST(d AS VARCHAR));
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on an expression that converts a date/time value to text
+LINE 4:1: CREATE INDEX dte_cast ON dte (CAST(d AS VARCHAR));
+                                        ^^^^^^^^^^^^^^^^^^
+OCTO> 
+
+# CONCAT() converts a date argument with a fixed format, not with datetimeoutputformat. Expect its index to be made,
+# and the query to read it and to return row 1.
+OCTO> CREATE INDEX dt_concatf ON dt (CONCAT(d, 'x'));
+CREATE INDEX
+OCTO> SELECT id FROM dt WHERE CONCAT(d, 'x') = '2024-01-02x';
+id
+1
+(1 row)
+OCTO> 
+octo -v <<< "SELECT id FROM dt WHERE CONCAT(d, 'x') = '2024-01-02x';"
+INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoP*.m] (to execute SQL query)
+INFO_INDEX_USE: Using existing index [dt_concatf] for table [dt] and column [concat(d, 'x') (transform routine %ydboctoT*)] in global [^%ydbAIMDSSojBHkpb2hARdmuLGNI99(1)]
+
+# Expect no record of the rejected indexes, and no AIM cross reference of dte
+^%ydboctoschema("dt_cast") exists: false
+^%ydboctoschema("dte_cast") exists: false
+^%ydbAIMOctoCache("dte") exists: false
+
+# Expect an INSERT into dte, and a write to ^dte from a process that is not octo, to work. Expect the query to
+# return both rows.
+OCTO> INSERT INTO dte VALUES (1, date'2024-01-02');
+INSERT 0 1
+OCTO> 
+M write of ^dte(2) done
+OCTO> SELECT id, d FROM dte ORDER BY id;
+id|d
+1|2024-01-02
+2|2024-01-02
+(2 rows)
+OCTO> 

@@ -1341,3 +1341,43 @@ run_session_in_default_rocto() {
 	stop_rocto
 	verify_output TCI201 output.txt noinfo nodebug
 }
+
+@test "TCI202 : CREATE INDEX on an expression that converts a date/time value to text fails, and leaves writes to the table working" {
+	#: Table dt has two rows. Table dte is empty, so a build of its index would have no row to convert.
+	log octo -p <<-OCTO
+		CREATE TABLE dt (id INTEGER PRIMARY KEY, d DATE, t TIMESTAMP) GLOBAL "^dt";
+		INSERT INTO dt VALUES (1, date'2024-01-02', timestamp'2024-01-02 03:04:05'), (2, date'2024-03-04', NULL);
+		CREATE TABLE dte (id INTEGER PRIMARY KEY, d DATE) GLOBAL "^dte";
+	OCTO
+	#: Make indexes on a CAST of a date to text, on a || of a date, and on a CAST of a timestamp to text.
+	#: Expect each to fail with ERR_FEATURE_NOT_IMPLEMENTED: the text follows the datetimeoutputformat of the session,
+	#: which a process that is not octo or rocto, e.g. one that AIM starts for the build, does not have (LVUNDEF).
+	#: Expect the same for the index on the empty table dte. Had it been made, every later write to dte would fail.
+	log octo -p <<-OCTO
+		CREATE INDEX dt_cast ON dt (CAST(d AS VARCHAR));
+		CREATE INDEX dt_concat ON dt (d || 'x');
+		CREATE INDEX dt_ts ON dt (CAST(t AS VARCHAR));
+		CREATE INDEX dte_cast ON dte (CAST(d AS VARCHAR));
+	OCTO
+	#: CONCAT() converts a date argument with a fixed format, not with datetimeoutputformat. Expect its index to be made,
+	#: and the query to read it and to return row 1.
+	log octo -p <<-OCTO
+		CREATE INDEX dt_concatf ON dt (CONCAT(d, 'x'));
+		SELECT id FROM dt WHERE CONCAT(d, 'x') = '2024-01-02x';
+	OCTO
+	log print_index_messages "SELECT id FROM dt WHERE CONCAT(d, 'x') = '2024-01-02x';"
+	#: Expect no record of the rejected indexes, and no AIM cross reference of dte
+	log_exists '^%ydboctoschema("dt_cast")'
+	log_exists '^%ydboctoschema("dte_cast")'
+	log_exists '^%ydbAIMOctoCache("dte")'
+	#: Expect an INSERT into dte, and a write to ^dte from a process that is not octo, to work. Expect the query to
+	#: return both rows.
+	log octo -p <<-OCTO
+		INSERT INTO dte VALUES (1, date'2024-01-02');
+	OCTO
+	log yottadb -run %XCMD 'set ^dte(2)=^dte(1) write "M write of ^dte(2) done",!'
+	log octo -p <<-OCTO
+		SELECT id, d FROM dte ORDER BY id;
+	OCTO
+	verify_output TCI202 output.txt nodatetimefilter noinfo nodebug
+}

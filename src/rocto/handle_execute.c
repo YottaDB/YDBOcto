@@ -374,12 +374,7 @@ int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *curs
 	char	     pid_buffer[INT64_TO_STRING_MAX];
 	int32_t	     status, lock_status;
 
-	YDB_STRING_TO_BUFFER(config->global_names.octo, &query_lock[0]);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_DDL, &query_lock[1]);
-	query_lock[2].buf_addr = pid_buffer;
-	query_lock[2].len_alloc = sizeof(pid_buffer);
-	query_lock[2].len_used = snprintf(query_lock[2].buf_addr, query_lock[2].len_alloc, "%lld", (long long)config->process_id);
-	assert(query_lock[2].len_used < query_lock[2].len_alloc);
+	init_shared_ddl_lock(query_lock, pid_buffer);
 
 	/* Wait as long as "run_query()" does. A timeout means that DDL held the exclusive lock throughout. */
 	status = ydb_lock_incr_s(TIMEOUT_DDL_EXCLUSIVELOCK, &query_lock[0], 2, &query_lock[1]);

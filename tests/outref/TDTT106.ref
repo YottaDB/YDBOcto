@@ -229,7 +229,7 @@ xrefPlan(cursorId)
     ; Now that xref building is complete, cleanup saved cancel related state information
     KILL %ydboctoCancel("test","fname","aimXref")
     ; Record the automatic index, and mark that we are done with building xref, in one transaction
-    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("test","fname","test_fname_autoindex",2)
+    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("test","fname",2)
     ; This is redundant, but is here just in case the ^%ydbAIMOctoCache global is deleted.
     ; Otherwise, %ydboctoDiscard will have no way to figure out how to discard the AIM global.
     SET ^%ydbAIMOctoCache("test","fname","location")=$name(@aimglobal@(snum))
@@ -254,7 +254,7 @@ xrefPlan(cursorId)
     ; Now that xref building is complete, cleanup saved cancel related state information
     KILL %ydboctoCancel("dater","dobf","aimXref")
     ; Record the automatic index, and mark that we are done with building xref, in one transaction
-    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("dater","dobf","dater_dobf_autoindex",2)
+    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("dater","dobf",2)
     ; This is redundant, but is here just in case the ^%ydbAIMOctoCache global is deleted.
     ; Otherwise, %ydboctoDiscard will have no way to figure out how to discard the AIM global.
     SET ^%ydbAIMOctoCache("dater","dobf","location")=$name(@aimglobal@(snum))

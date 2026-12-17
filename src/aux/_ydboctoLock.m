@@ -60,17 +60,34 @@ liveBuild(table)	; Return the description of a live build of "table", or of any 
 
 describeLiveBuild(table)	; Return the description of the build that holds the build lock of "table", or "0" if none does
 	; Also called by issue_index_build_lock_error() C function, when CREATE INDEX cannot take that lock.
-	; A build lock held without a marker belongs to a build not yet past its first step. That counts as none.
-	; Reads the marker first, and probes the build lock only if its process is alive. A build starts by taking that lock
-	; with no marker yet. So a probe then could make it fail, and the usual case, with no build, needs no probe.
 	NEW marker,pid
-	SET marker=$GET(^%ydboctoocto("indexbuild",table))
-	QUIT:'$$markerLive(marker) "0"
-	QUIT:$$buildLockFree(table) "0"
+	SET marker=$$buildMarker(table)
+	QUIT:marker="" "0"
 	SET pid=$PIECE(marker," ",2)
 	QUIT:$PIECE(marker," ")="index" "index "_$$markerIndexName(marker)_" on table "_table_" is being built by pid "_pid
 	QUIT:$PIECE(marker," ")="autoindex" $$describeAutoBuild(table,$$markerIndexName(marker),pid)
 	QUIT "indexes of table "_table_" are being rebuilt at startup by pid "_pid
+
+buildInProgress(table)	; Test if another process is building an index of "table"
+	; Called by index_build_in_progress() C function, when a plan is generated.
+	QUIT $$buildMarker(table)'=""
+
+buildMarker(table)	; Return the marker of the build of "table" that another process is running, or "" if none is
+	; A build lock held without a marker belongs to a build not yet past its first step. That counts as none.
+	; Reads the marker first, and probes the build lock only if its process is alive. A build starts by taking that lock
+	; with no marker yet. So a probe then could make it fail, and the usual case, with no build, needs no probe.
+	; The build may end at any time, and kill its marker. So a caller that needs the marker must use the one returned here,
+	; and not read it again.
+	NEW marker
+	SET marker=$GET(^%ydboctoocto("indexbuild",table))
+	QUIT:'$$markerLive(marker) ""
+	QUIT:$$buildLockFree(table) ""
+	QUIT marker
+
+markIndexBuild(table,indexName)	; Set the marker of a CREATE INDEX build of the index "indexName" on "table"
+	; Called by start_index_build() C function, once it holds the build lock of "table".
+	SET ^%ydboctoocto("indexbuild",table)="index "_$JOB_" "_indexName
+	QUIT
 
 buildingIndex(name)	; Test if a live CREATE INDEX is building an index named "name"
 	; Called by check_relation_name_in_use() C function.
@@ -96,8 +113,7 @@ nameMarkerTable(name)	; Return the table of a CREATE INDEX marker that reserves 
 markerLive(marker)	; Test if "marker" names a live process
 	; A builder that died leaves its marker behind.
 	; Then no probe of its build lock is needed. A probe could make a new build of the table fail to take that lock.
-	; A marker with no valid pid counts as dead too, as in index_build_in_progress() C function. Pid 0 would mean
-	; this process to $ZGETJPI().
+	; A marker with no valid pid counts as dead too. Pid 0 would mean this process to $ZGETJPI().
 	NEW pid
 	SET pid=$PIECE(marker," ",2)
 	QUIT:(pid'?1.N)!'pid 0
@@ -166,7 +182,7 @@ autoBuild(table,column,routine,cursorId)	; Build the cross reference (table,colu
 	; run while this waited for the build lock. It discards the plan. Then stop before the build: else it would make an
 	; automatic index of a table that is gone, or bring back a cross reference that the DDL just removed.
 	; The check after the build stays, as DDL on another table that the plan reads may still discard it meanwhile.
-	IF '$DATA(^%ydboctoocto("plan_metadata",%ydboctoPlanFile,"output_key")) DO autoBuildEnd ZMESSAGE %ydboctoerror("PLANDISCARDED")
+	IF $$planDiscarded DO autoBuildEnd ZMESSAGE %ydboctoerror("PLANDISCARDED")
 	; Recheck: another builder may have just finished it
 	IF '$GET(^%ydbAIMOctoCache(table,column,"completed?"))  DO
 	. ; Set the marker only once the build lock is held, as CREATE INDEX does. A marker set first would make a probe by
@@ -184,7 +200,7 @@ autoBuild(table,column,routine,cursorId)	; Build the cross reference (table,colu
 	; DDL on a table that the plan reads discards the plan. So a plan whose metadata is gone may read a dropped table, or
 	; a dropped cross reference. Stop the query with an error. A plan of an old index generation still gives correct
 	; results.
-	ZMESSAGE:'$DATA(^%ydboctoocto("plan_metadata",%ydboctoPlanFile,"output_key")) %ydboctoerror("PLANDISCARDED")
+	ZMESSAGE:$$planDiscarded %ydboctoerror("PLANDISCARDED")
 	QUIT
 
 autoBuildEnd	; Kill the marker of the automatic build that autoBuild() started, if any, and release its build lock
@@ -201,3 +217,8 @@ autoBuildEnd	; Kill the marker of the automatic build that autoBuild() started, 
 	LOCK -^%ydboctoocto("indexbuild",table)
 	KILL %ydboctoAutoBuildTable
 	QUIT
+
+planDiscarded()	; Test if DDL discarded the plan of the query, %ydboctoPlanFile
+	; DDL that discards a plan kills its "output_key" metadata node. GET_PLAN_METADATA_DB_NODE in "octo.h" reads that node
+	; in C.
+	QUIT '$DATA(^%ydboctoocto("plan_metadata",%ydboctoPlanFile,"output_key"))

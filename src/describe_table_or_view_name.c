@@ -364,35 +364,27 @@ int describe_table_or_view_name(SqlStatement *table_name) {
 		buffer_orig = NULL;
 	}
 
-	/* Next output the table's index records (if any). ROcto's pg_catalog rows are written from the same records.
-	 * The loop below walks the names of the indexes of the table:
-	 *   FOR  SET indexName=$ORDER(^%ydboctoocto("tableindexdependency",tablename,indexName)) QUIT:""=indexName  DO ...
-	 */
-	ydb_buffer_t octo_global, idx_dep_subs[3];
-	char	     dep_index_name_buff[OCTO_MAX_IDENT + 1];
-
-	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &idx_dep_subs[0]);
-	YDB_STRING_TO_BUFFER(tablename, &idx_dep_subs[1]);
-	OCTO_SET_NULL_TERMINATED_BUFFER(idx_dep_subs[2], dep_index_name_buff);
+	/* Next output the table's index records (if any). ROcto's pg_catalog rows are written from the same records. */
+	char		index_name[OCTO_MAX_IDENT + 1];
 	IndexDefinition index_defn;
+
+	index_name[0] = '\0'; /* Start the walk at the first index of the table */
 	for (;;) {
 		boolean_t found, is_auto;
 
-		status = ydb_subscript_next_s(&octo_global, 3, &idx_dep_subs[0], &idx_dep_subs[2]);
+		status = next_table_index(tablename, index_name);
 		if (status == YDB_ERR_NODEEND)
 			break;
 		YDB_ERROR_CHECK(status);
 		if (status != YDB_OK)
 			break;
-		dep_index_name_buff[idx_dep_subs[2].len_used] = '\0';
 
-		found = find_index_or_autoindex(dep_index_name_buff, &index_defn, &is_auto);
+		found = find_index_or_autoindex(index_name, &index_defn, &is_auto);
 		assert(found);
 		if (!found)
 			continue; /* Should not happen; skip defensively */
-		print_index_entry(memstream, index_defn.table_name, dep_index_name_buff, index_defn.column_names,
-				  index_defn.cache_keys, index_defn.num_columns);
+		print_index_entry(memstream, index_defn.table_name, index_name, index_defn.column_names, index_defn.cache_keys,
+				  index_defn.num_columns);
 	}
 
 	/* Next output CHECK constraints (if any) */

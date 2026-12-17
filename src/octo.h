@@ -420,6 +420,19 @@ typedef struct IndexDefinition {
 	char cache_keys[OCTO_MAX_INDEX_COLUMNS][OCTO_MAX_IDENT + 1];
 } IndexDefinition;
 
+/* Test if an element of a CREATE INDEX column list is an expression
+ *
+ * The other elements are plain column references, e.g. "c" or "t.c". The parser builds those as COLUMN_REFERENCE values.
+ */
+#define IS_INDEX_ELEMENT_EXPRESSION(ELEMENT) \
+	((value_STATEMENT != (ELEMENT)->type) || (COLUMN_REFERENCE != (ELEMENT)->v.value->type))
+
+/* Test if the index column whose AIM cache key is CACHE_KEY, on column or display text COLUMN_NAME, is an expression
+ *
+ * A plain column's cache key is its own name. An expression's is the name of its transform routine, which differs.
+ */
+#define IS_INDEX_EXPRESSION_CACHE_KEY(CACHE_KEY, COLUMN_NAME) (0 != strcmp((CACHE_KEY), (COLUMN_NAME)))
+
 /* YDBOcto#929 related macros */
 #define OCTOLIT_YDBOCTO929 "%ydbocto929"
 
@@ -630,7 +643,7 @@ typedef struct IndexDefinition {
 /* The below macro needs to be manually bumped if there is a non-cosmetic change to octo-seed.sql or code/gvn change that helps
  * octo-seed.sql objects not to be dropped (src/ensure_seed_objects_are_not_dropped.c)
  */
-#define FMT_SEED_DEFINITION 15
+#define FMT_SEED_DEFINITION 16
 
 #define FMT_SEED_DEFINITION_OCTO929                                                 \
 	7 /* The value of FMT_SEED_DEFINITION when YDBOcto#929 changes were merged. \
@@ -885,22 +898,16 @@ typedef enum DDLDependencyType {
 			YYABORT;                                                                              \
 	}
 
-/* Validates the "OPERATOR(schema.op)" schema qualifier. See validate_operator_schema(). */
-#define INVOKE_VALIDATE_OPERATOR_SCHEMA(SCHEMA_VALUE_STMT)              \
-	{                                                               \
-		if (validate_operator_schema(SCHEMA_VALUE_STMT) != 0) { \
-			yyerror(&yyloc, NULL, NULL, NULL, NULL, NULL);  \
-			YYERROR;                                        \
-		}                                                       \
-	}
-
-/* Validates the "::schema.typename" cast schema qualifier. See validate_cast_type_schema(). */
-#define INVOKE_VALIDATE_TYPE_SCHEMA(SCHEMA_VALUE_STMT)                   \
-	{                                                                \
-		if (validate_cast_type_schema(SCHEMA_VALUE_STMT) != 0) { \
-			yyerror(&yyloc, NULL, NULL, NULL, NULL, NULL);   \
-			YYERROR;                                         \
-		}                                                        \
+/* Validate a "schema." qualifier that only accepts "pg_catalog", or fail the parse
+ *
+ * ERROR_CODE is the error issued for any other schema. See validate_pg_catalog_schema().
+ */
+#define INVOKE_VALIDATE_PG_CATALOG_SCHEMA(SCHEMA_VALUE_STMT, ERROR_CODE)              \
+	{                                                                             \
+		if (validate_pg_catalog_schema(SCHEMA_VALUE_STMT, ERROR_CODE) != 0) { \
+			yyerror(&yyloc, NULL, NULL, NULL, NULL, NULL);                \
+			YYERROR;                                                      \
+		}                                                                     \
 	}
 
 #define INVOKE_PARSE_LITERAL_TO_PARAMETER(PARSE_CONTEXT, VALUE_STMT, UPDATE_EXISTING)            \
@@ -1620,6 +1627,8 @@ char *m_unescape_string(const char *string);
 
 int	      readline_get_more(void);
 SqlStatement *parse_line(ParseContext *parse_context);
+int	      init_stored_statement_parse(ParseContext *parse_context, ydb_buffer_t *cursor_ydb_buff, char *cursor_buffer);
+SqlStatement *parse_stored_statement(ParseContext *parse_context);
 
 int	     check_column_lists_for_type_match(SqlStatement *v,
 					       ParseContext *parse_context); /* v->type is set_operation_STATEMENT or insert_STATEMENT */
@@ -1635,8 +1644,12 @@ PSQL_TypeOid get_psql_type_from_sqlvaluetype(SqlValueType type);
 PSQL_TypeSize get_type_size_from_psql_type(PSQL_TypeOid type);
 SqlStatement *get_deepest_column_alias_stmt(SqlStatement *new_column_alias_stmt, SqlStatement *column_alias_to_cmp_stmt);
 SqlStatement *find_view_or_table(const char *table_name);
+const char   *name_without_schema(const char *name);
 boolean_t     find_index(const char *index_name, IndexDefinition *index_defn_out);
 boolean_t     find_index_or_autoindex(const char *index_name, IndexDefinition *index_defn_out, boolean_t *is_auto);
+int	      get_index_kind(const char *name, boolean_t *is_index, boolean_t *is_auto);
+int	      get_index_table_name(const char *index_name, char *table_name);
+int	      next_table_index(const char *table_name, char *index_name);
 int	      build_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine,
 				  boolean_t in_global_reindexing);
 int	      prepare_index_xref(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine,
@@ -1644,6 +1657,7 @@ int	      prepare_index_xref(SqlTable *table, SqlColumn *indexed_column, char *i
 int	      run_index_xref_build(char *routine_name);
 int	      mark_index_xref_complete(char *table_name, char *cache_key);
 int	      mark_index_xref_incomplete(char *table_name, char *cache_key);
+int	      discard_table_plans(char *table_name);
 boolean_t     aim_xref_already_built(const char *table_name, const char *column_name);
 boolean_t     index_build_in_progress(const char *table_name);
 boolean_t     note_scan_of_incomplete_xref(const char *table_name, const char *cache_key);
@@ -1660,19 +1674,21 @@ SqlColumnAlias *qualify_column_name(SqlValue *column_value, SqlJoin *tables, Sql
 				    SqlColumnListAlias **ret_cla);
 int		qualify_check_constraint(SqlStatement *stmt, SqlTable *table, SqlValueType *type, SqlValueType *fix_type);
 int		qualify_create_index_expression(SqlStatement *stmt, SqlTable *table, SqlColumn **out_column);
-int		get_index_expression_result_type(SqlStatement *stmt, SqlTable *table, SqlValueType *type);
-int   generate_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out,
-					       char **routine_text_out, char *body_hash_out);
-int   write_index_column_expression_routine(SqlTable *table, char *routine_name, char *routine_text, char *body_hash);
-int   rebuild_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine);
-char	       *get_index_expression_display_text(SqlStatement *expr, SqlColumn *column);
-int		match_index_expressions(SqlStatement *stmt);
-boolean_t	is_like_prefix_candidate(SqlStatement *left);
-void		walk_index_expression_leaves(SqlStatement **stmt_ptr, void (*visit)(SqlStatement **leaf_ptr, void *ctx), void *ctx);
-int		qualify_extract_function(SqlStatement *stmt, SqlTable *table, SqlValueType *type, boolean_t is_first_pass,
-					 SqlTableAlias *table_alias, SqlStatement *column_name, SqlColumnList **dependencies);
-int		qualify_query(SqlStatement *table_alias_stmt, SqlJoin *parent_join, SqlTableAlias *parent_table_alias,
-			      QualifyStatementParms *ret);
+int		get_index_expression_result_type(SqlStatement *expr, SqlTable *table, SqlColumn *column, SqlStatement **typed_expr,
+						 SqlValueType *type);
+int	  generate_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out,
+						   char **routine_text_out, char *body_hash_out, char **display_text_out);
+int	  write_index_column_expression_routine(SqlTable *table, char *routine_name, char *routine_text, char *body_hash);
+int	  rebuild_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *index_column_expression_routine);
+char	 *get_index_expression_display_text(SqlStatement *expr, SqlColumn *column);
+int	  match_index_expressions(SqlStatement *stmt);
+boolean_t is_like_prefix_candidate(SqlStatement *left);
+boolean_t walk_index_expression(SqlStatement **stmt_ptr, boolean_t (*visit)(SqlStatement **node_ptr, void *ctx), void *ctx,
+				boolean_t issue_errors);
+int	  qualify_extract_function(SqlStatement *stmt, SqlTable *table, SqlValueType *type, boolean_t is_first_pass,
+				   SqlTableAlias *table_alias, SqlStatement *column_name, SqlColumnList **dependencies);
+int	  qualify_query(SqlStatement *table_alias_stmt, SqlJoin *parent_join, SqlTableAlias *parent_table_alias,
+			QualifyStatementParms *ret);
 int qualify_statement(SqlStatement *stmt, SqlJoin *tables, SqlStatement *table_alias_stmt, int depth, QualifyStatementParms *ret);
 int qualify_view_dependency(SqlStatement *stmt, SqlView *view);
 
@@ -1688,6 +1704,7 @@ SqlOptionalKeyword *get_keyword_from_keywords(SqlOptionalKeyword *start_keyword,
 int		    get_key_columns(SqlTable *table, SqlColumn **key_columns);
 int		    get_keys_in_global(char *global_source, SqlTable *table, SqlColumn **key_columns);
 int		    get_column_global_key_prefix(SqlColumn *column, SqlTable *table);
+char		   *get_column_source(SqlColumn *column, SqlTable *table);
 int  generate_key_name(char **buffer, int *buffer_size, int target_key_num, SqlTable *table, SqlColumn **key_columns);
 int  get_row_count_from_cursorId(ydb_long_t cursorId);
 int  print_temporary_table(SqlStatement *, ydb_long_t cursorId, void *parms, char *plan_name, PSQL_MessageTypeT msg_type);
@@ -1820,6 +1837,7 @@ SqlStatement *table_expression(SqlStatement *from, SqlStatement *where, SqlState
 SqlStatement *table_reference(SqlStatement *column_name, SqlStatement *correlation_specification, int *plan_id,
 			      boolean_t only_table_possible);
 SqlStatement *unnest_table_reference(SqlStatement *correlation_specification, int *plan_id);
+SqlStatement *table_value_constructor(SqlStatement *row_value_stmt, int *plan_id);
 boolean_t     is_column_named(SqlStatement *stmt, const char *name);
 SqlStatement *function_definition(SqlStatement *identifier, SqlStatement *function_parameter_type_list, SqlStatement *data_type,
 				  SqlStatement *m_function, boolean_t if_not_exists_specified);
@@ -1832,9 +1850,7 @@ int  compare_column_count_and_column_type_of_tables(SqlColumnAlias *first_column
 int  validate_table_asterisk_binary_operation(SqlBinaryOperation *binary, SqlValueType orig_child_type[2],
 					      ParseContext *parse_context);
 int  validate_global_keyword(SqlOptionalKeyword *keyword, SqlTable *table, int max_key, boolean_t is_table);
-int  is_valid_pg_catalog_schema(char *schema_name);
-int  validate_operator_schema(SqlStatement *schema_value_stmt);
-int  validate_cast_type_schema(SqlStatement *schema_value_stmt);
+int  validate_pg_catalog_schema(SqlStatement *schema_value_stmt, enum ERROR error);
 int  validate_start_end_keyword(SqlOptionalKeyword *keyword, SqlTable *table, SqlColumn *cur_column);
 int  validate_date_time_value(char **literal_ptr, SqlValueType date_time_type, OptionalKeyword internal_format, char *text_format);
 int  set_date_time_format_from_datestyle(char *date_style_value);
@@ -1857,13 +1873,36 @@ int64_t	  create_cursor(ydb_buffer_t *schema_global, ydb_buffer_t *cursor_buffer
 boolean_t is_query_canceled(callback_fnptr_t callback);
 void	  ignore_query_cancel(boolean_t ignore);
 int	  check_relation_name_in_use(const char *name, boolean_t *in_use);
+
+/* Set "DB_NODE_FOUND" to $DATA(^%ydboctoocto("plan_metadata",PLAN_FILENAME,"output_key"))
+ *
+ * "PLAN_FILENAME" is a ydb_buffer_t with the full path of a plan, and "STATUS" gets the status of the YottaDB call.
+ * DDL that discards a plan kills that node, so a plan whose node is gone is discarded. planDiscarded^%ydboctoLock makes
+ * the same test in M.
+ */
+#define GET_PLAN_METADATA_DB_NODE(PLAN_FILENAME, DB_NODE_FOUND, STATUS)       \
+	{                                                                     \
+		ydb_buffer_t varname, subs_array[3];                          \
+                                                                              \
+		YDB_STRING_TO_BUFFER(config->global_names.octo, &varname);    \
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_PLAN_METADATA, &subs_array[0]); \
+		subs_array[1] = PLAN_FILENAME;                                \
+		YDB_LITERAL_TO_BUFFER(OCTOLIT_OUTPUT_KEY, &subs_array[2]);    \
+		STATUS = ydb_data_s(&varname, 3, subs_array, &DB_NODE_FOUND); \
+	}
+
 /* "table" values of "lock_ddl_after_builds_of()" that name no table. See its comments.
  * ALL_TABLES must be "", as "ddlLock^%ydboctoLock" takes it, so test it with table[0] == '\0', not by pointer.
  * It must match ALLTABLES^%ydboctoLock.
  */
 #define ALL_TABLES ""
 #define NO_TABLES  ((const char *)NULL)
+/* Room for the longest build description "describeLiveBuild^%ydboctoLock" returns, which names a table and an index */
+#define LIVE_BUILD_DESCRIPTION_MAX (2 * OCTO_MAX_IDENT + 128)
 int	  lock_ddl_after_builds_of(const char *table);
+void	  issue_build_blocked_error(ydb_string_t *description);
+void	  init_shared_ddl_lock(ydb_buffer_t *lock, char *pid_buffer);
+int	  release_exclusive_ddl_lock(void);
 boolean_t is_index_name(const char *name);
 void	  issue_unknown_relation_error(const char *name, const char *alt_name, boolean_t only_table);
 
@@ -1930,6 +1969,7 @@ extern OctoConfig  *config;
 extern ydb_buffer_t lex_buffer;		// String buffer for use in lexer.l
 extern int	    ydb_release_number; /* e.g. the integer 130 in case of r1.30 etc. */
 extern boolean_t    in_sql_transaction; // TRUE if inside a BEGIN/COMMIT transaction fence. FALSE otherwise.
+extern boolean_t	     in_index_expression; // TRUE while "qualify_check_constraint()" qualifies a CREATE INDEX expression
 extern sigset_t	    block_sigsent;	// Set of signals to block while doing IO
 extern volatile sig_atomic_t ctrlc_pressed;
 extern volatile sig_atomic_t query_running_in_m;

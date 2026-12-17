@@ -36,26 +36,30 @@ static boolean_t identifier_needs_quotes(char *name) {
 
 /* Spell a leaf of an index expression in its canonical form
  *
- * "walk_index_expression_leaves()" visitor. Spells every column reference as the indexed column's own name,
+ * "walk_index_expression()" visitor. Spells every column reference as the indexed column's own name,
  * dropping any table qualifier, and quotes a column or function name only when it needs quotes.
  * So "names.firstName", "firstname" and "\"firstname\"" all print as "firstname".
  * In a query, qualification turns each column reference into a "column_alias_STATEMENT" pointing at its column.
  * Such a leaf becomes a new COLUMN_REFERENCE, so "n.firstName" in "FROM names n" also prints as "firstname".
  */
-static void canonicalize_leaf(SqlStatement **leaf_ptr, void *column) {
+static boolean_t canonicalize_node(SqlStatement **node_ptr, void *column) {
 	SqlValue *value, *column_name;
 
-	if ((*leaf_ptr)->type == column_alias_STATEMENT) {
+	if ((*node_ptr)->type == function_call_STATEMENT) {
+		/* Its name is a leaf of its own, visited next */
+		return TRUE;
+	}
+	if ((*node_ptr)->type == column_alias_STATEMENT) {
 		SqlColumnAlias *column_alias;
 
 		/* The caller passes an expression that reads only "column" */
-		UNPACK_SQL_STATEMENT(column_alias, *leaf_ptr, column_alias);
+		UNPACK_SQL_STATEMENT(column_alias, *node_ptr, column_alias);
 		assert(column_alias->column->type == column_STATEMENT);
 		assert(column_alias->column->v.column == (SqlColumn *)column);
 		UNUSED(column_alias);
-		SQL_VALUE_STATEMENT(*leaf_ptr, COLUMN_REFERENCE, NULL);
+		SQL_VALUE_STATEMENT(*node_ptr, COLUMN_REFERENCE, NULL);
 	}
-	UNPACK_SQL_STATEMENT(value, *leaf_ptr, value);
+	UNPACK_SQL_STATEMENT(value, *node_ptr, value);
 	switch (value->type) {
 	case COLUMN_REFERENCE:
 		UNPACK_SQL_STATEMENT(column_name, ((SqlColumn *)column)->columnName, value);
@@ -67,6 +71,7 @@ static void canonicalize_leaf(SqlStatement **leaf_ptr, void *column) {
 	default:
 		break;
 	}
+	return TRUE;
 }
 
 /* Return the canonical display text of an index expression
@@ -77,8 +82,7 @@ static void canonicalize_leaf(SqlStatement **leaf_ptr, void *column) {
  * The text is rebuilt from a normalized copy of the expression tree by "emit_check_constraint()", so the user's
  * whitespace, keyword case, table qualifiers and unneeded quotes are dropped, and each binary operation gets
  * wrapped in parentheses. "expr" itself is left untouched.
- * That function covers every node type "qualify_create_index_expression()" accepts except "array_STATEMENT".
- * The grammar builds that only for "ARRAY (subquery)", and index expressions reject subqueries, so it is unreachable.
+ * That function covers every node type that "walk_index_expression()" accepts.
  *
  * The text is stored per index element, and queries find an expression index by comparing it with their own.
  * The name of the routine of the expression, which is also the key of its AIM cross reference, is a hash of this text
@@ -95,9 +99,12 @@ char *get_index_expression_display_text(SqlStatement *expr, SqlColumn *column) {
 	char	     *buffer, *buff_ptr, *out;
 	int	      buffer_size, status;
 	size_t	      len;
+	boolean_t     walked;
 
 	expr_copy = copy_sql_statement(expr);
-	walk_index_expression_leaves(&expr_copy, canonicalize_leaf, column);
+	walked = walk_index_expression(&expr_copy, canonicalize_node, column, FALSE);
+	assert(walked); /* The caller checked the expression with "walk_index_expression()" */
+	UNUSED(walked);
 	buffer_size = OCTO_INIT_BUFFER_LEN;
 	buffer = (char *)malloc(sizeof(char) * buffer_size);
 	buffer[0] = '\0';

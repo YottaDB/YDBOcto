@@ -16,17 +16,6 @@
 #include "octo.h"
 #include "physical_plan.h"
 
-#define GET_PLAN_METADATA_DB_NODE(PLAN_FILENAME, DB_NODE_FOUND, STATUS)       \
-	{                                                                     \
-		ydb_buffer_t varname, subs_array[3];                          \
-                                                                              \
-		YDB_STRING_TO_BUFFER(config->global_names.octo, &varname);    \
-		YDB_LITERAL_TO_BUFFER(OCTOLIT_PLAN_METADATA, &subs_array[0]); \
-		subs_array[1] = PLAN_FILENAME;                                \
-		YDB_LITERAL_TO_BUFFER(OCTOLIT_OUTPUT_KEY, &subs_array[2]);    \
-		STATUS = ydb_data_s(&varname, 3, subs_array, &DB_NODE_FOUND); \
-	}
-
 /* Emits M code onto a file (either _ydboctoP*.m or _ydboctoX*.m).
  * Returns
  *	0 for success

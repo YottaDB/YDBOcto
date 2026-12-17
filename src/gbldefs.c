@@ -42,9 +42,10 @@ int   eof_hit;
 FILE *inputFile;
 char *input_buffer_combined; // The input buffer for octo. Contains the query strings.
 int (*cur_input_more)(void);
-ydb_buffer_t lex_buffer;	 // String buffer for use in lexer.l
-int	     ydb_release_number; /* e.g. the integer 130 in case of r1.30 etc. */
-boolean_t    in_sql_transaction; // TRUE if inside a BEGIN/COMMIT transaction fence. FALSE otherwise.
+ydb_buffer_t lex_buffer;	  // String buffer for use in lexer.l
+int	     ydb_release_number;  /* e.g. the integer 130 in case of r1.30 etc. */
+boolean_t    in_sql_transaction;  // TRUE if inside a BEGIN/COMMIT transaction fence. FALSE otherwise.
+boolean_t    in_index_expression; // TRUE while "qualify_check_constraint()" qualifies a CREATE INDEX expression
 /* sigset_t copied from global variable of same name in YDB project */
 sigset_t block_sigsent; // Set of signals to block while doing IO
 /* Set by the SIGINT handler "octo" installs for an interactive session ("ctrlc_handler()" in "octo.c"), and in a rocto server by

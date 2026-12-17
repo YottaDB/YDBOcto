@@ -231,9 +231,14 @@ int qualify_check_constraint(SqlStatement *stmt, SqlTable *table, SqlValueType *
 				tblNameLen = strlen(tblName->v.reference);
 				if ((tblNameLen != table_name_len) || memcmp(tblName->v.reference, table_name, table_name_len)) {
 					/* Only the name of the table currently being created is allowed in column references inside
-					 * CHECK constraints. Issue error otherwise.
+					 * CHECK constraints. Issue error otherwise. For a CREATE INDEX expression, say that the
+					 * indexed table has no such column, as an index has no FROM clause.
 					 */
-					ERROR(ERR_MISSING_FROM_ENTRY, table_name_len, table_name);
+					if (in_index_expression) {
+						ERROR(ERR_TABLE_UNKNOWN_COLUMN_NAME, column_name, tblName->v.reference);
+					} else {
+						ERROR(ERR_MISSING_FROM_ENTRY, table_name_len, table_name);
+					}
 					yyerror(&stmt->loc, NULL, NULL, NULL, NULL, NULL);
 					result = 1;
 				}
@@ -248,7 +253,14 @@ int qualify_check_constraint(SqlStatement *stmt, SqlTable *table, SqlValueType *
 
 			match_column = find_column(column_name, table);
 			if (NULL == match_column) {
-				ERROR(ERR_UNKNOWN_COLUMN_NAME, column_name);
+				if (in_index_expression) {
+					SqlValue *table_name_value;
+
+					UNPACK_SQL_STATEMENT(table_name_value, table->tableName, value);
+					ERROR(ERR_TABLE_UNKNOWN_COLUMN_NAME, column_name, table_name_value->v.reference);
+				} else {
+					ERROR(ERR_UNKNOWN_COLUMN_NAME, column_name);
+				}
 				yyerror(&stmt->loc, NULL, NULL, NULL, NULL, NULL);
 				result = 1;
 			} else {

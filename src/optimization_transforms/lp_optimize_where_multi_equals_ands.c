@@ -435,13 +435,16 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 	}
 	/* An expression with an expression index, e.g. "upper(c)" in "upper(c) = 'X'", is treated like its column "c" below.
 	 * Only its key differs: "lp_get_key()" and "lp_insert_xref_key()" use the cross reference of the index instead.
-	 * "match_index_expressions()" matches only these operations, with the expression on the left: "=", IN, IS NULL, and
-	 * a LIKE or ILIKE that walks a cross reference over its prefix.
+	 * "lp_generate_where()" puts LP_INDEX_EXPRESSION only on the left of a comparison that "match_comparison()" matched.
+	 * Only a binary operation has a plan on its left, so check the type first.
 	 */
 	index_expression_match = NULL;
-	if ((type == LP_BOOLEAN_EQUALS || type == LP_BOOLEAN_IN || (type == LP_BOOLEAN_IS && is_null)
-	     || IS_KEY_FIX_LIKE_PREFIX_TYPE(type))
-	    && left->type == LP_INDEX_EXPRESSION) {
+	if ((LP_ADDITION <= type) && (LP_BOOLEAN_LAST > type) && (NULL != left) && (LP_INDEX_EXPRESSION == left->type)) {
+		/* "match_comparison()" matches only these, with the expression on the left: "=", IN, IS NULL, and a LIKE or
+		 * ILIKE that walks a cross reference over its prefix.
+		 */
+		assert((LP_BOOLEAN_EQUALS == type) || (LP_BOOLEAN_IN == type) || ((LP_BOOLEAN_IS == type) && is_null)
+		       || IS_KEY_FIX_LIKE_PREFIX_TYPE(type));
 		index_expression_match = left->extra_detail.lp_index_expression.match;
 		left = left->extra_detail.lp_index_expression.lp_column_alias;
 	}
@@ -902,13 +905,7 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 		    && is_earlier_key_column_compared(plan, table_alias, lp_get_key_num(column), key_unique_id_array))
 			return where;
 		if (is_like_prefix || !config->autoindex) {
-			SqlOptionalKeyword *source_keyword;
-
-			/* Same choice of source as the "key->xref_prefix" computation below */
-			source_keyword = get_keyword(column, OPTIONAL_GLOBAL);
-			if (source_keyword == NULL)
-				UNPACK_SQL_STATEMENT(source_keyword, table->source, keyword);
-			if (source_keyword->v->v.value->v.string_literal[0] != '^') {
+			if (get_column_source(column, table)[0] != '^') {
 				/* The column lives in a local variable, so its cross reference would too.
 				 *
 				 * LIKE prefix: That cross reference

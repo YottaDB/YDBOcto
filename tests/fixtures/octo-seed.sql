@@ -675,8 +675,8 @@ CREATE FUNCTION array_upper(BOOLEAN, INT) RETURNS INT AS $$pgArrayLower^%ydbocto
 CREATE FUNCTION generate_series(INT, INT) RETURNS INT AS $$pgGenerateSeries^%ydboctopgfunctions;
 
 CREATE FUNCTION regclass(VARCHAR) RETURNS INTEGER AS $$pgRegClass^%ydboctopgfunctions;
-CREATE FUNCTION regclass(INTEGER) RETURNS INTEGER AS $$pgRegClassOid^%ydboctopgfunctions;
-CREATE FUNCTION regnamespace(INTEGER) RETURNS INTEGER AS $$pgRegNamespace^%ydboctopgfunctions;
+CREATE FUNCTION regclass(INTEGER) RETURNS INTEGER AS $$pgRegOid^%ydboctopgfunctions;
+CREATE FUNCTION regnamespace(INTEGER) RETURNS INTEGER AS $$pgRegOid^%ydboctopgfunctions;
 CREATE FUNCTION regproc(VARCHAR) RETURNS VARCHAR AS $$pgRegProc^%ydboctopgfunctions;
 CREATE FUNCTION regtype(INTEGER) RETURNS VARCHAR AS $$pgRegType^%ydboctopgfunctions;
 CREATE FUNCTION pg_catalog.format_type(INTEGER, INTEGER) RETURNS VARCHAR AS $$pgFormatType^%ydboctopgfunctions;

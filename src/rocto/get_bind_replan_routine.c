@@ -34,12 +34,11 @@
 
 /* Test if DDL discarded the plan "routine" (e.g. "%ydboctoP...").
  *
- * The plan is discarded if its "output_key" metadata node is gone, as "emit_physical_or_xref_plan()" checks before it
- * reuses a plan.
+ * The plan is discarded if its "output_key" metadata node is gone (see GET_PLAN_METADATA_DB_NODE).
  * Returns 1 if the plan was discarded, 0 if not or for OCTOLIT_NONE, and -1 on error (already issued).
  */
 int32_t plan_discarded(ydb_buffer_t *routine) {
-	ydb_buffer_t varname, subs[3];
+	ydb_buffer_t filename_buffer;
 	char	     filename[OCTO_PATH_MAX], routine_str[MAX_ROUTINE_LEN + 1];
 	unsigned int data_ret;
 	int	     status;
@@ -58,12 +57,8 @@ int32_t plan_discarded(ydb_buffer_t *routine) {
 		return -1;
 	}
 
-	// $DATA(^%ydboctoocto("plan_metadata",<filename>,"output_key"))
-	YDB_STRING_TO_BUFFER(config->global_names.octo, &varname);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_PLAN_METADATA, &subs[0]);
-	YDB_STRING_TO_BUFFER(filename, &subs[1]);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_OUTPUT_KEY, &subs[2]);
-	status = ydb_data_s(&varname, 3, subs, &data_ret);
+	YDB_STRING_TO_BUFFER(filename, &filename_buffer);
+	GET_PLAN_METADATA_DB_NODE(filename_buffer, data_ret, status); /* sets "data_ret" and "status" */
 	YDB_ERROR_CHECK(status);
 	if (YDB_OK != status) {
 		/* The error was issued above */

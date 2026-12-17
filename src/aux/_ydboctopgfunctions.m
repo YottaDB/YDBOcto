@@ -94,24 +94,15 @@ pgRegClass(tablename)
 	.	ZMESSAGE %ydboctoerror("UNKNOWNTABLE")
 	QUIT oid
 
-pgRegClassOid(oid)	; Implement "::regclass" from an OID
+pgRegOid(oid)	; Implement "::regclass" and "::regnamespace" from an OID
 	; -------------------------------------------------------------------------------------------------------------
-	; This is "::regclass" in the OID -> regclass direction (the opposite direction from pgRegClass(), which goes
-	; name -> OID). Unlike "regtype", real Postgres's "regclass" pseudo-type IS an OID at the binary/storage level
-	; -- it only *displays* differently (as the relation's name) when further cast to ::text. Since Octo has no
-	; table-inheritance/partitioning support (see "src/*.c" -- nothing ever INSERTs into "pg_inherits"), the only
-	; caller of this overload (psql's "\d tablename" query for "Inherits:"/child tables) always queries an
-	; empty "pg_inherits", so this is dead code in practice. Return the OID unchanged; a real name lookup can be
-	; added later if necessary (mirroring pgRegClass()'s own reverse direction, scanning "^%ydboctoschema")
-	; -------------------------------------------------------------------------------------------------------------
-	QUIT oid
-
-pgRegNamespace(oid)	; Implement "::regnamespace" from an OID
-	; -------------------------------------------------------------------------------------------------------------
-	; "::regnamespace" in the OID direction -- same identity-function reasoning as pgRegClassOid() above (regnamespace
-	; IS an oid at the storage level; only ::text formats it as a name). Dead code in practice: the only caller
-	; (psql's "\d tablename" query for extended-statistics objects) always queries an empty "pg_statistic_ext"
-	; (see octo-seed.sql), so this never actually runs against real data.
+	; This is the OID -> name direction (the opposite direction from pgRegClass(), which goes name -> OID). Unlike
+	; "regtype", PostgreSQL's "regclass" and "regnamespace" ARE OIDs at the storage level. They only display as a name
+	; when further cast to ::text. So return the OID unchanged.
+	; Dead code in practice: the only callers are psql's "\d tablename" queries for "Inherits:"/child tables and for
+	; extended-statistics objects. They query "pg_inherits" and "pg_statistic_ext", which Octo leaves empty (no
+	; partitions, no statistics; see octo-seed.sql). A real name lookup can be added later if necessary (mirroring
+	; pgRegClass(), scanning "^%ydboctoschema").
 	; -------------------------------------------------------------------------------------------------------------
 	QUIT oid
 

@@ -28,36 +28,33 @@ drop_table_statement
   ;
 
 drop_view_statement
-  : DROP VIEW column_name {
-      INVOKE_DROP_VIEW_STATEMENT($$, $column_name, FALSE);
+  : DROP VIEW drop_view_or_index_name {
+      INVOKE_DROP_VIEW_STATEMENT($$, $drop_view_or_index_name, FALSE);
     }
-  | DROP VIEW sql_identifier {
-      $sql_identifier->v.value->type = COLUMN_REFERENCE;
-      INVOKE_DROP_VIEW_STATEMENT($$, $sql_identifier, FALSE);
-    }
-  | DROP VIEW IF EXISTS column_name {
-      INVOKE_DROP_VIEW_STATEMENT($$, $column_name, TRUE);
-    }
-  | DROP VIEW IF EXISTS sql_identifier {
-      $sql_identifier->v.value->type = COLUMN_REFERENCE;
-      INVOKE_DROP_VIEW_STATEMENT($$, $sql_identifier, TRUE);
+  | DROP VIEW IF EXISTS drop_view_or_index_name {
+      INVOKE_DROP_VIEW_STATEMENT($$, $drop_view_or_index_name, TRUE);
     }
   ;
 
 drop_index_statement
-  : DROP INDEX column_name {
-      INVOKE_DROP_INDEX_STATEMENT($$, $column_name, FALSE);
+  : DROP INDEX drop_view_or_index_name {
+      INVOKE_DROP_INDEX_STATEMENT($$, $drop_view_or_index_name, FALSE);
     }
-  | DROP INDEX sql_identifier {
+  | DROP INDEX IF EXISTS drop_view_or_index_name {
+      INVOKE_DROP_INDEX_STATEMENT($$, $drop_view_or_index_name, TRUE);
+    }
+  ;
+
+/* The name in DROP VIEW and DROP INDEX
+ *
+ * "IF EXISTS" stays in each statement's rules, not in an optional rule of its own. "IF" is also a "sql_identifier",
+ * so an optional rule would give a shift/reduce conflict on "IF".
+ */
+drop_view_or_index_name
+  : column_name { $$ = $column_name; }
+  | sql_identifier {
       $sql_identifier->v.value->type = COLUMN_REFERENCE;
-      INVOKE_DROP_INDEX_STATEMENT($$, $sql_identifier, FALSE);
-    }
-  | DROP INDEX IF EXISTS column_name {
-      INVOKE_DROP_INDEX_STATEMENT($$, $column_name, TRUE);
-    }
-  | DROP INDEX IF EXISTS sql_identifier {
-      $sql_identifier->v.value->type = COLUMN_REFERENCE;
-      INVOKE_DROP_INDEX_STATEMENT($$, $sql_identifier, TRUE);
+      $$ = $sql_identifier;
     }
   ;
 

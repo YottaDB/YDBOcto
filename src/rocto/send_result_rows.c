@@ -61,16 +61,13 @@ int get_column_type_oid(ydb_buffer_t *plan_meta, ydb_buffer_t *value_buffer, int
  * DDL in other processes would time out if this process held the lock meanwhile.
  */
 void release_shared_ddl_lock(void) {
-	ydb_buffer_t octo_global, subs[2];
+	ydb_buffer_t shared_lock[3];
 	char	     pid_buffer[INT64_TO_STRING_MAX];
 	int	     status;
 
-	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_DDL, &subs[0]);
-	OCTO_SET_BUFFER(subs[1], pid_buffer);
-	subs[1].len_used = snprintf(subs[1].buf_addr, subs[1].len_alloc, "%lld", (long long)config->process_id);
+	init_shared_ddl_lock(shared_lock, pid_buffer);
 	/* M: LOCK -^%ydboctoocto("ddl",$JOB) */
-	status = ydb_lock_decr_s(&octo_global, 2, &subs[0]);
+	status = ydb_lock_decr_s(&shared_lock[0], 2, &shared_lock[1]);
 	YDB_ERROR_CHECK(status);
 	send_held_messages();
 }

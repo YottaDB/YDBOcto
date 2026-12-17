@@ -15,6 +15,33 @@
 #include "octo.h"
 #include "errors.h"
 
+/* Text of the error that a timed out lock gets */
+#define LOCK_TIMEOUT_TEXT "ydb_lock_s()/ydb_lock_incr_s() call timed out likely due to a concurrent long-running query."
+
+/* Issue an Octo error whose argument M code stored in %ydboctoerror(error_name,1)
+ *
+ * Reads the argument into "ret_value", which it enlarges if needed, issues "error" with it, and then deletes the M node,
+ * so that a later error does not find it.
+ */
+static void log_error_with_m_argument(int line, char *file, char *error_name, enum ERROR error, ydb_buffer_t *ret_value) {
+	ydb_buffer_t varname, subs[2];
+	int	     status;
+
+	YDB_LITERAL_TO_BUFFER("%ydboctoerror", &varname);
+	YDB_STRING_TO_BUFFER(error_name, &subs[0]);
+	YDB_LITERAL_TO_BUFFER("1", &subs[1]);
+	status = ydb_get_s(&varname, 2, subs, ret_value);
+	if (YDB_ERR_INVSTRLEN == status) {
+		EXPAND_YDB_BUFFER_T_ALLOCATION((*ret_value));
+		status = ydb_get_s(&varname, 2, subs, ret_value);
+		assert(YDB_OK == status);
+		UNUSED(status); // Prevent 'value never read' compiler warning
+	}
+	ret_value->buf_addr[ret_value->len_used] = '\0';
+	octo_log(line, file, ERROR, ERROR_Severity, error, ret_value->buf_addr);
+	ydb_delete_s(&varname, 2, subs, YDB_DEL_NODE);
+}
+
 void ydb_error_check(int status, char *file, int line) {
 	ydb_buffer_t varname, ret_value;
 	int	     severity = 0, ydboctoerrcodemin, ydboctoerrcodemax, ydboctoerrcode, positive_status;
@@ -32,8 +59,7 @@ void ydb_error_check(int status, char *file, int line) {
 		return;
 		break;
 	case YDB_LOCK_TIMEOUT:
-		octo_log(line, file, ERROR, ERROR_Severity, ERR_YOTTADB,
-			 "ydb_lock_s()/ydb_lock_incr_s() call timed out likely due to a concurrent long-running query.");
+		octo_log(line, file, ERROR, ERROR_Severity, ERR_YOTTADB, LOCK_TIMEOUT_TEXT);
 		return;
 	default:
 		/* It is an Octo internal error code or a YDB error code that populates $ZSTATUS (i.e. YDB_ERR_*).
@@ -97,88 +123,20 @@ void ydb_error_check(int status, char *file, int line) {
 		}
 		/* Check if %ydboctoerror("INVALIDBOOLEANSYNTAX")	*/
 		ydboctoerrcode++;
-		if (positive_status == ydboctoerrcode) {
-			ydb_buffer_t subs[2];
-
-			/* M code would have passed the actual string involved in an M node. Get that before printing error. */
-			YDB_LITERAL_TO_BUFFER("%ydboctoerror", &varname);
-			YDB_LITERAL_TO_BUFFER("INVALIDBOOLEANSYNTAX", &subs[0]);
-			YDB_LITERAL_TO_BUFFER("1", &subs[1]);
-			status = ydb_get_s(&varname, 2, subs, &ret_value);
-			if (YDB_ERR_INVSTRLEN == status) {
-				EXPAND_YDB_BUFFER_T_ALLOCATION(ret_value);
-				status = ydb_get_s(&varname, 2, subs, &ret_value);
-				assert(YDB_OK == status);
-				UNUSED(status); // Prevent 'value never read' compiler warning
-			}
-			ret_value.buf_addr[ret_value.len_used] = '\0';
-			octo_log(line, file, ERROR, ERROR_Severity, ERR_INVALID_BOOLEAN_SYNTAX, ret_value.buf_addr);
-			/* Now that we have got the value, delete the M node */
-			ydb_delete_s(&varname, 2, subs, YDB_DEL_NODE);
-		}
+		if (positive_status == ydboctoerrcode)
+			log_error_with_m_argument(line, file, "INVALIDBOOLEANSYNTAX", ERR_INVALID_BOOLEAN_SYNTAX, &ret_value);
 		/* Check if %ydboctoerror("INVALIDINTEGERSYNTAX")	*/
 		ydboctoerrcode++;
-		if (positive_status == ydboctoerrcode) {
-			ydb_buffer_t subs[2];
-
-			/* M code would have passed the actual string involved in an M node. Get that before printing error. */
-			YDB_LITERAL_TO_BUFFER("%ydboctoerror", &varname);
-			YDB_LITERAL_TO_BUFFER("INVALIDINTEGERSYNTAX", &subs[0]);
-			YDB_LITERAL_TO_BUFFER("1", &subs[1]);
-			status = ydb_get_s(&varname, 2, subs, &ret_value);
-			if (YDB_ERR_INVSTRLEN == status) {
-				EXPAND_YDB_BUFFER_T_ALLOCATION(ret_value);
-				status = ydb_get_s(&varname, 2, subs, &ret_value);
-				assert(YDB_OK == status);
-				UNUSED(status); // Prevent 'value never read' compiler warning
-			}
-			ret_value.buf_addr[ret_value.len_used] = '\0';
-			octo_log(line, file, ERROR, ERROR_Severity, ERR_INVALID_INTEGER_SYNTAX, ret_value.buf_addr);
-			/* Now that we have got the value, delete the M node */
-			ydb_delete_s(&varname, 2, subs, YDB_DEL_NODE);
-		}
+		if (positive_status == ydboctoerrcode)
+			log_error_with_m_argument(line, file, "INVALIDINTEGERSYNTAX", ERR_INVALID_INTEGER_SYNTAX, &ret_value);
 		/* Check if %ydboctoerror("INVALIDNUMERICSYNTAX")	*/
 		ydboctoerrcode++;
-		if (positive_status == ydboctoerrcode) {
-			ydb_buffer_t subs[2];
-
-			/* M code would have passed the actual string involved in an M node. Get that before printing error. */
-			YDB_LITERAL_TO_BUFFER("%ydboctoerror", &varname);
-			YDB_LITERAL_TO_BUFFER("INVALIDNUMERICSYNTAX", &subs[0]);
-			YDB_LITERAL_TO_BUFFER("1", &subs[1]);
-			status = ydb_get_s(&varname, 2, subs, &ret_value);
-			if (YDB_ERR_INVSTRLEN == status) {
-				EXPAND_YDB_BUFFER_T_ALLOCATION(ret_value);
-				status = ydb_get_s(&varname, 2, subs, &ret_value);
-				assert(YDB_OK == status);
-				UNUSED(status); // Prevent 'value never read' compiler warning
-			}
-			ret_value.buf_addr[ret_value.len_used] = '\0';
-			octo_log(line, file, ERROR, ERROR_Severity, ERR_INVALID_NUMERIC_SYNTAX, ret_value.buf_addr);
-			/* Now that we have got the value, delete the M node */
-			ydb_delete_s(&varname, 2, subs, YDB_DEL_NODE);
-		}
+		if (positive_status == ydboctoerrcode)
+			log_error_with_m_argument(line, file, "INVALIDNUMERICSYNTAX", ERR_INVALID_NUMERIC_SYNTAX, &ret_value);
 		/* Check if %ydboctoerror("INVALIDESCAPEPATTERN")	*/
 		ydboctoerrcode++;
-		if (positive_status == ydboctoerrcode) {
-			ydb_buffer_t subs[2];
-
-			/* M code would have passed the actual string involved in an M node. Get that before printing error. */
-			YDB_LITERAL_TO_BUFFER("%ydboctoerror", &varname);
-			YDB_LITERAL_TO_BUFFER("INVALIDESCAPEPATTERN", &subs[0]);
-			YDB_LITERAL_TO_BUFFER("1", &subs[1]);
-			status = ydb_get_s(&varname, 2, subs, &ret_value);
-			if (YDB_ERR_INVSTRLEN == status) {
-				EXPAND_YDB_BUFFER_T_ALLOCATION(ret_value);
-				status = ydb_get_s(&varname, 2, subs, &ret_value);
-				assert(YDB_OK == status);
-				UNUSED(status); // Prevent 'value never read' compiler warning
-			}
-			ret_value.buf_addr[ret_value.len_used] = '\0';
-			octo_log(line, file, ERROR, ERROR_Severity, ERR_INVALID_ESCAPE_PATTERN, ret_value.buf_addr);
-			/* Now that we have got the value, delete the M node */
-			ydb_delete_s(&varname, 2, subs, YDB_DEL_NODE);
-		}
+		if (positive_status == ydboctoerrcode)
+			log_error_with_m_argument(line, file, "INVALIDESCAPEPATTERN", ERR_INVALID_ESCAPE_PATTERN, &ret_value);
 		/* Check if %ydboctoerror("NUMERICOVERFLOW")	*/
 		ydboctoerrcode++;
 		if (positive_status == ydboctoerrcode) {
@@ -222,66 +180,16 @@ void ydb_error_check(int status, char *file, int line) {
 		}
 		/* Check if %ydboctoerror("VARCHARTOOLONG")	*/
 		ydboctoerrcode++;
-		if (positive_status == ydboctoerrcode) {
-			ydb_buffer_t subs[2];
-
-			/* M code would have passed the actual string involved in an M node. Get that before printing error. */
-			YDB_LITERAL_TO_BUFFER("%ydboctoerror", &varname);
-			YDB_LITERAL_TO_BUFFER("VARCHARTOOLONG", &subs[0]);
-			YDB_LITERAL_TO_BUFFER("1", &subs[1]);
-			status = ydb_get_s(&varname, 2, subs, &ret_value);
-			/* No possibility of YDB_ERR_INVSTRLEN because the return is an integer number ("size")
-			 * and so will occupy only less than a dozen bytes/characters in "ret_value.buf_addr".
-			 */
-			assert(YDB_OK == status);
-			UNUSED(status); // Prevent 'value never read' compiler warning
-			ret_value.buf_addr[ret_value.len_used] = '\0';
-			octo_log(line, file, ERROR, ERROR_Severity, ERR_VARCHAR_TOO_LONG, ret_value.buf_addr);
-			/* Now that we have got the value, delete the M node */
-			ydb_delete_s(&varname, 2, subs, YDB_DEL_NODE);
-		}
+		if (positive_status == ydboctoerrcode)
+			log_error_with_m_argument(line, file, "VARCHARTOOLONG", ERR_VARCHAR_TOO_LONG, &ret_value);
 		/* Check if %ydboctoerror("DUPLICATEKEYVALUE")	*/
 		ydboctoerrcode++;
-		if (positive_status == ydboctoerrcode) {
-			ydb_buffer_t subs[2];
-
-			/* M code would have passed the actual string involved in an M node. Get that before printing error. */
-			YDB_LITERAL_TO_BUFFER("%ydboctoerror", &varname);
-			YDB_LITERAL_TO_BUFFER("DUPLICATEKEYVALUE", &subs[0]);
-			YDB_LITERAL_TO_BUFFER("1", &subs[1]);
-			status = ydb_get_s(&varname, 2, subs, &ret_value);
-			if (YDB_ERR_INVSTRLEN == status) {
-				EXPAND_YDB_BUFFER_T_ALLOCATION(ret_value);
-				status = ydb_get_s(&varname, 2, subs, &ret_value);
-				assert(YDB_OK == status);
-				UNUSED(status); // Prevent 'value never read' compiler warning
-			}
-			ret_value.buf_addr[ret_value.len_used] = '\0';
-			octo_log(line, file, ERROR, ERROR_Severity, ERR_DUPLICATE_KEY_VALUE, ret_value.buf_addr);
-			/* Now that we have got the value, delete the M node */
-			ydb_delete_s(&varname, 2, subs, YDB_DEL_NODE);
-		}
+		if (positive_status == ydboctoerrcode)
+			log_error_with_m_argument(line, file, "DUPLICATEKEYVALUE", ERR_DUPLICATE_KEY_VALUE, &ret_value);
 		/* Check if %ydboctoerror("NULLCOLVALUE")	*/
 		ydboctoerrcode++;
-		if (positive_status == ydboctoerrcode) {
-			ydb_buffer_t subs[2];
-
-			/* M code would have passed the actual string involved in an M node. Get that before printing error. */
-			YDB_LITERAL_TO_BUFFER("%ydboctoerror", &varname);
-			YDB_LITERAL_TO_BUFFER("NULLCOLVALUE", &subs[0]);
-			YDB_LITERAL_TO_BUFFER("1", &subs[1]);
-			status = ydb_get_s(&varname, 2, subs, &ret_value);
-			if (YDB_ERR_INVSTRLEN == status) {
-				EXPAND_YDB_BUFFER_T_ALLOCATION(ret_value);
-				status = ydb_get_s(&varname, 2, subs, &ret_value);
-				assert(YDB_OK == status);
-				UNUSED(status); // Prevent 'value never read' compiler warning
-			}
-			ret_value.buf_addr[ret_value.len_used] = '\0';
-			octo_log(line, file, ERROR, ERROR_Severity, ERR_NULL_COL_VALUE, ret_value.buf_addr);
-			/* Now that we have got the value, delete the M node */
-			ydb_delete_s(&varname, 2, subs, YDB_DEL_NODE);
-		}
+		if (positive_status == ydboctoerrcode)
+			log_error_with_m_argument(line, file, "NULLCOLVALUE", ERR_NULL_COL_VALUE, &ret_value);
 		/* Check if %ydboctoerror("CHECKCONSTRAINTVIOLATION")	*/
 		ydboctoerrcode++;
 		if (positive_status == ydboctoerrcode) {
@@ -319,25 +227,8 @@ void ydb_error_check(int status, char *file, int line) {
 		}
 		/* Check if %ydboctoerror("UNKNOWNTABLE")	*/
 		ydboctoerrcode++;
-		if (positive_status == ydboctoerrcode) {
-			ydb_buffer_t subs[2];
-
-			/* M code would have passed the actual string involved in an M node. Get that before printing error. */
-			YDB_LITERAL_TO_BUFFER("%ydboctoerror", &varname);
-			YDB_LITERAL_TO_BUFFER("UNKNOWNTABLE", &subs[0]);
-			YDB_LITERAL_TO_BUFFER("1", &subs[1]);
-			status = ydb_get_s(&varname, 2, subs, &ret_value);
-			if (YDB_ERR_INVSTRLEN == status) {
-				EXPAND_YDB_BUFFER_T_ALLOCATION(ret_value);
-				status = ydb_get_s(&varname, 2, subs, &ret_value);
-				assert(YDB_OK == status);
-				UNUSED(status); // Prevent 'value never read' compiler warning
-			}
-			ret_value.buf_addr[ret_value.len_used] = '\0';
-			octo_log(line, file, ERROR, ERROR_Severity, ERR_UNKNOWN_TABLE, ret_value.buf_addr);
-			/* Now that we have got the value, delete the M node */
-			ydb_delete_s(&varname, 2, subs, YDB_DEL_NODE);
-		}
+		if (positive_status == ydboctoerrcode)
+			log_error_with_m_argument(line, file, "UNKNOWNTABLE", ERR_UNKNOWN_TABLE, &ret_value);
 		/* Check if %ydboctoerror("NEGATIVESUBSTRINGLENGTH")	*/
 		ydboctoerrcode++;
 		if (positive_status == ydboctoerrcode) {
@@ -404,30 +295,12 @@ void ydb_error_check(int status, char *file, int line) {
 		}
 		/* Check if %ydboctoerror("FEATURENOTIMPLEMENTED")	*/
 		ydboctoerrcode++;
-		if (positive_status == ydboctoerrcode) {
-			ydb_buffer_t subs[2];
-
-			/* M code would have passed the feature name in an M node. Get that before printing error. */
-			YDB_LITERAL_TO_BUFFER("%ydboctoerror", &varname);
-			YDB_LITERAL_TO_BUFFER("FEATURENOTIMPLEMENTED", &subs[0]);
-			YDB_LITERAL_TO_BUFFER("1", &subs[1]);
-			status = ydb_get_s(&varname, 2, subs, &ret_value);
-			if (YDB_ERR_INVSTRLEN == status) {
-				EXPAND_YDB_BUFFER_T_ALLOCATION(ret_value);
-				status = ydb_get_s(&varname, 2, subs, &ret_value);
-				assert(YDB_OK == status);
-				UNUSED(status); // Prevent 'value never read' compiler warning
-			}
-			ret_value.buf_addr[ret_value.len_used] = '\0';
-			octo_log(line, file, ERROR, ERROR_Severity, ERR_FEATURE_NOT_IMPLEMENTED, ret_value.buf_addr);
-			/* Now that we have got the value, delete the M node */
-			ydb_delete_s(&varname, 2, subs, YDB_DEL_NODE);
-		}
+		if (positive_status == ydboctoerrcode)
+			log_error_with_m_argument(line, file, "FEATURENOTIMPLEMENTED", ERR_FEATURE_NOT_IMPLEMENTED, &ret_value);
 		/* Check if %ydboctoerror("DDLLOCKTIMEOUT"): an automatic index build could not retake the shared DDL lock */
 		ydboctoerrcode++;
 		if (positive_status == ydboctoerrcode)
-			octo_log(line, file, ERROR, ERROR_Severity, ERR_YOTTADB,
-				 "ydb_lock_s()/ydb_lock_incr_s() call timed out likely due to a concurrent long-running query.");
+			octo_log(line, file, ERROR, ERROR_Severity, ERR_YOTTADB, LOCK_TIMEOUT_TEXT);
 		/* Check if %ydboctoerror("PLANDISCARDED")	*/
 		ydboctoerrcode++;
 		if (positive_status == ydboctoerrcode)

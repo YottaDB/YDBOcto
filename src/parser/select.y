@@ -364,7 +364,7 @@ table_reference
 	 * Any other argument would get a wrong answer, so issue an error instead.
 	 * The schema prefix is required, as psql always sends it. Without one, "unnest" is an ordinary table name.
 	 */
-	INVOKE_VALIDATE_TYPE_SCHEMA($column_name);
+	INVOKE_VALIDATE_PG_CATALOG_SCHEMA($column_name, ERR_TYPE_SCHEMA_UNKNOWN);
 	if (!is_column_named($value_expression, "stxkeys")) {
 		ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "pg_catalog.unnest() of anything other than psql's \"stxkeys\"");
 		yyerror(&yyloc, NULL, NULL, NULL, NULL, NULL);

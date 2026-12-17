@@ -115,7 +115,7 @@ static int report_plan_xref(char *table_name, char *cache_key, char *column_name
 		return 0;
 	}
 
-	is_expression = (0 != strcmp(cache_key, column_name));
+	is_expression = IS_INDEX_EXPRESSION_CACHE_KEY(cache_key, column_name);
 	transform_routine = (is_expression ? cache_key : NULL);
 	if (YDB_OK != get_xref_global_name(table_name, cache_key, global_name)) {
 		/* The name of the AIM global could not be read. The error is already issued. */

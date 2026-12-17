@@ -437,7 +437,7 @@ _ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1
 _ydboctoX*.m:    NEW comment SET comment="xref for table testr column dob"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"",,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,17,34,"""")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
-_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("testr","dob","testr_dob_autoindex",2)
+_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("testr","dob",2)
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
 _ydboctoX*.m:    NEW comment SET comment="xref for table testr column dob"
@@ -454,7 +454,7 @@ _ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1
 _ydboctoX*.m:    NEW comment SET comment="xref for table timestamp_fileman_tbl column order_timestamp"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"",,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,20,34,"""")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
-_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("timestamp_fileman_tbl","order_timestamp","timestamp_fileman_tbl_order_timestamp_autoindex",2)
+_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("timestamp_fileman_tbl","order_timestamp",2)
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
 _ydboctoX*.m:    NEW comment SET comment="xref for table timestamp_fileman_tbl column order_timestamp"
@@ -471,7 +471,7 @@ _ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1
 _ydboctoX*.m:    NEW comment SET comment="xref for table orders column order_date"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"|",1,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,17,36,""%m-%d-%Y"")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
-_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("orders","order_date","orders_order_date_autoindex",2)
+_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("orders","order_date",2)
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
 _ydboctoX*.m:    NEW comment SET comment="xref for table orders column order_date"
@@ -488,7 +488,7 @@ _ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1
 _ydboctoX*.m:    NEW comment SET comment="xref for table testrtexttz column dob"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"",,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,21,36,""%m-%d-%Y %H:%M:%S%z"")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
-_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("testrtexttz","dob","testrtexttz_dob_autoindex",2)
+_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("testrtexttz","dob",2)
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
 _ydboctoX*.m:    NEW comment SET comment="xref for table testrtexttz column dob"
@@ -505,7 +505,7 @@ _ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1
 _ydboctoX*.m:    NEW comment SET comment="xref for table flmn column dateofbirth"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"|",3,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,17,34,"""")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
-_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("flmn","dateofbirth","flmn_dateofbirth_autoindex",4)
+_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("flmn","dateofbirth",4)
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
 _ydboctoX*.m:    NEW comment SET comment="xref for table flmn column dateofbirth"
@@ -522,7 +522,7 @@ _ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1
 _ydboctoX*.m:    NEW comment SET comment="xref for table testrtexttziso column dob"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"",,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,21,36,""%m-%d-%Y %H:%M:%S%z"")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
-_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("testrtexttziso","dob","testrtexttziso_dob_autoindex",2)
+_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("testrtexttziso","dob",2)
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
 _ydboctoX*.m:    NEW comment SET comment="xref for table testrtexttziso column dob"
@@ -539,7 +539,7 @@ _ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1
 _ydboctoX*.m:    NEW comment SET comment="xref for table txt column dateofbirth"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"|",3,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,17,36,""%Y-%m-%d"")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
-_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("txt","dateofbirth","txt_dateofbirth_autoindex",4)
+_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("txt","dateofbirth",4)
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
 _ydboctoX*.m:    NEW comment SET comment="xref for table txt column dateofbirth"
@@ -556,7 +556,7 @@ _ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1
 _ydboctoX*.m:    NEW comment SET comment="xref for table testrtext column dob"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"",,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,17,36,""%m-%d-%Y"")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
-_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("testrtext","dob","testrtext_dob_autoindex",2)
+_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("testrtext","dob",2)
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
 _ydboctoX*.m:    NEW comment SET comment="xref for table testrtext column dob"
@@ -573,7 +573,7 @@ _ydboctoX*.m:    ;   column so AIM cross references its canonical number, else 1
 _ydboctoX*.m:    NEW comment SET comment="xref for table timestamp_zut_tbl column order_timestamp"
 _ydboctoX*.m:    NEW aimglobal SET aimglobal=$$XREFDATA^%YDBAIM(base,.subs,"",,0,0,1,0,2,"$$Transform2UnixTime^%ydboctoplanhelpers(,20,35,"""")",comment)
 _ydboctoX*.m:    ; Now that xref building is complete, cleanup saved cancel related state information
-_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("timestamp_zut_tbl","order_timestamp","timestamp_zut_tbl_order_timestamp_autoindex",2)
+_ydboctoX*.m:    DO:'$DATA(%ydboctoForcedIndexBuild) storeAutoIndex^%ydboctoIndex("timestamp_zut_tbl","order_timestamp",2)
 _ydboctoX*.m:    ;   stat (0 for now), AIM Metadata Type (always decoupled - 4, or 6 when a
 _ydboctoX*.m:    ;   transformation function is used - so that a row whose value node is absent
 _ydboctoX*.m:    NEW comment SET comment="xref for table timestamp_zut_tbl column order_timestamp"

@@ -287,13 +287,7 @@ LogicalPlan *lp_generate_xref_keys(LogicalPlan *plan, SqlTable *table, SqlColumn
 	/* Determine whether the cross-reference should be stored in a YDB local or global variable. See comment for
 	 * SqlKey.xref_prefix in logical_plan.h for additional background.
 	 */
-	SqlOptionalKeyword *source_keyword;
-	source_keyword = get_keyword(column, OPTIONAL_GLOBAL);
-	if (NULL == source_keyword) {
-		UNPACK_SQL_STATEMENT(source_keyword, table->source, keyword);
-	}
-	xref_key->v.lp_key.key->xref_prefix
-	    = ('^' == (source_keyword->v->v.value->v.string_literal[0]) ? PP_GLOBAL_PREFIX : PP_LOCAL_PREFIX);
+	xref_key->v.lp_key.key->xref_prefix = ('^' == get_column_source(column, table)[0]) ? PP_GLOBAL_PREFIX : PP_LOCAL_PREFIX;
 	MALLOC_LP(keys, root, LP_KEYS);
 	keys->v.lp_default.operand[0] = xref_key;
 	/* The keys advanced from the cross reference follow it */

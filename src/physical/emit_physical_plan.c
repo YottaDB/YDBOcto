@@ -53,17 +53,11 @@ int emit_and_reserve_xref_plan(PhysicalPlan *cur_plan, char **routine_name_out) 
 	key = cur_plan->outputKey;
 	UNPACK_SQL_STATEMENT(value, key->table->tableName, value);
 	tableName = value->v.reference;
-	if (key->index_column_expression_routine) {
-		/* CREATE INDEX on an expression: see comments on "SqlKey.index_column_expression_routine"
-		 * (logical_plan.h) and the matching substitution in "tmpl_physical_plan.ctemplate" -- this build/metadata
-		 * routine's own name (below) must also be unique per expression, not just per underlying column, so two
-		 * different expressions on the same column do not collide on one shared "_ydbocto*.m" file.
-		 */
-		columnName = key->index_column_expression_routine;
-	} else {
-		UNPACK_SQL_STATEMENT(value, key->column->columnName, value);
-		columnName = value->v.reference;
-	}
+	/* For CREATE INDEX on an expression, see comments on "SqlKey.index_column_expression_routine" (logical_plan.h):
+	 * this build/metadata routine's own name (below) must also be unique per expression, not just per underlying
+	 * column, so two different expressions on the same column do not collide on one shared "_ydbocto*.m" file.
+	 */
+	columnName = GET_XREF_KEY_AIM_NAME(key);
 	len = snprintf(plan_name_buffer, MAX_PLAN_NAME_LEN, "%s", XREFPLAN_LIT);
 	cur_plan->plan_name = octo_cmalloc(memory_chunks, len + 1);
 	memcpy(cur_plan->plan_name, plan_name_buffer, len);

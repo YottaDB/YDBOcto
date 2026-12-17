@@ -76,7 +76,7 @@ storeIndex(indexName,tableName,indkey,text)	; Store the index record of a CREATE
 	KILL %ydboctoIndexDef,%ydboctoIndexDependency
 	QUIT
 
-storeAutoIndex(tableName,column,indexName,attnum)	; Store the record of an automatic index after a query built its cross reference
+storeAutoIndex(tableName,column,attnum)	; Store the record of an automatic index after a query built its cross reference
 	; Called by a generated xrefPlan after a query builds a cross reference (see autoBuild^%ydboctoLock), including a
 	; rebuild from a cached plan. A CREATE INDEX build does not call it (see the "%ydboctoForcedIndexBuild" check in
 	; "tmpl_physical_plan.ctemplate").
@@ -88,39 +88,47 @@ storeAutoIndex(tableName,column,indexName,attnum)	; Store the record of an autom
 	; So the cross reference has a record whichever query path built it. The record outlives the cross reference only
 	; when the AIM region is recreated or an index-format upgrade discards the AIM data. The next process start then
 	; builds the cross reference again (see listRebuilds()).
-	; If a table, a view or another index has the name, it takes the next free name (see freeAutoIndexName()).
-	; So \d and pg_catalog list every automatic index, and DROP INDEX can name it.
-	; "indexName" is "" for a cross reference that gets no record: one of Octo's own catalog tables.
+	; Its name is "<table>_<column>_autoindex". If a table, a view or another index has that name, it takes the next free
+	; name (see freeAutoIndexName()). So \d and pg_catalog list every automatic index, and DROP INDEX can name it.
+	; "attnum" is the pg_attribute number of the column. It is 0 for a cross reference that gets no record: that of an
+	; expression, or of a column of one of Octo's own catalog tables (see "tmpl_physical_plan.ctemplate").
 	NEW %ydboctoIndexDef
 	SET %ydboctoIndexDef("columns",1)=column,%ydboctoIndexDef("cachekeys",1)=column
 	; The build lock keeps other automatic builds of the table out, but the transaction still makes the checks atomic
 	; with a CREATE INDEX of another table that stores its record meanwhile.
 	TSTART ()
 	; Store only if index not already recorded
-	IF indexName'="" DO:'$$indexOnXref(tableName,column,0) storeRecord($$freeAutoIndexName(indexName),tableName,"AUTOINDEX",attnum)
+	IF attnum DO:'$$indexOnXref(tableName,column,0) storeRecord($$freeAutoIndexName(tableName,column),tableName,"AUTOINDEX",attnum)
 	SET ^%ydbAIMOctoCache(tableName,column,"completed?")=1
 	DO newIndexGenIfScanned^%ydboctoDiscard(tableName)
 	TCOMMIT
 	QUIT
 
-freeAutoIndexName(indexName)	; Return a name for an automatic index that no table, view or index has
-	; "indexName" is the name that the plan built: "<table>_<column>_autoindex" (build_autoindex_name() C function).
-	; Returns it if it is free. Else returns the first free name with a number after it, as PostgreSQL does for an
-	; index it names: "<table>_<column>_autoindex1", then "<table>_<column>_autoindex2" and so on.
-	; A name is at most 63 bytes (OCTO_MAX_IDENT in octo.h). To make room for the number, this trims the part before
-	; "_autoindex", one character at a time, as that C function does. So the name always ends in the label and number.
+freeAutoIndexName(tableName,column)	; Return a name for the automatic index of "column" that no table, view or index has
+	; Returns "<table>_<column>_autoindex" if it is free. Else returns the first free name with a number after it, as
+	; PostgreSQL does for an index it names: "<table>_<column>_autoindex1", then "<table>_<column>_autoindex2" and so on.
+	; See autoIndexName() for how a long name is trimmed.
 	; The caller is in a transaction, so no other process takes the returned name before the caller stores it.
 	; A name that a CREATE INDEX build reserves is not free either, though its record is not stored yet. That build holds
 	; no DDL lock, so queries build automatic indexes meanwhile. storeIndex() would then write its record over this one.
-	NEW label,stem,number,suffix,name
-	QUIT:$$nameFree(indexName) indexName
-	SET label="_autoindex"
-	SET stem=$EXTRACT(indexName,1,$LENGTH(indexName)-$LENGTH(label))
-	FOR number=1:1  DO  QUIT:$$nameFree(name)
-	. SET suffix=label_number
-	. FOR  QUIT:($ZLENGTH(stem)+$ZLENGTH(suffix))'>63  SET stem=$EXTRACT(stem,1,$LENGTH(stem)-1)
-	. SET name=stem_suffix
+	NEW number,name
+	SET name=$$autoIndexName(tableName,column,"")
+	FOR number=1:1  QUIT:$$nameFree(name)  SET name=$$autoIndexName(tableName,column,number)
 	QUIT name
+
+autoIndexName(tableName,column,number)	; Return the name "<table>_<column>_autoindex<number>" of an automatic index
+	; "number" is "" for none. Like PostgreSQL's "makeObjectName()", it keeps the label and number whole.
+	; A name is at most 63 bytes (OCTO_MAX_IDENT in octo.h). If it is too long, this trims the longer of the table and
+	; column names (the column if they tie), one byte at a time. So each column of a long table still gets a distinct
+	; name that shows the column. Then it backs each trimmed name up to the start of a UTF-8 character, so a trim never
+	; splits one. $ZEXTRACT() and $ZASCII() count bytes, so the result is the same with "ydb_chset" M or UTF-8.
+	NEW room,tableLen,columnLen,longer
+	SET room=63-$ZLENGTH("__autoindex"_number),tableLen=$ZLENGTH(tableName),columnLen=$ZLENGTH(column)
+	FOR  QUIT:tableLen+columnLen'>room  SET longer=tableLen>columnLen,tableLen=tableLen-longer,columnLen=columnLen-'longer
+	; A byte from 128 to 191 continues a UTF-8 character
+	FOR  QUIT:'tableLen  QUIT:$ZASCII(tableName,tableLen+1)\64'=2  SET tableLen=tableLen-1
+	FOR  QUIT:'columnLen  QUIT:$ZASCII(column,columnLen+1)\64'=2  SET columnLen=columnLen-1
+	QUIT $ZEXTRACT(tableName,1,tableLen)_"_"_$ZEXTRACT(column,1,columnLen)_"_autoindex"_number
 
 nameFree(name)	; Test if no table, view or index has the name "name", and no CREATE INDEX build reserves it
 	QUIT:$DATA(^%ydboctoschema(name)) 0
@@ -215,35 +223,39 @@ dropIndex(indexName,countIsBuilt)	; Drop an index record and the cross reference
 	; If "countIsBuilt" is 1, the caller already counted the users of each AIM global ("aimGblRefs"), and this uses and
 	; updates that count. DISCARD XREFS and DISCARD ALL pass that, as they drop many indexes (see buildAimGblRefs^%ydboctoDiscard).
 	; Returns 1 if it tore down any cross reference, and 0 otherwise.
-	NEW tableName,num,keys,torn,key
+	NEW tableName,num,keys,discarded
 	SET countIsBuilt=+$GET(countIsBuilt)
 	NEW:'countIsBuilt aimGblRefs
 	; A restart restores the caller's count, and the counts of what was discarded (see discardXREFAIMData^%ydboctoDiscard)
 	TSTART (aimGblRefs,%ydboctoDiscarded)
-	KILL keys,torn
+	KILL keys,discarded
 	; Count the users of each AIM global once for all of this index's columns, not once per column.
 	; Build it inside the transaction, so a restart recounts from the restarted state.
 	DO:'countIsBuilt buildAimGblRefs^%ydboctoDiscard
 	SET tableName=$GET(^%ydboctoschema(indexName,"table"))
 	FOR num=1:1:$GET(^%ydboctoschema(indexName,"columns"))  SET keys(num)=^%ydboctoschema(indexName,"cachekeys",num)
 	DO deleteIndex(indexName)
-	SET num="" FOR  SET num=$ORDER(keys(num))  QUIT:""=num  DO
-	. QUIT:$$indexOnXref(tableName,keys(num),1)
-	. DO discardXREFColumnData^%ydboctoDiscard(tableName,keys(num))
-	. SET torn(keys(num))=""
+	SET num="" FOR  SET num=$ORDER(keys(num))  QUIT:""=num  DO discardUnusedXref^%ydboctoDiscard(tableName,keys(num),.discarded)
 	TCOMMIT
-	SET key="" FOR  SET key=$ORDER(torn(key))  QUIT:""=key  DO discardIndexXformPlan^%ydboctoDiscard(tableName,key)
-	QUIT ''$DATA(torn)
+	DO discardXformPlansOf^%ydboctoDiscard(tableName,.discarded)
+	QUIT ''$DATA(discarded)
 
 indexOnXref(tableName,cacheKey,userOnly)	; Test if an index record on "tableName" names cross reference "cacheKey"
 	; If "userOnly" is 1, it considers only CREATE INDEX objects, and ignores automatic index records.
-	NEW name,num,found
-	SET found=0,name=""
-	FOR  SET name=$ORDER(^%ydboctoocto("tableindexdependency",tableName,name))  QUIT:(""=name)!found  DO
+	QUIT $$nextIndexOnXref(tableName,cacheKey,userOnly,"")'=""
+
+nextIndexOnXref(tableName,cacheKey,userOnly,name)	; Return the next index after "name" whose record names a cross reference
+	; The cross reference is (tableName,cacheKey). "name" is "" to start at the first index of "tableName". Returns "" after
+	; the last one.
+	; If "userOnly" is 1, it considers only CREATE INDEX objects, and ignores automatic index records.
+	; Also called by find_index_using_cache_key() C function, which walks all such indexes.
+	NEW num,found
+	SET found=0
+	FOR  SET name=$ORDER(^%ydboctoocto("tableindexdependency",tableName,name))  QUIT:""=name  DO  QUIT:found
 	. QUIT:userOnly&("INDEX"'=$GET(^%ydboctoschema(name)))
 	. SET num="" FOR  SET num=$ORDER(^%ydboctoschema(name,"cachekeys",num))  QUIT:(""=num)!found  DO
 	. . SET:cacheKey=^%ydboctoschema(name,"cachekeys",num) found=1
-	QUIT found
+	QUIT name
 
 autoIndexOnXref(tableName,cacheKey)	; Return the automatic index record of cross reference (tableName,cacheKey), or "" if it has none
 	NEW name,result
@@ -307,13 +319,11 @@ dropFailedRebuild(indexName)	; Drop an index that a process start could not rebu
 	; index the same way, e.g. on a row whose value its expression rejects. So it is dropped as DROP INDEX would drop it,
 	; and not tried again. That also tears down what the failed build left for each of its columns, as the undo of a
 	; failed CREATE INDEX does, but keeps a cross reference that another CREATE INDEX record names.
-	; First clear the state that the failed build left in this process. Its "aimXref" cancel subscript would otherwise
-	; make the next query report that it was canceled. Because AIM keeps its scan metadata after a scan fails.
-	NEW tableName,num,unused
+	; First clear the state that the failed build left in this process (see clearFailedBuild^%ydboctoDiscard).
+	NEW tableName,num,keys,unused
 	SET tableName=$GET(^%ydboctoschema(indexName,"table"))
-	FOR num=1:1:$GET(^%ydboctoschema(indexName,"columns"))  DO
-	. KILL %ydboctoCancel(tableName,^%ydboctoschema(indexName,"cachekeys",num))
-	KILL %ydboctoForcedIndexBuild,^%ydbAIMtmp("%YDBAIM",$JOB)
+	FOR num=1:1:$GET(^%ydboctoschema(indexName,"columns"))  SET keys(^%ydboctoschema(indexName,"cachekeys",num))=""
+	DO clearFailedBuild^%ydboctoDiscard(tableName,.keys)
 	SET unused=$$dropIndex(indexName,0)
 	QUIT
 

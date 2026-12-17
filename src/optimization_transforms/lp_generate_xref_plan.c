@@ -29,7 +29,7 @@ LogicalPlan *lp_generate_xref_plan(SqlTable *table, SqlColumn *column, int uniqu
 	SqlTableAlias	   *table_alias;
 	SqlStatement	   *table_alias_statement;
 	SqlColumn	   *key_columns[MAX_KEY_COUNT];
-	SqlOptionalKeyword *keywords, *source_keyword;
+	SqlOptionalKeyword *keywords;
 	int		    cur_key, max_key;
 
 	MALLOC_LP_2ARGS(root, LP_SELECT_QUERY);
@@ -41,12 +41,8 @@ LogicalPlan *lp_generate_xref_plan(SqlTable *table, SqlColumn *column, int uniqu
 	/* Determine whether the cross-reference should be stored in a YDB local or global variable. See comment for
 	 * SqlKey.xref_prefix in logical_plan.h for additional background.
 	 */
-	source_keyword = get_keyword(column, OPTIONAL_GLOBAL);
-	if (NULL == source_keyword) {
-		UNPACK_SQL_STATEMENT(source_keyword, table->source, keyword);
-	}
 	lp_key->v.lp_key.key->xref_prefix
-	    = (CARET_CHAR == (source_keyword->v->v.value->v.string_literal[0]) ? PP_GLOBAL_PREFIX : PP_LOCAL_PREFIX);
+	    = (CARET_CHAR == get_column_source(column, table)[0]) ? PP_GLOBAL_PREFIX : PP_LOCAL_PREFIX;
 	lp_key->v.lp_key.key->index_column_expression_routine = index_column_expression_routine;
 
 	MALLOC_LP(column_list, project->v.lp_default.operand[0], LP_COLUMN_LIST);

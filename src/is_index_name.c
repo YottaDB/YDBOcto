@@ -22,12 +22,12 @@
  * Otherwise an existing index would be reported as an unknown table.
  */
 boolean_t is_index_name(const char *name) {
-	boolean_t is_auto;
-	char	 *dot;
+	const char *unqualified_name;
+	boolean_t   is_auto;
 
 	if (find_index_or_autoindex(name, NULL, &is_auto))
 		return TRUE;
-	/* Like "find_view_or_table()", treat "schema.name" as "name" until Octo supports schemas (YDBOcto#99) */
-	dot = strchr(name, '.');
-	return dot != NULL && is_index_name(dot + 1);
+	/* Try the name without its schema (see "name_without_schema()") */
+	unqualified_name = name_without_schema(name);
+	return (NULL != unqualified_name) && is_index_name(unqualified_name);
 }

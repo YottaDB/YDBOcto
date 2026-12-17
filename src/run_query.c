@@ -139,32 +139,6 @@ static boolean_t report_cancel_during_xref_plan(callback_fnptr_t callback) {
 	return ((YDB_OK == status) && is_query_canceled(callback));
 }
 
-/* Read the name of the table of an index
- *
- * Reads ^%ydboctoschema(index_name,"table") into "table_name" (OCTO_MAX_IDENT + 1 bytes), or "" if no such index exists.
- * Returns YDB_OK, or a YDB_ERR_* status (already reported).
- */
-static int get_index_table_name(char *index_name, char *table_name) {
-	ydb_buffer_t schema_global, subs[2], value_buff;
-	int	     status;
-
-	YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
-	YDB_STRING_TO_BUFFER(index_name, &subs[0]);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEX_TABLE_NAME, &subs[1]);
-	value_buff.buf_addr = table_name;
-	value_buff.len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
-	/* M: SET tableName=$GET(^%ydboctoschema(indexName,"table")) */
-	status = ydb_get_s(&schema_global, 2, &subs[0], &value_buff);
-	if (status == YDB_ERR_GVUNDEF) {
-		table_name[0] = '\0';
-		return YDB_OK;
-	}
-	YDB_ERROR_CHECK(status);
-	if (status == YDB_OK)
-		table_name[value_buff.len_used] = '\0';
-	return status;
-}
-
 /* Return the name under which a table is stored
  *
  * That is "name" without a schema prefix, e.g. "names" for "public.names" (see "find_view_or_table()").
@@ -198,28 +172,22 @@ static char *stored_table_name(char *name) {
  * Returns YDB_OK on success, or 1 on failure (an ERROR will already have been issued).
  */
 static int lock_ddl_for_drop_index(char *index_name) {
-	ydb_buffer_t octo_global, locksub;
-	char	     table_name[OCTO_MAX_IDENT + 1], locked_table_name[OCTO_MAX_IDENT + 1];
-	int	     status;
+	char table_name[OCTO_MAX_IDENT + 1], locked_table_name[OCTO_MAX_IDENT + 1];
+	int  status;
 
 	if (get_index_table_name(index_name, table_name) != YDB_OK)
 		return 1;
-	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_DDL, &locksub);
 	for (;;) {
 		if (lock_ddl_after_builds_of(table_name[0] != '\0' ? table_name : NO_TABLES) != YDB_OK)
 			return 1;
-		if (get_index_table_name(index_name, locked_table_name) != YDB_OK) {
-			/* M: LOCK -^%ydboctoocto("ddl") */
-			ydb_lock_decr_s(&octo_global, 1, &locksub); /* Report only the first error */
-			return 1;
-		}
-		if (strcmp(table_name, locked_table_name) == 0)
+		status = get_index_table_name(index_name, locked_table_name);
+		if ((status == YDB_OK) && (strcmp(table_name, locked_table_name) == 0))
 			return YDB_OK;
-		/* M: LOCK -^%ydboctoocto("ddl") */
-		status = ydb_lock_decr_s(&octo_global, 1, &locksub);
-		YDB_ERROR_CHECK(status);
-		if (status != YDB_OK)
+
+		/* The table cannot be read again, or the index was recreated on another table meanwhile. Either way, release
+		 * the lock. The first case is a failure, whose error was issued already.
+		 */
+		if ((release_exclusive_ddl_lock() != YDB_OK) || (status != YDB_OK))
 			return 1;
 		strcpy(table_name, locked_table_name);
 	}
@@ -242,13 +210,9 @@ static void release_index_build_lock(char *table_name) {
 	YDB_ERROR_CHECK(status);
 }
 
-/* Room for the description "describeLiveBuild^%ydboctoLock" returns, which names a table and an index */
-#define LIVE_BUILD_DESCRIPTION_MAX (2 * OCTO_MAX_IDENT + 128)
-
 /* Issue an error for a CREATE INDEX on "table_name" that could not take the build lock of the table.
  *
- * Issues ERR_INDEX_BUILD_IN_PROGRESS, which names the build that holds the lock, as DDL on the table does (see
- * "lock_ddl_after_builds_of()"). If no live build holds it, issues the generic lock timeout error.
+ * Issues the error of "issue_build_blocked_error()", as DDL on the table does (see "lock_ddl_after_builds_of()").
  */
 static void issue_index_build_lock_error(char *table_name) {
 	ydb_string_t ci_table, ci_result;
@@ -266,19 +230,14 @@ static void issue_index_build_lock_error(char *table_name) {
 		return;
 	}
 
-	result[ci_result.length] = '\0';
-	if (0 == strcmp(result, "0")) {
-		YDB_ERROR_CHECK(YDB_LOCK_TIMEOUT); /* No live build holds it, so issue the generic lock timeout error */
-	} else {
-		ERROR(ERR_INDEX_BUILD_IN_PROGRESS, result);
-	}
+	issue_build_blocked_error(&ci_result);
 }
 
 /* Take the build lock of a table for a CREATE INDEX
  *
- * The lock is ^%ydboctoocto("indexbuild",table_name). Also sets its marker "index <pid> <index_name>" (see
- * "_ydboctoLock.m"). The marker names the build in the errors of DDL that waits for it,
- * and reserves the index name until its record is stored.
+ * The lock is ^%ydboctoocto("indexbuild",table_name). Also sets its marker (see "markIndexBuild^%ydboctoLock").
+ * The marker names the build in the errors of DDL that waits for it, and reserves the index name until its record is
+ * stored.
  * The caller holds the exclusive DDL lock, which keeps a new CREATE INDEX or startup repair from starting. But an
  * automatic build takes only the build lock (see "autoBuild^%ydboctoLock"). So a query that waited for an earlier
  * build of the table can take it as soon as "ddlLock^%ydboctoLock" releases it. A process whose DDL timed out also
@@ -288,8 +247,8 @@ static void issue_index_build_lock_error(char *table_name) {
  * Returns YDB_OK, or another status (already reported). On an error, holds no build lock.
  */
 static int start_index_build(char *table_name, char *index_name) {
-	ydb_buffer_t octo_global, subs[2], marker;
-	char	     marker_buff[OCTO_MAX_IDENT + INT64_TO_STRING_MAX + 16];
+	ydb_buffer_t octo_global, subs[2];
+	ydb_string_t ci_table, ci_index;
 	char	     reached_file[OCTO_PATH_MAX];
 	char	    *wait_file;
 	FILE	    *reached;
@@ -323,12 +282,11 @@ static int start_index_build(char *table_name, char *index_name) {
 	YDB_ERROR_CHECK(status);
 	if (status != YDB_OK)
 		return status;
-	marker.buf_addr = marker_buff;
-	marker.len_alloc = sizeof(marker_buff);
-	marker.len_used = snprintf(marker_buff, sizeof(marker_buff), "index %lld %s", (long long)config->process_id, index_name);
-	assert(marker.len_used < marker.len_alloc);
-	/* M: SET ^%ydboctoocto("indexbuild",tableName)="index "_$JOB_" "_indexName */
-	status = ydb_set_s(&octo_global, 2, &subs[0], &marker);
+	ci_table.address = table_name;
+	ci_table.length = strlen(table_name);
+	ci_index.address = index_name;
+	ci_index.length = strlen(index_name);
+	status = ydb_ci("_ydboctoMarkIndexBuild", &ci_table, &ci_index);
 	YDB_ERROR_CHECK(status);
 	if (status != YDB_OK)
 		release_index_build_lock(table_name);
@@ -473,51 +431,37 @@ static void report_discard_counts(void) {
  * Returns YDB_OK, or the status of the first YottaDB call that failed. The error message of each failure is issued here.
  */
 static int discard_table_indexes_and_xrefs(char *table_name, boolean_t discard_plans) {
-	ydb_buffer_t octo_global, schema_global, aim_cache_global, dependency_subs[3], cache_subs[3], index_type;
+	ydb_buffer_t aim_cache_global, cache_subs[3];
 	ydb_string_t ci_table, ci_column;
-	char	     index_name_buff[OCTO_MAX_IDENT + 1], column_buff[OCTO_MAX_IDENT + 1], index_type_buff[OCTO_MAX_IDENT + 1];
-	boolean_t    any_discarded, unused_discarded;
+	char	     index_name[OCTO_MAX_IDENT + 1], column_buff[OCTO_MAX_IDENT + 1];
+	boolean_t    any_discarded, unused_discarded, is_index, is_auto;
 	unsigned int location_exists;
 	int	     status, plans_status;
 
-	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-	YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
 	ci_table.address = table_name;
 	ci_table.length = strlen(table_name);
 	any_discarded = FALSE;
 
-	/* Drop each index that CREATE INDEX made: ^%ydboctoocto("tableindexdependency",table_name,index_name) */
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &dependency_subs[0]);
-	YDB_STRING_TO_BUFFER(table_name, &dependency_subs[1]);
-	dependency_subs[2].buf_addr = index_name_buff;
-	dependency_subs[2].len_alloc = sizeof(index_name_buff) - 1; /* reserve 1 byte for null terminator */
-	dependency_subs[2].len_used = 0;
-	index_type.buf_addr = index_type_buff;
-	index_type.len_alloc = sizeof(index_type_buff) - 1; /* reserve 1 byte for null terminator */
+	/* Drop each index that CREATE INDEX made */
+	index_name[0] = '\0'; /* Start the walk at the first index of the table */
 	for (;;) {
-		/* M: SET indexName=$ORDER(^%ydboctoocto("tableindexdependency",tableName,indexName)) */
-		status = ydb_subscript_next_s(&octo_global, 3, &dependency_subs[0], &dependency_subs[2]);
+		status = next_table_index(table_name, index_name);
 		if (YDB_ERR_NODEEND == status) {
 			status = YDB_OK; /* No more indexes on this table */
 			break;
 		}
 		if (YDB_OK != status)
 			break; /* A failure. It is handled after the loops. */
-		dependency_subs[2].buf_addr[dependency_subs[2].len_used] = '\0';
 
-		/* M: SET indexType=$GET(^%ydboctoschema(indexName)) */
-		status = ydb_get_s(&schema_global, 1, &dependency_subs[2], &index_type);
-		if (YDB_ERR_GVUNDEF == status)
-			continue; /* No record of that name, so there is no index to drop */
+		status = get_index_kind(index_name, &is_index, &is_auto);
 		if (YDB_OK != status)
 			break; /* A failure. It is handled after the loops. */
-		index_type.buf_addr[index_type.len_used] = '\0';
-		if (0 != strcmp(index_type.buf_addr, OCTOLIT_INDEX))
-			continue; /* The record of an automatic index. It goes with its cross reference, in the loop below. */
+		if (!is_index || is_auto)
+			continue; /* No index record, or that of an automatic index, which goes with its cross reference below */
 
-		INFO(INFO_DISCARDING_INDEX, dependency_subs[2].buf_addr, table_name);
-		status = drop_index_and_xrefs(dependency_subs[2].buf_addr, TRUE, &unused_discarded);
+		INFO(INFO_DISCARDING_INDEX, index_name, table_name);
+		status = drop_index_and_xrefs(index_name, TRUE, &unused_discarded);
 		if (YDB_OK != status)
 			break; /* A failure. It is handled after the loops. */
 		any_discarded = TRUE;
@@ -566,8 +510,7 @@ static int discard_table_indexes_and_xrefs(char *table_name, boolean_t discard_p
 	 * gone, and a plan that is left would build them again. The call that failed may have discarded part of one as well.
 	 */
 	if (discard_plans && (any_discarded || (YDB_OK != status))) {
-		plans_status = ydb_ci("_ydboctoDiscardTablePlans", &ci_table);
-		YDB_ERROR_CHECK(plans_status);
+		plans_status = discard_table_plans(table_name);
 		if (YDB_OK == status)
 			status = plans_status; /* Otherwise, the first failure is the one to return */
 	}
@@ -731,14 +674,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 	 *    which will be obtainable only if all other shared queries are done releasing ^%ydboctoocto(OCTOLIT_DDL,<pid>)
 	 *   (i.e. no other read-only query is in the parsing or execution phase).
 	 */
-	YDB_STRING_TO_BUFFER(config->global_names.octo, &query_lock[0]);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_DDL, &query_lock[1]);
-	/* We have allocated INT64_TO_STRING_MAX bytes which can store at most an 8-byte quantity hence the 8 in assert below */
-	assert((INT64_TO_STRING_MAX == sizeof(pid_buffer)) && (8 >= sizeof(pid_t)));
-	query_lock[2].buf_addr = pid_buffer;
-	query_lock[2].len_alloc = sizeof(pid_buffer);
-	query_lock[2].len_used = snprintf(query_lock[2].buf_addr, query_lock[2].len_alloc, "%lld", (long long)config->process_id);
-	assert(query_lock[2].len_used < query_lock[2].len_alloc);
+	assert(INT64_TO_STRING_MAX == sizeof(pid_buffer));
+	init_shared_ddl_lock(query_lock, pid_buffer);
 	/* Wait 10 seconds for the shared query lock */
 	status = ydb_lock_incr_s(TIMEOUT_DDL_EXCLUSIVELOCK, &query_lock[0], 2, &query_lock[1]);
 	YDB_ERROR_CHECK(status);
@@ -1398,42 +1335,37 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 * table is gone. Do this before the table's own catalog entry is KILLed below.
 			 */
 			{
-				ydb_buffer_t idx_octo_global, idx_dep_subs[3];
-				char	     dep_index_name_buff[OCTO_MAX_IDENT + 1];
+				ydb_buffer_t idx_octo_global, idx_dep_subs[2];
+				char	     dep_index_name[OCTO_MAX_IDENT + 1];
 
-				YDB_STRING_TO_BUFFER(config->global_names.octo, &idx_octo_global);
-				YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &idx_dep_subs[0]);
-				idx_dep_subs[1] = *table_name_buffer;
-				idx_dep_subs[2].buf_addr = dep_index_name_buff;
-				idx_dep_subs[2].len_alloc
-				    = sizeof(dep_index_name_buff) - 1; /* reserve 1 byte for null terminator */
-				idx_dep_subs[2].len_used = 0;
 				IndexDefinition dep_index_defn;
+				dep_index_name[0] = '\0'; /* Start the walk at the first index of the table */
 				for (;;) {
 					boolean_t found, is_auto;
 
-					/* M: SET indexName=$ORDER(^%ydboctoocto("tableindexdependency",tableName,indexName)) */
-					status = ydb_subscript_next_s(&idx_octo_global, 3, &idx_dep_subs[0], &idx_dep_subs[2]);
+					status = next_table_index(tablename, dep_index_name);
 					if (status == YDB_ERR_NODEEND)
 						break;
 					CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
 									 &cursor_ydb_buff);
-					idx_dep_subs[2].buf_addr[idx_dep_subs[2].len_used] = '\0';
 
-					found = find_index_or_autoindex(idx_dep_subs[2].buf_addr, &dep_index_defn, &is_auto);
+					found = find_index_or_autoindex(dep_index_name, &dep_index_defn, &is_auto);
 					assert(found);
 					if (!found)
 						continue; /* Should not happen; skip defensively */
 					/* Delete the index's record, and its xrefs unless another index's record names them */
 					boolean_t unused_discarded;
-					status = drop_index_and_xrefs(idx_dep_subs[2].buf_addr, FALSE, &unused_discarded);
+					status = drop_index_and_xrefs(dep_index_name, FALSE, &unused_discarded);
 					CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
 									 &cursor_ydb_buff);
 					/* Say so for every index, automatic or made by CREATE INDEX: "\d" lists both kinds */
-					INFO(INFO_INDEX_DROPPED_WITH_TABLE, idx_dep_subs[2].buf_addr, tablename);
+					INFO(INFO_INDEX_DROPPED_WITH_TABLE, dep_index_name, tablename);
 				}
 				/* Now that all dependent indexes are gone, remove the (now-empty) dependency subtree itself. */
 				/* M: KILL ^%ydboctoocto("tableindexdependency",tableName) */
+				YDB_STRING_TO_BUFFER(config->global_names.octo, &idx_octo_global);
+				YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &idx_dep_subs[0]);
+				idx_dep_subs[1] = *table_name_buffer;
 				status = ydb_delete_s(&idx_octo_global, 2, &idx_dep_subs[0], YDB_DEL_TREE);
 				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
 								 &cursor_ydb_buff);
@@ -1891,7 +1823,6 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		if (drop_index_STATEMENT == result_type) {
 			SqlDropIndexStatement *drop_index;
 			char		      *indexname;
-			ydb_buffer_t	       idx_table_buff;
 
 			IndexDefinition index_defn;
 
@@ -1923,7 +1854,6 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			/* Delete the index's record, and discard each column's xref unless another index's record names it.
 			 * Forgetting the functions it uses lets DROP FUNCTION succeed again.
 			 */
-			YDB_STRING_TO_BUFFER(index_defn.table_name, &idx_table_buff);
 			boolean_t any_column_actually_discarded;
 			status = drop_index_and_xrefs(indexname, FALSE, &any_column_actually_discarded);
 			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
@@ -1931,13 +1861,9 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			/* Discard the table's cached M plans if any column's AIM xref was removed.
 			 * Without this, the old M plan would keep silently rebuilding its xref.
 			 */
-			if (any_column_actually_discarded) {
-				ydb_string_t discard_plans_ci_table;
-				discard_plans_ci_table.address = idx_table_buff.buf_addr;
-				discard_plans_ci_table.length = idx_table_buff.len_used;
-				status = ydb_ci("_ydboctoDiscardTablePlans", &discard_plans_ci_table);
-				CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock,
-								 &cursor_ydb_buff);
+			if (any_column_actually_discarded && (YDB_OK != discard_table_plans(index_defn.table_name))) {
+				/* The plans could not be discarded. The error was issued already. */
+				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 			}
 		} else {
 			assert(create_index_STATEMENT == result_type);
@@ -1960,10 +1886,9 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			char	 *cache_keys[OCTO_MAX_INDEX_COLUMNS];
 			boolean_t is_expression[OCTO_MAX_INDEX_COLUMNS];
 			/* The transform routine of an expression element, generated in memory while validating */
-			char	    *routine_texts[OCTO_MAX_INDEX_COLUMNS] = {NULL};
-			char	    *body_hashes[OCTO_MAX_INDEX_COLUMNS] = {NULL};
-			int	     num_columns, col_i;
-			ydb_buffer_t idx_tablename_buff;
+			char *routine_texts[OCTO_MAX_INDEX_COLUMNS] = {NULL};
+			char *body_hashes[OCTO_MAX_INDEX_COLUMNS] = {NULL};
+			int   num_columns, col_i;
 
 			UNPACK_SQL_STATEMENT(create_index, result, create_index);
 			UNPACK_SQL_STATEMENT(value, create_index->indexName, value);
@@ -2016,8 +1941,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			cur_cl = start_cl;
 			num_columns = 0;
 			do {
-				SqlOptionalKeyword *source_keyword;
-				boolean_t	    cur_is_expression;
+				boolean_t cur_is_expression;
 
 				if (num_columns >= OCTO_MAX_INDEX_COLUMNS) {
 					ERROR(ERR_TOO_MANY_INDEX_COLUMNS, OCTO_MAX_INDEX_COLUMNS);
@@ -2031,8 +1955,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				if (qualify_create_index_expression(cur_cl->value, idx_table, &columns[num_columns]))
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
-				cur_is_expression = (cur_cl->value->type != value_STATEMENT)
-						    || (cur_cl->value->v.value->type != COLUMN_REFERENCE);
+				cur_is_expression = IS_INDEX_ELEMENT_EXPRESSION(cur_cl->value);
 				is_expression[num_columns] = cur_is_expression;
 				/* A duplicate PLAIN column reference (e.g. "ON t(a, a)") is rejected as redundant. Two
 				 * different expressions on the same underlying column (e.g. "ON t(a, upper(a))") are not
@@ -2054,13 +1977,9 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				/* CREATE INDEX is only supported on GLOBAL-backed tables. Local-variable-backed tables
 				 * (e.g. pg_settings) use a structurally different cross-reference mechanism (see
 				 * handleSetKill^%ydboctoxrefupdate) that AIM (and so build_index_via_aim()) cannot build
-				 * against. Determine GLOBAL-vs-LVN the same way lp_generate_xref_plan() does: a
-				 * column-level GLOBAL keyword wins, else fall back to the table's own storage keyword.
+				 * against.
 				 */
-				source_keyword = get_keyword(columns[num_columns], OPTIONAL_GLOBAL);
-				if (source_keyword == NULL)
-					UNPACK_SQL_STATEMENT(source_keyword, idx_table->source, keyword);
-				if (source_keyword->v->v.value->v.string_literal[0] != '^') {
+				if (get_column_source(columns[num_columns], idx_table)[0] != '^') {
 					ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on a local-variable-backed table");
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
@@ -2085,28 +2004,16 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 								      &cursor_ydb_buff);
 				}
 				if (cur_is_expression) {
-					char *routine_name, *routine_text;
+					char *routine_name, *routine_text, *display_text;
 					char  body_hash[INDEX_XFORM_BODY_HASH_LEN + 1];
 
-					/* Rebuild the canonical display text from the same tree the routine is built from.
-					 * Check the length of that text, not the source text: added parentheses can make it longer.
-					 */
-					char *display_text = get_index_expression_display_text(cur_cl->value, columns[num_columns]);
-					if (display_text == NULL)
-						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
-									      &cursor_ydb_buff);
-					size_t display_text_len = strlen(display_text);
-					if (display_text_len > OCTO_MAX_INDEX_COLUMN_TEXT) {
-						ERROR(ERR_INDEX_EXPRESSION_TOO_LONG, (int)display_text_len,
-						      OCTO_MAX_INDEX_COLUMN_TEXT);
-						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
-									      &cursor_ydb_buff);
-					}
 					/* Only generate the routine here. A later list element can still be rejected, and that
 					 * must not leave a routine file of this element behind. The loop below writes them.
+					 * The generator also gives the canonical display text, built from the same tree.
 					 */
 					if (generate_index_column_expression_routine(idx_table, columns[num_columns], cur_cl->value,
-										     &routine_name, &routine_text, body_hash))
+										     &routine_name, &routine_text, body_hash,
+										     &display_text))
 						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 									      &cursor_ydb_buff);
 					routine_texts[num_columns] = octo_cmalloc(memory_chunks, strlen(routine_text) + 1);
@@ -2209,13 +2116,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 * this statement's build lock until the build ends. A new plan scans the table instead (see
 			 * "index_build_in_progress()").
 			 */
-			ydb_string_t discard_plans_ci_table;
-			YDB_STRING_TO_BUFFER(idx_tablename, &idx_tablename_buff);
-			discard_plans_ci_table.address = idx_tablename_buff.buf_addr;
-			discard_plans_ci_table.length = idx_tablename_buff.len_used;
 			if (any_column_needs_build) {
-				status = ydb_ci("_ydboctoDiscardTablePlans", &discard_plans_ci_table);
-				YDB_ERROR_CHECK(status);
+				status = discard_table_plans(idx_tablename);
 				if (status != YDB_OK) {
 					discard_failed_index_columns(idx_tablename, cache_keys, needs_build, num_columns);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,

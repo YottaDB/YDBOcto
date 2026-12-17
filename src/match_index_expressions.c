@@ -20,45 +20,27 @@
 /* An expression can call only this many functions and still match an index. Real index expressions call far fewer. */
 #define MAX_INDEX_EXPRESSION_FUNCTIONS 32
 
-/* What "is_index_expression_candidate()" found in a candidate expression */
+/* What "note_candidate_node()" found in a candidate expression */
 typedef struct CandidateState {
 	SqlStatement *column_alias_stmt; /* The one column the expression reads, or NULL if none yet */
 	SqlFunction  *functions[MAX_INDEX_EXPRESSION_FUNCTIONS];
 	int	      num_functions;
 } CandidateState;
 
-/* Test if an expression could be that of an expression index
+/* Note down the column or function of a node of a candidate expression
  *
- * "stmt" must read exactly one column of one base table, through one table alias, and hold no subquery, aggregate,
- * "$n" parameter or date/time literal.
- * A date/time literal reads differently under different "datestyle" values, which its display text cannot show.
- * Accepts only node types "walk_index_expression_leaves()" handles, since the display text is built with it.
- * Fills "state" with the column and the resolved functions it calls, in order.
+ * "walk_index_expression()" visitor. An expression could be that of an expression index if the walk accepts every node,
+ * and the expression reads exactly one column of one base table, through one table alias.
+ * Fills "state" with that column and the resolved functions it calls, in order.
+ * Returns FALSE to stop the walk at a column that rules the expression out.
  */
-static boolean_t is_index_expression_candidate(SqlStatement *stmt, CandidateState *state) {
-	if (stmt == NULL)
-		return TRUE;
-	switch (stmt->type) {
-	case value_STATEMENT:;
-		SqlValue *value;
+static boolean_t note_candidate_node(SqlStatement **node_ptr, void *ctx) {
+	CandidateState *state;
+	SqlStatement   *stmt;
 
-		UNPACK_SQL_STATEMENT(value, stmt, value);
-		switch (value->type) {
-		case CALCULATED_VALUE:
-			return is_index_expression_candidate(value->v.calculated, state);
-		case COERCE_TYPE:
-			return is_index_expression_candidate(value->v.coerce_target, state);
-		case FUNCTION_NAME:
-		case BOOLEAN_VALUE:
-		case NUMERIC_LITERAL:
-		case INTEGER_LITERAL:
-		case STRING_LITERAL:
-		case NUL_VALUE:
-			return TRUE;
-		default:
-			/* A "$n" parameter, a date/time literal, or anything a qualified query should not hold */
-			return FALSE;
-		}
+	state = (CandidateState *)ctx;
+	stmt = *node_ptr;
+	switch (stmt->type) {
 	case column_alias_STATEMENT:;
 		SqlColumnAlias *column_alias, *first_column_alias;
 		SqlTableAlias  *table_alias;
@@ -68,7 +50,7 @@ static boolean_t is_index_expression_candidate(SqlStatement *stmt, CandidateStat
 			return FALSE; /* A column of a subquery, or "table.*" */
 		UNPACK_SQL_STATEMENT(table_alias, column_alias->table_alias_stmt, table_alias);
 		if (table_alias->table->type != create_table_STATEMENT)
-			return FALSE;
+			return FALSE; /* A column of a view or derived table */
 		if (state->column_alias_stmt == NULL) {
 			state->column_alias_stmt = stmt;
 			return TRUE;
@@ -76,65 +58,28 @@ static boolean_t is_index_expression_candidate(SqlStatement *stmt, CandidateStat
 		UNPACK_SQL_STATEMENT(first_column_alias, state->column_alias_stmt, column_alias);
 		return first_column_alias->column->v.column == column_alias->column->v.column
 		       && first_column_alias->table_alias_stmt->v.table_alias == table_alias;
-	case binary_STATEMENT:;
-		SqlBinaryOperation *binary;
-
-		UNPACK_SQL_STATEMENT(binary, stmt, binary);
-		return is_index_expression_candidate(binary->operands[0], state)
-		       && is_index_expression_candidate(binary->operands[1], state);
-	case unary_STATEMENT:
-		return is_index_expression_candidate(stmt->v.unary->operand, state);
 	case function_call_STATEMENT:;
 		SqlFunctionCall *fc;
 
 		UNPACK_SQL_STATEMENT(fc, stmt, function_call);
 		if (state->num_functions == MAX_INDEX_EXPRESSION_FUNCTIONS)
-			return FALSE;
+			return FALSE; /* More functions than any index expression calls */
 		UNPACK_SQL_STATEMENT(state->functions[state->num_functions], fc->function_schema, create_function);
 		state->num_functions++;
-		return is_index_expression_candidate(fc->parameters, state);
-	case coalesce_STATEMENT:
-		return is_index_expression_candidate(stmt->v.coalesce->arguments, state);
-	case greatest_STATEMENT:
-		return is_index_expression_candidate(stmt->v.greatest->arguments, state);
-	case least_STATEMENT:
-		return is_index_expression_candidate(stmt->v.least->arguments, state);
-	case null_if_STATEMENT:
-		return is_index_expression_candidate(stmt->v.null_if->left, state)
-		       && is_index_expression_candidate(stmt->v.null_if->right, state);
-	case cas_STATEMENT:;
-		SqlCaseStatement *cas;
-
-		UNPACK_SQL_STATEMENT(cas, stmt, cas);
-		return is_index_expression_candidate(cas->value, state) && is_index_expression_candidate(cas->branches, state)
-		       && is_index_expression_candidate(cas->optional_else, state);
-	case cas_branch_STATEMENT:;
-		SqlCaseBranchStatement *cas_branch, *cur_branch;
-
-		UNPACK_SQL_STATEMENT(cas_branch, stmt, cas_branch);
-		cur_branch = cas_branch;
-		do {
-			if (!is_index_expression_candidate(cur_branch->condition, state)
-			    || !is_index_expression_candidate(cur_branch->value, state))
-				return FALSE;
-			cur_branch = cur_branch->next;
-		} while (cur_branch != cas_branch);
-		return TRUE;
-	case column_list_STATEMENT:;
-		SqlColumnList *column_list, *cur_column_list;
-
-		UNPACK_SQL_STATEMENT(column_list, stmt, column_list);
-		cur_column_list = column_list;
-		do {
-			if (!is_index_expression_candidate(cur_column_list->value, state))
-				return FALSE;
-			cur_column_list = cur_column_list->next;
-		} while (cur_column_list != column_list);
 		return TRUE;
 	default:
-		/* A subquery, aggregate, array or anything else an index expression cannot hold */
-		return FALSE;
+		/* A literal, function name or cast */
+		return TRUE;
 	}
+}
+
+/* Test if an expression could be that of an expression index
+ *
+ * See "note_candidate_node()", which fills "state".
+ */
+static boolean_t is_index_expression_candidate(SqlStatement *stmt, CandidateState *state) {
+	memset(state, 0, sizeof(*state));
+	return walk_index_expression(&stmt, note_candidate_node, state, FALSE) && (NULL != state->column_alias_stmt);
 }
 
 /* Returns TRUE if "stmt" is a literal or "$n" parameter, which a cross-reference key can be fixed to */
@@ -213,21 +158,15 @@ static int index_uses_functions(char *index_name, CandidateState *state, boolean
  * Returns YDB_OK on success, or a YDB_ERR_* status (already reported) on failure.
  */
 static int find_matching_index(char *table_name, char *display_text, CandidateState *state, char *routine, boolean_t *found) {
-	ydb_buffer_t octo_global, subs[3];
-	char	     index_name[OCTO_MAX_IDENT + 1];
-	boolean_t    uses;
-	int	     status;
+	char	  index_name[OCTO_MAX_IDENT + 1];
+	boolean_t uses;
+	int	  status;
 
 	*found = FALSE;
-	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &subs[0]);
-	YDB_STRING_TO_BUFFER(table_name, &subs[1]);
-	subs[2].buf_addr = index_name;
-	subs[2].len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
-	subs[2].len_used = 0;
+	index_name[0] = '\0'; /* Start the walk at the first index of the table */
 	IndexDefinition index_defn;
 	for (;;) {
-		status = ydb_subscript_next_s(&octo_global, 3, &subs[0], &subs[2]);
+		status = next_table_index(table_name, index_name);
 		if (status == YDB_ERR_NODEEND) {
 			status = YDB_OK;
 			break;
@@ -235,13 +174,11 @@ static int find_matching_index(char *table_name, char *display_text, CandidateSt
 		YDB_ERROR_CHECK(status);
 		if (status != YDB_OK)
 			break;
-		index_name[subs[2].len_used] = '\0';
 		if (!find_index(index_name, &index_defn))
 			continue;
 		for (int col = 0; col < index_defn.num_columns; col++) {
-			/* A plain column element's cache key is its own name. An expression element's is its routine name. */
-			if (strcmp(index_defn.cache_keys[col], index_defn.column_names[col]) == 0)
-				continue;
+			if (!IS_INDEX_EXPRESSION_CACHE_KEY(index_defn.cache_keys[col], index_defn.column_names[col]))
+				continue; /* A plain column element */
 			if (strcmp(index_defn.column_names[col], display_text) != 0)
 				continue;
 			if (!aim_xref_already_built(table_name, index_defn.cache_keys[col]))
@@ -297,22 +234,7 @@ boolean_t is_like_prefix_candidate(SqlStatement *left) {
 
 	if (left->type == column_alias_STATEMENT)
 		return TRUE; /* A column, whose own cross reference can serve the LIKE */
-	memset(&state, 0, sizeof(state));
-	return is_index_expression_candidate(left, &state) && state.column_alias_stmt != NULL;
-}
-
-/* Replace a column alias leaf with a column reference
- *
- * "walk_index_expression_leaves()" visitor. The column reference is as in the CREATE INDEX text, so
- * "get_index_expression_result_type()" can type-check the expression against the table.
- */
-static void column_alias_to_column_reference(SqlStatement **leaf_ptr, void *column) {
-	SqlValue *column_name;
-
-	if ((*leaf_ptr)->type != column_alias_STATEMENT)
-		return;
-	UNPACK_SQL_STATEMENT(column_name, ((SqlColumn *)column)->columnName, value);
-	SQL_VALUE_STATEMENT(*leaf_ptr, COLUMN_REFERENCE, column_name->v.reference);
+	return is_index_expression_candidate(left, &state);
 }
 
 /* Match a comparison with an expression index
@@ -331,7 +253,7 @@ static void column_alias_to_column_reference(SqlStatement **leaf_ptr, void *colu
  * Returns 0 on success (match or not) or 1 on failure (an ERROR will already have been issued).
  */
 static int match_comparison(SqlBinaryOperation *binary) {
-	SqlStatement   *expr, *expr_copy;
+	SqlStatement   *expr;
 	SqlColumnAlias *column_alias;
 	SqlColumn      *column;
 	SqlTable       *table;
@@ -386,8 +308,7 @@ static int match_comparison(SqlBinaryOperation *binary) {
 	expr = binary->operands[swap_operands ? 1 : 0];
 	if (expr->type == column_alias_STATEMENT)
 		return 0; /* A plain column: "lp_optimize_where_multi_equals_ands()" finds its cross reference itself */
-	memset(&state, 0, sizeof(state));
-	if (!is_index_expression_candidate(expr, &state) || state.column_alias_stmt == NULL)
+	if (!is_index_expression_candidate(expr, &state))
 		return 0;
 	UNPACK_SQL_STATEMENT(column_alias, state.column_alias_stmt, column_alias);
 	UNPACK_SQL_STATEMENT(column, column_alias->column, column);
@@ -408,15 +329,9 @@ static int match_comparison(SqlBinaryOperation *binary) {
 	if (!found)
 		return 0;
 
-	/* Read the AIM subscripts the way the routine stores them, by result type. Type-check a copy, as CREATE INDEX did. */
-	expr_copy = copy_sql_statement(expr);
-	walk_index_expression_leaves(&expr_copy, column_alias_to_column_reference, column);
-	if (get_index_expression_result_type(expr_copy, table, &result_type))
+	/* Read the AIM subscripts the way the routine stores them, by result type, as CREATE INDEX computed it */
+	if (get_index_expression_result_type(expr, table, column, NULL, &result_type))
 		return 1;
-	if (result_type != STRING_LITERAL && result_type != INTEGER_LITERAL && result_type != NUMERIC_LITERAL) {
-		assert(FALSE); /* CREATE INDEX rejects other result types */
-		return 0;
-	}
 	/* Only a "#"_value string cross reference keeps the values that share a prefix together. Type check rejects a LIKE on
 	 * a numeric expression (ERR_TYPE_NOT_COMPATIBLE), so a LIKE prefix always has a string expression here.
 	 */

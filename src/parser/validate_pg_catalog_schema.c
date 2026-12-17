@@ -15,23 +15,24 @@
 
 #include "octo.h"
 
-/* Validate the schema qualifier of a "::schema.typename" cast
+/* Validate a "schema." qualifier that only accepts "pg_catalog"
  *
- * E.g. "pg_catalog" in "::pg_catalog.regtype". Shared by "cast_specification"'s "qualified_cast_type_prefix" and its
- * schema-qualified-but-unknown-type-name fallback in "parser.y". Also validates the schema of
- * "schema.unnest(...)" in "table_reference" in "select.y". See
- * "is_valid_pg_catalog_schema()" for why only "pg_catalog" is accepted.
+ * E.g. "pg_catalog" in "OPERATOR(pg_catalog.~)", "::pg_catalog.regtype" or "pg_catalog.unnest(...)".
+ * Only "pg_catalog" is accepted, and only for psql "\d tablename" support:
+ * stock Postgres keeps its built-in operators, pseudo-types and table functions in "pg_catalog".
+ * "error" is the error to issue for any other schema; it names the construct being qualified.
  *
  * Returns -1 if validation failed (first an error is issued); 0 on success.
  */
-int validate_cast_type_schema(SqlStatement *schema_value_stmt) {
+int validate_pg_catalog_schema(SqlStatement *schema_value_stmt, enum ERROR error) {
 	SqlValue *schema_value;
 	char	 *schema_name;
 
 	UNPACK_SQL_STATEMENT(schema_value, schema_value_stmt, value);
 	schema_name = schema_value->v.string_literal;
-	if (is_valid_pg_catalog_schema(schema_name) != 0) {
-		ERROR(ERR_TYPE_SCHEMA_UNKNOWN, schema_name);
+	if (0 != strcasecmp(schema_name, "pg_catalog")) {
+		/* Any other schema is not supported */
+		ERROR(error, schema_name);
 		return -1;
 	}
 	return 0;

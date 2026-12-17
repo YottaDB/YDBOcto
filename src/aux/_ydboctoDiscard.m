@@ -51,7 +51,8 @@ discardAllPlans	; Discard the plans and cross reference plans of all tables, and
 	NEW srcPlan,keepPlan,tableName,cacheKey
 	SET tableName="" FOR  SET tableName=$ORDER(^%ydboctoocto("indexxformplans",tableName))  QUIT:""=tableName  DO
 	. SET cacheKey="" FOR  SET cacheKey=$ORDER(^%ydboctoocto("indexxformplans",tableName,cacheKey))  QUIT:""=cacheKey  DO
-	. . IF '$$indexOnXref^%ydboctoIndex(tableName,cacheKey,1) DO discardIndexXformPlan(tableName,cacheKey) QUIT
+	. . DO discardUnusedXformPlan(tableName,cacheKey)
+	. . QUIT:'$DATA(^%ydboctoocto("indexxformplans",tableName,cacheKey))
 	. . SET keepPlan(^%ydboctoocto("indexxformplans",tableName,cacheKey))=""
 	SET srcPlan="" FOR  SET srcPlan=$ORDER(^%ydboctoocto("plandirs",srcPlan))  QUIT:""=srcPlan  DO
 	. DO:'$DATA(keepPlan(srcPlan)) discardPlan(srcPlan)
@@ -94,30 +95,26 @@ discardXREFTable(tableName)
 	TSTART (%ydboctoDiscarded)
 	; A restart restores no other local variables, so set them inside the transaction.
 	; After a restart, the caller's counts are stale too, so count afresh. Earlier tables' entries are gone by then.
-	SET discarded=0
+	KILL discarded
 	IF 'builtRefs!$TRESTART KILL aimGblRefs DO buildAimGblRefs
 	SET column="" FOR  SET column=$ORDER(^%ydbAIMOctoCache(tableName,column))  QUIT:""=column  DO
-	.  QUIT:$$indexOnXref^%ydboctoIndex(tableName,column,1)
-	.  DO discardXREFColumnData(tableName,column)
-	.  SET discarded=1
+	.  DO discardUnusedXref(tableName,column,.discarded)
 	TCOMMIT
 	; Delete each expression index transform routine of the table that no CREATE INDEX index uses. A CREATE INDEX that
 	; failed after it wrote its routine (e.g. in the AIM build) leaves one. Nothing calls it, as no trigger was left.
 	; This comes after the commit, as a rollback cannot restore a deleted file.
 	SET cacheKey="" FOR  SET cacheKey=$ORDER(^%ydboctoocto("indexxformplans",tableName,cacheKey))  QUIT:""=cacheKey  DO
-	.  DO:'$$indexOnXref^%ydboctoIndex(tableName,cacheKey,1) discardIndexXformPlan(tableName,cacheKey)
+	.  DO discardUnusedXformPlan(tableName,cacheKey)
 	DO deleteStaleAutoIndexes^%ydboctoIndex(tableName)
 	; A cached plan of this table would rebuild a discarded cross reference, even with "autoindex" off.
 	; So discard the plans too, as DROP INDEX does. Each query then replans for the current "autoindex" setting.
-	DO:discarded discardTablePlans(tableName)
+	DO:$DATA(discarded) discardTablePlans(tableName)
 	QUIT
 
 discardXREFColumn(tableName,column)	; Discard the cross reference on (tableName,column) and its transform routine
 	; The cross reference is its trigger, AIM global and bookkeeping. Call this once no CREATE INDEX record names it.
-	; dropIndex^%ydboctoIndex does the same two
-	; steps itself, but deletes the transform routine only after its transaction commits.
-	; Unlike discardXREFTable()'s loop above, this never skips an entry -- by the time it is called,
-	; nothing legitimately owns it any more.
+	; DROP INDEX, the undo of a failed CREATE INDEX and DISCARD XREFS call discardUnusedXref() instead. That one skips an
+	; entry that an index still names, and leaves the transform routine for its caller to delete after a commit.
 	DO discardXREFColumnData(tableName,column)
 	; An expression index's transform routine lives exactly as long as the trigger that calls it
 	DO discardIndexXformPlan(tableName,column)
@@ -139,11 +136,8 @@ undoFailedIndex(tableName,timeout)	; Undo the cross references that a failed or 
 	; If the count still reaches 0, the holder is M code outside Octo. Then roll back, and wait up to "timeout" seconds.
 	; Returns "" on success. Else returns the key of a cross reference left in place, as its lock stayed busy.
 	; Its cache entry stays too, so DISCARD XREFS removes it.
-	NEW key,aimgbl,locked,need,skip,torn,aimGblRefs,count,leftover
-	; Clear the state that the failed build left in this process. Its "aimXref" cancel subscript would otherwise
-	; make the next query report that it was canceled. Because AIM keeps its scan metadata after a scan fails.
-	SET key="" FOR  SET key=$ORDER(%ydboctoFailedKeys(key))  QUIT:key=""  KILL %ydboctoCancel(tableName,key)
-	KILL %ydboctoForcedIndexBuild,^%ydbAIMtmp("%YDBAIM",$JOB)
+	NEW key,aimgbl,locked,need,skip,discarded,aimGblRefs,count,leftover
+	DO clearFailedBuild(tableName,.%ydboctoFailedKeys)
 	SET key="" FOR  SET key=$ORDER(%ydboctoFailedKeys(key))  QUIT:key=""  DO
 	. SET aimgbl=$$builtAimGbl(tableName,key)
 	. QUIT:(aimgbl="")!$DATA(locked(aimgbl))
@@ -153,7 +147,7 @@ undoFailedIndex(tableName,timeout)	; Undo the cross references that a failed or 
 	FOR  DO  QUIT:'$DATA(need)
 	. TSTART ()
 	. ; A restart restores no local variables, so build them all inside the transaction
-	. KILL aimGblRefs,need,torn,count
+	. KILL aimGblRefs,need,discarded,count
 	. DO buildAimGblRefs
 	. ; Count this undo's own users of each AIM global, to see which globals it tears down
 	. SET key="" FOR  SET key=$ORDER(%ydboctoFailedKeys(key))  QUIT:key=""  DO
@@ -164,14 +158,11 @@ undoFailedIndex(tableName,timeout)	; Undo the cross references that a failed or 
 	. . SET:(aimGblRefs(aimgbl)'>count(aimgbl))&'$GET(locked(aimgbl)) need(aimgbl)=""
 	. IF $DATA(need) TROLLBACK  DO waitAimLocks(tableName,timeout,.need,.locked,.skip,.leftover)  QUIT
 	. SET key="" FOR  SET key=$ORDER(%ydboctoFailedKeys(key))  QUIT:key=""  DO
-	. . ; Keep a cross reference that a CREATE INDEX record names: that index still needs it
-	. . QUIT:$DATA(skip(key))!$$indexOnXref^%ydboctoIndex(tableName,key,1)
-	. . DO discardXREFColumnData(tableName,key)
-	. . SET torn(key)=""
+	. . QUIT:$DATA(skip(key))
+	. . DO discardUnusedXref(tableName,key,.discarded)
 	. KILL ^%ydboctoocto("indexbuild",tableName)
 	. TCOMMIT
-	; Delete transform routine files after the commit, as a rollback cannot restore a deleted file
-	SET key="" FOR  SET key=$ORDER(torn(key))  QUIT:key=""  DO discardIndexXformPlan(tableName,key)
+	DO discardXformPlansOf(tableName,.discarded)
 	SET aimgbl="" FOR  SET aimgbl=$ORDER(locked(aimgbl))  QUIT:aimgbl=""  LOCK:locked(aimgbl) -@aimgbl
 	KILL %ydboctoFailedKeys
 	QUIT leftover
@@ -205,6 +196,39 @@ discardXREFColumnData(tableName,column)	; Discard the trigger, AIM data and book
 	; Also used to rebuild the AIM data after a plan-format upgrade regenerated that routine.
 	DO discardXREFAIMData(tableName,column)
 	DO deleteAutoIndex^%ydboctoIndex(tableName,column)
+	QUIT
+
+discardUnusedXref(tableName,key,discarded)	; Discard the cross reference (tableName,key) if no CREATE INDEX record names it
+	; If it discards the cross reference, as discardXREFColumnData() does, it also sets discarded(key)="".
+	; It keeps the transform routine of an expression index. The caller deletes that after its transaction commits, as a
+	; rollback cannot restore a deleted file. DROP INDEX (dropIndex^%ydboctoIndex) and the undo of a failed CREATE INDEX
+	; (undoFailedIndex()) do so with discardXformPlansOf(). DISCARD XREFS (discardXREFTable()) deletes every routine of the
+	; table that no index names instead, as a failed CREATE INDEX may have left one with no cross reference.
+	QUIT:$$indexOnXref^%ydboctoIndex(tableName,key,1)
+	DO discardXREFColumnData(tableName,key)
+	SET discarded(key)=""
+	QUIT
+
+discardXformPlansOf(tableName,discarded)	; Delete the transform routine of each cross reference in "discarded"
+	; discardUnusedXref() lists them there. Call this after the transaction that discarded them commits.
+	NEW key
+	SET key="" FOR  SET key=$ORDER(discarded(key))  QUIT:""=key  DO discardIndexXformPlan(tableName,key)
+	QUIT
+
+discardUnusedXformPlan(tableName,cacheKey)	; Delete the transform routine of (tableName,cacheKey) if no CREATE INDEX record names it
+	; Two indexes on one expression share its routine. So the routine goes only once no index record has its key.
+	; Also called by an index-format upgrade (rekey_index_columns() C function), for the key that an index no longer has.
+	DO:'$$indexOnXref^%ydboctoIndex(tableName,cacheKey,1) discardIndexXformPlan(tableName,cacheKey)
+	QUIT
+
+clearFailedBuild(tableName,keys)	; Clear the state that a failed index build left in this process
+	; "keys(key)" lists the cross references of "tableName" that it built. Their "aimXref" cancel subscript would
+	; otherwise make the next query report that it was canceled.
+	; AIM keeps the metadata of its scan in ^%ydbAIMtmp after the scan fails, so this kills that too.
+	; Used by the undo of a failed CREATE INDEX (undoFailedIndex()) and by dropFailedRebuild^%ydboctoIndex.
+	NEW key
+	SET key="" FOR  SET key=$ORDER(keys(key))  QUIT:key=""  KILL %ydboctoCancel(tableName,key)
+	KILL %ydboctoForcedIndexBuild,^%ydbAIMtmp("%YDBAIM",$JOB)
 	QUIT
 
 upgradeIndexFormat(format)	; Discard every cross reference if the index format of the database is not "format"
@@ -351,6 +375,12 @@ discardXREFAIMData(tableName,column)	; Remove the AIM data and triggers of the c
 	; plan of its query, which cannot read it, gets a new name. Else a process that linked the old plan would run it under
 	; the name of the new one. The caller discards the plans of the table after this, when the entry is gone, so
 	; discardTablePlans() cannot tell that the table had a cross reference.
+	DO killXrefCacheEntry(tableName,column)
+	QUIT
+
+killXrefCacheEntry(tableName,column)	; Kill the AIM cache entry ^%ydbAIMOctoCache(tableName,column)
+	; If it existed, first starts a new index generation of the table (see newIndexGen()).
+	; Also called by run^%ydboctoCleanup on a cancel.
 	DO:$DATA(^%ydbAIMOctoCache(tableName,column)) newIndexGen(tableName)
 	KILL ^%ydbAIMOctoCache(tableName,column)
 	QUIT

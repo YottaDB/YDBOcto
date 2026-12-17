@@ -39,7 +39,7 @@ int check_relation_name_in_use(const char *name, boolean_t *in_use) {
 	ydb_string_t ci_name;
 	ydb_int_t    building;
 	unsigned int data_ret;
-	char	    *dot;
+	const char  *unqualified_name;
 	int	     status;
 
 	*in_use = TRUE;
@@ -54,10 +54,10 @@ int check_relation_name_in_use(const char *name, boolean_t *in_use) {
 	status = ydb_ci("_ydboctoBuildingIndex", &building, &ci_name);
 	if (status != YDB_OK || building)
 		return status;
-	/* Like "find_view_or_table()", treat "schema.name" as "name" until Octo supports schemas (YDBOcto#99) */
-	dot = strchr(name, '.');
-	if (dot != NULL)
-		return check_relation_name_in_use(dot + 1, in_use);
+	/* Try the name without its schema (see "name_without_schema()") */
+	unqualified_name = name_without_schema(name);
+	if (unqualified_name != NULL)
+		return check_relation_name_in_use(unqualified_name, in_use);
 	*in_use = FALSE;
 	return YDB_OK;
 }

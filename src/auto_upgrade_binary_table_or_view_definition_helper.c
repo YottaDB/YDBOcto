@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2023-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2023-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -110,46 +110,23 @@ int auto_upgrade_binary_table_or_view_definition_helper(ydb_buffer_t *view_or_ta
 		CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, table_or_view_buff, NULL, FALSE, NULL);
 	}
 
-	/* Note: Following code is similar to that in octo.c and run_query.c */
-	ParseContext parse_context;
-	memset(&parse_context, 0, sizeof(parse_context));
-	memory_chunks = alloc_chunk(MEMORY_CHUNK_SIZE);
-	/* From now on, all CLEANUP_* macro calls will have TRUE as the last-but-one parameter
-	 * to indicate "OCTO_CFREE(memory_chunks)" is needed for proper cleanup.
+	/* Parse the definition. From now on, all CLEANUP_* macro calls will have TRUE as the last-but-one parameter
+	 * to indicate "OCTO_CFREE(memory_chunks)" is needed for proper cleanup, and "&cursor_ydb_buff" as the last one
+	 * to indicate "DELETE_QUERY_PARAMETER_CURSOR_LVN" is needed to cleanup/delete any query parameter related lvn nodes,
+	 * which avoids lvn buildup across the many calls of this function.
 	 */
+	ParseContext parse_context;
 	ydb_buffer_t cursor_ydb_buff;
 	char	     cursor_buffer[INT64_TO_STRING_MAX];
-	cursor_ydb_buff.buf_addr = cursor_buffer;
-	cursor_ydb_buff.len_alloc = sizeof(cursor_buffer);
 
-	ydb_long_t cursorId;
-	cursorId = create_cursor(&schema_global, &cursor_ydb_buff);
-	if (0 > cursorId) {
-		CLEANUP_AND_RETURN(1, table_or_view_buff, NULL, TRUE, NULL);
+	if (init_stored_statement_parse(&parse_context, &cursor_ydb_buff, cursor_buffer)) {
+		CLEANUP_AND_RETURN(1, table_or_view_buff, NULL, FALSE, NULL);
 	}
-	parse_context.cursorId = cursorId;
-	parse_context.cursorIdString = cursor_ydb_buff.buf_addr;
-
-	/* To print only the current query store the index for the last one
-	 * then print the difference between the cur_input_index - old_input_index
-	 */
 	assert(0 == cur_input_index);
-	old_input_index = cur_input_index;
-	old_input_line_num = cur_input_line_num;
-
-	// Kill View's Cache created and let `CLEANUP_AND_RETURN_IF_NOT_YDB_OK` do `YDB_ERROR_CHECK`
-	INIT_VIEW_CACHE_FOR_CURRENT_QUERY(config->global_names.loadedschemas, status);
-	CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, table_or_view_buff, NULL, TRUE, &cursor_ydb_buff);
 
 	SqlStatement *result;
-	result = parse_line(&parse_context);
-	/* From now on, all CLEANUP_* macro calls will have TRUE as the last parameter to indicate
-	 * "DELETE_QUERY_PARAMETER_CURSOR_LVN " is needed to cleanup/delete any query parameter
-	 * related lvn nodes and avoid lvn buildup across multiple such invocations of "parse_line()"
-	 * in this "for" loop.
-	 */
+	result = parse_stored_statement(&parse_context);
 	if (NULL == result) {
-		INFO(INFO_RETURNING_FAILURE, "parse_line");
 		CLEANUP_AND_RETURN(1, table_or_view_buff, NULL, TRUE, &cursor_ydb_buff);
 	}
 	/* Complete view definition in case this is a create_view_STATEMENT.

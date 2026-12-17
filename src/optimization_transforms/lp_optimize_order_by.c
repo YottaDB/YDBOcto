@@ -268,12 +268,7 @@ static void insert_order_by_xref_walk_key(LogicalPlan *plan, LogicalPlan *lp_ord
 		return; /* Tables with an ITERATOR cannot be cross referenced */
 	}
 
-	SqlOptionalKeyword *source_keyword;
-	source_keyword = get_keyword(column, OPTIONAL_GLOBAL);
-	if (NULL == source_keyword) {
-		UNPACK_SQL_STATEMENT(source_keyword, table->source, keyword);
-	}
-	if ('^' != source_keyword->v->v.value->v.string_literal[0]) {
+	if ('^' != get_column_source(column, table)[0]) {
 		/* The column lives in a local variable, so its cross reference would too. Only an AIM cross reference (of a
 		 * column in a global) stores a string value as "#"_value, which collates in ORDER BY order (canonical numbers
 		 * would otherwise sort before all other strings, YDBOcto#397). Keep it simple and use only AIM cross references.

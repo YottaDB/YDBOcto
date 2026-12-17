@@ -24,41 +24,9 @@
  * That's pg_catalog.*, information_schema.*, and a few other tables that auto_load_octo_seed.c creates.
  */
 boolean_t table_is_octo_catalog_table(SqlTable *table, SqlColumn *column) {
-	SqlOptionalKeyword *source_keyword;
-
-	source_keyword = get_keyword(column, OPTIONAL_GLOBAL);
-	if (source_keyword == NULL)
-		UNPACK_SQL_STATEMENT(source_keyword, table->source, keyword);
-	char  *global_name = source_keyword->v->v.value->v.string_literal;
+	char  *global_name = get_column_source(column, table);
 	size_t octo_global_len = strlen(config->global_names.octo);
-	/* Uses the same "GLOBAL" resolution lp_generate_xref_plan() and CREATE INDEX use. */
 	return strncmp(global_name, config->global_names.octo, octo_global_len) == 0;
-}
-
-/* Build the name of an automatic index
- *
- * Builds the auto-index name for "table_name" and "column_name" in "synth_name" (OCTO_MAX_IDENT + 1 bytes).
- * The form is "<table>_<column>_autoindex". Like PostgreSQL's "makeObjectName()", it keeps the label whole.
- * If the name is too long, it trims the longer of the two names, one byte at a time.
- * So each column of a long table still gets a distinct name that shows the column.
- */
-static void build_autoindex_name(char *synth_name, const char *table_name, const char *column_name) {
-	int avail, table_len, column_len;
-
-	avail = OCTO_MAX_IDENT - (int)strlen("__autoindex"); /* Room left after the two "_" separators and the label */
-	table_len = strlen(table_name);
-	column_len = strlen(column_name);
-	while (table_len + column_len > avail)
-		if (table_len > column_len)
-			table_len--;
-		else
-			column_len--;
-	/* Back up to the start of a UTF-8 character, so a trim never splits one */
-	while (table_len > 0 && (table_name[table_len] & 0xC0) == 0x80)
-		table_len--;
-	while (column_len > 0 && (column_name[column_len] & 0xC0) == 0x80)
-		column_len--;
-	snprintf(synth_name, OCTO_MAX_IDENT + 1, "%.*s_%.*s_autoindex", table_len, table_name, column_len, column_name);
 }
 
 /* Builds the AIM transformation "outer levels" spec for a piece-of-piece (chained DELIMS/PIECES) column
@@ -203,18 +171,13 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 		column = pplan->outputKey->column;
 		UNPACK_SQL_STATEMENT(value, pplan->outputKey->table->tableName, value);
 		tableName = value->v.reference;
-		if (pplan->outputKey->index_column_expression_routine != NULL) {
-			/* CREATE INDEX on an expression: use the generated transform routine's (unique per expression) name
-			 * as the AIM bookkeeping key everywhere below instead of the real column's name, so that two
-			 * different expressions on the same real column get independent cache entries. See comments on
-			 * "SqlKey.index_column_expression_routine" (logical_plan.h). The real "column" above is still used
-			 * for the actual AIM source (delim/piece/keywords) since that is what AIM must read from.
-			 */
-			columnName = pplan->outputKey->index_column_expression_routine;
-		} else {
-			UNPACK_SQL_STATEMENT (value, pplan->outputKey->column->columnName, value);
-			columnName = value->v.reference;
-		}
+		/* For CREATE INDEX on an expression, this is the generated transform routine's (unique per expression) name,
+		 * used as the AIM bookkeeping key everywhere below, so that two different expressions on the same real column
+		 * get independent cache entries. See comments on "SqlKey.index_column_expression_routine" (logical_plan.h).
+		 * The real "column" above is still used for the actual AIM source (delim/piece/keywords) since that is what
+		 * AIM must read from.
+		 */
+		columnName = GET_XREF_KEY_AIM_NAME(pplan->outputKey);
 
 		// Get Piece
 		keyword = get_keyword(column, OPTIONAL_PIECE);
@@ -429,7 +392,7 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 			%{}`n{{ PLAN_LINE_START }}{}%
 			/* Record an automatic index here, where the cross reference is built, so that "\d" and pg_catalog list it
 			 * however it came to be built. An expression's cross reference is only ever built by CREATE INDEX.
-			 * The cross reference of a column of one of Octo's own catalog tables gets no record (its name is "").
+			 * The cross reference of a column of one of Octo's own catalog tables gets no record (its attnum is 0).
 			 * Else a query on pg_class would write a row into pg_class, and the first catalog query of each client,
 			 * e.g. psql's "\d", would add rows to the catalog and change the index generation of the catalog tables.
 			 * Only the record is skipped: the cross reference is built, used and discarded as any other is. No code
@@ -444,23 +407,20 @@ TEMPLATE(tmpl_physical_plan, PhysicalPlan *pplan) {
 			 * Its caller marks every column complete only once all its columns are built, in the transaction that
 			 * stores the index record. Else the planner would use a finished column while later ones still build,
 			 * and their failure would undo it mid-scan. With no automatic index record, a failure leaves none behind.
+			 * "storeAutoIndex" also names the index (see "autoIndexName^%ydboctoIndex").
 			 */
-			char	autoindex_name[OCTO_MAX_IDENT + 1];
 			int	pg_attribute_number;
 
 			if (pplan->outputKey->index_column_expression_routine == NULL
 			    && !table_is_octo_catalog_table(table, column)) {
-				build_autoindex_name(autoindex_name, tableName, columnName);
 				pg_attribute_number = get_pg_attribute_number(table, column);
 			} else {
-				autoindex_name[0] = '\0';
-				pg_attribute_number = 0;
+				pg_attribute_number = 0; /* No record */
 			}
 			%{}; Record the automatic index, and mark that we are done with building xref, in one transaction{}%
 			%{}`n{{ PLAN_LINE_START }}{}%
 			%{}DO:'$DATA(%%ydboctoForcedIndexBuild) {}%
-			%{}storeAutoIndex^%%ydboctoIndex("{{tableName}}","{{columnName}}",{}%
-			%{}"{{autoindex_name}}",{{ pg_attribute_number|%d }}){}%
+			%{}storeAutoIndex^%%ydboctoIndex("{{tableName}}","{{columnName}}",{{ pg_attribute_number|%d }}){}%
 			%{}`n{{ PLAN_LINE_START }}{}%
 			%{}; This is redundant, but is here just in case the {{OCTOLIT_AIM_OCTO_CACHE}} global is deleted.{}%
 			%{}`n{{ PLAN_LINE_START }}{}%

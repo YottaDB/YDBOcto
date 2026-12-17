@@ -12,12 +12,62 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <assert.h>
 
 #include "octo.h"
 #include "octo_types.h"
 
-/* Room for the longest build description "ddlLock^%ydboctoLock" returns, which names a table and an index */
-#define DDL_LOCK_RESULT_MAX (2 * OCTO_MAX_IDENT + 128)
+/* Set up the buffers of the shared DDL lock ^%ydboctoocto("ddl",<pid>)
+ *
+ * "lock" gets the global name and the two subscripts, so "ydb_lock_incr_s(timeout, &lock[0], 2, &lock[1])" takes the
+ * lock, and "ydb_lock_decr_s(&lock[0], 2, &lock[1])" releases it. "lock[1]" alone is the exclusive DDL lock
+ * ^%ydboctoocto("ddl"). "pid_buffer" (INT64_TO_STRING_MAX bytes) gets the process id as text.
+ * Each query holds the shared lock while it parses and runs, so that DDL, which takes the exclusive lock, waits for it.
+ */
+void init_shared_ddl_lock(ydb_buffer_t *lock, char *pid_buffer) {
+	YDB_STRING_TO_BUFFER(config->global_names.octo, &lock[0]);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_DDL, &lock[1]);
+	/* INT64_TO_STRING_MAX bytes can store at most an 8-byte quantity, hence the 8 in the assert below */
+	assert(8 >= sizeof(pid_t));
+	lock[2].buf_addr = pid_buffer;
+	lock[2].len_alloc = INT64_TO_STRING_MAX;
+	lock[2].len_used = snprintf(pid_buffer, INT64_TO_STRING_MAX, "%lld", (long long)config->process_id);
+	assert(lock[2].len_used < lock[2].len_alloc);
+}
+
+/* Release the exclusive DDL lock ^%ydboctoocto("ddl")
+ *
+ * "lock_ddl_after_builds_of()" took it.
+ * Returns YDB_OK, or the YDB_ERR_* status of the release (already reported).
+ */
+int release_exclusive_ddl_lock(void) {
+	ydb_buffer_t octo_global, ddl_sub;
+	int	     status;
+
+	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
+	YDB_LITERAL_TO_BUFFER(OCTOLIT_DDL, &ddl_sub);
+	/* M: LOCK -^%ydboctoocto("ddl") */
+	status = ydb_lock_decr_s(&octo_global, 1, &ddl_sub);
+	YDB_ERROR_CHECK(status);
+	return status;
+}
+
+/* Issue the error for DDL or a CREATE INDEX that the build lock of a table kept out
+ *
+ * "description" is what "describeLiveBuild^%ydboctoLock" returned, directly or through "ddlLock^%ydboctoLock". Its buffer
+ * has LIVE_BUILD_DESCRIPTION_MAX + 1 bytes. It names the live build that holds the lock, or is "0" if none does.
+ * Issues ERR_INDEX_BUILD_IN_PROGRESS for a live build, else the generic lock timeout error, which blames a long-running
+ * query.
+ */
+void issue_build_blocked_error(ydb_string_t *description) {
+	assert(LIVE_BUILD_DESCRIPTION_MAX >= description->length);
+	description->address[description->length] = '\0';
+	if (0 == strcmp(description->address, "0")) {
+		YDB_ERROR_CHECK(YDB_LOCK_TIMEOUT); /* No live build holds it, so issue the generic lock timeout error */
+	} else {
+		ERROR(ERR_INDEX_BUILD_IN_PROGRESS, description->address);
+	}
+}
 
 /* Take the exclusive DDL lock once the builds of a table are done
  *
@@ -38,46 +88,37 @@
  * ERR_AUTOINDEX_PLAN_DISCARDED. The caller only needs to release the exclusive DDL lock.
  * CREATE INDEX re-takes the table-specific build lock once it has validated the index (see "start_index_build()").
  *
- * On a timeout, issues ERR_INDEX_BUILD_IN_PROGRESS if a live build held a lock it waited for.
- * Otherwise issues the generic lock timeout error, which blames a long-running query.
+ * On a timeout, issues the error of "issue_build_blocked_error()".
  * Returns YDB_OK on success, or 1 on failure (an ERROR will already have been issued).
  */
 int lock_ddl_after_builds_of(const char *table) {
-	ydb_buffer_t octo_global, shared_subs[2];
+	ydb_buffer_t ddl_lock[3];
 	ydb_string_t ci_table, ci_result;
-	char	     pid_buffer[INT64_TO_STRING_MAX], result[DDL_LOCK_RESULT_MAX + 1];
+	char	     pid_buffer[INT64_TO_STRING_MAX], result[LIVE_BUILD_DESCRIPTION_MAX + 1];
 	int	     status;
 
-	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_DDL, &shared_subs[0]);
-	shared_subs[1].buf_addr = pid_buffer;
-	shared_subs[1].len_alloc = sizeof(pid_buffer);
-	shared_subs[1].len_used = snprintf(pid_buffer, sizeof(pid_buffer), "%lld", (long long)config->process_id);
-	status = ydb_lock_decr_s(&octo_global, 2, &shared_subs[0]);
+	init_shared_ddl_lock(ddl_lock, pid_buffer);
+	status = ydb_lock_decr_s(&ddl_lock[0], 2, &ddl_lock[1]);
 	YDB_ERROR_CHECK(status);
 	if (status != YDB_OK)
 		return 1;
 
 	if (table == NO_TABLES) {
 		/* No build to wait for, so take only the exclusive DDL lock. A timeout issues the generic error. */
-		status = ydb_lock_incr_s(TIMEOUT_DDL_EXCLUSIVELOCK, &octo_global, 1, &shared_subs[0]);
+		status = ydb_lock_incr_s(TIMEOUT_DDL_EXCLUSIVELOCK, &ddl_lock[0], 1, &ddl_lock[1]);
 		YDB_ERROR_CHECK(status);
 		return status == YDB_OK ? YDB_OK : 1;
 	}
 	ci_table.address = (char *)table;
 	ci_table.length = strlen(table);
 	ci_result.address = result;
-	ci_result.length = DDL_LOCK_RESULT_MAX;
+	ci_result.length = LIVE_BUILD_DESCRIPTION_MAX;
 	status = ydb_ci("_ydboctoDDLLock", &ci_result, &ci_table, (ydb_int_t)(TIMEOUT_DDL_EXCLUSIVELOCK / TIMEOUT_1_SEC));
 	YDB_ERROR_CHECK(status);
 	if (status != YDB_OK)
 		return 1;
 	if (ci_result.length == 0)
 		return YDB_OK;
-	result[ci_result.length] = '\0';
-	if (strcmp(result, "0") == 0)
-		YDB_ERROR_CHECK(YDB_LOCK_TIMEOUT); /* No live build blocked it, so issue the generic lock timeout error */
-	else
-		ERROR(ERR_INDEX_BUILD_IN_PROGRESS, result);
+	issue_build_blocked_error(&ci_result);
 	return 1;
 }

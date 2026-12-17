@@ -161,25 +161,32 @@ int rebuild_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *inde
 	return mark_index_xref_complete(value->v.reference, index_column_expression_routine);
 }
 
-/* Mark the cross reference of an index column complete
+/* Set whether the cross reference of an index column is complete
  *
- * Sets ^%ydbAIMOctoCache(table_name,cache_key,"completed?")=1, so the planner uses the cross reference.
- * A startup rebuild calls this after "build_index_via_aim()", which leaves that to its caller.
+ * Sets ^%ydbAIMOctoCache(table_name,cache_key,"completed?") to "completed" ("1" or "0").
  * Returns 0 on success, 1 on failure (an ERROR will already have been issued).
  */
-int mark_index_xref_complete(char *table_name, char *cache_key) {
-	ydb_buffer_t aim_cache_global, subs[3], one_buff;
+static int set_index_xref_completed(char *table_name, char *cache_key, char *completed) {
+	ydb_buffer_t aim_cache_global, subs[3], completed_buff;
 	int	     status;
 
 	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
 	YDB_STRING_TO_BUFFER(table_name, &subs[0]);
 	YDB_STRING_TO_BUFFER(cache_key, &subs[1]);
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_COMPLETED, &subs[2]);
-	YDB_LITERAL_TO_BUFFER("1", &one_buff);
-	status = ydb_set_s(&aim_cache_global, 3, &subs[0], &one_buff);
+	YDB_STRING_TO_BUFFER(completed, &completed_buff);
+	status = ydb_set_s(&aim_cache_global, 3, &subs[0], &completed_buff);
 	YDB_ERROR_CHECK(status);
 	return status != YDB_OK;
 }
+
+/* Mark the cross reference of an index column complete
+ *
+ * Sets ^%ydbAIMOctoCache(table_name,cache_key,"completed?")=1, so the planner uses the cross reference.
+ * A startup rebuild calls this after "build_index_via_aim()", which leaves that to its caller.
+ * Returns 0 on success, 1 on failure (an ERROR will already have been issued).
+ */
+int mark_index_xref_complete(char *table_name, char *cache_key) { return set_index_xref_completed(table_name, cache_key, "1"); }
 
 /* Mark the cross reference of an index column incomplete, and discard the plans of its table
  *
@@ -190,22 +197,26 @@ int mark_index_xref_complete(char *table_name, char *cache_key) {
  * Returns 0 on success, 1 on failure (an ERROR will already have been issued).
  */
 int mark_index_xref_incomplete(char *table_name, char *cache_key) {
-	ydb_buffer_t aim_cache_global, subs[3], zero_buff;
+	if (set_index_xref_completed(table_name, cache_key, "0")) {
+		/* The node could not be set. The error is already issued. */
+		return 1;
+	}
+	return discard_table_plans(table_name) != YDB_OK;
+}
+
+/* Discard the cached plans of a table
+ *
+ * Calls "discardTablePlans^%ydboctoDiscard". Index DDL and index repairs call this when the cross references that the
+ * plans of the table may read or build change.
+ * Returns YDB_OK, or the YDB_ERR_* status of the call (already reported).
+ */
+int discard_table_plans(char *table_name) {
 	ydb_string_t ci_table;
 	int	     status;
 
-	YDB_STRING_TO_BUFFER(OCTOLIT_AIM_OCTO_CACHE, &aim_cache_global);
-	YDB_STRING_TO_BUFFER(table_name, &subs[0]);
-	YDB_STRING_TO_BUFFER(cache_key, &subs[1]);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_SUB_COMPLETED, &subs[2]);
-	YDB_LITERAL_TO_BUFFER("0", &zero_buff);
-	status = ydb_set_s(&aim_cache_global, 3, &subs[0], &zero_buff);
-	YDB_ERROR_CHECK(status);
-	if (status != YDB_OK)
-		return 1;
 	ci_table.address = table_name;
 	ci_table.length = strlen(table_name);
 	status = ydb_ci("_ydboctoDiscardTablePlans", &ci_table);
 	YDB_ERROR_CHECK(status);
-	return status != YDB_OK;
+	return status;
 }

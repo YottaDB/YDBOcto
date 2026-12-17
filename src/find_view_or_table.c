@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -118,6 +118,20 @@ SqlStatement *find_view_or_table_in_cache(const char *view_or_table_name, const 
 	}
 	return NULL;
 }
+
+/* Return "name" without its schema prefix
+ *
+ * Returns what follows the first "." in "name", e.g. "names" for "public.names", or NULL if "name" has no ".".
+ * Until Octo supports schemas (YDBOcto#99), a table, view or index that is not found as "schema.name" is looked up again
+ * as "name". Each lookup of a relation by name does so through this function.
+ */
+const char *name_without_schema(const char *name) {
+	const char *dot;
+
+	dot = strchr(name, '.');
+	return (NULL == dot) ? NULL : dot + 1;
+}
+
 // Note that this function is very similar to find_function.c, so changes there may need to be reflected here also.
 SqlStatement *find_view_or_table(const char *view_or_table_name) {
 	SqlStatement *table_or_view_stmt;
@@ -130,7 +144,7 @@ SqlStatement *find_view_or_table(const char *view_or_table_name) {
 	ydb_buffer_t *table_or_view_binary_b;
 	ydb_buffer_t  value_b;
 	char	      value_b_buffer[MAX_DEFINITION_FRAGMENT_SIZE];
-	const char   *c;
+	const char   *unqualified_name;
 
 	TRACE(INFO_TABLE_OR_VIEW_SEARCH, view_or_table_name);
 	/* This function is used to find both views and tables.
@@ -161,19 +175,12 @@ SqlStatement *find_view_or_table(const char *view_or_table_name) {
 	case YDB_OK:
 		break;
 	case YDB_ERR_GVUNDEF:
-		c = view_or_table_name;
-		while ('\0' != *c) {
-			if (*c == '.')
-				break;
-			c++;
-		}
-		if ('\0' != *c) {
-			/* Temporary workaround until we support schemas (YDBOcto#99).
-			 * Try stripping off schema name and see if we find it.
-			 */
+		unqualified_name = name_without_schema(view_or_table_name);
+		if (NULL != unqualified_name) {
+			/* Try the name without its schema (see "name_without_schema()") */
 			YDB_FREE_BUFFER(&table_or_view_binary_b[3]);
 			free(table_or_view_binary_b);
-			return find_view_or_table(c + 1);
+			return find_view_or_table(unqualified_name);
 		}
 		YDB_FREE_BUFFER(&table_or_view_binary_b[3]);
 		free(table_or_view_binary_b);

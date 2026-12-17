@@ -1724,7 +1724,7 @@ Indexes on Expressions
 
   Octo never builds an expression index automatically, even when :code:`autoindex` is :code:`true`. Octo builds an index on an expression only through CREATE INDEX.
 
-  The expression must operate on exactly one column of the table, and must return a string or a number. It may not hold an aggregate function, a subquery, a pattern match such as :code:`LIKE`, or a conversion of a date/time value to text, e.g. :code:`CAST(d AS VARCHAR)` or :code:`d || 'x'`, as that text follows the :code:`datetimeoutputformat` setting of the process.
+  The expression must operate on exactly one column of the table, and must return a string or a number. It may not hold an aggregate function, a subquery, a pattern match such as :code:`LIKE`, a date/time literal such as :code:`DATE '2024-01-01'`, or a conversion of a date/time value to text, e.g. :code:`CAST(d AS VARCHAR)` or :code:`d || 'x'`, as that text follows the :code:`datetimeoutputformat` setting of the process.
 
   It may call a function made with `CREATE FUNCTION`_. That function then runs each time a row of the table changes, inside a YottaDB transaction. Its M code must not wait (:code:`HANG`, :code:`LOCK`, :code:`READ`, :code:`JOB`, :code:`ZSYSTEM`), and may make an external call (:code:`$&`) only if the external call table declares it :code:`TPACIDSAFE`. After a change to the M code of the function, drop the index and create it again in order to update the index with the new function.
 

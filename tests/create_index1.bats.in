@@ -684,11 +684,13 @@ teardown() {
 	verify_output TCI033 output.txt noinfo nodebug
 }
 
-@test "TCI034 : CREATE INDEX on an expression with a boolean or date result issues ERR_FEATURE_NOT_IMPLEMENTED" {
-	#: Expect ERR_FEATURE_NOT_IMPLEMENTED for each, and \d to list only the primary key
+@test "TCI034 : CREATE INDEX on an expression with a boolean or date result, or with a date/time literal, issues ERR_FEATURE_NOT_IMPLEMENTED" {
+	#: Expect ERR_FEATURE_NOT_IMPLEMENTED for each, and \d to list only the primary key.
+	#: A query never matches an expression with a date/time literal, as its display text does not show the datestyle.
 	log octo -p <<-OCTO
 		CREATE INDEX idx_bool ON names (firstName = 'Zero');
 		CREATE INDEX idx_date ON names (CAST(firstName AS DATE));
+		CREATE INDEX idx_date_literal ON names (CASE WHEN DATE '2024-01-01' < DATE '2025-01-01' THEN firstName END);
 		\d names
 	OCTO
 	#: Expect no AIM cross reference to have been built

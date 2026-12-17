@@ -265,6 +265,7 @@ add_library(libocto OBJECT
   get_mval_len.c
   get_num_cols_in_table_alias.c
   get_column_global_key_prefix.c
+  get_column_source.c
   get_keys_in_global.c
   get_group_by_fields.c
   get_row_count_from_cursorId.c
@@ -350,6 +351,7 @@ add_library(libocto OBJECT
   optimization_transforms/optimize_logical_plan.c
   parse_line.c
   parse_startup_flags.c
+  parse_stored_statement.c
   parse_tree_optimize.c
   parser/aggregate_function.c
   parser/between_predicate.c
@@ -377,10 +379,10 @@ add_library(libocto OBJECT
   parser/table_definition.c
   parser/table_expression.c
   parser/table_reference.c
+  parser/table_value_constructor.c
   parser/unnest_table_reference.c
-  parser/validate_cast_type_schema.c
   parser/validate_global_keyword.c
-  parser/validate_operator_schema.c
+  parser/validate_pg_catalog_schema.c
   parser/validate_start_end_keyword.c
   parser/validate_iterator_keyword.c
   parser/validate_query_expression.c

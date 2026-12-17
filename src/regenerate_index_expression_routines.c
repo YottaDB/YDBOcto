@@ -52,15 +52,8 @@ static boolean_t lock_ddl(void) {
  * Returns TRUE on success, or FALSE on failure (an ERROR will already have been issued).
  */
 static boolean_t release_ddl(void) {
-	ydb_buffer_t octo_global, locksub;
-	int	     status;
-
-	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_DDL, &locksub);
-	status = ydb_lock_decr_s(&octo_global, 1, &locksub);
-	YDB_ERROR_CHECK(status);
 	ddl_lock_held = FALSE;
-	return status == YDB_OK;
+	return release_exclusive_ddl_lock() == YDB_OK;
 }
 
 /* Sets up "subs" for the M lock ^%ydboctoocto("rebuilding") (see comments on "ddl_lock_held") */
@@ -136,10 +129,55 @@ static int unlock_tables_for_repair(void) {
 	return status;
 }
 
+/* Start a repair at process start
+ *
+ * Takes the lock that lets one process start do the repair ("take_rebuilding_lock()"), and then the exclusive DDL lock.
+ * Sets "*started" to FALSE if another process start holds the first lock, or if either lock cannot be taken. In the
+ * second case, what this took is released again. Only once "*started" is TRUE must the caller call "end_repair()".
+ * Returns YDB_OK, or a non-zero (YDB_ERR_* status code or 1) on failure (already reported).
+ */
+static int begin_repair(boolean_t *started) {
+	int status;
+
+	status = take_rebuilding_lock(started);
+	if ((YDB_OK != status) || !*started) {
+		/* The lock cannot be taken, or another process start does the repair */
+		return status;
+	}
+
+	if (!lock_ddl()) {
+		/* An error was already issued */
+		release_rebuilding_lock();
+		*started = FALSE;
+		return 1;
+	}
+	return YDB_OK;
+}
+
+/* End a repair that "begin_repair()" started
+ *
+ * Releases the build locks of the repaired tables, the exclusive DDL lock if this process still holds it, and the lock
+ * that "take_rebuilding_lock()" took. Each is released even after a failure.
+ * "status" is that of the repair. Returns it, or if it is YDB_OK, the first failure here (already reported).
+ */
+static int end_repair(int status) {
+	int lock_status;
+
+	lock_status = unlock_tables_for_repair();
+	if (YDB_OK == status)
+		status = lock_status;
+	if (ddl_lock_held && !release_ddl() && (YDB_OK == status))
+		status = 1; /* An error was already issued */
+	lock_status = release_rebuilding_lock();
+	if (YDB_OK == status)
+		status = lock_status;
+	return status;
+}
+
 /* Find the next index of a table that names a cross reference
  *
- * The index may be automatic or made by CREATE INDEX. Walks ^%ydboctoocto("tableindexdependency",table_name,*) to
- * read each index's "cachekeys".
+ * The index may be automatic or made by CREATE INDEX. "nextIndexOnXref^%ydboctoIndex" walks the indexes of the table,
+ * as the M code that tests whether an index names a cross reference does.
  * The walk starts after the name that "index_name" holds: an empty string for the first index that uses "cache_key",
  * or the name that the previous call returned for the next one.
  * Sets "*found" to TRUE if a live index on "table_name" uses "cache_key", else FALSE.
@@ -147,33 +185,40 @@ static int unlock_tables_for_repair(void) {
  * Returns YDB_OK on success, or a YDB_ERR_* status (already reported) on failure.
  */
 int find_index_using_cache_key(char *table_name, char *cache_key, char *index_name, IndexDefinition *index_defn, boolean_t *found) {
-	ydb_buffer_t octo_global, subs[3];
+	ydb_string_t ci_table, ci_cache_key, ci_after, ci_result;
+	char	     next_name[OCTO_MAX_IDENT + 1];
 	boolean_t    is_automatic;
 	int	     status;
 
 	*found = FALSE;
-	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &subs[0]);
-	YDB_STRING_TO_BUFFER(table_name, &subs[1]);
-	subs[2].buf_addr = index_name;
-	subs[2].len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
-	subs[2].len_used = strlen(index_name);
+	ci_table.address = table_name;
+	ci_table.length = strlen(table_name);
+	ci_cache_key.address = cache_key;
+	ci_cache_key.length = strlen(cache_key);
 	for (;;) {
-		status = ydb_subscript_next_s(&octo_global, 3, &subs[0], &subs[2]);
-		if (status == YDB_ERR_NODEEND)
-			return YDB_OK;
+		ci_after.address = index_name;
+		ci_after.length = strlen(index_name);
+		ci_result.address = next_name;
+		ci_result.length = OCTO_MAX_IDENT;
+		status = ydb_ci("_ydboctoNextIndexOnXref", &ci_result, &ci_table, &ci_cache_key, (ydb_int_t)0, &ci_after);
 		YDB_ERROR_CHECK(status);
-		if (status != YDB_OK)
+		if (YDB_OK != status) {
+			/* The call-in failed, and YDB_ERROR_CHECK reported it */
 			return status;
-		index_name[subs[2].len_used] = '\0';
-		if (!find_index_or_autoindex(index_name, index_defn, &is_automatic))
-			continue;
-		for (int col = 0; col < index_defn->num_columns; col++) {
-			if (strcmp(index_defn->cache_keys[col], cache_key) == 0) {
-				*found = TRUE;
-				return YDB_OK;
-			}
 		}
+
+		if (0 == ci_result.length) {
+			/* No more index uses "cache_key" */
+			return YDB_OK;
+		}
+
+		memcpy(index_name, next_name, ci_result.length);
+		index_name[ci_result.length] = '\0';
+		if (find_index_or_autoindex(index_name, index_defn, &is_automatic)) {
+			*found = TRUE;
+			return YDB_OK;
+		}
+		/* The record cannot be read, so walk on from its name */
 	}
 }
 
@@ -184,6 +229,7 @@ int find_index_using_cache_key(char *table_name, char *cache_key, char *index_na
  * setColumnText^%ydboctoIndex writes. Native "\d" and pg_get_indexdef() both read it from there.
  * Indexes that share a routine have the same display text, as the name of the routine is a hash of that text (see
  * "generate_index_column_expression_routine()"). They may be typed differently, e.g. "upper(c)" and "UPPER( c )".
+ * "display_text" comes from that function, which checked its length.
  *
  * So a stored text differs from "display_text" only if it was changed outside Octo, and this function puts it right.
  * Queries that use index expressions will find the index by this text, and "\d" shows it.
@@ -191,7 +237,6 @@ int find_index_using_cache_key(char *table_name, char *cache_key, char *index_na
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
  */
 static int refresh_index_display_text(char *table_name, char *cache_key, char *display_text) {
-	ydb_buffer_t	octo_global, tid_subs[3];
 	ydb_string_t	ci_index, ci_text;
 	char		index_name[OCTO_MAX_IDENT + 1];
 	IndexDefinition index_defn;
@@ -201,14 +246,9 @@ static int refresh_index_display_text(char *table_name, char *cache_key, char *d
 	display_text_len = strlen(display_text);
 	ci_text.address = display_text;
 	ci_text.length = display_text_len;
-	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_TABLEINDEXDEPENDENCY, &tid_subs[0]);
-	YDB_STRING_TO_BUFFER(table_name, &tid_subs[1]);
-	tid_subs[2].buf_addr = index_name;
-	tid_subs[2].len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
-	tid_subs[2].len_used = 0;
+	index_name[0] = '\0'; /* Start the walk at the first index of the table */
 	for (;;) {
-		status = ydb_subscript_next_s(&octo_global, 3, &tid_subs[0], &tid_subs[2]);
+		status = next_table_index(table_name, index_name);
 		if (status == YDB_ERR_NODEEND) {
 			status = YDB_OK;
 			break;
@@ -216,7 +256,6 @@ static int refresh_index_display_text(char *table_name, char *cache_key, char *d
 		YDB_ERROR_CHECK(status);
 		if (status != YDB_OK)
 			break;
-		index_name[tid_subs[2].len_used] = '\0';
 		if (!find_index(index_name, &index_defn))
 			continue;
 		ci_index.address = index_name;
@@ -226,10 +265,6 @@ static int refresh_index_display_text(char *table_name, char *cache_key, char *d
 				continue;
 			if (strcmp(index_defn.column_names[col], display_text) == 0)
 				continue;
-			if (display_text_len > OCTO_MAX_INDEX_COLUMN_TEXT) {
-				ERROR(ERR_INDEX_EXPRESSION_TOO_LONG, (int)display_text_len, OCTO_MAX_INDEX_COLUMN_TEXT);
-				return 1;
-			}
 			/* ^%ydboctoschema(index_name,"columns",n)=display_text */
 			status = ydb_ci("_ydboctoSetIndexColumnText", &ci_index, (ydb_int_t)(col + 1), &ci_text);
 			YDB_ERROR_CHECK(status);
@@ -290,24 +325,14 @@ static int reparse_create_index(char *table_name, char *index_name, ParseContext
 				SqlCreateIndexStatement **create_index_out, SqlTable **table_out) {
 	SqlStatement *result, *table_stmt;
 	ydb_buffer_t  index_name_buff;
-	int	      status;
 
 	/* Copy the stored CREATE INDEX text to the start of "input_buffer_combined" and parse it */
 	YDB_STRING_TO_BUFFER(index_name, &index_name_buff);
 	if (get_table_or_view_text_definition(&index_name_buff, NULL))
 		return 1;
-	old_input_index = 0;
-	old_input_line_num = 0;
-	old_input_line_begin = input_buffer_combined; /* "yyerror()" reads the text of the statement from here */
-	INIT_VIEW_CACHE_FOR_CURRENT_QUERY(config->global_names.loadedschemas, status);
-	YDB_ERROR_CHECK(status);
-	if (status != YDB_OK)
+	result = parse_stored_statement(parse_context);
+	if (result == NULL)
 		return 1;
-	result = parse_line(parse_context);
-	if (result == NULL) {
-		INFO(INFO_RETURNING_FAILURE, "parse_line");
-		return 1;
-	}
 	assert(result->type == create_index_STATEMENT);
 	UNPACK_SQL_STATEMENT(*create_index_out, result, create_index);
 	table_stmt = find_view_or_table(table_name);
@@ -320,24 +345,58 @@ static int reparse_create_index(char *table_name, char *index_name, ParseContext
 	return 0;
 }
 
+/* Read the file name of a transform routine
+ *
+ * The routine is the one that "subs" names, ^%ydboctoocto("indexxformplans",table_name,cache_key), whose value is the
+ * name of its ".m" file. "filename" (OCTO_PATH_MAX bytes) gets that name. Sets "*registered" to FALSE if there is no such
+ * node, e.g. as a concurrent DROP INDEX deleted it, or as it was killed outside Octo.
+ * Returns YDB_OK on success, or a YDB_ERR_* status (already reported) on failure.
+ */
+static int get_routine_filename(ydb_buffer_t *octo_global, ydb_buffer_t *subs, char *filename, boolean_t *registered) {
+	ydb_buffer_t value_buff;
+	int	     status;
+
+	*registered = FALSE;
+	value_buff.buf_addr = filename;
+	value_buff.len_alloc = OCTO_PATH_MAX - 1; /* reserve 1 byte for null terminator */
+	value_buff.len_used = 0;
+	status = ydb_get_s(octo_global, 3, &subs[0], &value_buff);
+	if (YDB_ERR_GVUNDEF == status) {
+		/* The routine is not registered, which is not a failure */
+		return YDB_OK;
+	}
+
+	YDB_ERROR_CHECK(status);
+	if (YDB_OK != status) {
+		/* The node cannot be read. The error was issued just above. */
+		return status;
+	}
+
+	filename[value_buff.len_used] = '\0';
+	*registered = TRUE;
+	return YDB_OK;
+}
+
 /* What "reparse_and_regenerate()" returns when it dropped an index whose rebuild failed */
 #define REGENERATE_INDEX_DROPPED 2
 
-/* Drop index "index_name" of "table_name", whose rebuild failed, as a process start drops an index that it cannot rebuild.
+/* Drop an index that a process start could not rebuild
  *
- * The caller holds the DDL lock. Issues WARN_INDEX_NOT_REBUILT with the CREATE INDEX statement, or WARN_INDEX_NOT_DROPPED
- * if the drop fails.
+ * "index_name" is an index of "table_name", and "is_automatic" is TRUE for an automatic index. The caller holds the DDL lock.
+ * Issues WARN_AUTOINDEX_NOT_REBUILT for an automatic index, and WARN_INDEX_NOT_REBUILT with the CREATE INDEX statement
+ * for one made by CREATE INDEX. If the drop fails, issues WARN_INDEX_NOT_DROPPED instead.
  * Returns REGENERATE_INDEX_DROPPED once the index is dropped, or 1 on failure.
  */
-static int drop_index_not_rebuilt(char *table_name, char *index_name) {
+static int drop_index_not_rebuilt(char *table_name, char *index_name, boolean_t is_automatic) {
 	ydb_buffer_t index_buff;
 	ydb_string_t ci_index;
 	char	    *create_index_text;
 	int	     status;
 
 	/* Get the statement before the drop deletes it, for the warning. If it cannot be read, an error was issued. */
+	create_index_text = NULL;
 	YDB_STRING_TO_BUFFER(index_name, &index_buff);
-	if (get_table_or_view_text_definition(&index_buff, &create_index_text))
+	if (!is_automatic && get_table_or_view_text_definition(&index_buff, &create_index_text))
 		create_index_text = NULL;
 
 	ci_index.address = index_name;
@@ -352,7 +411,12 @@ static int drop_index_not_rebuilt(char *table_name, char *index_name) {
 		return 1;
 	}
 
-	WARNING(WARN_INDEX_NOT_REBUILT, index_name, table_name, (NULL != create_index_text) ? create_index_text : "(unknown)");
+	if (is_automatic) {
+		WARNING(WARN_AUTOINDEX_NOT_REBUILT, index_name, table_name);
+	} else {
+		WARNING(WARN_INDEX_NOT_REBUILT, index_name, table_name,
+			(NULL != create_index_text) ? create_index_text : "(unknown)");
+	}
 	free(create_index_text);
 	return REGENERATE_INDEX_DROPPED;
 }
@@ -384,23 +448,18 @@ static int reparse_and_regenerate(char *table_name, char *cache_key, char *index
 	char			 filename[OCTO_PATH_MAX];
 	char			 body_hash[INDEX_XFORM_BODY_HASH_LEN + 1], stored_hash[INDEX_XFORM_BODY_HASH_LEN + 1];
 	char			*routine_name, *routine_text, *display_text;
-	boolean_t		 found, hash_changed;
+	boolean_t		 found, hash_changed, registered;
 	int			 status;
 
-	/* Read ^%ydboctoocto("indexxformplans",table_name,cache_key)=filename */
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXXFORMPLANS, &subs[0]);
 	YDB_STRING_TO_BUFFER(table_name, &subs[1]);
 	YDB_STRING_TO_BUFFER(cache_key, &subs[2]);
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_BODYHASH, &subs[3]);
-	OCTO_SET_NULL_TERMINATED_BUFFER(value_buff, filename);
-	status = ydb_get_s(&octo_global, 3, &subs[0], &value_buff);
-	if (status == YDB_ERR_GVUNDEF)
-		return 0; /* In case it has been killed outside Octo: Octo never does this */
-	YDB_ERROR_CHECK(status);
-	if (status != YDB_OK)
+	if (get_routine_filename(&octo_global, subs, filename, &registered))
 		return 1;
-	filename[value_buff.len_used] = '\0';
+	if (!registered)
+		return 0; /* In case it has been killed outside Octo: Octo never does this */
 
 	index_name[0] = '\0'; /* Start the walk at the first index of the table */
 	status = find_index_using_cache_key(table_name, cache_key, index_name, index_defn, &found);
@@ -431,9 +490,9 @@ static int reparse_and_regenerate(char *table_name, char *cache_key, char *index
 	do {
 		if (qualify_create_index_expression(cur_cl->value, table, &column))
 			return 1;
-		if (cur_cl->value->type != value_STATEMENT || cur_cl->value->v.value->type != COLUMN_REFERENCE) {
+		if (IS_INDEX_ELEMENT_EXPRESSION(cur_cl->value)) {
 			if (generate_index_column_expression_routine(table, column, cur_cl->value, &routine_name, &routine_text,
-								     body_hash))
+								     body_hash, &display_text))
 				return 1;
 			if (strcmp(routine_name, cache_key) == 0) {
 				found = TRUE;
@@ -446,8 +505,7 @@ static int reparse_and_regenerate(char *table_name, char *cache_key, char *index
 	if (!found)
 		return 1; /* Routine naming changed. AIM's trigger still calls the old name, which no element generates. */
 
-	display_text = get_index_expression_display_text(cur_cl->value, column);
-	if (display_text == NULL || refresh_index_display_text(table_name, cache_key, display_text)) {
+	if (refresh_index_display_text(table_name, cache_key, display_text)) {
 		free(routine_text);
 		return 1;
 	}
@@ -506,7 +564,7 @@ static int reparse_and_regenerate(char *table_name, char *cache_key, char *index
 	if (!lock_ddl())
 		return 1;
 	if (status)
-		return drop_index_not_rebuilt(table_name, index_name);
+		return drop_index_not_rebuilt(table_name, index_name, FALSE);
 
 	YDB_STRING_TO_BUFFER(body_hash, &value_buff);
 	status = ydb_set_s(&octo_global, 4, &subs[0], &value_buff);
@@ -522,31 +580,20 @@ typedef int (*reparse_fn_t)(char *table_name, char *cache_key, char *index_name,
 
 /* Run "reparse_fn" with the parse state that it needs, then free that state
  *
- * Note: Following code is similar to that in "auto_upgrade_binary_table_or_view_definition_helper.c".
  * Returns what "reparse_fn" returns: 0 on success or 1 on failure.
  */
 static int run_with_parse_state(reparse_fn_t reparse_fn, char *table_name, char *cache_key, char *index_name) {
-	ydb_buffer_t	schema_global, cursor_ydb_buff;
+	ydb_buffer_t	cursor_ydb_buff;
 	char		cursor_buffer[INT64_TO_STRING_MAX];
 	IndexDefinition index_defn;
 	ParseContext	parse_context;
-	ydb_long_t	cursorId;
 	int		status;
 
-	YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
-	memory_chunks = alloc_chunk(MEMORY_CHUNK_SIZE);
-	memset(&parse_context, 0, sizeof(parse_context));
-	cursor_ydb_buff.buf_addr = cursor_buffer;
-	cursor_ydb_buff.len_alloc = sizeof(cursor_buffer);
-	cursorId = create_cursor(&schema_global, &cursor_ydb_buff);
-	if (cursorId < 0) {
-		status = 1;
-	} else {
-		parse_context.cursorId = cursorId;
-		parse_context.cursorIdString = cursor_ydb_buff.buf_addr;
-		status = reparse_fn(table_name, cache_key, index_name, &index_defn, &parse_context);
-		DELETE_QUERY_PARAMETER_CURSOR_LVN(&cursor_ydb_buff);
-	}
+	if (init_stored_statement_parse(&parse_context, &cursor_ydb_buff, cursor_buffer))
+		return 1; /* An error was already issued */
+
+	status = reparse_fn(table_name, cache_key, index_name, &index_defn, &parse_context);
+	DELETE_QUERY_PARAMETER_CURSOR_LVN(&cursor_ydb_buff);
 	OCTO_CFREE(memory_chunks);
 	ERASE_INPUT_BUFFER; /* Clear the re-parsed CREATE INDEX text so it does not confuse later queries */
 	return status;
@@ -627,21 +674,13 @@ static int next_routine(ydb_buffer_t *octo_global, ydb_buffer_t *subs) {
  * Returns YDB_OK on success, or a YDB_ERR_* status (already reported) on failure.
  */
 static int routine_file_missing(ydb_buffer_t *octo_global, ydb_buffer_t *subs, boolean_t *missing) {
-	ydb_buffer_t value_buff;
-	char	     filename[OCTO_PATH_MAX];
-	int	     status;
+	char	  filename[OCTO_PATH_MAX];
+	boolean_t registered;
+	int	  status;
 
-	*missing = FALSE;
-	OCTO_SET_NULL_TERMINATED_BUFFER(value_buff, filename);
-	status = ydb_get_s(octo_global, 3, &subs[0], &value_buff);
-	if (status == YDB_ERR_GVUNDEF)
-		return YDB_OK;
-	YDB_ERROR_CHECK(status);
-	if (status != YDB_OK)
-		return status;
-	filename[value_buff.len_used] = '\0';
-	*missing = access(filename, F_OK) != 0;
-	return YDB_OK;
+	status = get_routine_filename(octo_global, subs, filename, &registered);
+	*missing = (YDB_OK == status) && registered && (access(filename, F_OK) != 0);
+	return status;
 }
 
 /* Regenerate the stale transform routines of all expression indexes after a plan-format upgrade
@@ -660,18 +699,14 @@ static int routine_file_missing(ydb_buffer_t *octo_global, ydb_buffer_t *subs, b
 static int regenerate_index_expression_routines(void) {
 	ydb_buffer_t octo_global, subs[3], check_subs;
 	char	     table_name[OCTO_MAX_IDENT + 1], cache_key[OCTO_MAX_IDENT + 1];
-	boolean_t    any_failed, locked;
-	int	     status, lock_status;
+	boolean_t    any_failed, locked, started;
+	int	     status;
 
 	/* If another process startup is already doing this check, skip it (see comments on "ddl_lock_held") */
-	status = take_rebuilding_lock(&locked);
-	if (status != YDB_OK || !locked)
+	status = begin_repair(&started);
+	if (status != YDB_OK || !started)
 		return status;
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-	if (!lock_ddl()) {
-		release_rebuilding_lock();
-		return 1; /* An error was already issued */
-	}
 	any_failed = FALSE;
 	init_routine_subs(subs, table_name, cache_key);
 	for (;;) {
@@ -696,15 +731,7 @@ static int regenerate_index_expression_routines(void) {
 			YDB_ERROR_CHECK(status);
 		}
 	}
-	lock_status = unlock_tables_for_repair();
-	if (status == YDB_OK)
-		status = lock_status;
-	if (ddl_lock_held && !release_ddl() && status == YDB_OK)
-		status = 1; /* An error was already issued */
-	lock_status = release_rebuilding_lock();
-	if (status == YDB_OK)
-		status = lock_status;
-	return status;
+	return end_repair(status);
 }
 
 /* Recreates the transform routine of each expression index whose ".m" file is missing. Runs at every process start.
@@ -722,11 +749,11 @@ static int regenerate_index_expression_routines(void) {
 static int repair_missing_index_expression_routines(void) {
 	ydb_buffer_t octo_global, subs[3];
 	char	     table_name[OCTO_MAX_IDENT + 1], cache_key[OCTO_MAX_IDENT + 1];
-	boolean_t    locked, table_locked, missing;
-	int	     status, lock_status;
+	boolean_t    started, table_locked, missing;
+	int	     status;
 
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
-	locked = FALSE;
+	started = FALSE;
 	init_routine_subs(subs, table_name, cache_key);
 	for (;;) {
 		status = next_routine(&octo_global, subs);
@@ -737,15 +764,11 @@ static int repair_missing_index_expression_routines(void) {
 			break;
 		if (!missing)
 			continue;
-		if (!locked) {
+		if (!started) {
 			/* If another process startup is already repairing, skip the repair (see comments on "ddl_lock_held") */
-			status = take_rebuilding_lock(&locked);
-			if (status != YDB_OK || !locked)
+			status = begin_repair(&started);
+			if (status != YDB_OK || !started)
 				break;
-			if (!lock_ddl()) {
-				status = 1; /* An error was already issued */
-				break;
-			}
 			status = routine_file_missing(&octo_global, subs, &missing);
 			if (status != YDB_OK)
 				break;
@@ -768,16 +791,8 @@ static int repair_missing_index_expression_routines(void) {
 	}
 	if (status == YDB_ERR_NODEEND)
 		status = YDB_OK;
-	if (locked) {
-		lock_status = unlock_tables_for_repair();
-		if (status == YDB_OK)
-			status = lock_status;
-		if (ddl_lock_held && !release_ddl() && status == YDB_OK)
-			status = 1; /* An error was already issued */
-		lock_status = release_rebuilding_lock();
-		if (status == YDB_OK)
-			status = lock_status;
-	}
+	if (started)
+		status = end_repair(status);
 	return status;
 }
 
@@ -812,7 +827,7 @@ static int rebuild_index_columns(char *table_name, char *cache_key, char *index_
 		if (!aim_xref_already_built(table_name, index_defn->cache_keys[col])) {
 			if (qualify_create_index_expression(cur_cl->value, table, &column))
 				return 1;
-			is_expression = cur_cl->value->type != value_STATEMENT || cur_cl->value->v.value->type != COLUMN_REFERENCE;
+			is_expression = IS_INDEX_ELEMENT_EXPRESSION(cur_cl->value);
 			if (build_index_via_aim(table, column, is_expression ? index_defn->cache_keys[col] : NULL, TRUE)
 			    || mark_index_xref_complete(table_name, index_defn->cache_keys[col]))
 				return 1;
@@ -826,7 +841,8 @@ static int rebuild_index_columns(char *table_name, char *cache_key, char *index_
 /* Test if ^%ydbAIMOctoGen exists
  *
  * Sets "*exists". Reading the global opens the AIM region.
- * Returns YDB_OK on success, or a YDB_ERR_* status (already reported) on failure, e.g. DBFILERR if "aim.dat" is missing.
+ * Returns YDB_OK on success, or a YDB_ERR_* status on failure, e.g. DBFILERR if "aim.dat" is missing. That status is not
+ * reported here, as one caller takes DBFILERR as no failure.
  */
 static int aim_sentinel_exists(boolean_t *exists) {
 	ydb_buffer_t gen_global;
@@ -835,7 +851,6 @@ static int aim_sentinel_exists(boolean_t *exists) {
 
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_OCTO_GEN, &gen_global);
 	status = ydb_data_s(&gen_global, 0, NULL, &data_ret);
-	YDB_ERROR_CHECK(status);
 	if (status == YDB_OK)
 		*exists = data_ret != 0;
 	return status;
@@ -920,11 +935,9 @@ static boolean_t index_xrefs_all_built(char *table_name, char *index_name) {
  */
 static int rebuild_listed_indexes(boolean_t *incomplete) {
 	ydb_buffer_t rebuild_lvn, subs[2], column_buff;
-	ydb_string_t ci_index;
 	char	     table_name[OCTO_MAX_IDENT + 1], index_name[OCTO_MAX_IDENT + 1], column_name[OCTO_MAX_IDENT + 1];
-	char	    *create_index_text;
 	boolean_t    is_automatic, warned;
-	int	     status, failed, drop_status;
+	int	     status, failed;
 
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_YDBOCTOINDEXREBUILD, &rebuild_lvn);
 	subs[0].buf_addr = table_name;
@@ -987,37 +1000,13 @@ static int rebuild_listed_indexes(boolean_t *incomplete) {
 			if (!failed)
 				continue; /* The index is rebuilt */
 
-			/* Get the statement of an index made by CREATE INDEX before the drop deletes it, for the warning.
-			 * If it cannot be read, an error was issued.
-			 */
-			create_index_text = NULL;
-			if (!is_automatic && get_table_or_view_text_definition(&subs[1], &create_index_text))
-				create_index_text = NULL;
-
-			if (!lock_ddl()) {
-				free(create_index_text);
+			/* The rebuild failed, so drop the index under the DDL lock */
+			if (!lock_ddl())
 				return 1; /* An error was already issued */
-			}
-			ci_index.address = index_name;
-			ci_index.length = subs[1].len_used;
-			drop_status = ydb_ci("_ydboctoDropFailedIndexRebuild", &ci_index);
-			YDB_ERROR_CHECK(drop_status);
-			if (!release_ddl()) {
-				free(create_index_text);
-				return 1; /* An error was already issued */
-			}
-
-			/* Each warning comes after the drop, so that it says what was done */
-			if (YDB_OK != drop_status) {
-				WARNING(WARN_INDEX_NOT_DROPPED, index_name, table_name);
+			if (REGENERATE_INDEX_DROPPED != drop_index_not_rebuilt(table_name, index_name, is_automatic))
 				*incomplete = TRUE;
-			} else if (is_automatic) {
-				WARNING(WARN_AUTOINDEX_NOT_REBUILT, index_name, table_name);
-			} else {
-				WARNING(WARN_INDEX_NOT_REBUILT, index_name, table_name,
-					(create_index_text != NULL) ? create_index_text : "(unknown)");
-			}
-			free(create_index_text);
+			if (!release_ddl())
+				return 1; /* An error was already issued */
 		}
 	}
 }
@@ -1056,8 +1045,8 @@ static int repair_index_xrefs(void) {
 	ydb_buffer_t octo_global, subs[1];
 	unsigned int data_ret;
 	ydb_int_t    listed;
-	boolean_t    exists, locked, incomplete;
-	int	     status, finish_status, lock_status;
+	boolean_t    exists, started, incomplete;
+	int	     status, finish_status;
 
 	incomplete = FALSE;
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
@@ -1072,16 +1061,13 @@ static int repair_index_xrefs(void) {
 		return status;
 	/* Do not catch an error such as DBFILERR here: without the AIM region, no index works */
 	status = aim_sentinel_exists(&exists);
+	YDB_ERROR_CHECK(status);
 	if (status != YDB_OK || exists)
 		return status;
 	/* If another process startup is already repairing, skip the repair (see comments on "ddl_lock_held") */
-	status = take_rebuilding_lock(&locked);
-	if (status != YDB_OK || !locked)
+	status = begin_repair(&started);
+	if (status != YDB_OK || !started)
 		return status;
-	if (!lock_ddl()) {
-		release_rebuilding_lock();
-		return 1; /* An error was already issued */
-	}
 	/* This also takes the build lock of each table it lists, skipping busy ones */
 	status = ydb_ci("_ydboctoListIndexRebuilds", &listed);
 	YDB_ERROR_CHECK(status);
@@ -1103,15 +1089,7 @@ static int repair_index_xrefs(void) {
 			status = finish_status;
 	}
 	/* Release any build locks left, e.g. after an error */
-	lock_status = unlock_tables_for_repair();
-	if (status == YDB_OK)
-		status = lock_status;
-	if (ddl_lock_held && !release_ddl() && status == YDB_OK)
-		status = 1; /* An error was already issued */
-	lock_status = release_rebuilding_lock();
-	if (status == YDB_OK)
-		status = lock_status;
-	return status;
+	return end_repair(status);
 }
 
 /* Give one index made by CREATE INDEX the cross reference keys of this Octo, for an index-format upgrade
@@ -1136,11 +1114,10 @@ static int rekey_index_columns(char *table_name, char *cache_key, char *index_na
 	SqlColumnList		*start_cl, *cur_cl;
 	SqlTable		*table;
 	SqlColumn		*column;
-	IndexDefinition		 other_index_defn;
-	ydb_string_t		 ci_index, ci_cache_key, ci_text;
-	char			 body_hash[INDEX_XFORM_BODY_HASH_LEN + 1], other_index_name[OCTO_MAX_IDENT + 1];
+	ydb_string_t		 ci_index, ci_table, ci_cache_key, ci_text;
+	char			 body_hash[INDEX_XFORM_BODY_HASH_LEN + 1];
 	char			*routine_name, *routine_text, *display_text, *old_cache_key;
-	boolean_t		 is_expression, found;
+	boolean_t		 is_expression;
 	int			 col, status;
 
 	UNUSED(cache_key);
@@ -1153,6 +1130,8 @@ static int rekey_index_columns(char *table_name, char *cache_key, char *index_na
 
 	ci_index.address = index_name;
 	ci_index.length = strlen(index_name);
+	ci_table.address = table_name;
+	ci_table.length = strlen(table_name);
 	status = 0;
 
 	/* The record was stored from this same text, so its list elements match the record's columns, in order */
@@ -1166,29 +1145,21 @@ static int rekey_index_columns(char *table_name, char *cache_key, char *index_na
 			break;
 		}
 
-		is_expression = ((value_STATEMENT != cur_cl->value->type) || (COLUMN_REFERENCE != cur_cl->value->v.value->type));
+		is_expression = IS_INDEX_ELEMENT_EXPRESSION(cur_cl->value);
 		old_cache_key = index_defn->cache_keys[col];
 		if (is_expression) {
 			if (generate_index_column_expression_routine(table, column, cur_cl->value, &routine_name, &routine_text,
-								     body_hash)) {
+								     body_hash, &display_text)) {
 				status = 1;
 				break;
 			}
 		}
 
 		if (is_expression && (0 != strcmp(routine_name, old_cache_key))) {
-			display_text = get_index_expression_display_text(cur_cl->value, column);
-			if (NULL == display_text) {
-				status = 1; /* The text could not be built. The error is already issued. */
-			} else if (OCTO_MAX_INDEX_COLUMN_TEXT < strlen(display_text)) {
-				ERROR(ERR_INDEX_EXPRESSION_TOO_LONG, (int)strlen(display_text), OCTO_MAX_INDEX_COLUMN_TEXT);
-				status = 1;
-			} else {
-				/* Write the routine before the record names it, so that the record never names a routine that
-				 * does not exist.
-				 */
-				status = write_index_column_expression_routine(table, routine_name, routine_text, body_hash);
-			}
+			/* Write the routine before the record names it, so that the record never names a routine that does
+			 * not exist.
+			 */
+			status = write_index_column_expression_routine(table, routine_name, routine_text, body_hash);
 
 			if (0 == status) {
 				ci_cache_key.address = routine_name;
@@ -1201,14 +1172,11 @@ static int rekey_index_columns(char *table_name, char *cache_key, char *index_na
 			}
 
 			if (0 == status) {
-				/* Two indexes on one expression share its routine. Delete the routine of the old key only once
-				 * no index record has that key any more.
-				 */
-				other_index_name[0] = '\0'; /* Start the walk at the first index of the table */
-				status = find_index_using_cache_key(table_name, old_cache_key, other_index_name, &other_index_defn,
-								    &found);
-				if ((YDB_OK == status) && !found)
-					status = discard_routine(table_name, old_cache_key);
+				/* Delete the routine of the old key, unless another index still has that key */
+				ci_cache_key.address = old_cache_key;
+				ci_cache_key.length = strlen(old_cache_key);
+				status = ydb_ci("_ydboctoDiscardUnusedXformPlan", &ci_table, &ci_cache_key);
+				YDB_ERROR_CHECK(status);
 			}
 		}
 		if (is_expression)
@@ -1234,7 +1202,7 @@ static int rekey_index_columns(char *table_name, char *cache_key, char *index_na
  * Returns YDB_OK on success, or the status of the YottaDB call that failed (already reported).
  */
 static int rekey_indexes(void) {
-	ydb_buffer_t octo_global, subs[3];
+	ydb_buffer_t octo_global, subs[2];
 	char	     table_name[OCTO_MAX_IDENT + 1], index_name[OCTO_MAX_IDENT + 1];
 	int	     status;
 
@@ -1243,8 +1211,6 @@ static int rekey_indexes(void) {
 	subs[1].buf_addr = table_name;
 	subs[1].len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
 	subs[1].len_used = 0;
-	subs[2].buf_addr = index_name;
-	subs[2].len_alloc = OCTO_MAX_IDENT; /* reserve 1 byte for null terminator */
 
 	for (;;) {
 		status = ydb_subscript_next_s(&octo_global, 2, &subs[0], &subs[1]);
@@ -1254,20 +1220,19 @@ static int rekey_indexes(void) {
 		if (YDB_OK != status)
 			return status;
 		table_name[subs[1].len_used] = '\0';
-		subs[2].len_used = 0;
+		index_name[0] = '\0'; /* Start the walk at the first index of the table */
 
 		for (;;) {
-			status = ydb_subscript_next_s(&octo_global, 3, &subs[0], &subs[2]);
+			status = next_table_index(table_name, index_name);
 			if (YDB_ERR_NODEEND == status)
 				break; /* No more indexes on this table */
 			YDB_ERROR_CHECK(status);
 			if (YDB_OK != status)
 				return status;
-			index_name[subs[2].len_used] = '\0';
 
 			if (run_with_parse_state(rekey_index_columns, table_name, NULL, index_name)) {
 				/* The index cannot be given its keys, so drop it. A failed drop gets WARN_INDEX_NOT_DROPPED. */
-				drop_index_not_rebuilt(table_name, index_name);
+				drop_index_not_rebuilt(table_name, index_name, FALSE);
 			}
 		}
 	}
@@ -1322,10 +1287,10 @@ static int index_format_is_current(boolean_t *is_current) {
  * Returns YDB_OK on success and a non-zero (YDB_ERR_* status code or 1) on errors (already reported).
  */
 static int upgrade_index_format_if_needed(void) {
-	ydb_buffer_t octo_global, locksub, aim_gen_global, aim_cache_global, format_subs, format;
+	ydb_buffer_t octo_global, aim_cache_global, format_subs, format;
 	char	     format_buff[INT32_TO_STRING_MAX];
 	unsigned int data_ret;
-	boolean_t    is_current;
+	boolean_t    is_current, exists;
 	int	     status, lock_status;
 
 	status = index_format_is_current(&is_current);
@@ -1343,8 +1308,7 @@ static int upgrade_index_format_if_needed(void) {
 	 * The stored format stays as it is, so the first start that can open the region does the upgrade: a database
 	 * file that is put back may hold cross references that the older Octo built.
 	 */
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_AIM_OCTO_GEN, &aim_gen_global);
-	status = ydb_data_s(&aim_gen_global, 0, NULL, &data_ret);
+	status = aim_sentinel_exists(&exists);
 	if (YDB_ERR_DBFILERR == status)
 		return YDB_OK; /* The AIM region cannot be opened, so the upgrade is left for a later start (see above) */
 	YDB_ERROR_CHECK(status);
@@ -1388,9 +1352,7 @@ static int upgrade_index_format_if_needed(void) {
 		YDB_ERROR_CHECK(status);
 	}
 
-	YDB_LITERAL_TO_BUFFER(OCTOLIT_DDL, &locksub);
-	lock_status = ydb_lock_decr_s(&octo_global, 1, &locksub);
-	YDB_ERROR_CHECK(lock_status);
+	lock_status = release_exclusive_ddl_lock();
 	if (YDB_OK == status)
 		status = lock_status;
 	return status;

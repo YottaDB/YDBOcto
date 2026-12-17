@@ -730,19 +730,18 @@ comp_op		/* Note: This rule actually returns a "BinaryOperations" type (not a pr
 qualified_comp_op	/* Note: Like "comp_op" above, this rule returns a "BinaryOperations" type. */
   : comp_op_symbol { $$ = $comp_op_symbol; }
   | column_name PERIOD comp_op_symbol {
-	INVOKE_VALIDATE_OPERATOR_SCHEMA($column_name);
+	INVOKE_VALIDATE_PG_CATALOG_SCHEMA($column_name, ERR_OPERATOR_SCHEMA_UNKNOWN);
 	$$ = $comp_op_symbol;
     }
   ;
 
 /* The optional "schema." prefix for "OPERATOR(schema.op)" on the four regex predicate
- * operators above. It mirrors "qualified_comp_op"'s schema check above,
- * but is factored into its own rule, not folded in like "qualified_comp_op" does.
+ * operators above. Unlike "qualified_comp_op", it is its own rule, as the operator here is more than one token.
  */
 qualified_regex_op_prefix
   : /* empty */
   | column_name PERIOD {
-	INVOKE_VALIDATE_OPERATOR_SCHEMA($column_name);
+	INVOKE_VALIDATE_PG_CATALOG_SCHEMA($column_name, ERR_OPERATOR_SCHEMA_UNKNOWN);
     }
   ;
 
@@ -1287,7 +1286,7 @@ cast_specification
   | COLON COLON column_name PERIOD identifier {
       SqlValue	*value;
 
-      INVOKE_VALIDATE_TYPE_SCHEMA($column_name);
+      INVOKE_VALIDATE_PG_CATALOG_SCHEMA($column_name, ERR_TYPE_SCHEMA_UNKNOWN);
       UNPACK_SQL_STATEMENT(value, $identifier, value);
       ERROR(ERR_INVALID_TYPE, value->v.string_literal);
       $$ = NULL;
@@ -1295,13 +1294,13 @@ cast_specification
   ;
 
 /* The optional "schema." prefix for "::schema.typename" casts, e.g. "::pg_catalog.regtype".
- * Has the same rules as "qualified_regex_op_prefix" above, but validates against the type-cast
- * schema check (see "validate_cast_type_schema()") rather than the operator one.
+ * Same as "qualified_regex_op_prefix" above but for the error it issues. One rule for both would have to
+ * check the schema in each caller's action instead, which reports the error for the whole expression.
  */
 qualified_cast_type_prefix
   : /* empty */
   | column_name PERIOD {
-	INVOKE_VALIDATE_TYPE_SCHEMA($column_name);
+	INVOKE_VALIDATE_PG_CATALOG_SCHEMA($column_name, ERR_TYPE_SCHEMA_UNKNOWN);
     }
   ;
 
@@ -1601,32 +1600,7 @@ simple_table
 
 table_value_constructor
   : VALUES table_value_constructor_list {
-	SqlStatement	*join_stmt, *table_alias_stmt, *table_value_stmt, *row_value_stmt;
-	SqlJoin		*join;
-	SqlTableAlias	*table_alias;
-	SqlTableValue	*table_value;
-
-        SQL_STATEMENT(table_value_stmt, table_value_STATEMENT);
-        MALLOC_STATEMENT(table_value_stmt, table_value, SqlTableValue);
-	UNPACK_SQL_STATEMENT(table_value, table_value_stmt, table_value);
-	row_value_stmt = $table_value_constructor_list;
-	table_value->row_value_stmt = row_value_stmt;
-	join_stmt = table_reference(table_value_stmt, NULL, plan_id, TRUE);
-	if (NULL == join_stmt) {
-		assert(FALSE);	/* currently this is not possible since we pass NULL as the second parameter and
-				 * the only error inside "table_reference" is possible if that parameter is non-NULL.
-				 */
-		YYERROR;
-	}
-	UNPACK_SQL_STATEMENT(join, join_stmt, join);
-	/* Reuse the table_alias_STATEMENT that was already allocated in "table_reference" */
-	table_alias_stmt = join->value;
-	UNPACK_SQL_STATEMENT(table_alias, table_alias_stmt, table_alias);
-	SQL_VALUE_STATEMENT(table_alias->alias, STRING_LITERAL, "");
-	assert(NULL != table_alias->column_list);
-	assert(NULL != table_alias->table);
-	assert(table_alias->unique_id);
-	$$ = table_alias_stmt;
+	$$ = table_value_constructor($table_value_constructor_list, plan_id);
     }
   ;
 
@@ -1742,8 +1716,9 @@ view_definition
   ;
 
 create_index_definition
-  : CREATE INDEX create_index_name ON create_index_table_name LEFT_PAREN index_elem_list RIGHT_PAREN create_index_global_clause {
-      INVOKE_CREATE_INDEX_STATEMENT($$, $create_index_name, $create_index_table_name, $index_elem_list, $create_index_global_clause);
+  : CREATE INDEX qualified_identifier_or_sql_identifier[index_name] ON qualified_identifier_or_sql_identifier[table_name]
+    LEFT_PAREN index_elem_list RIGHT_PAREN create_index_global_clause {
+      INVOKE_CREATE_INDEX_STATEMENT($$, $index_name, $table_name, $index_elem_list, $create_index_global_clause);
     }
   ;
 
@@ -1768,15 +1743,8 @@ index_elem_list_tail
   | COMMA index_elem_list { $$ = $index_elem_list; }
   ;
 
-create_index_name
-  : qualified_identifier { $$ = $qualified_identifier; }
-  | sql_identifier {
-      $sql_identifier->v.value->type = COLUMN_REFERENCE;
-      $$ = $sql_identifier;
-    }
-  ;
-
-create_index_table_name
+/* The name of an index or of its table in CREATE INDEX */
+qualified_identifier_or_sql_identifier
   : qualified_identifier { $$ = $qualified_identifier; }
   | sql_identifier {
       $sql_identifier->v.value->type = COLUMN_REFERENCE;

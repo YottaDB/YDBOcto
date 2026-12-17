@@ -33,25 +33,36 @@
  */
 #define INDEX_COL_EXPR_ENTRY_LABEL "XFORM"
 
-/* Call "visit()" on each leaf of an index expression
+/* Walk an index expression, and test if each of its nodes may be in one
  *
- * The leaves of "*stmt_ptr" are every column reference, literal and function name in it.
- * "visit(leaf_ptr, ctx)" may modify the leaf in place or replace "*leaf_ptr" outright.
- * A leaf is a "value_STATEMENT", or a "column_alias_STATEMENT" in a qualified query's WHERE clause.
- * "visit" also gets each COERCE_TYPE value, which holds a cast's size and scale. It may modify that but not replace it.
- * Walks the expression as "qualify_create_index_expression_helper()" (src/qualify_create_index.c) does. Before this
- * is ever called, that function (for a CREATE INDEX expression) or "is_index_expression_candidate()" (for a query
- * expression) has confirmed that the expression contains exactly one distinct column reference and none of the node
- * types that would make this unreachable (aggregates, subqueries). Callers
- * operate on a private copy of the expression, not the AST as persisted to the catalog, which stays in its
- * portable form, as it was before any rewrite.
+ * This is the one rule of what an index expression may hold. CREATE INDEX checks each expression with it
+ * ("qualify_create_index_expression()"), and a query each expression that might match an index ("match_index_expressions.c").
+ * So a query can match every expression that CREATE INDEX accepts. It may not hold:
+ *   - an aggregate function or a subquery, including the subquery of ARRAY(), as AIM computes the expression of one row.
+ *   - a pattern match (LIKE, ILIKE, SIMILAR TO, ~, ~*). Its M code calls the regular expression routines of YDBPosix,
+ *     which are external calls. YDBAIM computes an index expression inside a transaction, and YottaDB fails an external
+ *     call there with TPNOTACID once the transaction has restarted too often. A query also frees the regular expressions
+ *     that it compiled when it ends (YDBOcto#873), and the routine of an index expression has no such end.
+ *   - a date/time literal. It reads differently under different "datestyle" values, which its display text cannot show.
+ *   - a "$n" parameter, "table.*", or any node that is not part of a value expression.
+ * Returns FALSE at the first such node. If "issue_errors" is TRUE, it then issues an error for it first.
+ *
+ * Calls "visit(node_ptr, ctx)", unless "visit" is NULL, on each leaf, each COERCE_TYPE value and each function call, in
+ * the order they appear, a cast or a call before its operands. A leaf is a column reference, a "column_alias_STATEMENT"
+ * in a qualified query, a literal or a function name. "visit" may modify the node or replace a leaf outright, and
+ * returns FALSE to stop the walk, which then returns FALSE.
+ * Callers that modify the expression operate on a private copy, not the AST as persisted to the catalog, which stays in
+ * its portable form, as it was before any rewrite.
  */
-void walk_index_expression_leaves(SqlStatement **stmt_ptr, void (*visit)(SqlStatement **leaf_ptr, void *ctx), void *ctx) {
+boolean_t walk_index_expression(SqlStatement **stmt_ptr, boolean_t (*visit)(SqlStatement **node_ptr, void *ctx), void *ctx,
+				boolean_t issue_errors) {
 	SqlStatement *stmt;
 
 	stmt = *stmt_ptr;
-	if (stmt == NULL)
-		return;
+	if (NULL == stmt) {
+		/* An optional part that is absent, e.g. the ELSE of a CASE */
+		return TRUE;
+	}
 	switch (stmt->type) {
 	case value_STATEMENT:;
 		SqlValue *value;
@@ -59,128 +70,194 @@ void walk_index_expression_leaves(SqlStatement **stmt_ptr, void (*visit)(SqlStat
 		UNPACK_SQL_STATEMENT(value, stmt, value);
 		switch (value->type) {
 		case CALCULATED_VALUE:
-			walk_index_expression_leaves(&value->v.calculated, visit, ctx);
-			break;
+			return walk_index_expression(&value->v.calculated, visit, ctx, issue_errors);
 		case COERCE_TYPE:
-			visit(stmt_ptr, ctx);
-			walk_index_expression_leaves(&value->v.coerce_target, visit, ctx);
-			break;
+			if ((NULL != visit) && !visit(stmt_ptr, ctx)) {
+				/* The visitor stopped the walk */
+				return FALSE;
+			}
+			return walk_index_expression(&value->v.coerce_target, visit, ctx, issue_errors);
+		case COLUMN_REFERENCE:
+		case FUNCTION_NAME:
+		case BOOLEAN_VALUE:
+		case NUMERIC_LITERAL:
+		case INTEGER_LITERAL:
+		case STRING_LITERAL:
+		case NUL_VALUE:
+		case BOOLEAN_OR_STRING_LITERAL:
+			return (NULL == visit) || visit(stmt_ptr, ctx);
+		case DATE_LITERAL:
+		case TIME_LITERAL:
+		case TIME_WITH_TIME_ZONE_LITERAL:
+		case TIMESTAMP_LITERAL:
+		case TIMESTAMP_WITH_TIME_ZONE_LITERAL:
+			if (issue_errors) {
+				ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on an expression with a date/time literal");
+				yyerror(&stmt->loc, NULL, NULL, NULL, NULL, NULL);
+			}
+			return FALSE;
 		default:
-			/* A column reference, literal or function name */
-			visit(stmt_ptr, ctx);
-			break;
+			/* A "$n" parameter or "table.*" of a query. The CREATE INDEX grammar builds neither. */
+			assert(!issue_errors);
+			if (issue_errors)
+				ERROR(ERR_UNKNOWN_KEYWORD_STATE, "");
+			return FALSE;
 		}
-		break;
 	case column_alias_STATEMENT:
 		/* A column reference of a query, already qualified */
-		visit(stmt_ptr, ctx);
-		break;
+		return (NULL == visit) || visit(stmt_ptr, ctx);
 	case binary_STATEMENT:;
 		SqlBinaryOperation *binary;
 
 		UNPACK_SQL_STATEMENT(binary, stmt, binary);
-		walk_index_expression_leaves(&binary->operands[0], visit, ctx);
-		walk_index_expression_leaves(&binary->operands[1], visit, ctx);
-		break;
+		switch (binary->operation) {
+		case BOOLEAN_REGEX_SENSITIVE:
+		case BOOLEAN_REGEX_INSENSITIVE:
+		case BOOLEAN_REGEX_SENSITIVE_LIKE:
+		case BOOLEAN_REGEX_INSENSITIVE_LIKE:
+		case BOOLEAN_REGEX_SENSITIVE_SIMILARTO:
+		case BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX_ONLY:
+		case BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX:
+		case BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX:
+		case BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_ONLY:
+		case BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK:
+			if (issue_errors) {
+				ERROR(ERR_EXPRESSION_NO_PATTERN_MATCH, NULL);
+				yyerror(&binary->operands[1]->loc, NULL, NULL, NULL, NULL, NULL);
+			}
+			return FALSE;
+		default:
+			return walk_index_expression(&binary->operands[0], visit, ctx, issue_errors)
+			       && walk_index_expression(&binary->operands[1], visit, ctx, issue_errors);
+		}
 	case unary_STATEMENT:;
 		SqlUnaryOperation *unary;
 
 		UNPACK_SQL_STATEMENT(unary, stmt, unary);
-		walk_index_expression_leaves(&unary->operand, visit, ctx);
-		break;
+		return walk_index_expression(&unary->operand, visit, ctx, issue_errors);
 	case function_call_STATEMENT:;
 		SqlFunctionCall *fc;
 
 		UNPACK_SQL_STATEMENT(fc, stmt, function_call);
-		walk_index_expression_leaves(&fc->function_name, visit, ctx);
-		walk_index_expression_leaves(&fc->parameters, visit, ctx);
-		break;
+		if ((NULL != visit) && !visit(stmt_ptr, ctx)) {
+			/* The visitor stopped the walk */
+			return FALSE;
+		}
+		return walk_index_expression(&fc->function_name, visit, ctx, issue_errors)
+		       && walk_index_expression(&fc->parameters, visit, ctx, issue_errors);
 	case coalesce_STATEMENT:;
 		SqlCoalesceCall *coalesce_call;
 
 		UNPACK_SQL_STATEMENT(coalesce_call, stmt, coalesce);
-		walk_index_expression_leaves(&coalesce_call->arguments, visit, ctx);
-		break;
+		return walk_index_expression(&coalesce_call->arguments, visit, ctx, issue_errors);
 	case greatest_STATEMENT:;
 		SqlGreatest *greatest_call;
 
 		UNPACK_SQL_STATEMENT(greatest_call, stmt, greatest);
-		walk_index_expression_leaves(&greatest_call->arguments, visit, ctx);
-		break;
+		return walk_index_expression(&greatest_call->arguments, visit, ctx, issue_errors);
 	case least_STATEMENT:;
 		SqlLeast *least_call;
 
 		UNPACK_SQL_STATEMENT(least_call, stmt, least);
-		walk_index_expression_leaves(&least_call->arguments, visit, ctx);
-		break;
+		return walk_index_expression(&least_call->arguments, visit, ctx, issue_errors);
 	case null_if_STATEMENT:;
 		SqlNullIf *null_if;
 
 		UNPACK_SQL_STATEMENT(null_if, stmt, null_if);
-		walk_index_expression_leaves(&null_if->left, visit, ctx);
-		walk_index_expression_leaves(&null_if->right, visit, ctx);
-		break;
+		return walk_index_expression(&null_if->left, visit, ctx, issue_errors)
+		       && walk_index_expression(&null_if->right, visit, ctx, issue_errors);
 	case cas_STATEMENT:;
 		SqlCaseStatement *cas;
 
 		UNPACK_SQL_STATEMENT(cas, stmt, cas);
-		walk_index_expression_leaves(&cas->value, visit, ctx);
-		walk_index_expression_leaves(&cas->branches, visit, ctx);
-		walk_index_expression_leaves(&cas->optional_else, visit, ctx);
-		break;
+		return walk_index_expression(&cas->value, visit, ctx, issue_errors)
+		       && walk_index_expression(&cas->branches, visit, ctx, issue_errors)
+		       && walk_index_expression(&cas->optional_else, visit, ctx, issue_errors);
 	case cas_branch_STATEMENT:;
 		SqlCaseBranchStatement *cas_branch, *cur_branch;
 
 		UNPACK_SQL_STATEMENT(cas_branch, stmt, cas_branch);
 		cur_branch = cas_branch;
 		do {
-			walk_index_expression_leaves(&cur_branch->value, visit, ctx);
-			walk_index_expression_leaves(&cur_branch->condition, visit, ctx);
+			if (!walk_index_expression(&cur_branch->value, visit, ctx, issue_errors)
+			    || !walk_index_expression(&cur_branch->condition, visit, ctx, issue_errors)) {
+				/* A node that an index expression cannot hold, or the visitor stopped the walk */
+				return FALSE;
+			}
 			cur_branch = cur_branch->next;
 		} while (cur_branch != cas_branch);
-		break;
+		return TRUE;
 	case column_list_STATEMENT:;
 		SqlColumnList *column_list, *cur_column_list;
 
 		UNPACK_SQL_STATEMENT(column_list, stmt, column_list);
 		cur_column_list = column_list;
 		do {
-			walk_index_expression_leaves(&cur_column_list->value, visit, ctx);
+			if (!walk_index_expression(&cur_column_list->value, visit, ctx, issue_errors)) {
+				/* A node that an index expression cannot hold, or the visitor stopped the walk */
+				return FALSE;
+			}
 			cur_column_list = cur_column_list->next;
 		} while (cur_column_list != column_list);
-		break;
+		return TRUE;
+	case aggregate_function_STATEMENT:;
+		SqlAggregateFunction *af;
+
+		if (issue_errors) {
+			UNPACK_SQL_STATEMENT(af, stmt, aggregate_function);
+			ERROR(ERR_EXPRESSION_NO_AGGREGATE, NULL);
+			yyerror(&af->parameter->loc, NULL, NULL, NULL, NULL, NULL);
+		}
+		return FALSE;
+	case array_STATEMENT:
+		/* The grammar builds an array only for "ARRAY (subquery)" */
+		if (issue_errors) {
+			ERROR(ERR_EXPRESSION_NO_SUBQUERY, NULL);
+			yyerror(&stmt->v.array->argument->loc, NULL, NULL, NULL, NULL, NULL);
+		}
+		return FALSE;
+	case table_alias_STATEMENT:
+	case set_operation_STATEMENT:
+		if (issue_errors) {
+			ERROR(ERR_EXPRESSION_NO_SUBQUERY, NULL);
+			yyerror(&stmt->loc, NULL, NULL, NULL, NULL, NULL);
+		}
+		return FALSE;
 	default:
-		/* Unreachable: "qualify_create_index_expression()" already rejected every other node type
-		 * (aggregates, subqueries) that could appear in an "index_elem_list" expression. That includes an
-		 * array, as the argument of ARRAY() is a subquery. And "is_index_expression_candidate()" lets none of
-		 * them through in the expression of a query.
-		 */
-		assert(FALSE);
-		break;
+		/* Not a node of a value expression. The CREATE INDEX grammar builds none. */
+		assert(!issue_errors);
+		if (issue_errors)
+			ERROR(ERR_UNKNOWN_KEYWORD_STATE, "");
+		return FALSE;
 	}
 }
 
-/* Prepare a leaf of an index expression to print in its transform routine
+/* Prepare a node of an index expression to print in its transform routine
  *
- * "walk_index_expression_leaves()" visitor:
+ * "walk_index_expression()" visitor:
  *   Replaces the single COLUMN_REFERENCE leaf with "column_alias_stmt".
  *   Resets each cast's size and scale parameter index to 0, so "tmpl_print_expression()" prints their values inline,
  *   not as cursor parameters this routine has no cursor for.
  */
-static void prepare_routine_leaf(SqlStatement **leaf_ptr, void *column_alias_stmt) {
+static boolean_t prepare_routine_node(SqlStatement **node_ptr, void *column_alias_stmt) {
 	SqlValue *value;
 
-	/* The only leaf that is not a value is the qualified column of a query (column_alias_STATEMENT). This expression
-	 * is that of a CREATE INDEX statement, whose column is still a COLUMN_REFERENCE value.
+	if (function_call_STATEMENT == (*node_ptr)->type) {
+		/* A function call needs no change. Its name and arguments are visited next. */
+		return TRUE;
+	}
+	/* The only other node that is not a value is the qualified column of a query (column_alias_STATEMENT). This
+	 * expression is that of a CREATE INDEX statement, whose column is still a COLUMN_REFERENCE value.
 	 */
-	assert(value_STATEMENT == (*leaf_ptr)->type);
-	UNPACK_SQL_STATEMENT(value, *leaf_ptr, value);
+	assert(value_STATEMENT == (*node_ptr)->type);
+	UNPACK_SQL_STATEMENT(value, *node_ptr, value);
 	if (value->type == COLUMN_REFERENCE) {
-		*leaf_ptr = (SqlStatement *)column_alias_stmt;
+		*node_ptr = (SqlStatement *)column_alias_stmt;
 	} else if (value->type == COERCE_TYPE) {
 		value->u.coerce_type.coerced_type.size_or_precision_parameter_index = 0;
 		value->u.coerce_type.coerced_type.scale_parameter_index = 0;
 	}
+	return TRUE;
 }
 
 /* Generates "*routine_name_out" (a generated, persistent M routine) that computes an expression column's indexed
@@ -211,7 +288,7 @@ static void prepare_routine_leaf(SqlStatement **leaf_ptr, void *column_alias_stm
  *            NULL is empty string. A query applies "+" to the value it looks up, so it finds only a canonical number.
  *            The value is not canonical as computed if a READONLY table holds it that way, or if a function returns
  *            it that way (e.g. "round(n, 2)" returns 1.50).
- * Other result types (date/time, boolean) are rejected with ERR_FEATURE_NOT_IMPLEMENTED. Queries would not use them.
+ * Other result types (date/time, boolean) are rejected (see "get_index_expression_result_type()").
  *
  * NULL handling: AIM passes empty string for a NULL column, so the routine first turns empty string into $ZYSQLNULL,
  * as query plans do. Then "coalesce(c, 'x')" indexes 'x' for a NULL "c", the value a query computes.
@@ -227,6 +304,9 @@ static void prepare_routine_leaf(SqlStatement **leaf_ptr, void *column_alias_stm
  *
  * On success, returns 0 and sets:
  *   "*routine_name_out" to the routine name, owned by "memory_chunks".
+ *   "*display_text_out" to the display text of "expr" (see "get_index_expression_display_text()"), owned by
+ *   "memory_chunks". The routine name is a hash of it. ERR_INDEX_EXPRESSION_TOO_LONG rejects a text longer than
+ *   OCTO_MAX_INDEX_COLUMN_TEXT, which is what the index record holds.
  *   "*routine_text_out" to the routine's full M source, "malloc"ed; the caller must "free()" it.
  *   "body_hash_out" (INDEX_XFORM_BODY_HASH_LEN + 1 bytes) to the hex hash of the routine body.
  *   The body is every line after the leading ";;" comment header.
@@ -234,7 +314,7 @@ static void prepare_routine_leaf(SqlStatement **leaf_ptr, void *column_alias_stm
  * Returns 1 on failure (an ERROR will already have been issued).
  */
 int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column, SqlStatement *expr, char **routine_name_out,
-					     char **routine_text_out, char *body_hash_out) {
+					     char **routine_text_out, char *body_hash_out, char **display_text_out) {
 	SqlStatement	   *expr_copy, *table_alias_stmt, *column_alias_stmt, *root_stmt;
 	SqlTableAlias	   *table_alias;
 	SqlColumnAlias	   *column_alias;
@@ -251,7 +331,8 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	SqlValueType	    result_type;
 	SqlOptionalKeyword *piece_keyword, *substr_keyword;
 	char		   *substr_spec;
-	boolean_t	    is_multi_level_piece;
+	boolean_t	    is_multi_level_piece, walked;
+	size_t		    display_text_len;
 
 	/* Every plain column -- not just one with an explicit PIECE/DELIMS clause -- carries an OPTIONAL_PIECE
 	 * keyword: "add_optional_piece_keyword_to_sql_column()" gives every CREATE TABLE column a default one
@@ -279,30 +360,31 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	is_date_col = (!table->readwrite && IS_DATE_TIME_DATA_TYPE(column->data_type_struct.data_type));
 	is_bool_col = (!table->readwrite && column->data_type_struct.data_type == BOOLEAN_TYPE);
 
-	/* Type-check a private copy to get the result type. This also resets each literal's parameter index to 0,
-	 * so "tmpl_print_expression()" prints literals inline, not as cursor parameters this routine has no cursor for.
-	 * The caller's "expr" stays untouched, so its display text does not change.
+	/* The expression is hashed as its canonical display text, which is what "\d" shows and what a query is matched
+	 * by, and not as the text that was typed. Check the length of that text, not the source text: added parentheses
+	 * can make it longer.
 	 */
-	expr_copy = copy_sql_statement(expr);
-	if (get_index_expression_result_type(expr_copy, table, &result_type))
-		return 1;
-	switch (result_type) {
-	case STRING_LITERAL:
-		is_string_result = TRUE;
-		break;
-	case INTEGER_LITERAL:
-	case NUMERIC_LITERAL:
-		is_string_result = FALSE;
-		break;
-	default:;
-		char feature[128];
-
-		snprintf(feature, sizeof(feature), "CREATE INDEX on an expression of type %s",
-			 get_user_visible_type_string(result_type));
-		ERROR(ERR_FEATURE_NOT_IMPLEMENTED, feature);
-		yyerror(&expr->loc, NULL, NULL, NULL, NULL, NULL);
+	display_text = get_index_expression_display_text(expr, column);
+	if (NULL == display_text) {
+		/* The text could not be built. The error is already issued. */
 		return 1;
 	}
+	display_text_len = strlen(display_text);
+	if (OCTO_MAX_INDEX_COLUMN_TEXT < display_text_len) {
+		/* The index record could not hold the text */
+		ERROR(ERR_INDEX_EXPRESSION_TOO_LONG, (int)display_text_len, OCTO_MAX_INDEX_COLUMN_TEXT);
+		return 1;
+	}
+
+	/* Type-check a private copy to get the result type, which must be one an index can hold. The copy has each
+	 * literal's parameter index reset to 0, so "tmpl_print_expression()" prints literals inline, not as cursor parameters
+	 * this routine has no cursor for.
+	 */
+	if (get_index_expression_result_type(expr, table, column, &expr_copy, &result_type)) {
+		/* A type error, or a result type an index cannot hold. The error is already issued. */
+		return 1;
+	}
+	is_string_result = (STRING_LITERAL == result_type);
 
 	/* Build a throwaway "column_alias_STATEMENT" for "column", as "lp_generate_xref_plan()" does, and put it in place
 	 * of each reference to the column in the expression. Under a CREATE INDEX root, "lp_generate_where()" makes it an
@@ -323,7 +405,9 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	column_alias->table_alias_stmt = table_alias_stmt;
 
 	SQL_STATEMENT(root_stmt, create_index_STATEMENT);
-	walk_index_expression_leaves(&expr_copy, prepare_routine_leaf, column_alias_stmt);
+	walked = walk_index_expression(&expr_copy, prepare_routine_node, column_alias_stmt, FALSE);
+	assert(walked); /* "qualify_create_index_expression()" checked the expression */
+	UNUSED(walked);
 	expr_lp = lp_generate_where(expr_copy, root_stmt);
 
 	memset(&dummy_pplan, 0, sizeof(PhysicalPlan));
@@ -335,18 +419,11 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	 * tables/columns must not collide, and -- per comments on "SqlKey.index_column_expression_routine" -- two
 	 * different expressions on the SAME column must not collide either.
 	 *
-	 * The expression is hashed as its canonical display text, which is what "\d" shows and what a query is matched
-	 * by, and not as the text that was typed. So "upper(firstname)" and "UPPER( names.firstName )" get the same
-	 * routine name. That name is also the key of the AIM cross reference, so two indexes that spell one expression
-	 * differently share one cross reference, as two indexes on one column do. The header of the routine has the
-	 * same text, so the routine does not depend on which of the indexes was created last.
+	 * The expression is hashed as its display text (see above). So "upper(firstname)" and "UPPER( names.firstName )"
+	 * get the same routine name. That name is also the key of the AIM cross reference, so two indexes that spell one
+	 * expression differently share one cross reference, as two indexes on one column do. The header of the routine has
+	 * the same text, so the routine does not depend on which of the indexes was created last.
 	 */
-	display_text = get_index_expression_display_text(expr, column);
-	if (NULL == display_text) {
-		/* The text could not be built. The error is already issued. */
-		free(buffer);
-		return 1;
-	}
 	char *table_name_str, *column_name_str;
 	{
 		SqlValue *value;
@@ -452,6 +529,7 @@ int generate_index_column_expression_routine(SqlTable *table, SqlColumn *column,
 	body_hash_out[INDEX_XFORM_BODY_HASH_LEN] = '\0';
 	*routine_name_out = routine_name;
 	*routine_text_out = outbuf;
+	*display_text_out = display_text;
 	return 0;
 }
 

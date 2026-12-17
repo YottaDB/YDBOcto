@@ -291,7 +291,24 @@ static void issue_index_build_lock_error(char *table_name) {
 static int start_index_build(char *table_name, char *index_name) {
 	ydb_buffer_t octo_global, subs[2], marker;
 	char	     marker_buff[OCTO_MAX_IDENT + INT64_TO_STRING_MAX + 16];
+	char	     reached_file[OCTO_PATH_MAX];
+	char	    *wait_file;
+	FILE	    *reached;
 	int	     status;
+
+	/* For tests only (TCI206): another process takes the build lock in the moment after "ddlLock^%ydboctoLock" released
+	 * it, too short for a test to time. So if the env var "octo_dbg_wait_before_index_build_lock" names a file, create
+	 * that file with ".reached" appended, and wait until the named file exists. The test takes the lock meanwhile.
+	 */
+	wait_file = getenv("octo_dbg_wait_before_index_build_lock");
+	if (NULL != wait_file) {
+		snprintf(reached_file, sizeof(reached_file), "%s.reached", wait_file);
+		reached = fopen(reached_file, "w");
+		if (NULL != reached)
+			fclose(reached);
+		while (0 != access(wait_file, F_OK))
+			usleep(50000); /* 50 ms */
+	}
 
 	YDB_STRING_TO_BUFFER(config->global_names.octo, &octo_global);
 	YDB_LITERAL_TO_BUFFER(OCTOLIT_INDEXBUILD, &subs[0]);

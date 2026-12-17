@@ -1,0 +1,33 @@
+# TCI206 : a CREATE INDEX whose build lock another process takes after DDL released it names that build, or times out
+
+# PART 1 : the build lock is taken with the marker of an automatic build.
+# CREATE INDEX waits just before it takes the build lock of names (env var octo_dbg_wait_before_index_build_lock).
+# DDL took and released that lock already.
+
+# M code takes the build lock of names, with the marker of an automatic build of lastName by itself
+
+# Let CREATE INDEX go on. Expect it to wait 1 s for the build lock, then to fail with ERR_INDEX_BUILD_IN_PROGRESS,
+# which names the automatic build
+OCTO> CREATE INDEX names_first ON names (firstName);
+[ERROR]: ERR_INDEX_BUILD_IN_PROGRESS: Timed out waiting for the DDL lock, as automatic index on column lastname of table names is being built by pid <holder>
+OCTO> 
+
+# PART 2 : the build lock is taken with no marker, as by M code outside Octo.
+# Expect CREATE INDEX to fail with the generic lock timeout error.
+OCTO> CREATE INDEX names_first ON names (firstName);
+[ERROR]: ERR_YOTTADB: YottaDB error: ydb_lock_s()/ydb_lock_incr_s() call timed out likely due to a concurrent long-running query.
+OCTO> 
+
+# Expect the same CREATE INDEX to work now, and \d to list the index
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+OCTO> 

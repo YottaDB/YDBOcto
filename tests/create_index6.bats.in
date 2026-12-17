@@ -1439,3 +1439,47 @@ run_session_in_default_rocto() {
 	log show_aim_data
 	verify_output TCI205 output.txt noinfo nodebug
 }
+
+@test "TCI206 : a CREATE INDEX whose build lock another process takes after DDL released it names that build, or times out" {
+	setup_holds
+	#: PART 1 : the build lock is taken with the marker of an automatic build.
+	#: CREATE INDEX waits just before it takes the build lock of names (env var octo_dbg_wait_before_index_build_lock).
+	#: DDL took and released that lock already.
+	octo_dbg_wait_before_index_build_lock=$PWD/go1 octo -p <<< "CREATE INDEX names_first ON names (firstName);" > build1.txt 2>&1 &
+	build_pid=$!
+	log wait_until_file go1.reached
+	#: M code takes the build lock of names, with the marker of an automatic build of lastName by itself
+	hold_at lock
+	yottadb -run %XCMD 'set ^%ydboctoocto("indexbuild","names")="autoindex "_$job_" lastname" do lock^tcihold("^%ydboctoocto(""indexbuild"",""names"")")' &
+	lock_pid=$!
+	log wait_until_held lock
+	#: Let CREATE INDEX go on. Expect it to wait 1 s for the build lock, then to fail with ERR_INDEX_BUILD_IN_PROGRESS,
+	#: which names the automatic build
+	touch go1
+	wait $build_pid || true
+	sed -i "s/pid $lock_pid\b/pid <holder>/" build1.txt
+	log cat build1.txt
+	release lock
+	wait $lock_pid
+	yottadb -run %XCMD 'kill ^%ydboctoocto("indexbuild","names")'
+	#: PART 2 : the build lock is taken with no marker, as by M code outside Octo.
+	#: Expect CREATE INDEX to fail with the generic lock timeout error.
+	octo_dbg_wait_before_index_build_lock=$PWD/go2 octo -p <<< "CREATE INDEX names_first ON names (firstName);" > build2.txt 2>&1 &
+	build_pid=$!
+	log wait_until_file go2.reached
+	hold_at lock
+	yottadb -run %XCMD 'do lock^tcihold("^%ydboctoocto(""indexbuild"",""names"")")' &
+	lock_pid=$!
+	log wait_until_held lock
+	touch go2
+	wait $build_pid || true
+	log cat build2.txt
+	release lock
+	wait $lock_pid
+	#: Expect the same CREATE INDEX to work now, and \d to list the index
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+		\\d names;
+	OCTO
+	verify_output TCI206 output.txt noinfo nodebug
+}

@@ -1196,8 +1196,10 @@ static int rekey_index_columns(char *table_name, char *cache_key, char *index_na
 /* Give every index made by CREATE INDEX the cross reference keys of this Octo, for an index-format upgrade
  *
  * Runs "rekey_index_columns()" for each index record, ^%ydboctoocto("tableindexdependency",table_name,index_name).
- * An index that cannot be given its keys only gets WARN_INDEX_NOT_REGENERATED, as one bad index must not stop Octo
- * from starting. The caller holds the DDL lock.
+ * An index that cannot be given its keys is dropped, with WARN_INDEX_NOT_REBUILT and the statement to create it again,
+ * as a process start drops an index that it cannot rebuild. Else the new format would be stored, and the index would
+ * keep the keys of the older Octo, which no query of this Octo reads. One bad index must not stop Octo from starting.
+ * The caller holds the DDL lock.
  *
  * Returns YDB_OK on success, or the status of the YottaDB call that failed (already reported).
  */
@@ -1233,8 +1235,10 @@ static int rekey_indexes(void) {
 				return status;
 			index_name[subs[2].len_used] = '\0';
 
-			if (run_with_parse_state(rekey_index_columns, table_name, NULL, index_name))
-				WARNING(WARN_INDEX_NOT_REGENERATED, index_name, table_name);
+			if (run_with_parse_state(rekey_index_columns, table_name, NULL, index_name)) {
+				/* The index cannot be given its keys, so drop it. A failed drop gets WARN_INDEX_NOT_DROPPED. */
+				drop_index_not_rebuilt(table_name, index_name);
+			}
 		}
 	}
 }

@@ -1126,10 +1126,9 @@ run_session_in_default_rocto() {
 	yottadb -run %XCMD 'set x="CREATE INDEX idx_upper ON names (upper(nosuchcol));",^%ydboctoschema("idx_upper","text",0)=x'
 	yottadb -run %XCMD 'set ^%ydboctoschema("idx_upper","text_length")=$length(^%ydboctoschema("idx_upper","text",0))'
 	simulate_index_format_upgrade
-	#: Simulate an index-format upgrade. Expect the start to show the error of the stored text twice: first as it
-	#: gives the index the keys of this Octo, with WARN_INDEX_NOT_REGENERATED, and then as it rebuilds the index,
-	#: which it then drops, with WARN_INDEX_NOT_REBUILT and the statement to create it again. Expect it to still run
-	#: the query, and count the 6 rows.
+	#: Simulate an index-format upgrade. Expect the start to show the error of the stored text once, as it gives the
+	#: index the keys of this Octo. Expect it then to drop the index, with WARN_INDEX_NOT_REBUILT and the statement to
+	#: create it again, so that its rebuild never sees the index. Expect it to still run the query, and count the 6 rows.
 	log octo -p <<-OCTO
 		SELECT COUNT(*) FROM names;
 	OCTO

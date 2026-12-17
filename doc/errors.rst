@@ -1400,7 +1400,7 @@ WARN_INDEX_NOT_REBUILT
 
   Text: Cannot rebuild index xxx on table xxx; the index was dropped; to create it again run: xxx
 
-  Description/Action: This warning is issued when Octo starts and cannot build an index made by :code:`CREATE INDEX` again (see :code:`WARN_INDEX_FORMAT_UPGRADE` and :code:`WARN_INDEX_REBUILD`), or cannot rebuild an expression index whose generated routine changed with an Octo upgrade. The message before it gives the reason. Octo drops the index. The message ends with its :code:`CREATE INDEX` statement: fix the cause, then run that statement. PSQL Error Code: 00000
+  Description/Action: This warning is issued when Octo starts and cannot build an index made by :code:`CREATE INDEX` again (see :code:`WARN_INDEX_FORMAT_UPGRADE` and :code:`WARN_INDEX_REBUILD`), cannot give it the keys of a new index format, or cannot rebuild an expression index whose generated routine changed with an Octo upgrade. The message before it gives the reason. Octo drops the index. The message ends with its :code:`CREATE INDEX` statement: fix the cause, then run that statement. PSQL Error Code: 00000
 
 ++++++++++++++++++++++++++
 WARN_INDEX_NOT_REGENERATED

@@ -339,7 +339,7 @@ int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name, RowDesc
 				return GENERIC_ERROR;
 			}
 			assert(total_rows >= rows_remaining);
-			cur_row = total_rows - rows_remaining;
+			cur_row = total_rows - rows_remaining + 1; // The row after those already sent. Rows are indexed from 1.
 		}
 		if (rows_remaining <= parms->max_data_to_send)
 			last_row = total_rows;

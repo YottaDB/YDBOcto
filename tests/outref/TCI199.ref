@@ -1,16 +1,23 @@
 # TCI199 : a suspended portal whose plan a CREATE INDEX discarded fails with an error that says so
 
 # The Go program tests/go/src/TCI199 executes a UNION through rocto with a limit of 2 rows, which suspends its portal.
-# Then a CREATE INDEX discards the plan of the UNION, and the program executes the portal again.
+# It executes the portal again, with the same limit. Then a CREATE INDEX discards the plan of the UNION, and the
+# program executes the portal a third time.
 OCTO> CREATE INDEX names_first ON names (firstName);
 CREATE INDEX
 OCTO> 
 
-# Expect the second Execute to fail with ERR_ROCTO_PORTAL_PLAN_DISCARDED only, and not with
-# ERR_DATABASE_FILES_OOS. Expect a new Bind to plan the query again, and its Execute to return all 6 rows.
+# Expect the second Execute to return the next 2 rows. Expect the third to fail with
+# ERR_ROCTO_PORTAL_PLAN_DISCARDED only, and not with ERR_DATABASE_FILES_OOS. Expect a new Bind to plan the query
+# again, and its Execute to return all 6 rows. Expect two Executes with a limit of 4 rows to return rows 0 to
+# 3, then rows 4 and 5 with a CommandComplete.
 Bind the portal held, and execute it with a limit of 2 rows
   -> row 0
   -> row 1
+  -> suspended
+Execute the portal held again, for the next 2 rows
+  -> row 2
+  -> row 3
   -> suspended
 Execute the portal held again, after the CREATE INDEX
   -> ERROR: DDL discarded the plan of the portal after its Bind message (SQLSTATE 0A000)
@@ -22,3 +29,13 @@ Bind the statement again, and execute it
   -> row 4
   -> row 5
   -> SELECT 6
+Bind the statement again, and execute it with a limit of 4 rows
+  -> row 0
+  -> row 1
+  -> row 2
+  -> row 3
+  -> suspended
+Execute the portal held again, for the last 2 rows
+  -> row 4
+  -> row 5
+  -> SELECT 2

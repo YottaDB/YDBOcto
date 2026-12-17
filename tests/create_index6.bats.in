@@ -1219,7 +1219,8 @@ run_session_in_default_rocto() {
 		skip "Go not installed"
 	fi
 	#: The Go program tests/go/src/TCI199 executes a UNION through rocto with a limit of 2 rows, which suspends its portal.
-	#: Then a CREATE INDEX discards the plan of the UNION, and the program executes the portal again.
+	#: It executes the portal again, with the same limit. Then a CREATE INDEX discards the plan of the UNION, and the
+	#: program executes the portal a third time.
 	create_default_user
 	test_port=$(start_rocto 1337 --readwrite)
 	setup_go
@@ -1235,8 +1236,10 @@ run_session_in_default_rocto() {
 	rm -f $GOPATH/bin/TCI199
 	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
 	stop_rocto
-	#: Expect the second Execute to fail with ERR_ROCTO_PORTAL_PLAN_DISCARDED only, and not with
-	#: ERR_DATABASE_FILES_OOS. Expect a new Bind to plan the query again, and its Execute to return all 6 rows.
+	#: Expect the second Execute to return the next 2 rows. Expect the third to fail with
+	#: ERR_ROCTO_PORTAL_PLAN_DISCARDED only, and not with ERR_DATABASE_FILES_OOS. Expect a new Bind to plan the query
+	#: again, and its Execute to return all 6 rows. Expect two Executes with a limit of 4 rows to return rows 0 to
+	#: 3, then rows 4 and 5 with a CommandComplete.
 	log cat go.txt
 	verify_output TCI199 output.txt noinfo nodebug
 }

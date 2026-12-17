@@ -1587,3 +1587,29 @@ run_session_in_default_rocto() {
 	stop_rocto
 	verify_output TCI209 output.txt noinfo nodebug
 }
+
+@test "TCI210 : a CREATE INDEX canceled during its build in rocto removes the cross reference it built" {
+	cat > tci210.m <<-'M'
+		cancel(x)
+		 if '$data(^tci210sent) set ^tci210sent=1 if $zsigproc(ppid,"USR2")
+		 quit x
+	M
+	create_default_user
+	#: Make the function through octo, as psql would take $$ for the start of a quoted string
+	log octo -p <<-OCTO
+		CREATE FUNCTION tci210cancel(VARCHAR) RETURNS VARCHAR AS \$\$cancel^tci210;
+	OCTO
+	test_port=$(start_rocto 1337 quiet --readwrite --allowschemachanges)
+	#: Make an index on that function, which sends this rocto process the signal that a CancelRequest would send.
+	#: It runs in a worker of AIM's scan. "ppid" is AIM's name for the pid of the process that started the worker.
+	#: Expect ERR_QUERY_CANCELED. Expect the next statement to run, in the same connection.
+	log run_psql $test_port <<-OCTO
+		CREATE INDEX names_cancel ON names ((tci210cancel(firstName)));
+		SELECT count(*) FROM names;
+	OCTO
+	#: Expect nothing of the canceled index to remain
+	log print_failed_index_leftovers names
+	log_exists '^%ydboctoocto("indexbuild")'
+	stop_rocto
+	verify_output TCI210 output.txt noinfo nodebug
+}

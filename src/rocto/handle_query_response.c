@@ -321,6 +321,10 @@ int handle_query_response(SqlStatement *stmt, ydb_long_t cursorId, void *_parms,
 	} else {
 		// Issue ErrorResponse expected by clients indicating a CancelRequest was processed
 		ERROR(ERR_QUERY_CANCELED, "");
+		/* Leave "memory_chunks" for the caller to free. It may still need them after a cancel: "run_query()" undoes a
+		 * canceled CREATE INDEX with the table name and the cross reference keys that they hold.
+		 */
+		return result;
 	}
 	if (NULL != memory_chunks) {
 		// Memory chunks are no longer needed after the query has been processed, so free them here.

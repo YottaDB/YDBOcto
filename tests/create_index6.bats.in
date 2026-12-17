@@ -1381,3 +1381,25 @@ run_session_in_default_rocto() {
 	OCTO
 	verify_output TCI202 output.txt nodatetimefilter noinfo nodebug
 }
+
+@test "TCI203 : a Ctrl-C in octo during the build of a CREATE INDEX cancels it, and removes what it built" {
+	cat > tci203.m <<-'M'
+		int(x)
+		 if '$data(^tci203sent) set ^tci203sent=1 if $zsigproc(ppid,"INT")
+		 quit x
+	M
+	#: Table t203 has two rows. Function tci203int() sends a SIGINT, as a Ctrl-C does, to the octo process that started
+	#: the AIM worker that calls it ("ppid" is AIM's name for that pid), once.
+	log octo -p <<-OCTO
+		CREATE TABLE t203 (id INTEGER PRIMARY KEY, c VARCHAR);
+		INSERT INTO t203 VALUES (1, 'a'), (2, 'b');
+		CREATE FUNCTION tci203int(VARCHAR) RETURNS VARCHAR AS \$\$int^tci203;
+	OCTO
+	#: In an octo that reads from a terminal, make an index on that function. Expect the Ctrl-C to cancel the
+	#: CREATE INDEX with ERR_QUERY_CANCELED, and octo to stay up.
+	(expect -d -f @PROJECT_SOURCE_DIR@/tests/fixtures/TCI203.exp > expect.out) &> expect.dbg
+	log cat expect.out
+	#: Expect nothing of the canceled index to remain
+	log print_failed_index_leftovers t203
+	verify_output TCI203 output.txt noinfo nodebug
+}

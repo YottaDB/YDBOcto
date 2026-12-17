@@ -1,0 +1,22 @@
+# TCI203 : a Ctrl-C in octo during the build of a CREATE INDEX cancels it, and removes what it built
+
+# Table t203 has two rows. Function tci203int() sends a SIGINT, as a Ctrl-C does, to the octo process that started
+# the AIM worker that calls it ("ppid" is AIM's name for that pid), once.
+OCTO> CREATE TABLE t203 (id INTEGER PRIMARY KEY, c VARCHAR);
+CREATE TABLE
+OCTO> INSERT INTO t203 VALUES (1, 'a'), (2, 'b');
+INSERT 0 2
+OCTO> CREATE FUNCTION tci203int(VARCHAR) RETURNS VARCHAR AS $$int^tci203;
+CREATE FUNCTION
+OCTO> 
+
+# In an octo that reads from a terminal, make an index on that function. Expect the Ctrl-C to cancel the
+# CREATE INDEX with ERR_QUERY_CANCELED, and octo to stay up.
+# Start octo
+# Run [CREATE INDEX t203_ix ON t203 ((tci203int(c)));]
+PASS : a Ctrl-C during the build of a CREATE INDEX cancels it
+# Exit octo
+
+# Expect nothing of the canceled index to remain
+indexxformplans 0, AIM cache 0, AIM scan 0
+AIM triggers: 0

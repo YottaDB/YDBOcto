@@ -1,0 +1,56 @@
+#!/usr/bin/expect
+#################################################################
+#								#
+# Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	#
+# All rights reserved.						#
+#								#
+#	This source code contains the intellectual property	#
+#	of its copyright holder(s), and is made available	#
+#	under a license.  If you do not know the terms of	#
+#	the license, please stop and do not read further.	#
+#								#
+#################################################################
+
+# Only the "puts" lines below go to stdout (and so to the reference file). The terminal session goes to expect.dbg.
+log_user 0
+set timeout 60
+
+spawnbash
+
+# Note "expect_after" needs to be done AFTER spawn or else it won't take effect
+expect_after {
+	timeout { timeout_procedure }
+}
+
+proc timeout_procedure { } {
+	puts "timeout occurred"
+	exit -1
+}
+
+expect -re "\[#\$] "
+# Enable long lines to prevent wrapping
+send -- "stty cols 4096\r"
+expect -re "\[#\$] "
+
+# octo installs its Ctrl-C handler only when it reads from a terminal, so start it in one
+puts "# Start octo"
+send -- "octo\r"
+expect "OCTO> "
+
+# The function of the index sends octo a SIGINT, as a Ctrl-C does, while AIM builds the index
+set query "CREATE INDEX t203_ix ON t203 ((tci203int(c)));"
+puts "# Run \[$query\]"
+send -- "$query\r"
+expect -exact "$query\r\n"
+expect {
+	-exact "\[ERROR\]: ERR_QUERY_CANCELED: canceling statement due to user request\r\nOCTO> " {
+		puts "PASS : a Ctrl-C during the build of a CREATE INDEX cancels it"
+	}
+	-exact "CREATE INDEX\r\nOCTO> " {
+		puts "WRONG : the CREATE INDEX ran to its end, and made the index"
+	}
+}
+
+puts "# Exit octo"
+send -- "exit\r"
+expect -re "\[#\$] "

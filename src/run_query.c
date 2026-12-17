@@ -2196,16 +2196,26 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 * the columns this statement builds. That includes those built before it, and the routines of later ones.
 			 */
 			for (col_i = 0; col_i < num_columns; col_i++) {
-				/* A Ctrl-C (octo) or CancelRequest (rocto) that arrived since the last check sent no SIGUSR2 that
-				 * M code would see (see comments before the "_ydboctoselect" call-in). So stop before the next one.
+				boolean_t build_failed;
+
+				/* "query_running_in_m" makes a Ctrl-C in octo send the SIGUSR2 that stops the build, as for the M
+				 * code of a query (see comments before the "_ydboctoselect" call-in). It is set before the
+				 * "ctrlc_pressed" check, for the same reason as there.
+				 * A Ctrl-C (octo) or CancelRequest (rocto) that arrived since the last check sent no SIGUSR2 that
+				 * M code would see. So stop before the next build.
 				 */
+				query_running_in_m = TRUE;
 				if (ctrlc_pressed && report_cancel_during_xref_plan(callback)) {
+					query_running_in_m = FALSE;
 					discard_failed_index_columns(idx_tablename, cache_keys, needs_build, num_columns);
 					CLEANUP_AND_RETURN_COMMON(memory_chunks, buffer, spcfc_buffer, null_query_lock,
 								  &cursor_ydb_buff);
 					return QUERY_CANCELED;
 				}
-				if (run_index_xref_build(xref_routines[col_i])) {
+
+				build_failed = run_index_xref_build(xref_routines[col_i]);
+				query_running_in_m = FALSE;
+				if (build_failed) {
 					discard_failed_index_columns(idx_tablename, cache_keys, needs_build, num_columns);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, null_query_lock,
 								      &cursor_ydb_buff);

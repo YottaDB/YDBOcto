@@ -1,0 +1,24 @@
+# TCI208 : a query that cannot retake its DDL lock after its automatic index build fails, and the index stays
+
+# Hold the build lock of names, and run a query that needs an automatic index on names.firstName. Expect it to wait for
+# that lock, having released its shared DDL lock.
+
+# Take the exclusive DDL lock, as a long DDL statement does. Then free the build lock, so that the query builds the
+# index. It then waits 10 s for its shared DDL lock.
+
+# Expect the query to fail with the lock timeout error
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+[ERROR]: ERR_YOTTADB: YottaDB error: ydb_lock_s()/ydb_lock_incr_s() call timed out likely due to a concurrent long-running query.
+OCTO> 
+
+# Expect the index to be complete (1), and the build marker to be gone
+1
+no marker
+
+# Expect the same query to work now: rows 0 and 5
+OCTO> SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
+id
+0
+5
+(2 rows)
+OCTO> 

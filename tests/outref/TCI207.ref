@@ -1,0 +1,19 @@
+# TCI207 : of two DROP INDEX of the same index that wait at once, one drops it and the other reports that it is missing
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> 
+
+# Hold the build lock of names, as a build does. Run DROP INDEX in two octo processes. Each reads that the index is on
+# names, and then waits for that lock.
+
+# Either process can get the lock first. Expect that one to drop the index. Expect the other to find, once it has the
+# lock, that the index is gone, and to fail with ERR_CANNOT_DROP_INDEX.
+DROP INDEX
+[ERROR]: ERR_CANNOT_DROP_INDEX: Cannot DROP index "names_first" as it does not exist
+
+# Expect nothing of the index to remain, and no process to hold the DDL lock: a CREATE INDEX of that name works
+indexxformplans 0, AIM cache 0, AIM scan 0
+AIM triggers: 0
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> 

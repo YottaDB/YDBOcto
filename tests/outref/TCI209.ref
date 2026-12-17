@@ -1,0 +1,20 @@
+# TCI209 : a CancelRequest between the builds of two columns of a CREATE INDEX cancels it, and removes what it built
+
+# Start rocto with the env var octo_dbg_cancel_before_next_index_column. It makes rocto send itself the signal of a
+# CancelRequest once the first column of a CREATE INDEX is built, and before the build of the second starts.
+
+# Make an index on two columns. Expect ERR_QUERY_CANCELED. Expect the next statement to run.
+ERROR:  canceling statement due to user request
+ count(*) 
+----------
+        6
+(1 row)
+
+
+# Expect nothing of the canceled index to remain, neither of the first column nor of the second
+indexxformplans 0, AIM cache 0, AIM scan 0
+AIM triggers: 0
+^%ydboctoocto("indexbuild") exists: false
+
+# Make an index on one column through the same rocto. Expect it to work, as it has no second column.
+CREATE INDEX

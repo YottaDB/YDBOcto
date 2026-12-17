@@ -2141,6 +2141,16 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			for (col_i = 0; col_i < num_columns; col_i++) {
 				boolean_t build_failed;
 
+#ifndef NDEBUG
+				if (config->is_rocto && (0 < col_i)
+				    && (NULL != getenv("octo_dbg_cancel_before_next_index_column"))) {
+					/* Test hook (used by the TCI209 test) that sends this rocto server the signal of a
+					 * CancelRequest between the builds of two columns. A real CancelRequest lands in that
+					 * window only by chance.
+					 */
+					kill(getpid(), QUERY_CANCEL_SIGNAL);
+				}
+#endif
 				/* "query_running_in_m" makes a Ctrl-C in octo send the SIGUSR2 that stops the build, as for the M
 				 * code of a query (see comments before the "_ydboctoselect" call-in). It is set before the
 				 * "ctrlc_pressed" check, for the same reason as there.

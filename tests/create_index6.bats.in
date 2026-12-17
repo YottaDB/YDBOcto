@@ -1486,3 +1486,104 @@ run_session_in_default_rocto() {
 	OCTO
 	verify_output TCI206 output.txt noinfo nodebug
 }
+
+@test "TCI207 : of two DROP INDEX of the same index that wait at once, one drops it and the other reports that it is missing" {
+	setup_holds
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+	OCTO
+	#: Hold the build lock of names, as a build does. Run DROP INDEX in two octo processes. Each reads that the index is on
+	#: names, and then waits for that lock.
+	hold_at lock
+	yottadb -run %XCMD 'do lock^tcihold("^%ydboctoocto(""indexbuild"",""names"")")' &
+	lock_pid=$!
+	log wait_until_held lock
+	octo -p <<< "DROP INDEX names_first;" > drop1.txt 2>&1 &
+	drop1_pid=$!
+	octo -p <<< "DROP INDEX names_first;" > drop2.txt 2>&1 &
+	drop2_pid=$!
+	log wait_until_lock_waiter $drop1_pid
+	log wait_until_lock_waiter $drop2_pid
+	release lock
+	wait $lock_pid
+	wait $drop1_pid || true
+	wait $drop2_pid || true
+	#: Either process can get the lock first. Expect that one to drop the index. Expect the other to find, once it has the
+	#: lock, that the index is gone, and to fail with ERR_CANNOT_DROP_INDEX.
+	grep -hE "^DROP INDEX|ERR_" drop1.txt drop2.txt | sort_LC_ALL_C > drops.txt
+	log cat drops.txt
+	#: Expect nothing of the index to remain, and no process to hold the DDL lock: a CREATE INDEX of that name works
+	log print_failed_index_leftovers names
+	log octo -p <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+	OCTO
+	verify_output TCI207 output.txt noinfo nodebug
+}
+
+@test "TCI208 : a query that cannot retake its DDL lock after its automatic index build fails, and the index stays" {
+	local i
+	setup_holds
+	query="SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;"
+	#: Hold the build lock of names, and run a query that needs an automatic index on names.firstName. Expect it to wait for
+	#: that lock, having released its shared DDL lock.
+	hold_at lock
+	yottadb -run %XCMD 'do lock^tcihold("^%ydboctoocto(""indexbuild"",""names"")")' &
+	lock_pid=$!
+	log wait_until_held lock
+	octo -p <<< "$query" > query.txt 2>&1 &
+	query_pid=$!
+	log wait_until_build_lock_waiter names
+	#: Take the exclusive DDL lock, as a long DDL statement does. Then free the build lock, so that the query builds the
+	#: index. It then waits 10 s for its shared DDL lock.
+	hold_at ddl
+	yottadb -run %XCMD 'lock ^%ydboctoocto("ddl") if $$wait^tcihold("ddl")' &
+	ddl_pid=$!
+	log wait_until_held ddl
+	release lock
+	wait $lock_pid
+	# Free the DDL lock once the query failed, and not once octo ends: octo needs its shared DDL lock to read on
+	for ((i = 0; i < 300; i++)); do
+		grep -q "ERR_" query.txt && break
+		sleep 0.1
+	done
+	release ddl
+	wait $ddl_pid
+	wait $query_pid || true
+	#: Expect the query to fail with the lock timeout error
+	log cat query.txt
+	#: Expect the index to be complete (1), and the build marker to be gone
+	log yottadb -run %XCMD 'write $get(^%ydbAIMOctoCache("names","firstname","completed?"),"(not set)"),!'
+	log print_build_marker names $query_pid
+	#: Expect the same query to work now: rows 0 and 5
+	log octo -p <<-OCTO
+		$query
+	OCTO
+	verify_output TCI208 output.txt noinfo nodebug
+}
+
+@test "TCI209 : a CancelRequest between the builds of two columns of a CREATE INDEX cancels it, and removes what it built" {
+	# The test hook that sends the cancel signal is only in a Debug build
+	if [[ @CMAKE_BUILD_TYPE@ != "Debug" ]]; then
+		skip "needs a Debug build"
+	fi
+	#: Start rocto with the env var octo_dbg_cancel_before_next_index_column. It makes rocto send itself the signal of a
+	#: CancelRequest once the first column of a CREATE INDEX is built, and before the build of the second starts.
+	create_default_user
+	export octo_dbg_cancel_before_next_index_column=1
+	test_port=$(start_rocto 1337 quiet --readwrite --allowschemachanges)
+	unset octo_dbg_cancel_before_next_index_column
+	#: Make an index on two columns. Expect ERR_QUERY_CANCELED. Expect the next statement to run.
+	log run_psql $test_port <<-OCTO
+		CREATE INDEX names_both ON names (firstName, lastName);
+		SELECT count(*) FROM names;
+	OCTO
+	#: Expect nothing of the canceled index to remain, neither of the first column nor of the second
+	log print_failed_index_leftovers names
+	log_exists '^%ydboctoocto("indexbuild")'
+	#: Make an index on one column through the same rocto. Expect it to work, as it has no second column.
+	log run_psql $test_port <<-OCTO
+		CREATE INDEX names_first ON names (firstName);
+	OCTO
+	stop_rocto
+	verify_output TCI209 output.txt noinfo nodebug
+}

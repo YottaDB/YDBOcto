@@ -2089,17 +2089,6 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				cur_cl = cur_cl->next;
 			} while (cur_cl != start_cl);
 
-			/* Note which columns' cross references this statement builds, rather than adopts unchanged because
-			 * they already exist. If the statement fails, it must undo only those.
-			 */
-			boolean_t needs_build[OCTO_MAX_INDEX_COLUMNS];
-			boolean_t any_column_needs_build = FALSE;
-			for (col_i = 0; col_i < num_columns; col_i++) {
-				needs_build[col_i] = !aim_xref_already_built(idx_tablename, cache_keys[col_i]);
-				if (needs_build[col_i])
-					any_column_needs_build = TRUE;
-			}
-
 			/* CREATE INDEX holds the exclusive DDL lock only at its start. So queries on any table, and DDL on other
 			 * tables, keep running while AIM builds. It runs in these steps:
 			 *   1. Under the exclusive DDL lock, validate the statement (done above).
@@ -2124,6 +2113,20 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			status = start_index_build(idx_tablename, indexname);
 			if (status != YDB_OK)
 				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
+
+			/* Note which columns' cross references this statement builds, rather than adopts unchanged because
+			 * they already exist. If the statement fails, it must undo only those.
+			 * Do this only once the build lock is held. "start_index_build()" may wait for an automatic build of the
+			 * table to end, and that build may complete one of the columns. Noted before, that column would count as
+			 * built by this statement, and a failure would undo an automatic index that this statement did not build.
+			 */
+			boolean_t needs_build[OCTO_MAX_INDEX_COLUMNS];
+			boolean_t any_column_needs_build = FALSE;
+			for (col_i = 0; col_i < num_columns; col_i++) {
+				needs_build[col_i] = !aim_xref_already_built(idx_tablename, cache_keys[col_i]);
+				if (needs_build[col_i])
+					any_column_needs_build = TRUE;
+			}
 
 			/* Every element is valid, so it is now safe to write the transform routines */
 			for (col_i = 0; col_i < num_columns; col_i++)

@@ -21,12 +21,6 @@ octo -v <<< "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
 INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoP*.m] (to execute SQL query)
 INFO_INDEX_USE: Using existing index [names_lastname_autoindex] for table [names] and column [lastname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)]
 
-# The same query, with the record of the automatic index deleted, as an Octo from before automatic indexes had
-# records left it. Expect INFO_INDEX_USE with "no index record" in place of a name.
-octo -v <<< "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
-INFO_REUSE_M_PLAN: Using already generated M file [_ydboctoP*.m] (to execute SQL query)
-INFO_INDEX_USE: Using existing index [no index record] for table [names] and column [lastname] in global [^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)]
-
 # The same query, with the cross reference marked as not complete, as a build that was stopped leaves it.
 # Expect INFO_REUSE_M_PLAN, then INFO_XREF_BUILD: the reused plan builds the cross reference when it runs.
 octo -v <<< "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"

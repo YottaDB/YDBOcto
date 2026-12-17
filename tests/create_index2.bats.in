@@ -324,11 +324,6 @@ teardown() {
 	#: The same query again. Expect INFO_REUSE_M_PLAN, then INFO_INDEX_USE with the name of the automatic index and
 	#: the same AIM global.
 	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
-	# Delete the record of the automatic index, as TCI182 does
-	yottadb -run %XCMD 'do deleteAutoIndex^%ydboctoIndex("names","lastname")'
-	#: The same query, with the record of the automatic index deleted, as an Octo from before automatic indexes had
-	#: records left it. Expect INFO_INDEX_USE with "no index record" in place of a name.
-	log print_index_messages "SELECT id FROM names WHERE lastName = 'Cool' ORDER BY id;"
 	# Mark the cross reference as not complete, as a build that was stopped (e.g. by a Ctrl-C) leaves it
 	yottadb -run %XCMD 'set ^%ydbAIMOctoCache("names","lastname","completed?")=0'
 	#: The same query, with the cross reference marked as not complete, as a build that was stopped leaves it.

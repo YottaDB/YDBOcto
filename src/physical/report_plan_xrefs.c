@@ -134,8 +134,9 @@ static int report_plan_xref(char *table_name, char *cache_key, char *column_name
 
 	/* More than one index can name a cross reference (e.g. two CREATE INDEX statements that list the same column),
 	 * so name them all. Each record also has the text that "\d" shows for the cross reference: the column name, or
-	 * the expression.
+	 * the expression. Start with the text of the plan's own column, in case no record names the cross reference.
 	 */
+	get_xref_column_text(column_name, transform_routine, text);
 	index_names[0] = '\0';
 	index_name[0] = '\0';
 	length = 0;
@@ -172,14 +173,6 @@ static int report_plan_xref(char *table_name, char *cache_key, char *column_name
 		return 1;
 	}
 
-	if ('\0' == index_names[0]) {
-		/* No index record names the cross reference, e.g. one that an Octo from before automatic indexes had
-		 * records left. The plan reads it all the same, so say that in place of a name.
-		 */
-		INFO(INFO_INDEX_USE, "no index record", table_name, get_xref_column_text(column_name, transform_routine, text),
-		     global_name);
-		return 0;
-	}
 	INFO(INFO_INDEX_USE, index_names, table_name, text, global_name);
 	return 0;
 }

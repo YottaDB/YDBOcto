@@ -1,7 +1,8 @@
-# TCI087 : an index on a key column gives the right rows when every value of the column before it has a match
+# TCI087 : an index on the second key column gives the same rows as a scan, also when every value of the first key column has a row with that value
 
-# Every value of the key column "a" has a row with "b" = 3.
-# Expect the query to find the same three rows without the index on "b" and with it.
+# Turn autoindex off in octo.conf, so that the first query scans. Table kd has PRIMARY KEY (a, b), and each value
+# of a (1, 2 and 3) has a row with b = 3. So a walk of the index on b visits every a, as a scan does.
+# Expect the query to find three rows by a scan ("scan:").
 OCTO> CREATE TABLE kd (a INTEGER, b INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kd";
 CREATE TABLE
 OCTO> INSERT INTO kd VALUES (1, 1), (1, 3), (2, 3), (3, 2), (3, 3);
@@ -12,6 +13,11 @@ a|b
 2|3
 3|3
 (3 rows)
+OCTO> 
+scan: INSERT INTO kd VALUES (1, 1), (1, 3), (2, 3), (3, 2), (3, 3);
+scan: SELECT * FROM kd WHERE b = 3 ORDER BY a;
+
+# Make the index on b. Expect the same query to find the same three rows by the index ("AIM:").
 OCTO> CREATE INDEX kd_b ON kd (b);
 CREATE INDEX
 OCTO> SELECT * FROM kd WHERE b = 3 ORDER BY a;
@@ -21,3 +27,4 @@ a|b
 3|3
 (3 rows)
 OCTO> 
+AIM:  SELECT * FROM kd WHERE b = 3 ORDER BY a;

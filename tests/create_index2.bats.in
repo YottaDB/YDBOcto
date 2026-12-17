@@ -759,16 +759,23 @@ teardown() {
 	verify_output TCI086 output.txt noinfo nodebug
 }
 
-@test "TCI087 : an index on a key column gives the right rows when every value of the column before it has a match" {
-	#: Every value of the key column "a" has a row with "b" = 3.
-	#: Expect the query to find the same three rows without the index on "b" and with it.
+@test "TCI087 : an index on the second key column gives the same rows as a scan, also when every value of the first key column has a row with that value" {
+	echo 'autoindex = false' > octo.conf
+	#: Turn autoindex off in octo.conf, so that the first query scans. Table kd has PRIMARY KEY (a, b), and each value
+	#: of a (1, 2 and 3) has a row with b = 3. So a walk of the index on b visits every a, as a scan does.
+	#: Expect the query to find three rows by a scan ("scan:").
 	log octo -p <<-OCTO
 		CREATE TABLE kd (a INTEGER, b INTEGER, PRIMARY KEY (a, b)) GLOBAL "^kd";
 		INSERT INTO kd VALUES (1, 1), (1, 3), (2, 3), (3, 2), (3, 3);
 		SELECT * FROM kd WHERE b = 3 ORDER BY a;
+	OCTO
+	log print_plan_aim_use
+	#: Make the index on b. Expect the same query to find the same three rows by the index ("AIM:").
+	log octo -p <<-OCTO
 		CREATE INDEX kd_b ON kd (b);
 		SELECT * FROM kd WHERE b = 3 ORDER BY a;
 	OCTO
+	log print_plan_aim_use
 	verify_output TCI087 output.txt noinfo nodebug
 }
 

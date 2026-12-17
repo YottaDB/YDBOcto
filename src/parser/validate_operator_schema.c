@@ -22,7 +22,9 @@
  */
 int is_valid_pg_catalog_schema(char *schema_name) { return strcasecmp(schema_name, "pg_catalog") ? -1 : 0; }
 
-/* Validates the schema qualifier in "OPERATOR(schema.op)" syntax, e.g. "pg_catalog" in
+/* Validate the schema qualifier of "OPERATOR(schema.op)"
+ *
+ * Validates the schema qualifier in "OPERATOR(schema.op)" syntax, e.g. "pg_catalog" in
  * "OPERATOR(pg_catalog.~)". Shared by "qualified_comp_op" and the qualified regex predicate
  * operators in "parser.y", since both accept the same set of schemas.
  *

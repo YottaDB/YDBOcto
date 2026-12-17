@@ -38,7 +38,9 @@ static boolean_t holding_messages = FALSE;
 static char	*held_messages = NULL;
 static size_t	 held_sent = 0, held_length = 0, held_alloc = 0;
 
-/* Send the held messages, in order. If "may_block" is FALSE, stop once sending more could block.
+/* Send the held messages
+ *
+ * Send the held messages, in order. If "may_block" is FALSE, stop once sending more could block.
  * Returns a "send_bytes()" status. If that is an error, discards the held messages, as the client cannot get them.
  */
 static int send_held_bytes(boolean_t may_block) {
@@ -83,7 +85,9 @@ static int send_held_bytes(boolean_t may_block) {
  */
 void hold_messages(void) { holding_messages = TRUE; }
 
-/* Ends what "hold_messages()" started, and sends the messages that are still held, in order. This can block.
+/* Stop holding messages, and send those still held
+ *
+ * Ends what "hold_messages()" started, and sends the messages that are still held, in order. This can block.
  * Does nothing if "hold_messages()" is not in effect.
  *
  * Call this once this process has released its DDL locks. This returns no status, as "octo_log()" ignores it for the

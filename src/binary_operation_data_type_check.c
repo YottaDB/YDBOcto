@@ -15,7 +15,9 @@
 #include "octo.h"
 #include "octo_type_check.h"
 
-/* Checks whether "text" is exactly what the lexer's own unquoted-literal rules ("src/lexer.l") would have
+/* Test if "text" lexes as an integer or numeric literal
+ *
+ * Checks whether "text" is exactly what the lexer's own unquoted-literal rules ("src/lexer.l") would have
  * lexed as an INTEGER_LITERAL or a NUMERIC_LITERAL, i.e. digits only, or digits with a single '.' among them.
  * Returns INTEGER_LITERAL / NUMERIC_LITERAL accordingly, or UNKNOWN_SqlValueType if "text" is neither
  * (e.g. it has a sign, a second '.', or a non-digit character).

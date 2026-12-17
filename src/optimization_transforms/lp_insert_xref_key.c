@@ -43,7 +43,9 @@ boolean_t aim_xref_already_built(const char *table_name, const char *column_name
 	return status == YDB_OK && value_buff.len_used == 1 && value_buff_str[0] == '1';
 }
 
-/* Note that a plan is about to scan a table because a cross reference of it is incomplete, and return whether that cross
+/* Note that a plan scans a table because a cross reference is incomplete
+ *
+ * Note that a plan is about to scan a table because a cross reference of it is incomplete, and return whether that cross
  * reference is complete by now.
  *
  * The cross reference is being built by another process, or "autoindex" is off in this one. Sets
@@ -66,7 +68,9 @@ boolean_t note_scan_of_incomplete_xref(const char *table_name, const char *cache
 	return aim_xref_already_built(table_name, cache_key);
 }
 
-/* Returns TRUE if another process holds the build lock ^%ydboctoocto("indexbuild",table_name), as it builds an index of
+/* Test if another process is building an index of a table
+ *
+ * Returns TRUE if another process holds the build lock ^%ydboctoocto("indexbuild",table_name), as it builds an index of
  * the table (see "_ydboctoLock.m"). This process's own locks never conflict, so its own build lock counts as free.
  * Probes the lock only if the build's marker exists, and names a live process. A builder that died leaves its marker
  * behind, so a marker whose process is gone counts as none too. That spares the probe in the usual case. And two

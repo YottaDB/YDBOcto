@@ -82,6 +82,7 @@ static void test_show_statement(void **state) {
 	free(received_response);
 }
 
+/* Test the command tags of the DISCARD statements */
 static void test_discard_statements(void **state) {
 	SqlStatementType statement_types[] = {discard_all_STATEMENT, discard_xrefs_STATEMENT};
 	char		*messages[] = {"DISCARD ALL", "DISCARD XREFS"};

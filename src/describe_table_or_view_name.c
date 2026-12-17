@@ -17,7 +17,9 @@
 #include "octo.h"
 #include "physical_plan.h"
 
-/* Prints the shared "Indexes:\n" header exactly once.
+/* Print the "Indexes:" header of \d once
+ *
+ * Prints the shared "Indexes:\n" header exactly once.
  * It prints the first time either index-listing section (UNIQUE constraints, or index records) has an entry.
  *
  * Uses a function-local "static" instead of threading a pointer through every caller.

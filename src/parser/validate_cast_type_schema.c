@@ -15,7 +15,9 @@
 
 #include "octo.h"
 
-/* Validates the schema qualifier in "::schema.typename" cast syntax, e.g. "pg_catalog" in
+/* Validate the schema qualifier of a "::schema.typename" cast
+ *
+ * Validates the schema qualifier in "::schema.typename" cast syntax, e.g. "pg_catalog" in
  * "::pg_catalog.regtype". Shared by "cast_specification"'s "qualified_cast_type_prefix" and its
  * schema-qualified-but-unknown-type-name fallback in "parser.y". Also validates the schema of
  * "schema.unnest(...)" in "table_reference" in "select.y". See

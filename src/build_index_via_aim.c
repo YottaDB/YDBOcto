@@ -102,7 +102,9 @@ int prepare_index_xref(SqlTable *table, SqlColumn *indexed_column, char *index_c
 	return 0;
 }
 
-/* Second half of "build_index_via_aim()". Builds the cross reference whose routine "prepare_index_xref()" generated.
+/* Build the cross reference of an index column
+ *
+ * Second half of "build_index_via_aim()". Builds the cross reference whose routine "prepare_index_xref()" generated.
  * Returns 0 on success, 1 on failure (an ERROR will already have been issued).
  */
 int run_index_xref_build(char *routine_name) {
@@ -124,7 +126,9 @@ int run_index_xref_build(char *routine_name) {
 	return 0;
 }
 
-/* Rebuilds the AIM data of an existing CREATE INDEX expression cross reference from scratch.
+/* Rebuild the AIM data of an expression index from scratch
+ *
+ * Rebuilds the AIM data of an existing CREATE INDEX expression cross reference from scratch.
  * A plan-format upgrade calls this after it regenerated the transform routine "index_column_expression_routine"
  * (see "regenerate_index_expression_routines()"). The old routine computed the old AIM subscripts, so those are stale.
  *
@@ -158,7 +162,9 @@ int rebuild_index_via_aim(SqlTable *table, SqlColumn *indexed_column, char *inde
 	return mark_index_xref_complete(value->v.reference, index_column_expression_routine);
 }
 
-/* Sets ^%ydbAIMOctoCache(table_name,cache_key,"completed?")=1, so the planner uses the cross reference.
+/* Mark the cross reference of an index column complete
+ *
+ * Sets ^%ydbAIMOctoCache(table_name,cache_key,"completed?")=1, so the planner uses the cross reference.
  * A startup rebuild calls this after "build_index_via_aim()", which leaves that to its caller.
  * Returns 0 on success, 1 on failure (an ERROR will already have been issued).
  */
@@ -176,7 +182,9 @@ int mark_index_xref_complete(char *table_name, char *cache_key) {
 	return status != YDB_OK;
 }
 
-/* Sets ^%ydbAIMOctoCache(table_name,cache_key,"completed?")=0, so the planner no longer uses the cross reference.
+/* Mark the cross reference of an index column incomplete, and discard the plans of its table
+ *
+ * Sets ^%ydbAIMOctoCache(table_name,cache_key,"completed?")=0, so the planner no longer uses the cross reference.
  * Then discards the cached plans of "table_name", as a plan made earlier would still read the cross reference.
  * A startup rebuild calls this before it releases the DDL lock and tears the cross reference down. That lock keeps
  * queries out meanwhile, so none still runs a discarded plan.

@@ -18,7 +18,9 @@
 // Adding one below for null terminator as LIT_LEN does not include it.
 #define OCTO_AIM_XREF_COMMENT_MAXSIZE (LIT_LEN(OCTO_AIM_XREF_COMMENT) + 1 /* null */ - 4 /* strlen("%s")*2 */ +  OCTO_MAX_IDENT * 2)
 
-/* Returns whether "column"'s physical storage global is one of Octo's own catalog/seed tables.
+/* Test if a column is stored in one of Octo's own catalog tables
+ *
+ * Returns whether "column"'s physical storage global is one of Octo's own catalog/seed tables.
  * That's pg_catalog.*, information_schema.*, and a few other tables that auto_load_octo_seed.c creates.
  */
 boolean_t table_is_octo_catalog_table(SqlTable *table, SqlColumn *column) {
@@ -33,7 +35,9 @@ boolean_t table_is_octo_catalog_table(SqlTable *table, SqlColumn *column) {
 	return strncmp(global_name, config->global_names.octo, octo_global_len) == 0;
 }
 
-/* Builds the auto-index name for "table_name" and "column_name" in "synth_name" (OCTO_MAX_IDENT + 1 bytes).
+/* Build the name of an automatic index
+ *
+ * Builds the auto-index name for "table_name" and "column_name" in "synth_name" (OCTO_MAX_IDENT + 1 bytes).
  * The form is "<table>_<column>_autoindex". Like PostgreSQL's "makeObjectName()", it keeps the label whole.
  * If the name is too long, it trims the longer of the two names, one byte at a time.
  * So each column of a long table still gets a distinct name that shows the column.

@@ -133,7 +133,9 @@ boolean_t find_index_or_autoindex(const char *index_name, IndexDefinition *index
 	return find_index_record(index_name, index_defn_out, is_auto, TRUE);
 }
 
-/* Returns TRUE if "index_name" was created by CREATE INDEX, FALSE otherwise (including if it does not exist at all, or
+/* Test if "index_name" is an index made by CREATE INDEX
+ *
+ * Returns TRUE if "index_name" was created by CREATE INDEX, FALSE otherwise (including if it does not exist at all, or
  * if it is an automatic index or a table/view instead). See "find_index_record()" for "index_defn_out".
  */
 boolean_t find_index(const char *index_name, IndexDefinition *index_defn_out) {

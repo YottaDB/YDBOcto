@@ -20,7 +20,7 @@
 ; the shared DDL lock ^%ydboctoocto("ddl",pid) after a build, which the caller holds (run_query() and handle_execute() C
 ; functions). %ydboctoPlanFile is the path of the plan's M file.
 ; These notes are not inside "run", so that its line offsets, which M stack traces show, stay.
-run(cursorId,routine,wrapInTp,%ydboctoDdlTimeout,%ydboctoPlanFile)
+run(cursorId,routine,wrapInTp,%ydboctoDdlTimeout,%ydboctoPlanFile)	; Run the plan "routine" of a query
   ; * "routine" variable is of the form "%ydboctoPOyAkV0dwqVINYJD702SbAA"
   ;   where the generated M file name is "_ydboctoPOyAkV0dwqVINYJD702SbAA.m".
   ;   We need to prefix a "^" to it before invoking the M program using "DO" with entryref indirection.

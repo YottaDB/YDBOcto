@@ -49,7 +49,7 @@ pgGetStatisticsObjDefColumns(stxoid) QUIT $$FeatureNotImplemented("pg_catalog.pg
 pgQuoteIdent(str) QUIT $$FeatureNotImplemented("pg_catalog.quote_ident()")
 pgStringAgg(val,delim) QUIT $$FeatureNotImplemented("pg_catalog.string_agg()")
 
-FeatureNotImplemented(feature)
+FeatureNotImplemented(feature)	; Raise ERR_FEATURE_NOT_IMPLEMENTED for "feature"
 	; Raise ERR_FEATURE_NOT_IMPLEMENTED for "feature". See the FEATURENOTIMPLEMENTED case in "src/ydb_error_check.c".
 	SET %ydboctoerror("FEATURENOTIMPLEMENTED",1)=feature	; pass parameter to `src/ydb_error_check.c`
 	ZMESSAGE %ydboctoerror("FEATURENOTIMPLEMENTED")
@@ -94,7 +94,7 @@ pgRegClass(tablename)
 	.	ZMESSAGE %ydboctoerror("UNKNOWNTABLE")
 	QUIT oid
 
-pgRegClassOid(oid)
+pgRegClassOid(oid)	; Implement "::regclass" from an OID
 	; -------------------------------------------------------------------------------------------------------------
 	; This is "::regclass" in the OID -> regclass direction (the opposite direction from pgRegClass(), which goes
 	; name -> OID). Unlike "regtype", real Postgres's "regclass" pseudo-type IS an OID at the binary/storage level
@@ -106,7 +106,7 @@ pgRegClassOid(oid)
 	; -------------------------------------------------------------------------------------------------------------
 	QUIT oid
 
-pgRegNamespace(oid)
+pgRegNamespace(oid)	; Implement "::regnamespace" from an OID
 	; -------------------------------------------------------------------------------------------------------------
 	; "::regnamespace" in the OID direction -- same identity-function reasoning as pgRegClassOid() above (regnamespace
 	; IS an oid at the storage level; only ::text formats it as a name). Dead code in practice: the only caller
@@ -124,7 +124,7 @@ pgRegProc(procname)
 	; Will need to revisit it if/when the need arises.
 	QUIT procname
 
-pgRegType(typeoid)
+pgRegType(typeoid)	; Implement "::regtype" for psql's \d
 	; -------------------------------------------------------------------------------------------------------------
 	; This is a simplistic implementation of "::regtype" sufficient for real psql's "\d tablename" query, which
 	; casts "reloftype::regtype::text" -- Octo never populates "reloftype" with anything but 0 (no "CREATE TABLE
@@ -170,7 +170,7 @@ pgFormatType(typeoid,typemod)
 	QUIT:typeoid=1184 "timestamp with time zone" ; Refers PSQL_TypeOid_timestamptz
 	QUIT "unknown"
 
-pgGetIndexDef(indexrelid,colno,pretty)	;
+pgGetIndexDef(indexrelid,colno,pretty)	; Implement pg_catalog.pg_get_indexdef()
 	; This implements the "pg_catalog.pg_get_indexdef()" function.
 	; See https://pgpedia.info/p/pg_get_indexdef.html for more details.
 	; Octo only supports the whole-index form (colno=0, or NULL).

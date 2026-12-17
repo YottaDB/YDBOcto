@@ -101,12 +101,12 @@ DAYFROMDATE(date)
 	quit:$ZYISSQLNULL(date) $ZYSQLNULL
 	quit +$piece(date,"-",3)
 
-LOWER(str)
+LOWER(str)	; Implement SQL LOWER()
 	; Implements the SQL LOWER function (returns `str` with all characters converted to lower case)
 	quit:$ZYISSQLNULL(str) $ZYSQLNULL
 	quit $ZCONVERT(str,"L")
 
-UPPER(str)
+UPPER(str)	; Implement SQL UPPER()
 	; Implements the SQL UPPER function (returns `str` with all characters converted to upper case)
 	quit:$ZYISSQLNULL(str) $ZYSQLNULL
 	quit $ZCONVERT(str,"U")

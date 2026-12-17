@@ -25,6 +25,7 @@ typedef struct QualifyCreateIndexState {
 	boolean_t  multiple_seen; /* TRUE once a second distinct column has been seen */
 } QualifyCreateIndexState;
 
+/* Walk a CREATE INDEX expression, and reject what an index expression cannot hold */
 static int qualify_create_index_expression_helper(SqlStatement *stmt, SqlTable *table, QualifyCreateIndexState *state) {
 	int result;
 
@@ -332,7 +333,9 @@ static int qualify_create_index_expression_helper(SqlStatement *stmt, SqlTable *
 	return result;
 }
 
-/* "qualify_check_constraint()" records each function it resolves under %ydboctoTblConstraint("functions",key,hash).
+/* Start recording the functions that a CREATE INDEX expression uses
+ *
+ * "qualify_check_constraint()" records each function it resolves under %ydboctoTblConstraint("functions",key,hash).
  * CREATE TABLE later stores those as dependencies. The "key" is read from %ydboctoTblConstraint("functions"),
  * and the call fails if that node is missing. CREATE INDEX does not read these: it records its functions in
  * %ydboctoIndexDependency instead (see the function_call_STATEMENT case of "qualify_create_index_expression_helper()").
@@ -363,7 +366,9 @@ static void end_index_function_tracking(void) {
 	YDB_ERROR_CHECK(status);
 }
 
-/* Type-checks a CREATE INDEX expression "stmt" already accepted by "qualify_create_index_expression()".
+/* Return the result type of a CREATE INDEX expression
+ *
+ * Type-checks a CREATE INDEX expression "stmt" already accepted by "qualify_create_index_expression()".
  * Sets "*type" to its result type, which is never BOOLEAN_OR_STRING_LITERAL (see the assert below).
  * Modifies "stmt" (e.g. resets each literal's parameter index to 0), so callers pass a private copy.
  * Returns 0 on success or 1 on failure (an ERROR will already have been issued).
@@ -385,7 +390,9 @@ int get_index_expression_result_type(SqlStatement *stmt, SqlTable *table, SqlVal
 	return result;
 }
 
-/* Validates one CREATE INDEX column element (a plain column reference or an expression) against the target
+/* Validate one CREATE INDEX column element against its table
+ *
+ * Validates one CREATE INDEX column element (a plain column reference or an expression) against the target
  * "table", resolving every column reference it contains. Reject anything AIM's cannot support: an expression
  * that reads other than one column, a function that aggregates multiple rows, or a subquery.
  *

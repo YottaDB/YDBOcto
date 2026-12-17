@@ -27,7 +27,9 @@ typedef struct CandidateState {
 	int	      num_functions;
 } CandidateState;
 
-/* Returns TRUE if "stmt" could be the expression of an expression index. It must read exactly one column of one base
+/* Test if an expression could be that of an expression index
+ *
+ * Returns TRUE if "stmt" could be the expression of an expression index. It must read exactly one column of one base
  * table, through one table alias, and hold no subquery, aggregate, "$n" parameter or date/time literal.
  * A date/time literal reads differently under different "datestyle" values, which its display text cannot show.
  * Accepts only node types "walk_index_expression_leaves()" handles, since the display text is built with it.
@@ -170,7 +172,9 @@ static boolean_t is_signed_key_fixing_value(SqlStatement *stmt) {
 	return is_key_fixing_value(unary->operand);
 }
 
-/* Sets "*uses" to TRUE if index "index_name" depends on every function in "state", else FALSE.
+/* Test if an index depends on every function of an expression
+ *
+ * Sets "*uses" to TRUE if index "index_name" depends on every function in "state", else FALSE.
  * This guards against a display text match on functions with the same name but a different definition.
  * E.g. a CREATE FUNCTION may add an overload that a query now picks over the one the index calls.
  * Returns YDB_OK on success, or a YDB_ERR_* status (already reported) on failure.
@@ -200,7 +204,9 @@ static int index_uses_functions(char *index_name, CandidateState *state, boolean
 	return YDB_OK;
 }
 
-/* Finds an expression index element on "table_name" whose stored display text is "display_text".
+/* Find the expression index element on a table with a given display text
+ *
+ * Finds an expression index element on "table_name" whose stored display text is "display_text".
  * Walks ^%ydboctoocto("tableindexdependency",table_name,*) in index name order, so the first match wins.
  * That keeps plans stable when several indexes match, e.g. two spellings of one expression.
  * The element's AIM cross reference must be built. A query never builds an expression index.
@@ -256,7 +262,9 @@ static int find_matching_index(char *table_name, char *display_text, CandidateSt
 	return status;
 }
 
-/* Sets "*has_index" to TRUE if ^%ydboctoocto("tableindexdependency",table_name) lists any index, else FALSE.
+/* Test if a table has any index
+ *
+ * Sets "*has_index" to TRUE if ^%ydboctoocto("tableindexdependency",table_name) lists any index, else FALSE.
  * This spares a query on a table with no index the cost of building display text for each comparison.
  * Returns YDB_OK on success, or a YDB_ERR_* status (already reported) on failure.
  */
@@ -294,7 +302,9 @@ boolean_t is_like_prefix_candidate(SqlStatement *left) {
 	return is_index_expression_candidate(left, &state) && state.column_alias_stmt != NULL;
 }
 
-/* "walk_index_expression_leaves()" visitor. Replaces a column alias leaf with a COLUMN_REFERENCE to the column, as in
+/* Replace a column alias leaf with a column reference
+ *
+ * "walk_index_expression_leaves()" visitor. Replaces a column alias leaf with a COLUMN_REFERENCE to the column, as in
  * the CREATE INDEX text, so "get_index_expression_result_type()" can type-check the expression against the table.
  */
 static void column_alias_to_column_reference(SqlStatement **leaf_ptr, void *column) {
@@ -306,7 +316,9 @@ static void column_alias_to_column_reference(SqlStatement **leaf_ptr, void *colu
 	SQL_VALUE_STATEMENT(*leaf_ptr, COLUMN_REFERENCE, column_name->v.reference);
 }
 
-/* Tries to match the comparison "binary" ("expr = value", "expr IN (...)", "expr IS NULL" or "expr LIKE 'prefix%'") with an
+/* Match a comparison with an expression index
+ *
+ * Tries to match the comparison "binary" ("expr = value", "expr IN (...)", "expr IS NULL" or "expr LIKE 'prefix%'") with an
  * expression index. On a match, sets "binary->index_expression_match". For "=" only, it also swaps "value = expr" to
  * "expr = value". So the expression is always operand[0]. A comparison that does not match stays as it was.
  * A LIKE or ILIKE matches only if type check made it a LIKE prefix operation that walks a cross reference over its prefix
@@ -463,7 +475,9 @@ static int match_in_column_list_alias(SqlStatement *cla_stmt) {
 	return 0;
 }
 
-/* Walks "stmt" for comparisons to match with an expression index (see "match_comparison()"), and for subqueries.
+/* Match the comparisons of a statement with expression indexes
+ *
+ * Walks "stmt" for comparisons to match with an expression index (see "match_comparison()"), and for subqueries.
  * "and_chained" is TRUE while "stmt" is a WHERE or ON condition, or one of the terms it ANDs together. Only a comparison
  * there can fix a key, since no OR or NOT above it lets other rows through. So only those are matched.
  * A view's own query is never walked: its tree is shared and cached.

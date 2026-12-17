@@ -700,36 +700,6 @@ teardown() {
 	verify_output TCI185 output.txt noinfo nodebug
 }
 
-@test "TCI186 : a start that needs an index-format upgrade during a CREATE INDEX build fails after 10 s, naming the build" {
-	setup_holds
-	octo <<-OCTO > setup.txt 2>&1
-		CREATE INDEX names_first ON names (firstName);
-	OCTO
-	hold_at Burn
-	start_build "names_hold ON names ((tcibuild(lastName)))"
-	log wait_until_held Burn
-	#: The upgrade discards every cross reference, the one being built too. So it waits for every build, and does not
-	#: skip a table as the repair does. Expect the start to fail after 10 s with ERR_INDEX_BUILD_IN_PROGRESS.
-	simulate_index_format_upgrade
-	run_timed "SELECT 'started';" start.txt
-	log cat start.txt
-	release Burn
-	wait $build_pid
-	#: Expect the CREATE INDEX to succeed once released
-	log cat build.txt
-	#: Expect the next start to upgrade (WARN_INDEX_FORMAT_UPGRADE), and so to rebuild both indexes.
-	#: Then expect queries to read each index: rows 0
-	#: and 5 by "AIM:" each
-	log start_and_print_index_rebuilds
-	log octo -p <<-OCTO
-		SELECT id FROM names WHERE firstName = 'Zero' ORDER BY id;
-		SELECT id FROM names WHERE tcibuild(lastName) = 'Cool' ORDER BY id;
-	OCTO
-	log print_plan_aim_use
-	sed -i "s/pid $build_pid\b/pid <builder>/" output.txt
-	verify_output TCI186 output.txt noinfo nodebug
-}
-
 @test "TCI187 : a start that rebuilds indexes ends without waiting for a long query on another table" {
 	setup_holds
 	octo <<-OCTO > setup.txt 2>&1

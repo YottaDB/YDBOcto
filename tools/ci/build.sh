@@ -412,6 +412,67 @@ echo " -> disable_install = $disable_install"
 echo " -> enable_asan = $asan"
 echo " -> enable_coverage = $enable_coverage"
 
+# Test if the commit "$1" is after the commit "$2" and not after the commit "$3", so "$2" is 1 commit BEFORE the range.
+is_commit_in_range() {
+	! git merge-base --is-ancestor "$1" "$2" && git merge-base --is-ancestor "$1" "$3"
+}
+
+# Test if the "test-auto-upgrade" job cannot use the older commit "$1" because of a known issue. If so, print the reason.
+#
+# Call this only as a condition (e.g. of an "if"), as "set -e" would otherwise end the script if it returns 1.
+old_commit_has_known_issue() {
+	local commit=$1 major_version
+
+	if [[ "3d03de63" == "$commit" ]]; then
+		# This commit has a known issue in `tests/fixtures/TOJ03.m` that can cause the TJC001 subtest to time out
+		# (see https://gitlab.com/YottaDB/DBMS/YDBOcto/-/merge_requests/1035/pipelines for failure details).
+		# This is fixed in the immediately next commit (e748ab3f) so do not choose this particular commit
+		# as otherwise the "test-auto-upgrade" pipeline job (the current job) will also timeout (see
+		# https://gitlab.com/YottaDB/DBMS/YDBOcto/-/merge_requests/977#note_923383570 for description of failure).
+		echo "# Skipping $commit as it has a known issue that can cause job to timeout"
+		echo "# See https://gitlab.com/YottaDB/DBMS/YDBOcto/-/merge_requests/977#note_923383570 for details"
+		return 0
+	fi
+	# Check if chosen older commit is in the range c1fab585..fe17e8a2. These commits had an issue that was fixed in
+	# 4e25d39d and that could cause various tests to take hours to complete causing the test to timeout in the pipeline
+	# or to take more than a day when run in-house (using "debug" as the value of "$subtaskname"). Therefore skip these commits.
+	if [[ ("c1fab585" == "$commit") || ("6b24314a" == "$commit")
+			|| ("03736ba5" == "$commit") || ("fe17e8a2" == "$commit") ]]; then
+		echo "# Skipping $commit as it has a known issue that can cause job to timeout"
+		echo "# See https://gitlab.com/YottaDB/DBMS/YDBOcto/-/merge_requests/1375#background for details"
+		return 0
+	fi
+	# Check if chosen older commit is in the range 7fa4406a..f13aff88 (both commits inclusive)
+	# This is because the function text definition is not stored correctly in 7fa4406a (fixed YDBOcto#519) and will be fixed in
+	# the commit after f13aff88a. See https://gitlab.com/YottaDB/DBMS/YDBOcto/-/merge_requests/1182#note_1301167074 for details.
+	if is_commit_in_range "$commit" bee2b104e52874f79d728c98047a1cad2829e25f f13aff88fef422a1b507720323b8a4d96e54da64; then
+		echo "# Skipping $commit as it has a known issue with not storing function text definitions correctly"
+		echo "# See https://gitlab.com/YottaDB/DBMS/YDBOcto/-/merge_requests/1182#note_1301167074 for details"
+		return 0
+	fi
+	# Check if chosen older commit is in the range 58d38301..538cb03a (both commits inclusive)
+	# This is because these commits used the MAYBE_CANONICAL keyword for certain columns (in customers and northwind
+	# data sets) which has since been nixed (so the master branch has no clue about that keyword).
+	if is_commit_in_range "$commit" d65a213e4be163fa005b7c5e9686878a739804af 538cb03a65e8c8ace180bdcd0e25a63b4b605974; then
+		echo "# Skipping $commit as it uses MAYBE_CANONICAL keyword which has since been nixed"
+		echo "# See https://gitlab.com/YottaDB/DBMS/YDBOcto/-/issues/616#note_1612820859 for details"
+		return 0
+	fi
+	# Check if chosen older commit is one of those that added CREATE INDEX (YDBOcto#141), other than the last one.
+	# They changed the formats of plans, table definitions and indexes many times, but did not bump the FMT_* macros in
+	# "src/octo.h" for each change. So an upgrade from one of them can miss a format change.
+	# All of them have the file "src/find_index.c". The last one changed the version of Octo to 2.0.0.
+	if git cat-file -e "$commit:src/find_index.c" 2> /dev/null; then
+		major_version=$(git show "$commit:CMakeLists.txt" | sed -n 's/^set(YDBOCTO_MAJOR_VERSION \([0-9]*\))$/\1/p')
+		if [[ $major_version -lt 2 ]]; then
+			echo "# Skipping $commit as it has only a part of the CREATE INDEX changes"
+			echo "# See https://gitlab.com/YottaDB/DBMS/YDBOcto/-/merge_requests/1735 for details"
+			return 0
+		fi
+	fi
+	return 1
+}
+
 if [[ ("test-auto-upgrade" == $jobname) && ("force" != $subtaskname) ]]; then
 	if [[ "debug" == $subtaskname ]]; then
 		cp ../tools/ci/testAutoUpgrade.m .
@@ -477,76 +538,19 @@ if [[ ("test-auto-upgrade" == $jobname) && ("force" != $subtaskname) ]]; then
 		# Note: The awk usage below is needed to only skip commits that branch off an otherwise linear commit history.
 		awk '($1 == "*") && ($2 != "|") {print $0;}' gitlogmaster.txt > commit_history.txt
 		numcommits=$(wc -l commit_history.txt | awk '{print $1}')
-		commitnumber=$(shuf -i 1-$numcommits -n 1)
-		commitsha=$(head -$commitnumber commit_history.txt | tail -1 | awk '{print $2}')
+		# Pick a random commit, and pick again as long as it has a known issue. This ends, as most commits have none.
+		while true; do
+			commitnumber=$(shuf -i 1-$numcommits -n 1)
+			commitsha=$(head -$commitnumber commit_history.txt | tail -1 | awk '{print $2}')
+			if ! old_commit_has_known_issue "$commitsha"; then
+				break
+			fi
+			echo "# Picking another random older commit"
+		done
 	fi
-	# -----------------------------------------------------------------------------------------------------------
-	# Check for older commits that have known issues. If they are chosen, return from this script with success.
-	# Note that if "$subtaskname" is not "debug" (i.e. "else" block above), we could have tried a different random
-	# older commit in that case until we find a random older commit that does not have any known issues. But if
-	# "$subtaskname" is "debug" (i.e. "if" block above), we are presented with a specific older commit. We are not
-	# allowed to choose any random older commit. So in that case, we have to return right away. Therefore, we keep
-	# this check logic common to the "if" and "else" code paths above and return right away if the randomly chosen
-	# or specified older commit has known issues.
-	# -----------------------------------------------------------------------------------------------------------
-	is_old_commit_with_issues=0
-	if [[ "3d03de63" == "$commitsha" ]]; then
-		# This commit has a known issue in `tests/fixtures/TOJ03.m` that can cause the TJC001 subtest to time out
-		# (see https://gitlab.com/YottaDB/DBMS/YDBOcto/-/merge_requests/1035/pipelines for failure details).
-		# This is fixed in the immediately next commit (e748ab3f) so do not choose this particular commit
-		# as otherwise the "test-auto-upgrade" pipeline job (the current job) will also timeout (see
-		# https://gitlab.com/YottaDB/DBMS/YDBOcto/-/merge_requests/977#note_923383570 for description of failure).
-		echo "# Skipping $commitsha as it has a known issue that can cause job to timeout"
-		echo "# See https://gitlab.com/YottaDB/DBMS/YDBOcto/-/merge_requests/977#note_923383570 for details"
-		is_old_commit_with_issues=1
-	fi
-	# Check if chosen older commit is in the range c1fab585..fe17e8a2. These commits had an issue that was fixed in
-	# 4e25d39d and that could cause various tests to take hours to complete causing the test to timeout in the pipeline
-	# or to take more than a day when run in-house (using "debug" as the value of "$subtaskname"). Therefore skip these commits.
-	if [[ ("c1fab585" == "$commitsha") || ("6b24314a" == "$commitsha")
-			|| ("03736ba5" == "$commitsha") || ("fe17e8a2" == "$commitsha") ]]; then
-		echo "# Skipping $commitsha as it has a known issue that can cause job to timeout"
-		echo "# See https://gitlab.com/YottaDB/DBMS/YDBOcto/-/merge_requests/1375#background for details"
-		is_old_commit_with_issues=1
-	fi
-	# Check if chosen older commit is in the range 7fa4406a..f13aff88 (both commits inclusive)
-	# This is because the function text definition is not stored correctly in 7fa4406a (fixed YDBOcto#519) and will be fixed in
-	# the commit after f13aff88a. See https://gitlab.com/YottaDB/DBMS/YDBOcto/-/merge_requests/1182#note_1301167074 for details.
-	start_octo519_commit="bee2b104e52874f79d728c98047a1cad2829e25f"	# 1 commit BEFORE YDBOcto#519 commit
-	end_octo519_commit="f13aff88fef422a1b507720323b8a4d96e54da64"	# 1 commit before when YDBOcto#519 issue is fixed
-	# Disable the "set -e" setting temporarily as the "git merge-base" can return exit status 0 or 1
-	set +e
-	git merge-base --is-ancestor $commitsha $start_octo519_commit
-	is_post_start_octo519_commit=$?
-	git merge-base --is-ancestor $commitsha $end_octo519_commit
-	is_post_end_octo519_commit=$?
-	# Re-enable "set -e" now that "git merge-base" invocation is done.
-	set -e
-	if [[ (0 != $is_post_start_octo519_commit) && (0 == $is_post_end_octo519_commit) ]]; then
-		echo "# Skipping $commitsha as it has a known issue with not storing function text definitions correctly"
-		echo "# See https://gitlab.com/YottaDB/DBMS/YDBOcto/-/merge_requests/1182#note_1301167074 for details"
-		is_old_commit_with_issues=1
-	fi
-	# Check if chosen older commit is in the range 58d38301..538cb03a (both commits inclusive)
-	# This is because these commits used the MAYBE_CANONICAL keyword for certain columns (in customers and northwind
-	# data sets) which has since been nixed (so the master branch has no clue about that keyword).
-	start_canonical_commit="d65a213e4be163fa005b7c5e9686878a739804af"	# 1 commit BEFORE 58d38301 commit
-	end_canonical_commit="538cb03a65e8c8ace180bdcd0e25a63b4b605974"
-	# Disable the "set -e" setting temporarily as the "git merge-base" can return exit status 0 or 1
-	set +e
-	git merge-base --is-ancestor $commitsha $start_canonical_commit
-	is_post_start_canonical_commit=$?
-	git merge-base --is-ancestor $commitsha $end_canonical_commit
-	is_post_end_canonical_commit=$?
-	# Re-enable "set -e" now that "git merge-base" invocation is done.
-	set -e
-	if [[ (0 != $is_post_start_canonical_commit) && (0 == $is_post_end_canonical_commit) ]]; then
-		echo "# Skipping $commitsha as it uses MAYBE_CANONICAL keyword which has since been nixed"
-		echo "# See https://gitlab.com/YottaDB/DBMS/YDBOcto/-/issues/616#note_1612820859 for details"
-		is_old_commit_with_issues=1
-	fi
-	# Return right away if we have found that the old commit has issues.
-	if [[ 0 != $is_old_commit_with_issues ]]; then
+	# Return right away with success if the older commit has known issues. This is possible only if "$subtaskname" is "debug",
+	# as a specific older commit is given then. Otherwise, the loop above chose a commit without known issues.
+	if old_commit_has_known_issue "$commitsha"; then
 		echo "# Cannot continue with job. Returning with success"
 		exit 0
 	fi

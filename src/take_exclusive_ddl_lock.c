@@ -37,7 +37,7 @@ void init_shared_ddl_lock(ydb_buffer_t *lock, char *pid_buffer) {
 
 /* Release the exclusive DDL lock ^%ydboctoocto("ddl")
  *
- * "lock_ddl_after_builds_of()" took it.
+ * "take_exclusive_ddl_lock()" took it.
  * Returns YDB_OK, or the YDB_ERR_* status of the release (already reported).
  */
 int release_exclusive_ddl_lock(void) {
@@ -69,15 +69,15 @@ void issue_build_blocked_error(ydb_string_t *description) {
 	}
 }
 
-/* Take the exclusive DDL lock once the builds of a table are done
+/* Take the exclusive DDL lock, after the index builds that the DDL must wait for
  *
  * The lock is ^%ydboctoocto("ddl"). The caller is a DDL statement or a startup upgrade.
  * First releases the shared DDL lock ^%ydboctoocto("ddl",<pid>) that "run_query()" holds while it parses.
  * Some callers don't hold that lock, but releasing it is harmless.
  *
  * "table" says which index builds must have ended before the exclusive lock is granted (see ddlLock^%ydboctoLock):
- *   ALL_TABLES: every build. The safe default for new DDL. A wrong choice then only waits needlessly.
- *   NO_TABLES: none. Only for DDL that no build depends on, e.g. CREATE TABLE.
+ *   WAIT_FOR_ALL_BUILDS: every build. The safe default for new DDL. A wrong choice then only waits needlessly.
+ *   WAIT_FOR_NO_BUILD: none. Only for DDL that no build depends on, e.g. CREATE TABLE.
  *   A table name: the build of that table, e.g. for DROP TABLE.
  * Waits up to TIMEOUT_DDL_EXCLUSIVELOCK for all those locks at once, holding none of them meanwhile. So a builder that
  * retakes the exclusive DDL lock to finish never deadlocks with a waiting DDL statement.
@@ -91,7 +91,7 @@ void issue_build_blocked_error(ydb_string_t *description) {
  * On a timeout, issues the error of "issue_build_blocked_error()".
  * Returns YDB_OK on success, or 1 on failure (an ERROR will already have been issued).
  */
-int lock_ddl_after_builds_of(const char *table) {
+int take_exclusive_ddl_lock(const char *table) {
 	ydb_buffer_t ddl_lock[3];
 	ydb_string_t ci_table, ci_result;
 	char	     pid_buffer[INT64_TO_STRING_MAX], result[LIVE_BUILD_DESCRIPTION_MAX + 1];
@@ -103,7 +103,7 @@ int lock_ddl_after_builds_of(const char *table) {
 	if (status != YDB_OK)
 		return 1;
 
-	if (table == NO_TABLES) {
+	if (table == WAIT_FOR_NO_BUILD) {
 		/* No build to wait for, so take only the exclusive DDL lock. A timeout issues the generic error. */
 		status = ydb_lock_incr_s(TIMEOUT_DDL_EXCLUSIVELOCK, &ddl_lock[0], 1, &ddl_lock[1]);
 		YDB_ERROR_CHECK(status);

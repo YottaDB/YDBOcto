@@ -75,7 +75,9 @@ static int send_held_bytes(boolean_t may_block) {
 	return result;
 }
 
-/* From now on, "send_message()" never blocks. If the client does not read its messages, they are kept in memory, until a
+/* Do not let a client that is slow to read its messages block this process
+ *
+ * From now on, "send_message()" never blocks. If the client does not read its messages, they are kept in memory, until a
  * later "send_message()" can send them, or "send_held_messages()" does. A client that does read gets them at once.
  *
  * Call this before taking a DDL lock because otherwise sending can block with no timeout if the client reads slowly.

@@ -30,9 +30,9 @@
  *      "get_like_prefix_operation()"). The best plan depends on the values that a later Bind message supplies.
  *   2. DDL discarded the plan since the Parse message, e.g. a CREATE INDEX that builds a cross reference of its table.
  * The nodes:
- *	^session(id, OCTOLIT_PREPARED, <name>, OCTOLIT_PARSETYPES)	: number of data types in the Parse message
- *	^session(id, OCTOLIT_PREPARED, <name>, OCTOLIT_PARSETYPES, <i>) : data type of $i in the Parse message
- *	^session(id, OCTOLIT_PREPARED, <name>, OCTOLIT_BINDVALUEPLAN)	: exists only in case 1
+ *	%ydboctosession(id,"prepared",<name>,"parsetypes")	: number of data types in the Parse message
+ *	%ydboctosession(id,"prepared",<name>,"parsetypes",i)	: data type of $i in the Parse message
+ *	%ydboctosession(id,"prepared",<name>,"bindvalueplan")	: exists only in case 1
  *
  * Returns 0 on success and 1 on error.
  */

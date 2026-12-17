@@ -26,7 +26,7 @@
  * ends, which can take hours. The skipped table counts as failed, so the next process startup retries it.
  *
  * Each repair also holds the M lock ^%ydboctoocto("rebuilding") throughout. Their completion markers, ^%ydbAIMOctoGen and
- * ^%ydboctoocto(OCTOLIT_INDEXXFORMCHECK), are set or killed only once all is done. So without this lock, a second
+ * ^%ydboctoocto("indexxformcheck"), are set or killed only once all is done. So without this lock, a second
  * process startup would see them unchanged, and redo the same repair.
  *
  * "ddl_lock_held" is TRUE while this process holds the exclusive DDL lock for a repair.
@@ -43,7 +43,7 @@ static boolean_t index_format_upgrade_warned;
  * Returns TRUE on success, or FALSE on failure (an ERROR will already have been issued).
  */
 static boolean_t lock_ddl(void) {
-	ddl_lock_held = lock_ddl_after_builds_of(NO_TABLES) == YDB_OK;
+	ddl_lock_held = take_exclusive_ddl_lock(WAIT_FOR_NO_BUILD) == YDB_OK;
 	return ddl_lock_held;
 }
 
@@ -690,7 +690,7 @@ static int routine_file_missing(ydb_buffer_t *octo_global, ydb_buffer_t *subs, b
  * The check is necessary because the upgrade keeps these routines (see "discardAllPlans^%ydboctoDiscard"), since AIM's
  * trigger on the table needs them on every write (see comments on OCTOLIT_INDEXXFORMPLANS in octo.h).
  *
- * Kills ^%ydboctoocto(OCTOLIT_INDEXXFORMCHECK) only if every routine was regenerated. Otherwise the next process
+ * Kills ^%ydboctoocto("indexxformcheck") only if every routine was regenerated. Otherwise the next process
  * start checks them all again, and warns again about each routine it cannot regenerate.
  *
  * Must run after "auto_upgrade_binary_definition_if_needed()", since it reads the upgraded table definitions.
@@ -1240,7 +1240,7 @@ static int rekey_indexes(void) {
 
 /* Test if the index format that the database stores is that of this Octo
  *
- * Sets "*is_current" to TRUE if ^%ydboctoocto(OCTOLIT_INDEXFMT) is FMT_INDEX_DEFINITION, else to FALSE. A database with
+ * Sets "*is_current" to TRUE if ^%ydboctoocto("indexfmt") is FMT_INDEX_DEFINITION, else to FALSE. A database with
  * no such node is not current.
  * Returns YDB_OK on success and a YDB_ERR_* status code if the node cannot be read (already reported).
  */
@@ -1271,7 +1271,7 @@ static int index_format_is_current(boolean_t *is_current) {
 
 /* Discards every cross reference if this Octo builds them differently from the Octo that built those of this database.
  *
- * That is the case if ^%ydboctoocto(OCTOLIT_INDEXFMT) is not FMT_INDEX_DEFINITION (see its comment in "octo.h" for when
+ * That is the case if ^%ydboctoocto("indexfmt") is not FMT_INDEX_DEFINITION (see its comment in "octo.h" for when
  * it is bumped). A database with no such node counts too: it may hold cross references from before the node existed.
  * Almost every process start finds the stored format current, so it is read here with no lock. If it is not current,
  * "upgradeIndexFormat^%ydboctoDiscard" discards them under the DDL lock (see there for what it does, and why). The
@@ -1318,7 +1318,7 @@ static int upgrade_index_format_if_needed(void) {
 	/* Get exclusive lock (same as the one used in "run_query.c" to modify DDL). Wait for every index build, as the
 	 * upgrade discards every cross reference, a cross reference being built too. The error was issued on a failure.
 	 */
-	if (lock_ddl_after_builds_of(ALL_TABLES) != YDB_OK)
+	if (take_exclusive_ddl_lock(WAIT_FOR_ALL_BUILDS) != YDB_OK)
 		return 1;
 
 	/* A concurrent process start may have done the upgrade while this one waited for the lock. If not, say why this
@@ -1365,7 +1365,7 @@ static int upgrade_index_format_if_needed(void) {
  * which would then be discarded.
  *
  * Then checks the transform routines of all expression indexes.
- * After a plan-format upgrade (^%ydboctoocto(OCTOLIT_INDEXXFORMCHECK) is set), regenerates every stale routine.
+ * After a plan-format upgrade (^%ydboctoocto("indexxformcheck") is set), regenerates every stale routine.
  * It also restores the stored display text of every expression index, in case it was changed outside Octo. A change in
  * how Octo prints an expression needs an FMT_INDEX_DEFINITION bump instead (see "rekey_indexes()").
  * Otherwise only recreates routines whose ".m" file is missing, which is cheap enough for every start.

@@ -439,7 +439,7 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 	 * Only a binary operation has a plan on its left, so check the type first.
 	 */
 	index_expression_match = NULL;
-	if ((LP_ADDITION <= type) && (LP_BOOLEAN_LAST > type) && (NULL != left) && (LP_INDEX_EXPRESSION == left->type)) {
+	if ((LP_ADDITION <= type) && (LP_BOOLEAN_LAST > type) && (LP_INDEX_EXPRESSION == left->type)) {
 		/* "match_comparison()" matches only these, with the expression on the left: "=", IN, IS NULL, and a LIKE or
 		 * ILIKE that walks a cross reference over its prefix.
 		 */

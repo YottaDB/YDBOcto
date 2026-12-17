@@ -52,6 +52,7 @@ int handle_query(Query *query, RoctoSession *session) {
 		memset(&parse_context, 0, sizeof(ParseContext));
 		memset(&parms, 0, sizeof(QueryResponseParms));
 		parms.session = session;
+		/* Do not let a slow client block this process while "run_query()" holds a DDL lock (see "hold_messages()") */
 		hold_messages();
 		run_query_result = run_query(&handle_query_response, (void *)&parms, PSQL_Query, &parse_context);
 		send_held_messages();

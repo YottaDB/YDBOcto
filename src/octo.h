@@ -1891,15 +1891,16 @@ int	  check_relation_name_in_use(const char *name, boolean_t *in_use);
 		STATUS = ydb_data_s(&varname, 3, subs_array, &DB_NODE_FOUND); \
 	}
 
-/* "table" values of "lock_ddl_after_builds_of()" that name no table. See its comments.
- * ALL_TABLES must be "", as "ddlLock^%ydboctoLock" takes it, so test it with table[0] == '\0', not by pointer.
- * It must match ALLTABLES^%ydboctoLock.
+/* Arguments of "take_exclusive_ddl_lock()" that name no table
+ *
+ * See its comments. WAIT_FOR_ALL_BUILDS must be "", as "ddlLock^%ydboctoLock" takes it, so test it with
+ * table[0] == '\0', not by pointer. It must match ALLTABLES^%ydboctoLock.
  */
-#define ALL_TABLES ""
-#define NO_TABLES  ((const char *)NULL)
+#define WAIT_FOR_ALL_BUILDS ""
+#define WAIT_FOR_NO_BUILD   ((const char *)NULL)
 /* Room for the longest build description "describeLiveBuild^%ydboctoLock" returns, which names a table and an index */
 #define LIVE_BUILD_DESCRIPTION_MAX (2 * OCTO_MAX_IDENT + 128)
-int	  lock_ddl_after_builds_of(const char *table);
+int	  take_exclusive_ddl_lock(const char *table);
 void	  issue_build_blocked_error(ydb_string_t *description);
 void	  init_shared_ddl_lock(ydb_buffer_t *lock, char *pid_buffer);
 int	  release_exclusive_ddl_lock(void);

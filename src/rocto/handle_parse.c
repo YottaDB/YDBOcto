@@ -130,6 +130,7 @@ int handle_parse(Parse *parse, RoctoSession *session) {
 	// Parse query to get parameter count, types, and generate plan
 	response_parms.session = session;
 	response_parms.parm_name = parse->dest;
+	/* Do not let a slow client block this process while "run_query()" holds a DDL lock (see "hold_messages()") */
 	hold_messages();
 	status = run_query(&handle_query_response, (void *)&response_parms, PSQL_Parse, &parse_context);
 	send_held_messages();

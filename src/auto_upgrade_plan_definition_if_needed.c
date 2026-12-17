@@ -35,7 +35,7 @@
 	}
 
 /* Checks if the plan definitions need to be auto upgraded. If so, discard them as these are easily regenerated when needed.
- * If it did this upgrade (i.e. discard), it also sets ^%ydboctoocto(OCTOLIT_INDEXXFORMCHECK). Once the table definitions
+ * If it did this upgrade (i.e. discard), it also sets ^%ydboctoocto("indexxformcheck"). Once the table definitions
  * are upgraded too, "check_index_definitions()" then checks every expression index routine for staleness.
  * Returns YDB_OK on success and a non-zero (YDB_ERR_* status code or 1) on errors.
  * Note: This code is similar to "src/auto_upgrade_binary_definition_if_needed.c".
@@ -80,7 +80,7 @@ int auto_upgrade_plan_definition_if_needed(void) {
 			/* Get exclusive lock (same as the one used in "run_query.c" to modify DDL).
 			 * Every query depends on this upgrade, so it cannot skip a table being built: wait for every build.
 			 */
-			status = lock_ddl_after_builds_of(ALL_TABLES);
+			status = take_exclusive_ddl_lock(WAIT_FOR_ALL_BUILDS);
 			if (status != YDB_OK)
 				CLEANUP_AND_RETURN(status, release_ddl_lock, octo_global, locksub); /* Error already issued */
 			/* Now that we have the exclusive lock, check again if the plan table definition is still different

@@ -18,7 +18,7 @@
 ; lock of its table:
 ;   ^%ydboctoocto("indexbuild",table)
 ; It holds no DDL lock while AIM builds, so queries and DDL on other tables keep running.
-; DDL that the build depends on waits for that build lock (see lock_ddl_after_builds_of() C function).
+; DDL that the build depends on waits for that build lock (see take_exclusive_ddl_lock() C function).
 ; While it holds the build lock, the builder also sets a global node of the same name, the marker:
 ;   ^%ydboctoocto("indexbuild",table)="index <pid> <index name>" for CREATE INDEX
 ;   ^%ydboctoocto("indexbuild",table)="repair <pid>" for a startup rebuild
@@ -32,11 +32,11 @@
 %ydboctoLock	; Not an entry point: call one of its labels
 	QUIT
 
-ALLTABLES()	; A "table" value that means every table. Must match ALL_TABLES in "octo.h".
+ALLTABLES()	; A "table" value that means every table. Must match WAIT_FOR_ALL_BUILDS in "octo.h".
 	QUIT ""
 
 ddlLock(table,timeout)	; Take the exclusive DDL lock after the builds of "table"
-	; Called by lock_ddl_after_builds_of() C function. See its comments.
+	; Called by take_exclusive_ddl_lock() C function. See its comments.
 	; Takes the exclusive DDL lock and the build lock of "table", all or none, waiting up to "timeout" seconds.
 	; If "table" is $$ALLTABLES, takes every build lock instead, via their parent.
 	; Then releases that build lock, and holds only the exclusive DDL lock.

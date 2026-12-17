@@ -165,7 +165,7 @@ static char *stored_table_name(char *name) {
 
 /* Take the exclusive DDL lock for DROP INDEX
  *
- * Works as "lock_ddl_after_builds_of()" does. First waits for any
+ * Works as "take_exclusive_ddl_lock()" does. First waits for any
  * current build on the index's table, as that build may share the index's cross references. Reads that table first, under
  * the shared lock. Once locked, reads it again. If it changed, the index was dropped and recreated meanwhile, so it retries.
  * If no index has that name, it waits for no build, as DROP INDEX will only report the missing index and change nothing.
@@ -178,7 +178,7 @@ static int lock_ddl_for_drop_index(char *index_name) {
 	if (get_index_table_name(index_name, table_name) != YDB_OK)
 		return 1;
 	for (;;) {
-		if (lock_ddl_after_builds_of(table_name[0] != '\0' ? table_name : NO_TABLES) != YDB_OK)
+		if (take_exclusive_ddl_lock(table_name[0] != '\0' ? table_name : WAIT_FOR_NO_BUILD) != YDB_OK)
 			return 1;
 		status = get_index_table_name(index_name, locked_table_name);
 		if ((status == YDB_OK) && (strcmp(table_name, locked_table_name) == 0))
@@ -212,7 +212,7 @@ static void release_index_build_lock(char *table_name) {
 
 /* Issue an error for a CREATE INDEX on "table_name" that could not take the build lock of the table.
  *
- * Issues the error of "issue_build_blocked_error()", as DDL on the table does (see "lock_ddl_after_builds_of()").
+ * Issues the error of "issue_build_blocked_error()", as DDL on the table does (see "take_exclusive_ddl_lock()").
  */
 static void issue_index_build_lock_error(char *table_name) {
 	ydb_string_t ci_table, ci_result;
@@ -975,7 +975,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		/* Now release the shared query lock and get an exclusive query lock to do changes to plans/xrefs/triggers.
 		 * DISCARD XREFS of one table waits for that table's index build. Other forms cover every table, so wait for all.
 		 */
-		tablename = (char *)ALL_TABLES; /* Replaced by the table name for DISCARD XREFS of one table */
+		tablename = (char *)WAIT_FOR_ALL_BUILDS; /* Replaced by the table name for DISCARD XREFS of one table */
 		if (result_type == discard_xrefs_STATEMENT) {
 			SqlDiscardXrefs *discard_xrefs;
 
@@ -983,7 +983,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			if (discard_xrefs->type == DISCARD_XREFS_TABLE)
 				tablename = discard_xrefs->table_name->v.value->v.string_literal;
 		}
-		status = lock_ddl_after_builds_of(tablename);
+		status = take_exclusive_ddl_lock(tablename);
 		if (status != YDB_OK)
 			CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, null_query_lock, &cursor_ydb_buff);
 		/* Start from empty counts of what was discarded (see "report_discard_counts()") */
@@ -1026,8 +1026,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			/* DISCARD XREFS of one table */
 			/* Determine if a node with the given name exists in ^%ydboctoschema.
 			 * If it does check if its a table by looking at the value stored.
-			 * A table will have ^%ydboctoschema(table_name)=OCTOLIT_TABLE.
-			 * A view or index has OCTOLIT_VIEW or OCTOLIT_INDEX there instead.
+			 * A table will have ^%ydboctoschema(table_name)="TABLE".
+			 * A view has "VIEW" there instead, and an index "INDEX" or "AUTOINDEX".
 			 */
 			ydb_buffer_t schema_global;
 			YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
@@ -1166,9 +1166,9 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			if (!config->in_auto_load_octo_seed && !config->is_auto_upgrade_octo929)
 				value->v.reference = stored_table_name(value->v.reference);
 
-			status = lock_ddl_after_builds_of(value->v.reference);
+			status = take_exclusive_ddl_lock(value->v.reference);
 		} else
-			status = lock_ddl_after_builds_of(NO_TABLES);
+			status = take_exclusive_ddl_lock(WAIT_FOR_NO_BUILD);
 		if (status != YDB_OK)
 			CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, null_query_lock, &cursor_ydb_buff);
 		/* Note: "null_query_lock" used above as we do not have any query lock to release
@@ -1562,9 +1562,9 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		spcfc_buffer = NULL;
 		null_query_lock = NULL;
 		/* Now release the shared query lock and get an exclusive query lock to do DDL changes.
-		 * No index build reads a view, so NO_TABLES avoids waiting for index builds of tables.
+		 * No index build reads a view, so this waits for no build.
 		 */
-		status = lock_ddl_after_builds_of(NO_TABLES);
+		status = take_exclusive_ddl_lock(WAIT_FOR_NO_BUILD);
 		if (status != YDB_OK)
 			CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, null_query_lock, &cursor_ydb_buff);
 		/* Note: "null_query_lock" used above as we do not have any query lock to release as this point
@@ -1816,7 +1816,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			UNPACK_SQL_STATEMENT(lock_create_index, result, create_index);
 			UNPACK_SQL_STATEMENT(value, lock_create_index->tableName, value);
 			value->v.reference = stored_table_name(value->v.reference);
-			status = lock_ddl_after_builds_of(value->v.reference);
+			status = take_exclusive_ddl_lock(value->v.reference);
 		}
 		if (status != YDB_OK)
 			CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, null_query_lock, &cursor_ydb_buff);
@@ -2235,7 +2235,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		 * CREATE FUNCTION cannot replace a function that a build calls. Only the octo-seed load replaces one, and its
 		 * caller already waited for every build.
 		 */
-		status = lock_ddl_after_builds_of(result_type == drop_function_STATEMENT ? ALL_TABLES : NO_TABLES);
+		status = take_exclusive_ddl_lock(result_type == drop_function_STATEMENT ? WAIT_FOR_ALL_BUILDS : WAIT_FOR_NO_BUILD);
 		if (status != YDB_OK)
 			CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, null_query_lock, &cursor_ydb_buff);
 		/* Note: "null_query_lock" parameter used above as we do not have any query lock to release

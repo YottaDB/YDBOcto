@@ -79,7 +79,7 @@ int auto_upgrade_binary_table_definition(void) {
 			 */
 			assert(node_value.len_alloc > node_value.len_used); /* Ensure space for null terminator */
 			node_value.buf_addr[node_value.len_used] = '\0';    /* Null terminate string */
-			/* An index record has a bare "^%ydboctoschema(index_name)=OCTOLIT_INDEX" or OCTOLIT_AUTOINDEX value
+			/* An index record has a bare ^%ydboctoschema(index_name)="INDEX" or "AUTOINDEX" value
 			 * (storeRecord^%ydboctoIndex). It has no binary table definition to upgrade -- skip it
 			 * instead of mistaking it for a table.
 			 */
@@ -89,7 +89,7 @@ int auto_upgrade_binary_table_definition(void) {
 			break;
 		case YDB_ERR_GVUNDEF:;
 			/* No bare value here. This can mean an old, pre-fragmentation table: a
-			 * ^%ydboctoschema(name,OCTOLIT_TEXT) or, older still, ^%ydboctoschema(name,OCTOLIT_T)
+			 * ^%ydboctoschema(name,"text") or, older still, ^%ydboctoschema(name,"t")
 			 * node exists instead. Invoking the helper with `table_name` handles that upgrade.
 			 */
 			ydb_buffer_t text_subs[2];

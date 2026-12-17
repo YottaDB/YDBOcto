@@ -384,6 +384,7 @@ int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *curs
 		return GENERIC_ERROR;
 	}
 
+	/* Do not let a slow client block this process while it holds the shared DDL lock (see "hold_messages()") */
 	hold_messages();
 	status = execute_portal(execute, session, cursorId);
 

@@ -291,7 +291,6 @@ add_library(libocto OBJECT
   is_stmt_table_asterisk.c
   issue_unknown_relation_error.c
   load_pg_defaults.c
-  lock_ddl_after_builds_of.c
   m_escape_string2.c
   m_templates/resize_tmpl_buffer.c
   match_column_in_table.c
@@ -435,6 +434,7 @@ add_library(libocto OBJECT
   store_table_dependencies.c
   table_columns_all_on_row_node.c
   table_has_hidden_column.c
+  take_exclusive_ddl_lock.c
   traverse_where_clause.c
   truncate_tables.c
   unary_operation_data_type_check.c

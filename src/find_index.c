@@ -110,15 +110,16 @@ int next_table_index(const char *table_name, char *index_name) {
 /* Read one column node of an index record
  *
  * Reads ^%ydboctoschema(index_name,node_name,column_number) into "value", which has room for "value_size" bytes and a
- * null terminator. "subs[0]" must hold the index name.
+ * null terminator.
  * Returns YDB_OK, or a YDB_ERR_* status (already reported).
  */
-static int get_index_column_node(ydb_buffer_t *schema_global, ydb_buffer_t *subs, char *node_name, int column_number, char *value,
-				 size_t value_size) {
-	ydb_buffer_t value_buff;
+static int get_index_column_node(const char *index_name, char *node_name, int column_number, char *value, size_t value_size) {
+	ydb_buffer_t schema_global, subs[3], value_buff;
 	char	     column_number_str[INT32_TO_STRING_MAX + 1];
 	int	     status;
 
+	YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
+	YDB_STRING_TO_BUFFER((char *)index_name, &subs[0]);
 	YDB_STRING_TO_BUFFER(node_name, &subs[1]);
 	subs[2].buf_addr = column_number_str;
 	subs[2].len_alloc = sizeof(column_number_str);
@@ -126,7 +127,7 @@ static int get_index_column_node(ydb_buffer_t *schema_global, ydb_buffer_t *subs
 	value_buff.buf_addr = value;
 	value_buff.len_alloc = value_size;
 	value_buff.len_used = 0;
-	status = ydb_get_s(schema_global, 3, &subs[0], &value_buff);
+	status = ydb_get_s(&schema_global, 3, &subs[0], &value_buff);
 	YDB_ERROR_CHECK(status);
 	if (YDB_OK == status)
 		value[value_buff.len_used] = '\0';
@@ -147,7 +148,7 @@ static int get_index_column_node(ydb_buffer_t *schema_global, ydb_buffer_t *subs
  */
 static boolean_t find_index_record(const char *index_name, IndexDefinition *index_defn_out, boolean_t *is_auto,
 				   boolean_t autoindex_ok) {
-	ydb_buffer_t schema_global, subs[3];
+	ydb_buffer_t schema_global, subs[2];
 	ydb_buffer_t count_buff;
 	char	     count_buff_str[INT32_TO_STRING_MAX + 1];
 	boolean_t    is_index;
@@ -190,12 +191,12 @@ static boolean_t find_index_record(const char *index_name, IndexDefinition *inde
 	 * ^%ydboctoschema(index_name,"cachekeys",n) its AIM bookkeeping key (see "IndexDefinition.cache_keys" in octo.h).
 	 */
 	for (int col = 0; col < index_defn_out->num_columns; col++) {
-		status = get_index_column_node(&schema_global, subs, OCTOLIT_COLUMNS, col + 1, index_defn_out->column_names[col],
+		status = get_index_column_node(index_name, OCTOLIT_COLUMNS, col + 1, index_defn_out->column_names[col],
 					       sizeof(index_defn_out->column_names[col]) - 1);
 		if (YDB_OK == status) {
 			status
-			    = get_index_column_node(&schema_global, subs, OCTOLIT_INDEX_CACHEKEYS, col + 1,
-						    index_defn_out->cache_keys[col], sizeof(index_defn_out->cache_keys[col]) - 1);
+			    = get_index_column_node(index_name, OCTOLIT_INDEX_CACHEKEYS, col + 1, index_defn_out->cache_keys[col],
+						    sizeof(index_defn_out->cache_keys[col]) - 1);
 		}
 
 		if (YDB_OK != status) {

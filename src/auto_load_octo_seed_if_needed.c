@@ -231,7 +231,7 @@ int auto_load_octo_seed_if_needed(void) {
 			/* Get exclusive lock (same as the one used in "run_query.c" to modify DDL).
 			 * Every query depends on this upgrade, so it cannot skip a table being built: wait for every build.
 			 */
-			status = lock_ddl_after_builds_of(ALL_TABLES);
+			status = take_exclusive_ddl_lock(WAIT_FOR_ALL_BUILDS);
 			if (status != YDB_OK)
 				CLEANUP_AND_RETURN(status, release_ddl_lock, octo_global, locksub); /* Error already issued */
 			/* Now that we have the exclusive lock, check again if the octo seed format is still different

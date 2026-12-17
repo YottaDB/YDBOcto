@@ -1728,6 +1728,8 @@ Indexes on Expressions
 
   It may call a function made with `CREATE FUNCTION`_. That function then runs each time a row of the table changes, inside a YottaDB transaction. Its M code must not wait (:code:`HANG`, :code:`LOCK`, :code:`READ`, :code:`JOB`, :code:`ZSYSTEM`), and may make an external call (:code:`$&`) only if the external call table declares it :code:`TPACIDSAFE`. After a change to the M code of the function, drop the index and create it again in order to update the index with the new function.
 
+  The function must return the same result for the same argument every time, as PostgreSQL requires of an :code:`IMMUTABLE` function. Its result must not depend on another global, on :code:`$HOROLOG`, on the time zone, or on a setting of the process. Else the index and a scan of the table can return different rows. Octo does not check this.
+
 ++++++++++++++++++++++++++
 Indexes on Several Columns
 ++++++++++++++++++++++++++

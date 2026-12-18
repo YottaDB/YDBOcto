@@ -89,10 +89,12 @@ indexState
 	; statistics level), the text of its triggers, and its statistics if any (e.g. under ^%ydbAIMDxyz(-1)). If the
 	; AIM global holds more than one cross reference, they also include the entries of the others. The build stamp
 	; is node (0) of the AIM global. AIM sets it when a build ends, to the time and the process of that build.
-	; Node (11) of the AIM global, the comment that Octo passes to AIM, is left out of the hash. It names one column,
-	; e.g. "xref for table composite column id6". The key columns of a table share one AIM global, and its comment
-	; is that of the column whose cross reference was built last. So it depends on the order of the builds, which
-	; differs between queries and an upgrade.
+	; Node (11) of the AIM global and the nodes under it, the comment that Octo passes to AIM, are left out of the
+	; hash. AIM stores the comment in (11) for key columns and in (11,piece) for a piece of a node. It names one
+	; column, e.g. "xref for table composite column id6". The key columns of a table share one AIM global, and its
+	; comment is that of the column whose cross reference was built last. Tables with the same global share the
+	; cross reference of a piece, and its comment is that of the table that built it first. So the comment depends
+	; on the order of the builds, which differs between queries and an upgrade.
 	;
 	NEW name,type,table,num,key,location,complete,count,hash,metahash,root,global,depth,node,stamp,tab
 	SET tab=$CHAR(9),name=""
@@ -114,7 +116,7 @@ indexState
 	.	.	.	SET global=$NAME(@root,0),node=global
 	.	.	.	FOR  SET node=$QUERY(@node)  QUIT:node=""  DO
 	.	.	.	.	QUIT:node=$NAME(@global@(0))
-	.	.	.	.	QUIT:node=$NAME(@global@(11))
+	.	.	.	.	QUIT:$NAME(@node,1)=$NAME(@global@(11))
 	.	.	.	.	QUIT:($QLENGTH(node)>depth)&($NAME(@node,depth)=root)
 	.	.	.	.	SET metahash=$ZYHASH(metahash_node_"="_@node)
 	.	.	.	SET stamp=$GET(@global@(0))

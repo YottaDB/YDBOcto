@@ -57,12 +57,16 @@ setup_file() {
 		# MAPALL^%YDBOCTOVISTAM Main code that creates the SQL mapping file
 		#
 		# This step takes a long time. Don't do it again if we have a vista.sql file in the binary directory already
-		if [ ! -f "@PROJECT_BINARY_DIR@/vista.sql" ]; then
+		# It also writes vista_indexes.sql there, the CREATE INDEX statements that TVD0016 reads, so do it again
+		# if that file is not there, e.g. because an older %YDBOCTOVISTAM wrote vista.sql
+		if [ ! -f "@PROJECT_BINARY_DIR@/vista.sql" ] || [ ! -f "@PROJECT_BINARY_DIR@/vista_indexes.sql" ]; then
 			$ydb_dist/yottadb -r %XCMD 'S DUZ=.5,DIQUIET=1,DUZ(0)="@" D DT^DICRW,MAPALL^%YDBOCTOVISTAM("@PROJECT_BINARY_DIR@/vista.sql")'
 		fi
 	else
 		# We want the destination file to be named vista.sql irrespective of the name of the source file as that is relied upon in later stages
 		cp "$test_vista_input_sql" "@PROJECT_BINARY_DIR@"/vista.sql
+		# %YDBOCTOVISTAM wrote the CREATE INDEX statements next to it, in a file named with "_indexes.sql" in place of ".sql"
+		cp "${test_vista_input_sql%.sql}_indexes.sql" "@PROJECT_BINARY_DIR@"/vista_indexes.sql
 	fi
 
 	# Get VistA functions routine %YDBOCTOVISTAF
@@ -154,6 +158,40 @@ setup() {
 
 teardown() {
 	corecheck
+}
+
+# Check the file of CREATE INDEX statements that %YDBOCTOVISTAM wrote.
+#
+# "$1" is that file, and "$2" is the file of CREATE TABLE statements that it wrote with it. Prints each line or
+# statement that is wrong, and then "OK" if none is, else "FAILED".
+check_vista_index_file() {
+	awk -F '`' '
+		# This script reads the file of tables and then the file of indexes. From the first it notes the columns
+		# of each table. In the second it expects only pairs of a DROP INDEX IF EXISTS line and a CREATE INDEX
+		# line, and checks each CREATE INDEX against the DROP INDEX before it, the index names seen so far and
+		# the noted columns. A backquote separates the fields, so the quoted names are the even fields of a line.
+		function bad(text) { errors++; print text }
+		# The file of tables comes first. Note each column of each table, and whether it is computed (EXTRACT).
+		FNR == NR {
+			if ($0 ~ /^CREATE TABLE `/)
+				table = $2
+			else if ($0 ~ /^ `/)
+				column[table, $2] = ($0 ~ /` [^`]* EXTRACT "/) ? "computed" : "stored"
+			next
+		}
+		/^DROP INDEX IF EXISTS `[^`]*`;$/ { dropped = $2; next }
+		# In such a line, field 2 is the index, field 4 the table and field 6 the column
+		/^CREATE INDEX `[^`]*` ON `[^`]*` \(`[^`]*`\);$/ {
+			total++
+			if ($2 != dropped) bad("No DROP INDEX IF EXISTS before: " $0)
+			if (seen[$2]++) bad("Index name used twice: " $0)
+			if (!(($4, $6) in column)) bad("No such table or column in vista.sql: " $0)
+			else if (column[$4, $6] == "computed") bad("Index on a computed column: " $0)
+			next
+		}
+		{ bad("Unexpected line: " $0) }
+		END { print (total && !errors) ? "OK" : "FAILED" }
+	' "$2" "$1"
 }
 
 @test "TVD0000 : Hello VistA" {
@@ -282,3 +320,20 @@ teardown() {
 	verify_output TVD0015 output.txt
 }
 
+@test "TVD0016 : YDBOcto141 : CREATE INDEX statements that %YDBOCTOVISTAM writes for Fileman cross references" {
+	#: PART 1 : vista_indexes.sql, the file of CREATE INDEX statements that MAPALL wrote next to vista.sql.
+	#: It has an index for each of about 9,000 cross references, too many to build here, so check the file itself.
+	#: Expect each CREATE INDEX to follow a DROP INDEX IF EXISTS of the same index, no index name to be used twice,
+	#: and each index to be on a column that vista.sql creates and that is not computed (EXTRACT). Expect "OK".
+	log check_vista_index_file "@PROJECT_BINARY_DIR@/vista_indexes.sql" "@PROJECT_BINARY_DIR@/vista.sql"
+	#: PART 2 : load one index of that file, the one for the "B" cross reference of the NAME field of the PATIENT file
+	grep -F '`PATIENT_XB_NAME`' "@PROJECT_BINARY_DIR@/vista_indexes.sql" > patient_name_index.sql
+	log octo -p -f patient_name_index.sql
+	#: PART 3 : a query that filters on the indexed column. Expect one patient.
+	log octo -p <<-OCTO
+		SELECT patient_id, name FROM patient WHERE name = 'ALPHATEST,NEW ONE';
+	OCTO
+	#: The same query with -v. Expect INFO_INDEX_USE to say that it reads that index.
+	log eval "octo -v <<< \"SELECT patient_id, name FROM patient WHERE name = 'ALPHATEST,NEW ONE';\" 2>&1 | sed -n 's/^.*\(INFO_INDEX_USE: \)/\1/p'"
+	verify_output TVD0016 output.txt
+}

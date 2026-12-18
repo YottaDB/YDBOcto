@@ -1,0 +1,24 @@
+# TVD0016 : YDBOcto141 : CREATE INDEX statements that %YDBOCTOVISTAM writes for Fileman cross references
+
+# PART 1 : vista_indexes.sql, the file of CREATE INDEX statements that MAPALL wrote next to vista.sql.
+# It has an index for each of about 9,000 cross references, too many to build here, so check the file itself.
+# Expect each CREATE INDEX to follow a DROP INDEX IF EXISTS of the same index, no index name to be used twice,
+# and each index to be on a column that vista.sql creates and that is not computed (EXTRACT). Expect "OK".
+OK
+
+# PART 2 : load one index of that file, the one for the "B" cross reference of the NAME field of the PATIENT file
+OCTO> DROP INDEX IF EXISTS `PATIENT_XB_NAME`;
+DROP INDEX
+OCTO> CREATE INDEX `PATIENT_XB_NAME` ON `PATIENT` (`NAME`);
+CREATE INDEX
+OCTO> 
+
+# PART 3 : a query that filters on the indexed column. Expect one patient.
+OCTO> SELECT patient_id, name FROM patient WHERE name = 'ALPHATEST,NEW ONE';
+patient_id|name
+100841|ALPHATEST,NEW ONE
+(1 row)
+OCTO> 
+
+# The same query with -v. Expect INFO_INDEX_USE to say that it reads that index.
+INFO_INDEX_USE: Using existing index [patient_xb_name] for table [patient] and column [name] in global [^%ydbAIMD4wOTVckMDYhCQeBt44sjHE(1)]

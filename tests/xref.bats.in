@@ -355,6 +355,8 @@ OCTO
 	# killAIMData^aimutils is called at each section boundary so every AIM index dump shows only the
 	# tables created in that section.
 	export TZ="UTC"
+	# killAIMData^aimutils leaves each index marked complete with no entries, which "test-auto-upgrade" then rebuilds
+	touch skip_index_format_test.txt
 	load_fixture TX15.zwr
 
 	# =====================================================================
@@ -503,6 +505,8 @@ OCTO
 	# AIM stores its trigger DEFINITIONS in the same global, and their -xecute bodies contain
 	# "(0," so an unanchored grep would leak those (long, hash-named) lines into the output.
 	export TZ="UTC"
+	# killAIMData^aimutils leaves each index marked complete with no entries, which "test-auto-upgrade" then rebuilds
+	touch skip_index_format_test.txt
 	load_fixture TX16.zwr
 
 	# =====================================================================

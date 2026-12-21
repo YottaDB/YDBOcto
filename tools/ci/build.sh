@@ -144,6 +144,9 @@ FILE
 # that has one), or if one of its .sql files sets "datestyle". The cross reference of a column of a text date/time
 # format reads its values in the date style of the session that builds it. The upgrade builds it in the date style
 # of the configuration, so a cross reference first built in a session with another date style differs.
+# It is also skipped if the subtest changed the AIM data of an index on purpose, as the rebuild then differs. Such a
+# subtest creates the file "skip_index_format_test.txt" in its directory. If the older commit is from before that file,
+# TCI188, TX15 and TX16 are skipped by name, as they did not create it then.
 # Sets "exit_status" and "errors_found" to 1 on a failure, and notes it in "errors.log".
 test_index_format_bump() {
 	local format_before format_after ret_status field errors_before upgrade_failed=0
@@ -154,6 +157,14 @@ test_index_format_bump() {
 	fi
 	if grep -qi "set datestyle" ./*.sql 2> /dev/null; then
 		echo "SKIPPED TEST3 : $tstdir : a .sql file sets datestyle" >> ../bats_test.txt
+		return 0
+	fi
+	if [[ -e skip_index_format_test.txt ]]; then
+		echo "SKIPPED TEST3 : $tstdir : the subtest changed the AIM data of an index" >> ../bats_test.txt
+		return 0
+	fi
+	if [[ (0 -eq $is_post_index_skip_file_commit) && ($subtest =~ ^(TCI188|TX15|TX16)" : ") ]]; then
+		echo "SKIPPED TEST3 : $tstdir : the subtest changed the AIM data of an index, in a commit before skip_index_format_test.txt" >> ../bats_test.txt
 		return 0
 	fi
 	# Use the routine of the new commit. A copy in the build directory can be that of the older commit.
@@ -1101,6 +1112,16 @@ else
 		set +e
 		git merge-base --is-ancestor $commitsha $pre_octo993_commit
 		is_post_octo993_commit=$?
+		# Re-enable "set -e" now that "git merge-base" invocation is done.
+		set -e
+
+		# Note down if older commit is prior to the commit whose subtests create "skip_index_format_test.txt".
+		# This will be used later to skip the index-format check (TEST3) in a few subtests by name.
+		pre_index_skip_file_commit="a86b65e18a85ef7bcd25a4173173e6330c538f5d"	# 1 commit before that commit
+		# Disable the "set -e" setting temporarily as the "git merge-base" can return exit status 0 or 1
+		set +e
+		git merge-base --is-ancestor $commitsha $pre_index_skip_file_commit
+		is_post_index_skip_file_commit=$?
 		# Re-enable "set -e" now that "git merge-base" invocation is done.
 		set -e
 

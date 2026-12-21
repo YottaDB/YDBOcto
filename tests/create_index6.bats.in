@@ -749,6 +749,7 @@ teardown() {
 	#: entry of row 5. A plan that reads the index then returns row 0 only, and one that scans rows 0 and 5. The
 	#: connection then runs the query again.
 	echo 'autoindex = false' > octo.conf
+	touch skip_index_format_test.txt	# The deleted index entry makes "test-auto-upgrade" see another rebuild
 	create_default_user
 	cat > other_session.sh <<-'SH'
 		octo -p <<< "CREATE INDEX names_first ON names (firstName);" > other_session.txt 2>&1

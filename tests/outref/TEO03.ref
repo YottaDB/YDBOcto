@@ -121,8 +121,7 @@ octoPlan0(cursorId,wrapInTp)
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",7,"","")
     KILL %ydboctozduplicate(7)
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",6)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",6)
     SET %ydboctoexpr=+%ydboctoexpr
     SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
     SET %ydboctozkeyfix(1,0)=""
@@ -195,8 +194,7 @@ octoPlan1(cursorId)
 
 octoPlan2(cursorId)
     NEW %ydboctoz,%ydboctoexpr
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",7)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",7)
     SET %ydboctoexpr=+%ydboctoexpr
     SET %ydboctozkeyfix(1,0)=%ydboctoexpr
     IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMS0pU5d8uXXvurvjZh3jZgB0(4,%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
@@ -343,8 +341,7 @@ octoPlan1(cursorId)
 octoPlan2(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",6,"","")
     KILL %ydboctozduplicate(6)
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
     SET %ydboctoexpr=+%ydboctoexpr
     SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
     SET %ydboctozkeyfix(1,0)=""
@@ -372,8 +369,7 @@ octoPlan2(cursorId)
 
 octoPlan3(cursorId)
     NEW %ydboctoz,%ydboctoexpr
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
     SET %ydboctoexpr=+%ydboctoexpr
     SET %ydboctozkeyfix(1,0)=%ydboctoexpr
     IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^names(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
@@ -414,8 +410,7 @@ octoPlan0(cursorId,wrapInTp)
 
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",5,"","")
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
     SET %ydboctocursor(cursorId,"keys",2,"names","firstname")=%ydboctoexpr IF '$ZYISSQLNULL(%ydboctocursor(cursorId,"keys",2,"names","firstname")) IF $DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctocursor(cursorId,"keys",2,"names","firstname"))))) DO
     . SET %ydboctocursor(cursorId,"keys",2,"names","id")=""
     . FOR  SET %ydboctocursor(cursorId,"keys",2,"names","id")=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,("#"_(%ydboctocursor(cursorId,"keys",2,"names","firstname"))),%ydboctocursor(cursorId,"keys",2,"names","id"))) QUIT:(%ydboctocursor(cursorId,"keys",2,"names","id")="")  DO
@@ -440,8 +435,7 @@ octoPlan1(cursorId)
 octoPlan2(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",7,"","")
     KILL %ydboctozduplicate(7)
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
     SET %ydboctoexpr=+%ydboctoexpr
     SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
     SET %ydboctozkeyfix(1,0)=""
@@ -469,8 +463,7 @@ octoPlan2(cursorId)
 
 octoPlan3(cursorId)
     NEW %ydboctoz,%ydboctoexpr
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",3)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",3)
     SET %ydboctoexpr=+%ydboctoexpr
     SET %ydboctozkeyfix(1,0)=%ydboctoexpr
     IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^names(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
@@ -537,8 +530,7 @@ octoPlan1(cursorId)
 octoPlan2(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",6,"","")
     KILL %ydboctozduplicate(6)
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
     SET %ydboctoexpr=+%ydboctoexpr
     SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
     SET %ydboctozkeyfix(1,0)=""
@@ -558,8 +550,7 @@ octoPlan2(cursorId)
 
 octoPlan3(cursorId)
     NEW %ydboctoz,%ydboctoexpr
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",2)
     SET %ydboctoexpr=+%ydboctoexpr
     SET %ydboctozkeyfix(1,0)=%ydboctoexpr
     IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^names(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
@@ -743,11 +734,9 @@ octoPlan3(cursorId)
 
 octoPlan4(cursorId)
     NEW %ydboctoz,%ydboctoexpr SET %ydboctozlimit(15)=0 KILL %ydboctocursor(cursorId,"keys",15,"","")
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",4)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",4)
     SET %ydboctozkeyfix(5,0)="#"_%ydboctoexpr
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",5)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",5)
     SET %ydboctozkeyfix(5,0,1)="#"_%ydboctoexpr
     IF '$ZYISSQLNULL(%ydboctozkeyfix(5,0)),'$ZYISSQLNULL(%ydboctozkeyfix(5,0,1)) DO:(%ydboctozkeyfix(5,0)']%ydboctozkeyfix(5,0,1))&$DATA(^%ydbAIMDvKTj9bb0YsFdMpzcSMPIHJ(1,%ydboctozkeyfix(5,0)))  FOR  SET %ydboctozkeyfix(5,0)=$ORDER(^%ydbAIMDvKTj9bb0YsFdMpzcSMPIHJ(1,%ydboctozkeyfix(5,0))) QUIT:(%ydboctozkeyfix(5,0)="")!(%ydboctozkeyfix(5,0)]%ydboctozkeyfix(5,0,1))  DO
     . SET %ydboctocursor(cursorId,"keys",5,"products","productname")=$ZEXTRACT(%ydboctozkeyfix(5,0),2,1048576)

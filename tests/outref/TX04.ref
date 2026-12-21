@@ -39,12 +39,12 @@ _ydboctoP*.m:;  SELECT * FROM names n1 RIGHT JOIN names n2 ON TRUE WHERE n1.last
 _ydboctoP*.m-;; ---------------------------------------------------------
 _ydboctoP*.m:;  SELECT * FROM names n1, names n2                   WHERE (n1.lastname IS NULL) OR  (n2.lastname IS NULL);
 --
-_ydboctoP*.m-    . SET %ydboctoexpr=$ZYSQLNULL
+_ydboctoP*.m-    SET %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",1,"names","lastname")=%ydboctoexpr IF $DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#")) DO
 _ydboctoP*.m-    . SET %ydboctocursor(cursorId,"keys",1,"names","id")=""
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"names","id")=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#",%ydboctocursor(cursorId,"keys",1,"names","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"names","id")="")  DO
 --
-_ydboctoP*.m-    . SET %ydboctoexpr=$ZYSQLNULL
+_ydboctoP*.m-    SET %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",2,"names","lastname")=%ydboctoexpr IF $DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#")) DO
 _ydboctoP*.m-    . SET %ydboctocursor(cursorId,"keys",2,"names","id")=""
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",2,"names","id")=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#",%ydboctocursor(cursorId,"keys",2,"names","id"))) QUIT:(%ydboctocursor(cursorId,"keys",2,"names","id")="")  DO
@@ -58,7 +58,7 @@ _ydboctoP*.m:;  SELECT * FROM names n1 FULL JOIN  names n2 ON TRUE WHERE (n1.las
 _ydboctoP*.m-;; ---------------------------------------------------------
 _ydboctoP*.m:;  SELECT * FROM names n1 INNER JOIN names n2 ON TRUE WHERE n1.lastname IS NULL;
 --
-_ydboctoP*.m-    . SET %ydboctoexpr=$ZYSQLNULL
+_ydboctoP*.m-    SET %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",1,"names","lastname")=%ydboctoexpr IF $DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#")) DO
 _ydboctoP*.m-    . SET %ydboctocursor(cursorId,"keys",1,"names","id")=""
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"names","id")=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#",%ydboctocursor(cursorId,"keys",1,"names","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"names","id")="")  DO
@@ -66,7 +66,7 @@ _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"names","id")=$ORDE
 _ydboctoP*.m-;; ---------------------------------------------------------
 _ydboctoP*.m:;  SELECT * FROM names WHERE lastname IS NULL;
 --
-_ydboctoP*.m-    . SET %ydboctoexpr=$ZYSQLNULL
+_ydboctoP*.m-    SET %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",1,"names","lastname")=%ydboctoexpr IF $DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#")) DO
 _ydboctoP*.m-    . SET %ydboctocursor(cursorId,"keys",1,"names","id")=""
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"names","id")=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#",%ydboctocursor(cursorId,"keys",1,"names","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"names","id")="")  DO
@@ -74,7 +74,7 @@ _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"names","id")=$ORDE
 _ydboctoP*.m-;; ---------------------------------------------------------
 _ydboctoP*.m:;  SELECT * FROM names n1 LEFT JOIN  names n2 ON TRUE WHERE (n1.lastname IS NULL) AND (n2.lastname IS NULL);
 --
-_ydboctoP*.m-    . SET %ydboctoexpr=$ZYSQLNULL
+_ydboctoP*.m-    SET %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",1,"names","lastname")=%ydboctoexpr IF $DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#")) DO
 _ydboctoP*.m-    . SET %ydboctocursor(cursorId,"keys",1,"names","id")=""
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"names","id")=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#",%ydboctocursor(cursorId,"keys",1,"names","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"names","id")="")  DO
@@ -113,7 +113,7 @@ _ydboctoP*.m:;  SELECT * FROM names WHERE lastname IS NOT NULL;
 _ydboctoP*.m-;; ---------------------------------------------------------
 _ydboctoP*.m:;  SELECT * FROM names n1 INNER JOIN names n2 ON n2.lastname IS NULL INNER JOIN names n3 ON n3.firstname = n2.firstname WHERE n1.firstname IS NULL;
 --
-_ydboctoP*.m-    . SET %ydboctoexpr=$ZYSQLNULL
+_ydboctoP*.m-    SET %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",1,"names","firstname")=%ydboctoexpr IF $DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#")) DO
 _ydboctoP*.m-    . SET %ydboctocursor(cursorId,"keys",1,"names","id")=""
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"names","id")=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#",%ydboctocursor(cursorId,"keys",1,"names","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"names","id")="")  DO
@@ -132,7 +132,7 @@ _ydboctoP*.m:;  SELECT * FROM names WHERE 'abcd' IS NULL;
 _ydboctoP*.m-;; ---------------------------------------------------------
 _ydboctoP*.m:;  SELECT * FROM names n1, names n2                   WHERE (n1.lastname IS NULL) AND (n2.lastname IS NULL);
 --
-_ydboctoP*.m-    . SET %ydboctoexpr=$ZYSQLNULL
+_ydboctoP*.m-    SET %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",1,"names","lastname")=%ydboctoexpr IF $DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#")) DO
 _ydboctoP*.m-    . SET %ydboctocursor(cursorId,"keys",1,"names","id")=""
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"names","id")=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#",%ydboctocursor(cursorId,"keys",1,"names","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"names","id")="")  DO
@@ -147,7 +147,7 @@ _ydboctoP*.m:;  SELECT * FROM names WHERE (lastname || firstname) IS NULL;
 _ydboctoP*.m-;; ---------------------------------------------------------
 _ydboctoP*.m:;  SELECT * FROM names n1, names n2                   WHERE n2.lastname IS NULL;
 --
-_ydboctoP*.m-    . SET %ydboctoexpr=$ZYSQLNULL
+_ydboctoP*.m-    SET %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",2,"names","lastname")=%ydboctoexpr IF $DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#")) DO
 _ydboctoP*.m-    . SET %ydboctocursor(cursorId,"keys",2,"names","id")=""
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",2,"names","id")=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#",%ydboctocursor(cursorId,"keys",2,"names","id"))) QUIT:(%ydboctocursor(cursorId,"keys",2,"names","id")="")  DO
@@ -161,7 +161,7 @@ _ydboctoP*.m:;  SELECT * FROM names n1 FULL JOIN  names n2 ON TRUE WHERE n1.last
 _ydboctoP*.m-;; ---------------------------------------------------------
 _ydboctoP*.m:;  SELECT * FROM names n1, names n2                   WHERE n1.lastname IS NULL;
 --
-_ydboctoP*.m-    . SET %ydboctoexpr=$ZYSQLNULL
+_ydboctoP*.m-    SET %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",1,"names","lastname")=%ydboctoexpr IF $DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#")) DO
 _ydboctoP*.m-    . SET %ydboctocursor(cursorId,"keys",1,"names","id")=""
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"names","id")=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#",%ydboctocursor(cursorId,"keys",1,"names","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"names","id")="")  DO
@@ -169,7 +169,7 @@ _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"names","id")=$ORDE
 _ydboctoP*.m-;; ---------------------------------------------------------
 _ydboctoP*.m:;  SELECT * FROM names n1 LEFT JOIN  names n2 ON TRUE WHERE n1.lastname IS NULL;
 --
-_ydboctoP*.m-    . SET %ydboctoexpr=$ZYSQLNULL
+_ydboctoP*.m-    SET %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",1,"names","lastname")=%ydboctoexpr IF $DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#")) DO
 _ydboctoP*.m-    . SET %ydboctocursor(cursorId,"keys",1,"names","id")=""
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"names","id")=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#",%ydboctocursor(cursorId,"keys",1,"names","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"names","id")="")  DO
@@ -209,7 +209,7 @@ _ydboctoP*.m:    . . . FOR  SET %ydboctocursor(cursorId,"keys",3,"names","id")=$
 _ydboctoP*.m-;; ---------------------------------------------------------
 _ydboctoP*.m:;  SELECT * FROM names n1 LEFT  JOIN names n2 ON n2.lastname IS NULL INNER JOIN names n3 ON n3.firstname = n2.firstname WHERE n1.firstname IS NULL;
 --
-_ydboctoP*.m-    . SET %ydboctoexpr=$ZYSQLNULL
+_ydboctoP*.m-    SET %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",1,"names","firstname")=%ydboctoexpr IF $DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#")) DO
 _ydboctoP*.m-    . SET %ydboctocursor(cursorId,"keys",1,"names","id")=""
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"names","id")=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1,"#",%ydboctocursor(cursorId,"keys",1,"names","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"names","id")="")  DO
@@ -227,7 +227,7 @@ _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",3,"names","id")=$ORDE
 _ydboctoP*.m-;; ---------------------------------------------------------
 _ydboctoP*.m:;  SELECT * FROM names n1 INNER JOIN names n2 ON TRUE WHERE (n1.lastname IS NULL) OR  (n2.lastname IS NULL);
 --
-_ydboctoP*.m-    . SET %ydboctoexpr=$ZYSQLNULL
+_ydboctoP*.m-    SET %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",1,"names","lastname")=%ydboctoexpr IF $DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#")) DO
 _ydboctoP*.m-    . SET %ydboctocursor(cursorId,"keys",1,"names","id")=""
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"names","id")=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#",%ydboctocursor(cursorId,"keys",1,"names","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"names","id")="")  DO
@@ -248,7 +248,7 @@ _ydboctoP*.m:    . . FOR  SET %ydboctocursor(cursorId,"keys",2,"names","id")=$OR
 _ydboctoP*.m-;; ---------------------------------------------------------
 _ydboctoP*.m:;  SELECT * FROM names n1 INNER JOIN names n2 ON TRUE WHERE (n1.lastname IS NULL) AND (n2.lastname IS NULL);
 --
-_ydboctoP*.m-    . SET %ydboctoexpr=$ZYSQLNULL
+_ydboctoP*.m-    SET %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",1,"names","lastname")=%ydboctoexpr IF $DATA(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#")) DO
 _ydboctoP*.m-    . SET %ydboctocursor(cursorId,"keys",1,"names","id")=""
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"names","id")=$ORDER(^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2,"#",%ydboctocursor(cursorId,"keys",1,"names","id"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"names","id")="")  DO

@@ -17,23 +17,34 @@
 /* This function is like "tmpl_print_expression()" but is guaranteed to generate M code that finally stores the
  * result of the expression in the M variable "PP_YDB_OCTO_EXPR". In order to do so, it ensures "dot_count" variable
  * is greater than 0 (if not already the case) before invoking "tmpl_print_expression()".
+ * A value (a literal or a parameter, converted if it is a date/time) is the exception: "tmpl_print_expression()" emits
+ * it as the same one expression whatever "dot_count" is, so at the outermost level it is stored with one "SET", and
+ * needs no "DO" (YDBOcto#1183).
  */
 TEMPLATE(tmpl_print_expression_assignment, LogicalPlan *plan, PhysicalPlan *pplan, int dot_count, int depth, SqlKey *key) {
 	boolean_t	adjust_dot_count;
 	SqlDataType	key_type;
 
 	assert(NULL != key->fixed_to_value);	/* this function is only called for keys that have been fixed to a value */
-	adjust_dot_count = !dot_count;
-	if (adjust_dot_count) {
-		%{}DO{}%
-		dot_count++;	/* needed to ensure dot_count is > 0 (so "tmpl_print_expression" generates
-				 * M code with result of expression stored in "PP_YDB_OCTO_EXPR".
-				 */
+
+	if (!dot_count && (LP_VALUE == plan->type)) {
+		/* A value at the outermost level: "SET PP_YDB_OCTO_EXPR=<value>" */
+		%{}SET {{ PP_YDB_OCTO_EXPR }}={}%
+		TMPL(tmpl_print_expression, plan, pplan, dot_count, depth);
 		%{}`n{{ PLAN_LINE_START }}{}%
-	}
-	TMPL(tmpl_print_expression, plan, pplan, dot_count, depth);
-	if (adjust_dot_count) {
-		dot_count--;
+	} else {
+		adjust_dot_count = !dot_count;
+		if (adjust_dot_count) {
+			%{}DO{}%
+			dot_count++;	/* needed to ensure dot_count is > 0 (so "tmpl_print_expression" generates
+					 * M code with result of expression stored in "PP_YDB_OCTO_EXPR".
+					 */
+			%{}`n{{ PLAN_LINE_START }}{}%
+		}
+		TMPL(tmpl_print_expression, plan, pplan, dot_count, depth);
+		if (adjust_dot_count) {
+			dot_count--;
+		}
 	}
 	/* If the key column is being fixed to an INTEGER/NUMERIC value/type, then ensure it is that type in M by doing
 	 * a "+" operator. This will ensure any non-canonical input is converted appropriately (e.g. "023" -> "23").

@@ -651,8 +651,7 @@ octoPlan0(cursorId,wrapInTp)
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
     SET %ydboctocursor(cursorId,"RowCount")=0 ; Initialize count of deleted records
-    DO
-    . SET %ydboctoexpr=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1),17,34,"""")
+    SET %ydboctoexpr=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1),17,34,"""")
     SET %ydboctocursor(cursorId,"keys",1,"testd","dob")=%ydboctoexpr IF '$ZYISSQLNULL(%ydboctocursor(cursorId,"keys",1,"testd","dob")) IF $DATA(^%ydbAIMDXQDK7JG57b58H4n7Nz5vC3(2,%ydboctocursor(cursorId,"keys",1,"testd","dob"))) DO
     . SET %ydboctocursor(cursorId,"keys",1,"testd","%yo_keycol")=""
     . FOR  SET %ydboctocursor(cursorId,"keys",1,"testd","%yo_keycol")=$ORDER(^%ydbAIMDXQDK7JG57b58H4n7Nz5vC3(2,%ydboctocursor(cursorId,"keys",1,"testd","dob"),%ydboctocursor(cursorId,"keys",1,"testd","%yo_keycol"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"testd","%yo_keycol")="")  DO
@@ -1584,8 +1583,7 @@ octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
     SET %ydboctocursor(cursorId,"RowCount")=0 ; Initialize count of updated records
     KILL %ydboctoUPD
-    DO
-    . SET %ydboctoexpr=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",2),20,34,"""")
+    SET %ydboctoexpr=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",2),20,34,"""")
     SET %ydboctocursor(cursorId,"keys",1,"testts","dob")=%ydboctoexpr IF '$ZYISSQLNULL(%ydboctocursor(cursorId,"keys",1,"testts","dob")) IF $DATA(^%ydbAIMDyV1RCfoXzpMUz7pGZhgyC0(2,%ydboctocursor(cursorId,"keys",1,"testts","dob"))) DO
     . SET %ydboctocursor(cursorId,"keys",1,"testts","%yo_keycol")=""
     . FOR  SET %ydboctocursor(cursorId,"keys",1,"testts","%yo_keycol")=$ORDER(^%ydbAIMDyV1RCfoXzpMUz7pGZhgyC0(2,%ydboctocursor(cursorId,"keys",1,"testts","dob"),%ydboctocursor(cursorId,"keys",1,"testts","%yo_keycol"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"testts","%yo_keycol")="")  DO
@@ -2660,8 +2658,7 @@ octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
     SET %ydboctocursor(cursorId,"RowCount")=0 ; Initialize count of updated records
     KILL %ydboctoUPD
-    DO
-    . SET %ydboctoexpr=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",2),17,34,"""")
+    SET %ydboctoexpr=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",2),17,34,"""")
     SET %ydboctocursor(cursorId,"keys",1,"testd","dob")=%ydboctoexpr IF '$ZYISSQLNULL(%ydboctocursor(cursorId,"keys",1,"testd","dob")) IF $DATA(^%ydbAIMDXQDK7JG57b58H4n7Nz5vC3(2,%ydboctocursor(cursorId,"keys",1,"testd","dob"))) DO
     . SET %ydboctocursor(cursorId,"keys",1,"testd","%yo_keycol")=""
     . FOR  SET %ydboctocursor(cursorId,"keys",1,"testd","%yo_keycol")=$ORDER(^%ydbAIMDXQDK7JG57b58H4n7Nz5vC3(2,%ydboctocursor(cursorId,"keys",1,"testd","dob"),%ydboctocursor(cursorId,"keys",1,"testd","%yo_keycol"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"testd","%yo_keycol")="")  DO
@@ -2914,8 +2911,7 @@ octoPlan0(cursorId,wrapInTp)
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr
     SET %ydboctocursor(cursorId,"RowCount")=0 ; Initialize count of deleted records
-    DO
-    . SET %ydboctoexpr=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1),20,34,"""")
+    SET %ydboctoexpr=$$Transform2UnixTime^%ydboctoplanhelpers(%ydboctocursor(cursorId,"parameters",1),20,34,"""")
     SET %ydboctocursor(cursorId,"keys",1,"testts","dob")=%ydboctoexpr IF '$ZYISSQLNULL(%ydboctocursor(cursorId,"keys",1,"testts","dob")) IF $DATA(^%ydbAIMDyV1RCfoXzpMUz7pGZhgyC0(2,%ydboctocursor(cursorId,"keys",1,"testts","dob"))) DO
     . SET %ydboctocursor(cursorId,"keys",1,"testts","%yo_keycol")=""
     . FOR  SET %ydboctocursor(cursorId,"keys",1,"testts","%yo_keycol")=$ORDER(^%ydbAIMDyV1RCfoXzpMUz7pGZhgyC0(2,%ydboctocursor(cursorId,"keys",1,"testts","dob"),%ydboctocursor(cursorId,"keys",1,"testts","%yo_keycol"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"testts","%yo_keycol")="")  DO

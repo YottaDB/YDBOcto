@@ -21,7 +21,7 @@ _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"tut009","%yo_keyco
 _ydboctoP*.m-    . . . . . SET %ydboctozduplicate(0,%ydboctocursor(cursorId,"keys",1,"tut009","%yo_keycol"))=""
 _ydboctoP*.m:    . . . . . IF $INCREMENT(%ydboctocursor(cursorId,"RowCount")) ; Increment count of updated records
 --
-_ydboctoP*.m-    . SET %ydboctoexpr=$ZYSQLNULL
+_ydboctoP*.m-    SET %ydboctoexpr=$ZYSQLNULL
 _ydboctoP*.m:    SET %ydboctocursor(cursorId,"keys",1,"tut009","firstname")=%ydboctoexpr IF $DATA(^%ydbAIMDmShCJP0HPOyJTfbdXQGv33(2,"#")) DO
 _ydboctoP*.m-    . SET %ydboctocursor(cursorId,"keys",1,"tut009","%yo_keycol")=""
 _ydboctoP*.m:    . FOR  SET %ydboctocursor(cursorId,"keys",1,"tut009","%yo_keycol")=$ORDER(^%ydbAIMDmShCJP0HPOyJTfbdXQGv33(2,"#",%ydboctocursor(cursorId,"keys",1,"tut009","%yo_keycol"))) QUIT:(%ydboctocursor(cursorId,"keys",1,"tut009","%yo_keycol")="")  DO

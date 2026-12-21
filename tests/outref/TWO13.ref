@@ -23,8 +23,7 @@ octoPlan0(cursorId,wrapInTp)
 octoPlan1(cursorId)
     NEW %ydboctoz,%ydboctoexpr KILL %ydboctocursor(cursorId,"keys",3,"","")
     KILL %ydboctozduplicate(3)
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",3)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",3)
     SET %ydboctoexpr=+%ydboctoexpr
     SET %ydboctocursor(cursorId,"keys",1,"names","id")=%ydboctoexpr IF '$ZYISSQLNULL(%ydboctocursor(cursorId,"keys",1,"names","id")) IF $DATA(^names(%ydboctocursor(cursorId,"keys",1,"names","id")))#10 DO
     . DO:'$DATA(%ydboctozduplicate(3,%ydboctocursor(cursorId,"keys",1,"names","id")))
@@ -58,8 +57,7 @@ octoPlan1(cursorId)
 
 octoPlan2(cursorId)
     NEW %ydboctoz,%ydboctoexpr
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
     SET %ydboctoexpr=+%ydboctoexpr
     SET %ydboctocursor(cursorId,"keys",1,"names","id")=%ydboctoexpr IF '$ZYISSQLNULL(%ydboctocursor(cursorId,"keys",1,"names","id")) IF $DATA(^names(%ydboctocursor(cursorId,"keys",1,"names","id")))#10 DO
     . DO:'$DATA(%ydboctozduplicate(3,%ydboctocursor(cursorId,"keys",1,"names","id")))
@@ -93,8 +91,7 @@ octoPlan2(cursorId)
 
 octoPlan3(cursorId)
     NEW %ydboctoz,%ydboctoexpr
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",1)
     SET %ydboctoexpr=+%ydboctoexpr
     SET %ydboctocursor(cursorId,"keys",1,"names","id")=%ydboctoexpr IF '$ZYISSQLNULL(%ydboctocursor(cursorId,"keys",1,"names","id")) IF $DATA(^names(%ydboctocursor(cursorId,"keys",1,"names","id")))#10 DO
     . DO:'$DATA(%ydboctozduplicate(3,%ydboctocursor(cursorId,"keys",1,"names","id")))
@@ -134,8 +131,7 @@ octoPlan3(cursorId)
 
 octoPlan4(cursorId)
     NEW %ydboctoz,%ydboctoexpr
-    DO
-    . SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",3)
+    SET %ydboctoexpr=%ydboctocursor(cursorId,"parameters",3)
     SET %ydboctoexpr=+%ydboctoexpr
     SET %ydboctocursor(cursorId,"keys",1,"names","id")=%ydboctoexpr IF '$ZYISSQLNULL(%ydboctocursor(cursorId,"keys",1,"names","id")) IF $DATA(^names(%ydboctocursor(cursorId,"keys",1,"names","id")))#10 DO
     . DO:'$DATA(%ydboctozduplicate(3,%ydboctocursor(cursorId,"keys",1,"names","id")))

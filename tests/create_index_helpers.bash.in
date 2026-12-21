@@ -272,12 +272,24 @@ release_to_fail() {
 
 # Waits up to 10 s until the process "$1" waits for an M lock, as LKE shows. On a timeout, prints a line that the
 # reference lacks.
+#
+# A DDL that waits gives up after 10 s (TIMEOUT_DDL_EXCLUSIVELOCK), so the wait is measured in time, not in LKE calls.
+# An LKE call can take long on a loaded machine, so each is stopped after 2 s, and the next one runs.
+# lke_wait_$1.txt notes when each call started and how it ended, and the output of the last one, for a failure.
 wait_until_lock_waiter() {
-	local i
-	for ((i = 0; i < 100; i++)); do
-		"$ydb_dist/lke" show -all -wait 2>&1 | grep -q "Request  PID= $1 " && return 0
+	local deadline=$((SECONDS + 10)) lke_output lke_status
+
+	while ((SECONDS < deadline)); do
+		echo "$(date '+%T.%N') : lke show -all -wait" >> lke_wait_$1.txt
+		# A stopped or failed call is noted, and does not end the subtest
+		lke_output=$(timeout 2 "$ydb_dist/lke" show -all -wait 2>&1) && lke_status=0 || lke_status=$?
+		echo "$(date '+%T.%N') : exit status $lke_status" >> lke_wait_$1.txt
+		grep -q "Request  PID= $1 " <<< "$lke_output" && return 0
 		sleep 0.1
 	done
+
+	echo "# Output of the last call:" >> lke_wait_$1.txt
+	echo "$lke_output" >> lke_wait_$1.txt
 	echo "TIMED OUT waiting for process $1 to wait for an M lock"
 }
 

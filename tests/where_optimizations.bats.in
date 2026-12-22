@@ -526,3 +526,42 @@ print_two26_walk_lines() {
 
 	verify_output TWO26 output.txt noinfo nodebug
 }
+
+# Prints, for each SELECT of the TWO27 fixture, the query and the lines of its plan that bound, walk and test the key
+print_two27_walk_lines() {
+	local query plan separator=""
+	grep -E '^SELECT ' TWO27_input.sql | grep -v XECUTE_M_CODE | while read -r query; do
+		# Queries that differ only in their literals share a plan, whose header has the first of them
+		plan=$(grep -lxF ";  $query" _ydboctoP*.m) || continue
+
+		# A blank line between the queries
+		printf "%s" "$separator"
+		separator=$'\n'
+		echo "$query"
+
+		grep -hE '^ *(\. )*(SET %ydboctozkeyfix|IF .*%ydboctozkeyfix|QUIT:%ydboctozkeyfix)' $plan
+	done
+}
+
+@test "TWO27 : OCTO1183 : A range on a key column with START begins or ends its walk at START" {
+	echo "# $BATS_TEST_DESCRIPTION" > output.txt
+	echo "# START and the lower bound of the condition are merged once, before the walk: an ascending walk starts at the higher" >> output.txt
+	echo "# one, and a descending walk ends at it, so no value of the walk is compared with START (YDBOcto#1183). The merged" >> output.txt
+	echo "# bound is exclusive: an inclusive one (\">=\", or START with STARTINCLUDE) is replaced by the subscript before it." >> output.txt
+	echo "# Each statement below is followed by its result, and each SELECT by the plan Octo chose. The comments state the" >> output.txt
+	echo "# rows each query should give. The PLAN: line says:" >> output.txt
+	echo "#   xref:  the columns whose AIM cross reference the plan walks or probes" >> output.txt
+	echo "#   fixed: the keys that the WHERE or ON fixes to one value; (walk) for a key fixed to each value of a range in turn." >> output.txt
+	echo "#   and whether the plan sorts ([sort]) or not ([no sort], and the direction of the walk)." >> output.txt
+
+	load_fixture xecutemcode.sql
+	grep -v '^#' @PROJECT_SOURCE_DIR@/tests/fixtures/TWO27.sql > TWO27_input.sql
+	run_queries_with_plans TWO27_input.sql oneprocess
+
+	echo "" >> output.txt
+	echo "# Each query, then the lines of its plan that set the bounds, walk the key and test each value. Queries that" >> output.txt
+	echo "# differ only in their literals share a plan, which is shown for the first of them." >> output.txt
+	print_two27_walk_lines >> output.txt
+
+	verify_output TWO27 output.txt noinfo nodebug
+}

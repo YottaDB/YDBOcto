@@ -1,0 +1,83 @@
+{}%
+/****************************************************************
+ *								*
+ * Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	*
+ * All rights reserved.						*
+ *								*
+ *	This source code contains the intellectual property	*
+ *	of its copyright holder(s), and is made available	*
+ *	under a license.  If you do not know the terms of	*
+ *	the license, please stop and do not read further.	*
+ *								*
+ ****************************************************************/
+
+#include "octo_types.h"
+#include "logical_plan.h"
+
+#include "template_helpers.h"
+
+/* Emit the SET that merges START into the lower bound of the walk of a range key
+ *
+ * A range (<, >, <=, >=) on a key column walks the table's global. The lower bound of that walk is the higher one of START and
+ * the lower bound of the range ("lower_type" is ">" or ">=", or LP_INVALID_ACTION if the range has none). An ascending walk
+ * starts at it and a descending walk ends at it, so neither has to compare each value with START (YDBOcto#1183).
+ *
+ * "start" is the START literal as written in the CREATE TABLE. It is not the empty string, which bounds nothing.
+ * "start_is_included" is TRUE if STARTINCLUDE is present.
+ *
+ * The merged bound is always exclusive. An inclusive bound is replaced by the subscript before it ($ORDER in reverse), or by
+ * "" if there is none, which every subscript sorts after. Bounds are compared with "]]" (sorts after), the order of $ORDER.
+ *
+ * The bound is in PP_YDB_OCTO_ZKEYFIX(unique_id,cur_key), the start of an ascending walk, or in
+ * PP_YDB_OCTO_ZKEYFIX(unique_id,cur_key,1), the end of a descending one. With a "lower_type", that node already has the bound
+ * of the range, which the M code before this has found not to be NULL ($ZYSQLNULL cannot be a subscript).
+ */
+TEMPLATE(tmpl_key_walk_start, PhysicalPlan *pplan, SqlKey *key, int cur_key, char *start, boolean_t start_is_included,
+	 LPActionType lower_type) {
+	boolean_t	is_end;
+	char		bound[OCTO_MAX_IDENT];
+
+	assert(!key->is_cross_reference_key);
+	assert(!IS_EMPTY_STRING_LITERAL(start));
+	is_end = key->emit_desc_order;
+	snprintf(bound, sizeof(bound), "%s(%d,%d%s)", PP_YDB_OCTO_ZKEYFIX, key->unique_id, cur_key, is_end ? ",1" : "");
+
+	switch(lower_type) {
+	case LP_INVALID_ACTION:
+		/* START is the only lower bound */
+		%{}SET {{ bound }}={{ start }}{}%
+		if (start_is_included) {
+			%{},{{ bound }}=$ORDER({}%
+			TMPL(tmpl_key_walk_source, pplan, key, cur_key, is_end);
+			%{},-1){}%
+		}
+		break;
+	case LP_BOOLEAN_GREATER_THAN:
+		/* Both are exclusive, or only START is inclusive: START replaces the bound if it is higher */
+		%{}SET:{{ start }}]]{{ bound }} {{ bound }}={{ start }}{}%
+		if (start_is_included) {
+			%{},{{ bound }}=$ORDER({}%
+			TMPL(tmpl_key_walk_source, pplan, key, cur_key, is_end);
+			%{},-1){}%
+		}
+		break;
+	case LP_BOOLEAN_GREATER_THAN_OR_EQUALS:
+		if (start_is_included) {
+			/* Both are inclusive: take the higher one, then the subscript before it */
+			%{}SET:{{ start }}]]{{ bound }} {{ bound }}={{ start }} SET {{ bound }}=$ORDER({}%
+			TMPL(tmpl_key_walk_source, pplan, key, cur_key, is_end);
+			%{},-1){}%
+		} else {
+			/* Only the bound of the range is inclusive: the subscript before it if it is higher than START */
+			%{}SET {{ bound }}=$SELECT({{ bound }}]]{{ start }}:$ORDER({}%
+			TMPL(tmpl_key_walk_source, pplan, key, cur_key, is_end);
+			%{},-1),1:{{ start }}){}%
+		}
+		break;
+	default:
+		assert(FALSE);
+		break;
+	}
+	return;
+}
+%{}

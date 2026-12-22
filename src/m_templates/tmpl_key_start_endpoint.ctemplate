@@ -37,6 +37,7 @@
  * and its "`n<line-prefix>"; each QUIT line emitted here ends the same way. Nothing is emitted for a key column
  * without any of these keywords, or for a cross reference key of a non-key column, which has none.
  *
+ * START is not tested on the value of a range: its walk begins or ends at START ("tmpl_key_walk_start", YDBOcto#1183).
  * ENDPOINT is not tested on the value of a walk that ends past it ("GET_WALK_ENDPOINT_KEYWORD"): it is never true there.
  */
 TEMPLATE(tmpl_key_start_endpoint, SqlKey *key, int dot_count, boolean_t use_zkeyfix, int cur_key) {
@@ -48,7 +49,7 @@ TEMPLATE(tmpl_key_start_endpoint, SqlKey *key, int dot_count, boolean_t use_zkey
 	assert(!use_zkeyfix || (NULL == get_keyword(key->column, OPTIONAL_END)));
 	is_string = is_keycol_type_string(key);
 
-	keyword = get_keyword(key->column, OPTIONAL_START);
+	keyword = (use_zkeyfix ? NULL : get_keyword(key->column, OPTIONAL_START));
 	if (NULL != keyword) {
 		char		*start;
 		boolean_t	startinclude;
@@ -60,11 +61,7 @@ TEMPLATE(tmpl_key_start_endpoint, SqlKey *key, int dot_count, boolean_t use_zkey
 		%{}QUIT:{}%
 		if (!is_string) {
 			/* Numeric: quit at or below START; with STARTINCLUDE only below it */
-			if (use_zkeyfix) {
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}){}%
-			} else {
-				TMPL(tmpl_key, key);
-			}
+			TMPL(tmpl_key, key);
 			if (startinclude) {
 				%{}<{{ start }}{}%
 			} else {
@@ -73,18 +70,10 @@ TEMPLATE(tmpl_key_start_endpoint, SqlKey *key, int dot_count, boolean_t use_zkey
 		} else if (startinclude) {
 			/* String: quit when START follows the value, i.e. the value is below START */
 			%{}{{ start }}]{}%
-			if (use_zkeyfix) {
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}){}%
-			} else {
-				TMPL(tmpl_key, key);
-			}
+			TMPL(tmpl_key, key);
 		} else {
 			/* String: quit unless the value follows START, i.e. at or below START */
-			if (use_zkeyfix) {
-				%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}){}%
-			} else {
-				TMPL(tmpl_key, key);
-			}
+			TMPL(tmpl_key, key);
 			%{}']{{ start }}{}%
 		}
 		%{}`n{{ PLAN_LINE_START }}{}%

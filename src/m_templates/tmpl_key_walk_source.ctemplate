@@ -18,7 +18,9 @@
 /* Emit the node that the walk of a range or LIKE prefix key iterates
  *
  * Emits an M node reference: the table's own global, or the column's cross reference, with the walk variable
- * PP_YDB_OCTO_ZKEYFIX(unique_id,cur_key) in the place of the key's own subscript. "tmpl_tablejoin" uses it twice on
+ * PP_YDB_OCTO_ZKEYFIX(unique_id,cur_key) in the place of the key's own subscript. With "is_end", the end of the walk,
+ * PP_YDB_OCTO_ZKEYFIX(unique_id,cur_key,1), is there instead: only "tmpl_key_walk_start" asks for that, of the table's own
+ * global. "tmpl_tablejoin" uses it twice on
  * the line that walks such a key:
  *	- as the argument of the $ORDER that advances the walk, and
  *	- as the argument of the $DATA that asks whether the start value of the walk is a row, in the condition of the
@@ -28,7 +30,7 @@
  * AIM stores the value of a string column under the subscript "#"_value. The walk variable of such a cross reference
  * holds that subscript as is, so it is used as is too (see "IS_AIM_STRING_XREF_WALK").
  */
-TEMPLATE(tmpl_key_walk_source, PhysicalPlan *pplan, SqlKey *key, int cur_key) {
+TEMPLATE(tmpl_key_walk_source, PhysicalPlan *pplan, SqlKey *key, int cur_key, boolean_t is_end) {
 	SqlTable	*table;
 	SqlValue	*value;
 	char		*tableName, *columnName;
@@ -37,9 +39,10 @@ TEMPLATE(tmpl_key_walk_source, PhysicalPlan *pplan, SqlKey *key, int cur_key) {
 		/* The table's own global. "EmitSourceForm_KeyFix" puts the walk variable in the place of this key's subscript,
 		 * and the current value in the place of every key column that precedes it.
 		 */
-		TMPL(tmpl_key_source, pplan, key, EmitSourceForm_KeyFix);
+		TMPL(tmpl_key_source, pplan, key, is_end ? EmitSourceForm_KeyFixEnd : EmitSourceForm_KeyFix);
 		return;
 	}
+	assert(!is_end);
 
 	table = key->table;
 	UNPACK_SQL_STATEMENT(value, table->tableName, value);

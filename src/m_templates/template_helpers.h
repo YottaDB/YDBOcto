@@ -227,6 +227,7 @@ enum EmitSourceForm {
 	EmitSourceForm_Octo617,
 	EmitSourceForm_Octo617Min,
 	EmitSourceForm_Octo617Max,
+	EmitSourceForm_KeyFixEnd,
 };
 
 typedef enum {
@@ -339,9 +340,11 @@ TEMPLATE(tmpl_octo617_xref_walk_test, Octo617Xref *xref, SqlKey *lvn_key, SqlOpt
 	 SqlOptionalKeyword *skip_keyword, SqlOptionalKeyword *skipcondition_keyword, SqlOptionalKeyword *end_keyword);
 TEMPLATE(tmpl_group_by, PhysicalPlan *pplan, int dot_count);
 TEMPLATE(tmpl_key_start, SqlKey *key);
-TEMPLATE(tmpl_key_finish, SqlKey *key);
+TEMPLATE(tmpl_key_finish, SqlKey *key, int dot_count);
 TEMPLATE(tmpl_key_range_past_end, SqlKey *key, int cur_key, LPActionType type, boolean_t negate);
-TEMPLATE(tmpl_key_walk_source, PhysicalPlan *pplan, SqlKey *key, int cur_key);
+TEMPLATE(tmpl_key_walk_source, PhysicalPlan *pplan, SqlKey *key, int cur_key, boolean_t is_end);
+TEMPLATE(tmpl_key_walk_start, PhysicalPlan *pplan, SqlKey *key, int cur_key, char *start, boolean_t start_is_included,
+	 LPActionType lower_type);
 TEMPLATE(tmpl_like_prefix_init, PhysicalPlan *pplan);
 TEMPLATE(tmpl_key_end, SqlKey *key);
 TEMPLATE(tmpl_key_skip, SqlKey *key, SqlKey *xref_key, int dot_count);

@@ -1,0 +1,718 @@
+# TWO27 : OCTO1183 : A range on a key column with START begins or ends its walk at START
+# START and the lower bound of the condition are merged once, before the walk: an ascending walk starts at the higher
+# one, and a descending walk ends at it, so no value of the walk is compared with START (YDBOcto#1183). The merged
+# bound is exclusive: an inclusive one (">=", or START with STARTINCLUDE) is replaced by the subscript before it.
+# Each statement below is followed by its result, and each SELECT by the plan Octo chose. The comments state the
+# rows each query should give. The PLAN: line says:
+#   xref:  the columns whose AIM cross reference the plan walks or probes
+#   fixed: the keys that the WHERE or ON fixes to one value; (walk) for a key fixed to each value of a range in turn.
+#   and whether the plan sorts ([sort]) or not ([no sort], and the direction of the walk).
+
+-- PART A: an integer key column. The rows below START (5, 6 and 7), and START itself (8) unless STARTINCLUDE is present, are
+-- not rows of the tables.
+SELECT XECUTE_M_CODE('for i=5:1:12 set ^TWO27a(i)="n"_i');
+xecute_m_code
+0
+(1 row)
+
+CREATE TABLE TWO27a (id INTEGER PRIMARY KEY START 8, name VARCHAR) GLOBAL "^TWO27a" READONLY;
+CREATE TABLE
+
+CREATE TABLE TWO27ai (id INTEGER PRIMARY KEY START 8 STARTINCLUDE, name VARCHAR) GLOBAL "^TWO27a" READONLY;
+CREATE TABLE
+
+-- START alone bounds the walk from below: 9 and 10, in both directions
+SELECT id FROM TWO27a WHERE id < 11 ORDER BY id;
+id
+9
+10
+(2 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27a.id (walk)
+
+SELECT id FROM TWO27a WHERE id < 11 ORDER BY id DESC;
+id
+10
+9
+(2 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27a.id (walk)
+
+-- With STARTINCLUDE: 8, 9 and 10, in both directions
+SELECT id FROM TWO27ai WHERE id < 11 ORDER BY id;
+id
+8
+9
+10
+(3 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27ai.id (walk)
+
+SELECT id FROM TWO27ai WHERE id < 11 ORDER BY id DESC;
+id
+10
+9
+8
+(3 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27ai.id (walk)
+
+-- START is above the lower bound of the condition: 9 to 12
+SELECT id FROM TWO27a WHERE id > 6 ORDER BY id;
+id
+9
+10
+11
+12
+(4 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27a.id (walk)
+
+SELECT id FROM TWO27a WHERE id > 6 ORDER BY id DESC;
+id
+12
+11
+10
+9
+(4 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27a.id (walk)
+
+SELECT id FROM TWO27a WHERE id >= 6 ORDER BY id;
+id
+9
+10
+11
+12
+(4 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27a.id (walk)
+
+SELECT id FROM TWO27a WHERE id >= 6 ORDER BY id DESC;
+id
+12
+11
+10
+9
+(4 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27a.id (walk)
+
+-- With STARTINCLUDE: 8 to 12
+SELECT id FROM TWO27ai WHERE id > 6 ORDER BY id;
+id
+8
+9
+10
+11
+12
+(5 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27ai.id (walk)
+
+SELECT id FROM TWO27ai WHERE id > 6 ORDER BY id DESC;
+id
+12
+11
+10
+9
+8
+(5 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27ai.id (walk)
+
+SELECT id FROM TWO27ai WHERE id >= 6 ORDER BY id;
+id
+8
+9
+10
+11
+12
+(5 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27ai.id (walk)
+
+SELECT id FROM TWO27ai WHERE id >= 6 ORDER BY id DESC;
+id
+12
+11
+10
+9
+8
+(5 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27ai.id (walk)
+
+-- START is the lower bound of the condition: only ">=" with STARTINCLUDE has 8
+SELECT id FROM TWO27a WHERE id > 8 AND id < 11 ORDER BY id;
+id
+9
+10
+(2 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27a.id (walk)
+
+SELECT id FROM TWO27a WHERE id >= 8 AND id < 11 ORDER BY id DESC;
+id
+10
+9
+(2 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27a.id (walk)
+
+SELECT id FROM TWO27ai WHERE id > 8 AND id < 11 ORDER BY id DESC;
+id
+10
+9
+(2 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27ai.id (walk)
+
+SELECT id FROM TWO27ai WHERE id >= 8 AND id < 11 ORDER BY id;
+id
+8
+9
+10
+(3 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27ai.id (walk)
+
+-- START is below the lower bound of the condition: 11 and 12 for ">", 10 to 12 for ">="
+SELECT id FROM TWO27a WHERE id > 10 ORDER BY id;
+id
+11
+12
+(2 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27a.id (walk)
+
+SELECT id FROM TWO27a WHERE id >= 10 ORDER BY id DESC;
+id
+12
+11
+10
+(3 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27a.id (walk)
+
+SELECT id FROM TWO27ai WHERE id > 10 ORDER BY id DESC;
+id
+12
+11
+(2 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27ai.id (walk)
+
+SELECT id FROM TWO27ai WHERE id >= 10 ORDER BY id;
+id
+10
+11
+12
+(3 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27ai.id (walk)
+
+-- No rows: the range is empty, or it ends below START
+SELECT id FROM TWO27ai WHERE id BETWEEN 11 AND 9 ORDER BY id;
+id
+(0 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27ai.id (walk)
+
+SELECT id FROM TWO27ai WHERE id BETWEEN 11 AND 9 ORDER BY id DESC;
+id
+(0 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27ai.id (walk)
+
+SELECT id FROM TWO27ai WHERE id <= 7 ORDER BY id;
+id
+(0 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27ai.id (walk)
+
+SELECT id FROM TWO27ai WHERE id <= 7 ORDER BY id DESC;
+id
+(0 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27ai.id (walk)
+
+-- The lower bound is a column of a table joined before, and is NULL for k = 2: 1|11, 1|12 and 3|8 to 3|12
+SELECT XECUTE_M_CODE('set ^TWO27n(1)=11,^TWO27n(2)="",^TWO27n(3)=6');
+xecute_m_code
+0
+(1 row)
+
+CREATE TABLE TWO27n (k INTEGER PRIMARY KEY, v INTEGER) GLOBAL "^TWO27n" READONLY;
+CREATE TABLE
+
+SELECT n.k, a.id FROM TWO27n n INNER JOIN TWO27ai a ON a.id >= n.v ORDER BY n.k, a.id;
+k|id
+1|11
+1|12
+3|8
+3|9
+3|10
+3|11
+3|12
+(7 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27ai.id (walk)
+
+SELECT n.k, a.id FROM TWO27n n INNER JOIN TWO27ai a ON a.id >= n.v ORDER BY n.k, a.id DESC;
+k|id
+1|12
+1|11
+3|12
+3|11
+3|10
+3|9
+3|8
+(7 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27ai.id (walk)
+
+-- PART B: a string key column
+SELECT XECUTE_M_CODE('for i="a","b","c","d","e","f" set ^TWO27b(i)="n"_i');
+xecute_m_code
+0
+(1 row)
+
+CREATE TABLE TWO27b (id VARCHAR PRIMARY KEY START '"b"', name VARCHAR) GLOBAL "^TWO27b" READONLY;
+CREATE TABLE
+
+CREATE TABLE TWO27bi (id VARCHAR PRIMARY KEY START '"b"' STARTINCLUDE, name VARCHAR) GLOBAL "^TWO27b" READONLY;
+CREATE TABLE
+
+-- c and d, in both directions
+SELECT id FROM TWO27b WHERE id < 'e' ORDER BY id;
+id
+c
+d
+(2 rows)
+PLAN: [sort] xref: none fixed: two27b.id (walk)
+
+SELECT id FROM TWO27b WHERE id < 'e' ORDER BY id DESC;
+id
+d
+c
+(2 rows)
+PLAN: [sort] xref: none fixed: two27b.id (walk)
+
+-- With STARTINCLUDE: b, c and d, in both directions
+SELECT id FROM TWO27bi WHERE id < 'e' ORDER BY id;
+id
+b
+c
+d
+(3 rows)
+PLAN: [sort] xref: none fixed: two27bi.id (walk)
+
+SELECT id FROM TWO27bi WHERE id < 'e' ORDER BY id DESC;
+id
+d
+c
+b
+(3 rows)
+PLAN: [sort] xref: none fixed: two27bi.id (walk)
+
+-- START is above the lower bound of the condition: c to f, and with STARTINCLUDE b to f
+SELECT id FROM TWO27b WHERE id > 'a' ORDER BY id;
+id
+c
+d
+e
+f
+(4 rows)
+PLAN: [sort] xref: none fixed: two27b.id (walk)
+
+SELECT id FROM TWO27b WHERE id >= 'a' ORDER BY id DESC;
+id
+f
+e
+d
+c
+(4 rows)
+PLAN: [sort] xref: none fixed: two27b.id (walk)
+
+SELECT id FROM TWO27bi WHERE id > 'a' ORDER BY id DESC;
+id
+f
+e
+d
+c
+b
+(5 rows)
+PLAN: [sort] xref: none fixed: two27bi.id (walk)
+
+SELECT id FROM TWO27bi WHERE id >= 'a' ORDER BY id;
+id
+b
+c
+d
+e
+f
+(5 rows)
+PLAN: [sort] xref: none fixed: two27bi.id (walk)
+
+-- START is below the lower bound of the condition: e and f for ">", d to f for ">="
+SELECT id FROM TWO27b WHERE id > 'd' ORDER BY id DESC;
+id
+f
+e
+(2 rows)
+PLAN: [sort] xref: none fixed: two27b.id (walk)
+
+SELECT id FROM TWO27b WHERE id >= 'd' ORDER BY id;
+id
+d
+e
+f
+(3 rows)
+PLAN: [sort] xref: none fixed: two27b.id (walk)
+
+SELECT id FROM TWO27bi WHERE id > 'd' ORDER BY id;
+id
+e
+f
+(2 rows)
+PLAN: [sort] xref: none fixed: two27bi.id (walk)
+
+SELECT id FROM TWO27bi WHERE id >= 'd' ORDER BY id DESC;
+id
+f
+e
+d
+(3 rows)
+PLAN: [sort] xref: none fixed: two27bi.id (walk)
+
+-- PART C: START STARTINCLUDE at the first subscript of the global, which is negative: nothing comes before it
+SELECT XECUTE_M_CODE('for i=-3:1:2 set ^TWO27c(i)="n"_i');
+xecute_m_code
+0
+(1 row)
+
+CREATE TABLE TWO27c (id INTEGER PRIMARY KEY START '-3' STARTINCLUDE ENDPOINT 1, name VARCHAR) GLOBAL "^TWO27c" READONLY;
+CREATE TABLE
+
+-- -3 to 1, in both directions
+SELECT id FROM TWO27c WHERE id >= -5 ORDER BY id;
+id
+-3
+-2
+-1
+0
+1
+(5 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27c.id (walk)
+
+SELECT id FROM TWO27c WHERE id >= -5 ORDER BY id DESC;
+id
+1
+0
+-1
+-2
+-3
+(5 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27c.id (walk)
+
+-- -3 to -1, in both directions
+SELECT id FROM TWO27c WHERE id < 0 ORDER BY id;
+id
+-3
+-2
+-1
+(3 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27c.id (walk)
+
+SELECT id FROM TWO27c WHERE id < 0 ORDER BY id DESC;
+id
+-1
+-2
+-3
+(3 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27c.id (walk)
+
+-- PART D: the second column of a composite key has START, and the walk runs once for each value of the first column
+SELECT XECUTE_M_CODE('for i=1,2 for j=1:1:4 set ^TWO27d(i,j)="n"_i_j');
+xecute_m_code
+0
+(1 row)
+
+CREATE TABLE TWO27d (id1 INTEGER, id2 INTEGER START 2 STARTINCLUDE, name VARCHAR, PRIMARY KEY (id1, id2)) GLOBAL "^TWO27d" READONLY;
+CREATE TABLE
+
+-- 2, 3 and 4 under both 1 and 2
+SELECT id1, id2 FROM TWO27d WHERE id2 >= 1 ORDER BY id1, id2;
+id1|id2
+1|2
+1|3
+1|4
+2|2
+2|3
+2|4
+(6 rows)
+PLAN: [sort] xref: two27d.id2 fixed: two27d.id2 (walk)
+
+-- 3 and 2 under 2
+SELECT id1, id2 FROM TWO27d WHERE id1 = 2 AND id2 < 4 ORDER BY id2 DESC;
+id1|id2
+2|3
+2|2
+(2 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27d.id1 two27d.id2 (walk)
+
+-- PART E: the global has letter subscripts, which sort after the integers and past ENDPOINT. A descending walk passes over them
+SELECT XECUTE_M_CODE('for i=5:1:12 set ^TWO27e(i)="n"_i');
+xecute_m_code
+0
+(1 row)
+
+SELECT XECUTE_M_CODE('set ^TWO27e("B","n5",5)=""');
+xecute_m_code
+0
+(1 row)
+
+CREATE TABLE TWO27e (id INTEGER PRIMARY KEY START 8 ENDPOINT 12, name VARCHAR) GLOBAL "^TWO27e" READONLY;
+CREATE TABLE
+
+-- 9 to 12, in both directions
+SELECT id FROM TWO27e WHERE id > 6 ORDER BY id;
+id
+9
+10
+11
+12
+(4 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27e.id (walk)
+
+SELECT id FROM TWO27e WHERE id > 6 ORDER BY id DESC;
+id
+12
+11
+10
+9
+(4 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27e.id (walk)
+
+-- 12, 11 and 10
+SELECT id FROM TWO27e WHERE id >= 10 ORDER BY id DESC;
+id
+12
+11
+10
+(3 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27e.id (walk)
+
+-- PART F: a START that is the empty string bounds nothing: the ids 0 and below are rows too
+CREATE TABLE TWO27f (id INTEGER PRIMARY KEY START '""', name VARCHAR) GLOBAL "^TWO27c" READONLY;
+CREATE TABLE
+
+-- -3 to 1, in both directions
+SELECT id FROM TWO27f WHERE id < 2 ORDER BY id;
+id
+-3
+-2
+-1
+0
+1
+(5 rows)
+PLAN: [no sort, ascending walk] xref: none fixed: two27f.id (walk)
+
+SELECT id FROM TWO27f WHERE id < 2 ORDER BY id DESC;
+id
+1
+0
+-1
+-2
+-3
+(5 rows)
+PLAN: [no sort, descending walk] xref: none fixed: two27f.id (walk)
+
+# Each query, then the lines of its plan that set the bounds, walk the key and test each value. Queries that
+# differ only in their literals share a plan, which is shown for the first of them.
+SELECT id FROM TWO27a WHERE id < 11 ORDER BY id;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=8
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)'<%ydboctozkeyfix(1,0,1))  DO
+
+SELECT id FROM TWO27a WHERE id < 11 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0,1)=8
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']]%ydboctozkeyfix(1,0,1)  DO
+
+SELECT id FROM TWO27ai WHERE id < 11 ORDER BY id;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=8,%ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1)
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)'<%ydboctozkeyfix(1,0,1))  DO
+
+SELECT id FROM TWO27ai WHERE id < 11 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0,1)=8,%ydboctozkeyfix(1,0,1)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0,1)),-1)
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']]%ydboctozkeyfix(1,0,1)  DO
+
+SELECT id FROM TWO27a WHERE id > 6 ORDER BY id;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) SET:8]]%ydboctozkeyfix(1,0) %ydboctozkeyfix(1,0)=8 FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+
+SELECT id FROM TWO27a WHERE id > 6 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=""
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) SET:8]]%ydboctozkeyfix(1,0,1) %ydboctozkeyfix(1,0,1)=8 FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']]%ydboctozkeyfix(1,0,1)  DO
+
+SELECT id FROM TWO27a WHERE id >= 6 ORDER BY id;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) SET %ydboctozkeyfix(1,0)=$SELECT(%ydboctozkeyfix(1,0)]]8:$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1),1:8) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+
+SELECT id FROM TWO27a WHERE id >= 6 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=""
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) SET %ydboctozkeyfix(1,0,1)=$SELECT(%ydboctozkeyfix(1,0,1)]]8:$ORDER(^TWO27a(%ydboctozkeyfix(1,0,1)),-1),1:8) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']]%ydboctozkeyfix(1,0,1)  DO
+
+SELECT id FROM TWO27ai WHERE id > 6 ORDER BY id;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) SET:8]]%ydboctozkeyfix(1,0) %ydboctozkeyfix(1,0)=8,%ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+
+SELECT id FROM TWO27ai WHERE id > 6 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=""
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) SET:8]]%ydboctozkeyfix(1,0,1) %ydboctozkeyfix(1,0,1)=8,%ydboctozkeyfix(1,0,1)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0,1)),-1) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']]%ydboctozkeyfix(1,0,1)  DO
+
+SELECT id FROM TWO27ai WHERE id >= 6 ORDER BY id;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) SET:8]]%ydboctozkeyfix(1,0) %ydboctozkeyfix(1,0)=8 SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+
+SELECT id FROM TWO27ai WHERE id >= 6 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=""
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) SET:8]]%ydboctozkeyfix(1,0,1) %ydboctozkeyfix(1,0,1)=8 SET %ydboctozkeyfix(1,0,1)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0,1)),-1) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']]%ydboctozkeyfix(1,0,1)  DO
+
+SELECT id FROM TWO27a WHERE id > 8 AND id < 11 ORDER BY id;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)),'$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) SET:8]]%ydboctozkeyfix(1,0) %ydboctozkeyfix(1,0)=8 FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)'<%ydboctozkeyfix(1,0,1))  DO
+
+SELECT id FROM TWO27a WHERE id >= 8 AND id < 11 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)),'$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) SET %ydboctozkeyfix(1,0,1)=$SELECT(%ydboctozkeyfix(1,0,1)]]8:$ORDER(^TWO27a(%ydboctozkeyfix(1,0,1)),-1),1:8) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']]%ydboctozkeyfix(1,0,1)  DO
+
+SELECT id FROM TWO27ai WHERE id > 8 AND id < 11 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)),'$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) SET:8]]%ydboctozkeyfix(1,0,1) %ydboctozkeyfix(1,0,1)=8,%ydboctozkeyfix(1,0,1)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0,1)),-1) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']]%ydboctozkeyfix(1,0,1)  DO
+
+SELECT id FROM TWO27ai WHERE id >= 8 AND id < 11 ORDER BY id;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)),'$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) SET:8]]%ydboctozkeyfix(1,0) %ydboctozkeyfix(1,0)=8 SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)'<%ydboctozkeyfix(1,0,1))  DO
+
+SELECT id FROM TWO27ai WHERE id BETWEEN 11 AND 9 ORDER BY id;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)),'$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) SET:8]]%ydboctozkeyfix(1,0) %ydboctozkeyfix(1,0)=8 SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)>%ydboctozkeyfix(1,0,1))  DO
+
+SELECT id FROM TWO27ai WHERE id BETWEEN 11 AND 9 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)),'$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) SET:8]]%ydboctozkeyfix(1,0,1) %ydboctozkeyfix(1,0,1)=8 SET %ydboctozkeyfix(1,0,1)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0,1)),-1) DO:%ydboctozkeyfix(1,0)]]%ydboctozkeyfix(1,0,1)  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']]%ydboctozkeyfix(1,0,1)  DO
+
+SELECT id FROM TWO27ai WHERE id <= 7 ORDER BY id;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=8,%ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1)
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)>%ydboctozkeyfix(1,0,1))  DO
+
+SELECT id FROM TWO27ai WHERE id <= 7 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0,1)=8,%ydboctozkeyfix(1,0,1)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0,1)),-1)
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:%ydboctozkeyfix(1,0)]]%ydboctozkeyfix(1,0,1)  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27a(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']]%ydboctozkeyfix(1,0,1)  DO
+
+SELECT n.k, a.id FROM TWO27n n INNER JOIN TWO27ai a ON a.id >= n.v ORDER BY n.k, a.id;
+    . SET %ydboctozkeyfix(2,1)=%ydboctoexpr
+    . IF '$ZYISSQLNULL(%ydboctozkeyfix(2,1)) SET:8]]%ydboctozkeyfix(2,1) %ydboctozkeyfix(2,1)=8 SET %ydboctozkeyfix(2,1)=$ORDER(^TWO27a(%ydboctozkeyfix(2,1)),-1) FOR  SET %ydboctozkeyfix(2,1)=$ORDER(^TWO27a(%ydboctozkeyfix(2,1))) QUIT:%ydboctozkeyfix(2,1)=""  DO
+
+SELECT n.k, a.id FROM TWO27n n INNER JOIN TWO27ai a ON a.id >= n.v ORDER BY n.k, a.id DESC;
+    . SET %ydboctozkeyfix(2,1,1)=%ydboctoexpr
+    . SET %ydboctozkeyfix(2,1)=""
+    . IF '$ZYISSQLNULL(%ydboctozkeyfix(2,1,1)) SET:8]]%ydboctozkeyfix(2,1,1) %ydboctozkeyfix(2,1,1)=8 SET %ydboctozkeyfix(2,1,1)=$ORDER(^TWO27a(%ydboctozkeyfix(2,1,1)),-1) FOR  SET %ydboctozkeyfix(2,1)=$ORDER(^TWO27a(%ydboctozkeyfix(2,1)),-1) QUIT:%ydboctozkeyfix(2,1)']]%ydboctozkeyfix(2,1,1)  DO
+
+SELECT id FROM TWO27b WHERE id < 'e' ORDER BY id;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)="b"
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
+
+SELECT id FROM TWO27b WHERE id < 'e' ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)="b"
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
+
+SELECT id FROM TWO27bi WHERE id < 'e' ORDER BY id;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)="b",%ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0)),-1)
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
+
+SELECT id FROM TWO27bi WHERE id < 'e' ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)="b",%ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0)),-1)
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0,1)']%ydboctozkeyfix(1,0))  DO
+
+SELECT id FROM TWO27b WHERE id > 'a' ORDER BY id;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) SET:"b"]]%ydboctozkeyfix(1,0) %ydboctozkeyfix(1,0)="b" FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+
+SELECT id FROM TWO27b WHERE id >= 'a' ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) SET %ydboctozkeyfix(1,0)=$SELECT(%ydboctozkeyfix(1,0)]]"b":$ORDER(^TWO27b(%ydboctozkeyfix(1,0)),-1),1:"b") FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+
+SELECT id FROM TWO27bi WHERE id > 'a' ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) SET:"b"]]%ydboctozkeyfix(1,0) %ydboctozkeyfix(1,0)="b",%ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0)),-1) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+
+SELECT id FROM TWO27bi WHERE id >= 'a' ORDER BY id;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) SET:"b"]]%ydboctozkeyfix(1,0) %ydboctozkeyfix(1,0)="b" SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0)),-1) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+
+SELECT id FROM TWO27b WHERE id > 'd' ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) SET:"b"]]%ydboctozkeyfix(1,0) %ydboctozkeyfix(1,0)="b" FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+
+SELECT id FROM TWO27b WHERE id >= 'd' ORDER BY id;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) SET %ydboctozkeyfix(1,0)=$SELECT(%ydboctozkeyfix(1,0)]]"b":$ORDER(^TWO27b(%ydboctozkeyfix(1,0)),-1),1:"b") FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+
+SELECT id FROM TWO27bi WHERE id > 'd' ORDER BY id;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) SET:"b"]]%ydboctozkeyfix(1,0) %ydboctozkeyfix(1,0)="b",%ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0)),-1) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+
+SELECT id FROM TWO27bi WHERE id >= 'd' ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) SET:"b"]]%ydboctozkeyfix(1,0) %ydboctozkeyfix(1,0)="b" SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0)),-1) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27b(%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+
+SELECT id FROM TWO27c WHERE id >= -5 ORDER BY id;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) SET:-3]]%ydboctozkeyfix(1,0) %ydboctozkeyfix(1,0)=-3 SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27c(%ydboctozkeyfix(1,0)),-1) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27c(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]]1)  DO
+
+SELECT id FROM TWO27c WHERE id >= -5 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=""
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) SET:-3]]%ydboctozkeyfix(1,0,1) %ydboctozkeyfix(1,0,1)=-3 SET %ydboctozkeyfix(1,0,1)=$ORDER(^TWO27c(%ydboctozkeyfix(1,0,1)),-1) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27c(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']]%ydboctozkeyfix(1,0,1)  DO
+    . QUIT:%ydboctozkeyfix(1,0)]]1
+
+SELECT id FROM TWO27c WHERE id < 0 ORDER BY id;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=-3,%ydboctozkeyfix(1,0)=$ORDER(^TWO27c(%ydboctozkeyfix(1,0)),-1)
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27c(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)'<%ydboctozkeyfix(1,0,1))!(%ydboctozkeyfix(1,0)]]1)  DO
+
+SELECT id FROM TWO27c WHERE id < 0 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0,1)=-3,%ydboctozkeyfix(1,0,1)=$ORDER(^TWO27c(%ydboctozkeyfix(1,0,1)),-1)
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27c(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']]%ydboctozkeyfix(1,0,1)  DO
+    . QUIT:%ydboctozkeyfix(1,0)]]1
+
+SELECT id1, id2 FROM TWO27d WHERE id2 >= 1 ORDER BY id1, id2;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) DO:$DATA(^%ydbAIMSnCi9A3HRti5HSrMXKmaT5D(2,%ydboctozkeyfix(1,0)))  FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^%ydbAIMSnCi9A3HRti5HSrMXKmaT5D(2,%ydboctozkeyfix(1,0))) QUIT:%ydboctozkeyfix(1,0)=""  DO
+
+SELECT id1, id2 FROM TWO27d WHERE id1 = 2 AND id2 < 4 ORDER BY id2 DESC;
+    . SET %ydboctozkeyfix(1,1)=%ydboctoexpr
+    . SET %ydboctozkeyfix(1,1,1)=2,%ydboctozkeyfix(1,1,1)=$ORDER(^TWO27d(%ydboctocursor(cursorId,"keys",1,"two27d","id1"),%ydboctozkeyfix(1,1,1)),-1)
+    . IF '$ZYISSQLNULL(%ydboctozkeyfix(1,1)) FOR  SET %ydboctozkeyfix(1,1)=$ORDER(^TWO27d(%ydboctocursor(cursorId,"keys",1,"two27d","id1"),%ydboctozkeyfix(1,1)),-1) QUIT:%ydboctozkeyfix(1,1)']]%ydboctozkeyfix(1,1,1)  DO
+
+SELECT id FROM TWO27e WHERE id > 6 ORDER BY id;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) SET:8]]%ydboctozkeyfix(1,0) %ydboctozkeyfix(1,0)=8 FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27e(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)]]12)  DO
+
+SELECT id FROM TWO27e WHERE id > 6 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=""
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) SET:8]]%ydboctozkeyfix(1,0,1) %ydboctozkeyfix(1,0,1)=8 FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27e(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']]%ydboctozkeyfix(1,0,1)  DO
+    . QUIT:%ydboctozkeyfix(1,0)]]12
+
+SELECT id FROM TWO27e WHERE id >= 10 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=""
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) SET %ydboctozkeyfix(1,0,1)=$SELECT(%ydboctozkeyfix(1,0,1)]]8:$ORDER(^TWO27e(%ydboctozkeyfix(1,0,1)),-1),1:8) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27e(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)']]%ydboctozkeyfix(1,0,1)  DO
+    . QUIT:%ydboctozkeyfix(1,0)]]12
+
+SELECT id FROM TWO27f WHERE id < 2 ORDER BY id;
+    SET %ydboctozkeyfix(1,0,1)=%ydboctoexpr
+    SET %ydboctozkeyfix(1,0)=""
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0,1)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27c(%ydboctozkeyfix(1,0))) QUIT:(%ydboctozkeyfix(1,0)="")!(%ydboctozkeyfix(1,0)'<%ydboctozkeyfix(1,0,1))  DO
+
+SELECT id FROM TWO27f WHERE id < 2 ORDER BY id DESC;
+    SET %ydboctozkeyfix(1,0)=%ydboctoexpr
+    IF '$ZYISSQLNULL(%ydboctozkeyfix(1,0)) FOR  SET %ydboctozkeyfix(1,0)=$ORDER(^TWO27c(%ydboctozkeyfix(1,0)),-1) QUIT:%ydboctozkeyfix(1,0)=""  DO

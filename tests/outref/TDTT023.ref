@@ -4402,7 +4402,8 @@ octoPlan1(cursorId)
     . . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHAR(0),127>$ZLENGTH(%ydboctoexpr):$ZCHAR(1+$ZLENGTH(%ydboctoexpr))_%ydboctoexpr,1:$$str2mval^%ydboctoplanhelpers(%ydboctoexpr))
     . . . SET %ydboctocursor(cursorId,"keys",3,"","",%ydboctocursor(cursorId,"keys",3,"",""))=%ydboctoexpr
     ZKILL %ydboctocursor(cursorId,"keys",1,"testd","%yo_keycol")
-    ZKILL %ydboctocursor(cursorId,"keys",1,"testd","dob")  KILL %ydboctozkeyfix(1),%ydboctonullflag(1)
+    ZKILL %ydboctocursor(cursorId,"keys",1,"testd","dob")
+    KILL %ydboctozkeyfix(1),%ydboctonullflag(1)
     QUIT
 ;; This is a generated file; do not modify. Generated M code corresponds to below SQL query
 ;; ---------------------------------------------------------
@@ -4643,7 +4644,8 @@ octoPlan1(cursorId)
     . . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHAR(0),127>$ZLENGTH(%ydboctoexpr):$ZCHAR(1+$ZLENGTH(%ydboctoexpr))_%ydboctoexpr,1:$$str2mval^%ydboctoplanhelpers(%ydboctoexpr))
     . . . SET %ydboctocursor(cursorId,"keys",3,"","",%ydboctocursor(cursorId,"keys",3,"",""))=%ydboctoexpr
     ZKILL %ydboctocursor(cursorId,"keys",1,"testt","%yo_keycol")
-    ZKILL %ydboctocursor(cursorId,"keys",1,"testt","tob")  KILL %ydboctozkeyfix(1),%ydboctonullflag(1)
+    ZKILL %ydboctocursor(cursorId,"keys",1,"testt","tob")
+    KILL %ydboctozkeyfix(1),%ydboctonullflag(1)
     QUIT
 ;; This is a generated file; do not modify. Generated M code corresponds to below SQL query
 ;; ---------------------------------------------------------
@@ -4673,7 +4675,8 @@ octoPlan1(cursorId)
     . . . SET %ydboctoexpr=$SELECT($ZYISSQLNULL(%ydboctoexpr):$ZCHAR(0),127>$ZLENGTH(%ydboctoexpr):$ZCHAR(1+$ZLENGTH(%ydboctoexpr))_%ydboctoexpr,1:$$str2mval^%ydboctoplanhelpers(%ydboctoexpr))
     . . . SET %ydboctocursor(cursorId,"keys",3,"","",%ydboctocursor(cursorId,"keys",3,"",""))=%ydboctoexpr
     ZKILL %ydboctocursor(cursorId,"keys",1,"testts","%yo_keycol")
-    ZKILL %ydboctocursor(cursorId,"keys",1,"testts","dob")  KILL %ydboctozkeyfix(1),%ydboctonullflag(1)
+    ZKILL %ydboctocursor(cursorId,"keys",1,"testts","dob")
+    KILL %ydboctozkeyfix(1),%ydboctonullflag(1)
     QUIT
 ;; This is a generated file; do not modify. Generated M code corresponds to below SQL query
 ;; ---------------------------------------------------------

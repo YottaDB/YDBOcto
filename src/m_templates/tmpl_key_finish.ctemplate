@@ -15,8 +15,12 @@
 
 #include "template_helpers.h"
 
-/* Invoked when we are done processing a key FOR loop and need to clean up related lvns */
-TEMPLATE(tmpl_key_finish, SqlKey *key) {
+/* Emit the clean up of the lvns of a key once its FOR loop is done.
+ *
+ * The caller has already started the line, with "dot_count" dots. Each command goes on a line of its own, at that same level
+ * (YDBOcto#1183).
+ */
+TEMPLATE(tmpl_key_finish, SqlKey *key, int dot_count) {
 	if (WALKS_TRANSFORMED_PK_INDEX(key) && key->is_order_by_xref_walk) {
 		/* The ORDER BY walk of the cross reference of a key column whose cross reference holds converted values
 		 * (YDBOcto#660). It sets no key value, as the column's own key, which follows it, has the value, and it has no
@@ -36,12 +40,16 @@ TEMPLATE(tmpl_key_finish, SqlKey *key) {
 	case LP_BOOLEAN_REGEX_SENSITIVE_LIKE_PREFIX:
 	case LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX:
 	case LP_BOOLEAN_REGEX_INSENSITIVE_LIKE_PREFIX_WALK:
-		%{}  KILL {{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}){}%
+		%{}`n{{ PLAN_LINE_START }}{}%
+		TMPL(tmpl_print_dots, dot_count);
+		%{}KILL {{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}){}%
 		break;
 	default:
 		if (key->is_order_by_xref_walk) {
 			/* The cross reference walk of an ORDER BY (YDBOcto#1160) uses these (see "tmpl_tablejoin") */
-			%{}  KILL {{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}),{{ PP_YDB_OCTO_NULLFLAG }}({{ key->unique_id|%d }}){}%
+			%{}`n{{ PLAN_LINE_START }}{}%
+			TMPL(tmpl_print_dots, dot_count);
+			%{}KILL {{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }}),{{ PP_YDB_OCTO_NULLFLAG }}({{ key->unique_id|%d }}){}%
 		}
 		break;
 	}

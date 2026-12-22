@@ -293,11 +293,40 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 						 * A LIKE prefix (above) uses the same two nodes: its start, and the prefix that ends its walk.
 						 */
 						boolean_t	value_is_end, has_two_bounds;
-						LPActionType	start_type, end_type, past_end_type;
+						LPActionType	start_type, end_type, lower_type, past_end_type;
+
+						/* START of the key column, NULL if it bounds nothing. It is merged with the lower bound of
+						 * the range before the walk, so that no value of the walk is compared with it (YDBOcto#1183).
+						 *
+						 * This is only for a walk of the table's own global. The cross reference of a key column
+						 * (YDBOcto#660) holds every subscript of the table's global, its bounds included. They are
+						 * tested on the key's own value, once it is set below, which also allows END (a LIKE prefix
+						 * on such a column can have one). When the cross reference holds converted values, the bounds
+						 * are on the stored form, which the column's own key, advanced from the cross reference after
+						 * this key, tests.
+						 */
+						SqlOptionalKeyword	*walk_start_keyword;
+						char			*walk_start;
+						boolean_t		walk_start_is_included;
+
+						walk_start_keyword = (key->is_cross_reference_key ? NULL
+											  : get_keyword(key->column, OPTIONAL_START));
+						walk_start = NULL;
+						walk_start_is_included = FALSE;
+						if (NULL != walk_start_keyword) {
+							SqlValue	*start_value;
+
+							UNPACK_SQL_STATEMENT(start_value, walk_start_keyword->v, value);
+							if (!IS_EMPTY_STRING_LITERAL(start_value->v.string_literal)) {
+								walk_start = start_value->v.string_literal;
+								walk_start_is_included
+								    = (NULL != get_keyword(key->column, OPTIONAL_STARTINCLUDE));
+							}
+						}
 
 						has_two_bounds = (NULL != key->fixed_to_value2);
 						assert(!has_two_bounds || !is_like_prefix);
-						start_type = end_type = LP_INVALID_ACTION;
+						start_type = end_type = lower_type = LP_INVALID_ACTION;
 						if (!is_like_prefix) {
 							value_is_end = (IS_KEY_FIX_LOWER_BOUND(key->fixed_to_value_type) == key->emit_desc_order);
 							if (value_is_end) {
@@ -332,7 +361,17 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 								%{}`n{{ PLAN_LINE_START }}{}%
 							}
 							TMPL(tmpl_print_dots, dot_count);
-							if (LP_INVALID_ACTION == start_type) {
+							lower_type = (key->emit_desc_order ? end_type : start_type);
+							if ((NULL != walk_start) && (LP_INVALID_ACTION == lower_type)) {
+								/* START is the only lower bound: the start of an ascending walk, and the end of a
+								 * descending one.
+								 */
+								TMPL(tmpl_key_walk_start, pplan, key, cur_key, walk_start, walk_start_is_included,
+								     lower_type);
+								%{}`n{{ PLAN_LINE_START }}{}%
+								TMPL(tmpl_print_dots, dot_count);
+							}
+							if ((LP_INVALID_ACTION == start_type) && ((NULL == walk_start) || key->emit_desc_order)) {
 								/* No start bound: start at the first subscript. An ascending walk of a string
 								 * column's AIM cross reference starts at "#" instead, the subscript of the NULL
 								 * values, so that its first $ORDER moves past them: a comparison with NULL is
@@ -354,6 +393,9 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 						 * the last subscript, where the "" test that ends every walk ends it.
 						 */
 						past_end_type = (is_like_prefix ? key->fixed_to_value_type : end_type);
+						if ((NULL != walk_start) && key->emit_desc_order) {
+							past_end_type = LP_INVALID_ACTION; /* the walk ends at "walk_start" (see below) */
+						}
 
 						/* Every walk starts with the same line: "IF <bounds are non-NULL> DO[:<condition>]  FOR ...".
 						 *
@@ -376,6 +418,23 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 							%{}'$ZYISSQLNULL({{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }},1)){}%
 						}
 						%{} {}%
+
+						/* The end of a descending walk that ends at START, or at the lower bound of the range if that is
+						 * higher: every subscript that does not sort after the end is past it. That is true of "" too,
+						 * so this one test ends the walk.
+						 */
+						boolean_t	ends_at_start;
+
+						ends_at_start = ((NULL != walk_start) && key->emit_desc_order);
+						if ((NULL != walk_start) && (LP_INVALID_ACTION != lower_type)) {
+							/* The lower bound of the range is not NULL here. Merge START into it. */
+							TMPL(tmpl_key_walk_start, pplan, key, cur_key, walk_start, walk_start_is_included,
+							     lower_type);
+							%{} {}%
+							if (!key->emit_desc_order) {
+								start_type = LP_BOOLEAN_GREATER_THAN; /* the merged bound is exclusive */
+							}
+						}
 
 						/* The argumentless DO runs the body once for the start value itself, before the FOR loop moves
 						 * past it, when the walk includes that value:
@@ -424,7 +483,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 							/* The DO's condition is up to three terms, joined by "&": the range or LIKE prefix
 							 * test, the ENDPOINT test, and the probe of the start value's node.
 							 */
-							do_has_condition = (has_two_bounds || is_like_prefix);
+							do_has_condition = (has_two_bounds || is_like_prefix || ends_at_start);
 							test_start_endpoint = (NULL != walk_endpoint);
 							probe_start_value = !row_guard_in_body;
 							do_term_count = do_has_condition + test_start_endpoint + probe_start_value;
@@ -444,6 +503,9 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 										%{}""'={}%
 									}
 									%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }}){}%
+								} else if (ends_at_start) {
+									%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }})]]{}%
+									%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }},1){}%
 								} else {
 									TMPL(tmpl_key_range_past_end, key, cur_key, past_end_type, TRUE);
 								}
@@ -468,7 +530,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 									%{}&{}%
 								}
 								%{}$DATA({}%
-								TMPL(tmpl_key_walk_source, pplan, key, cur_key);
+								TMPL(tmpl_key_walk_source, pplan, key, cur_key, FALSE);
 								%{}){}%
 							}
 							%{}  {}%
@@ -481,7 +543,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 						 * "raw_subscript_walk" above)
 						 */
 						%{}$ORDER({}%
-						TMPL(tmpl_key_walk_source, pplan, key, cur_key);
+						TMPL(tmpl_key_walk_source, pplan, key, cur_key, FALSE);
 						if (key->emit_desc_order) {
 							%{},-1{}%
 						}
@@ -497,7 +559,10 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 						if (more_quit_terms) {
 							%{}({}%
 						}
-						if (raw_subscript_walk && key->emit_desc_order) {
+						if (ends_at_start) {
+							%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }})']]{}%
+							%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ key->unique_id|%d }},{{ cur_key|%d }},1){}%
+						} else if (raw_subscript_walk && key->emit_desc_order) {
 							/* A descending walk of a string column's AIM cross reference reaches "#", the subscript
 							 * of the NULL values, before "". "']" (does not follow) is true of both, in one test.
 							 */
@@ -529,24 +594,8 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 						%{}`n{{ PLAN_LINE_START }}{}%
 						dot_count++;
 
-						/* If START/STARTINCLUDE/ENDPOINT keywords were specified for this column,
-						 * skip processing records that are outside the range indicated by these keywords.
-						 * Note that we are processing these keywords INSIDE the FOR loop instead of outside
-						 * and so this is not optimal.
-						 *
-						 * For example, take a "CREATE TABLE hugetbl (id integer PRIMARY KEY START 90)"
-						 * command. And let us say the table has 100 rows taking on values of "id" from
-						 * 1 to 100. The START keyword restricts the table from rows 90 to 100. But if
-						 * we have a query say "select * from hugetbl WHERE id > 1;", we would end up
-						 * generating M code that does a FOR loop using $ORDER of the ^hugetbl global.
-						 * That FOR loop would run for 100 iterations and inside that loop we would have
-						 * M code that would check if the current "id" value is greater than 90 and if not
-						 * we would move on to the next iteration. Basically wasting 90 iterations whereas
-						 * if we had structured the FOR loop to start at subscript 90 onwards, we would
-						 * have avoided this overhead.
-						 *
-						 * But this is not an easy change and this use case is not considered common
-						 * so keeping the implementation simple for now.
+						/* What is left of START, STARTINCLUDE and ENDPOINT to test on each value: ENDPOINT, in a
+						 * descending walk. START bounds the walk itself (see "walk_start" above).
 						 *
 						 * END is not supported with a range as it will involve changing "tmpl_emit_source"
 						 * to replace "keys()" usages with "PP_YDB_OCTO_ZKEYFIX" usages (like what
@@ -557,12 +606,6 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 							assert(NULL == get_keyword(key->column, OPTIONAL_END));
 							TMPL(tmpl_key_start_endpoint, key, dot_count, TRUE, cur_key);
 						}
-						/* else: the cross reference of a key column (YDBOcto#660) holds every subscript of the
-						 * table's global, its bounds included. They are tested on the key's own value, once it is
-						 * set below, which also allows END (a LIKE prefix on such a column can have one). When
-						 * the cross reference holds converted values, the bounds are on the stored form, which
-						 * the column's own key, advanced from the cross reference after this key, tests.
-						 */
 						use_pp_ydb_octo_expr = FALSE;
 						break;
 					default:
@@ -1221,7 +1264,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 					%{}`n{{ PLAN_LINE_START }}{}%
 					TMPL(tmpl_print_dots, dot_count);
 					assert(0 < cur_key_copy);
-					TMPL(tmpl_key_finish, key);
+					TMPL(tmpl_key_finish, key, dot_count);
 				}
 			}
 		}
@@ -1283,7 +1326,7 @@ TEMPLATE(tmpl_tablejoin, PhysicalPlan *pplan, LogicalPlan *tablejoin, unsigned i
 			%{}`n{{ PLAN_LINE_START }}{}%
 			TMPL(tmpl_print_dots, orig_dot_count);
 			assert(0 < cur_key);
-			TMPL(tmpl_key_finish, key);
+			TMPL(tmpl_key_finish, key, orig_dot_count);
 		}
 	}
 	if (pplan->tablejoin == tablejoin) {

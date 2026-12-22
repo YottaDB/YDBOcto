@@ -106,13 +106,14 @@ TEMPLATE(tmpl_key_source, PhysicalPlan *pplan, SqlKey *key, enum EmitSourceForm 
 		UNPACK_SQL_STATEMENT(keyword, table->source, keyword);
 		UNPACK_SQL_STATEMENT(value, keyword->v, value);
 		if ((EmitSourceForm_Value == form) || (EmitSourceForm_KeyFix == form)
+				|| (EmitSourceForm_KeyFixEnd == form)
 				|| (EmitSourceForm_Octo617Min == form) || (EmitSourceForm_Octo617Max == form)
 				|| (EmitSourceForm_Octo617 == form)) {
 			void	*parm2;
 
 			if (EmitSourceForm_Value == form) {
 				parm2 = (void *)(intptr_t)0;
-			} else if (EmitSourceForm_KeyFix == form) {
+			} else if ((EmitSourceForm_KeyFix == form) || (EmitSourceForm_KeyFixEnd == form)) {
 				parm2 = (void *)(intptr_t)iter_key_index;
 			} else {
 				parm2 = (void *)plan_key;

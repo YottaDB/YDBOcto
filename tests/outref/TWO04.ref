@@ -65,7 +65,8 @@ octoPlan1(cursorId)
     . . . . SET %ydboctocursor(cursorId,"keys",6,"","",%ydboctocursor(cursorId,"keys",6,"",""))=%ydboctoexpr
     . . ZKILL %ydboctocursor(cursorId,"keys",2,"names","id")
     ZKILL %ydboctocursor(cursorId,"keys",1,"names","id")
-    ZKILL %ydboctocursor(cursorId,"keys",1,"names","firstname")  KILL %ydboctozkeyfix(1),%ydboctonullflag(1)
+    ZKILL %ydboctocursor(cursorId,"keys",1,"names","firstname")
+    KILL %ydboctozkeyfix(1),%ydboctonullflag(1)
     QUIT
 
 octoPlan2(cursorId)

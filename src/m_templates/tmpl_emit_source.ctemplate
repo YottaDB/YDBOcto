@@ -29,10 +29,12 @@
  *  references to this PhysicalPlan's keys
  * Note: "parm1" can take on different meanings based on the "form" parameter value. Hence the generic name for this parameter.
  *	It means a "table_name"     when "form" is EmitSourceForm_Value or EmitSourceForm_Trigger or EmitSourceForm_KeyFix
+ *					or EmitSourceForm_KeyFixEnd
  *	It means a "lp_column_list" when "form" is EmitSourceForm_UpdateKeyCol
  *	It is      NULL             when "form" is EmitSourceForm_Insert or EmitSourceForm_NoKeyCol
  * Note: "parm2" can take on different meanings based on the "form" parameter value. Hence the generic name for this parameter.
  *	It is the index of the "key" in "pplan->iterKeys[]" when "form" is EmitSourceForm_KeyFix
+ *					or EmitSourceForm_KeyFixEnd
  *	It is a pointer to the "key" in "pplan->iterKeys[]" when "form" is
  *		EmitSourceForm_Octo617Min OR EmitSourceForm_Octo617Max OR EmitSourceForm_Octo617
  *	It is a key column (SqlColumn *) or 0 when "form" is EmitSourceForm_AIM. That column is emitted as the subscript
@@ -137,8 +139,13 @@ TEMPLATE(tmpl_emit_source, SqlTable *table, char *source, char *parm1, int uniqu
 				%{}{{ point }}{}%
 				break;
 			case EmitSourceForm_KeyFix:;
+			case EmitSourceForm_KeyFixEnd:;
 				if ((matched_vars + 1) == num_vars_to_match) {
-					%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ unique_id|%d }},{{ (int)(intptr_t)parm2|%d }}){}%
+					%{}{{ PP_YDB_OCTO_ZKEYFIX }}({{ unique_id|%d }},{{ (int)(intptr_t)parm2|%d }}{}%
+					if (EmitSourceForm_KeyFixEnd == form) {
+						%{},1{}%
+					}
+					%{}){}%
 					break;
 				}
 				/* Note: Below comment is needed to avoid gcc [-Wimplicit-fallthrough=] warning */

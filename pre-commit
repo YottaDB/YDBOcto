@@ -49,6 +49,33 @@ if ($rebase_hook_expect != $rebase_hook_actual) then
 endif
 
 # -----------------------------------------------------------------
+# 1b) Find partly staged files
+# -----------------------------------------------------------------
+# A file is partly staged when it also has unstaged changes, e.g. after "git add -p".
+# Steps 2 to 4 fix a file in the working tree and then "git add" all of it.
+# For a partly staged file, that would commit its unstaged changes too.
+# So those steps only check the staged copy of such a file, which "stagedir" holds.
+# A file that needs a fix goes in "partialfixlist", and the commit fails.
+# The user then fixes it, restages it and retries the commit.
+set partial = ""
+set partialfixlist = ""
+set stagedir = ""
+foreach file ($filelist)
+	if (! -e $file) then
+		continue
+	endif
+	git diff-files --quiet -- "$file"
+	if ($status) then
+		set partial = "$partial $file"
+	endif
+end
+if ("$partial" != "") then
+	set stagedir = `mktemp -d`
+	# Step 4 runs clang-format in "stagedir", so give it the staged .clang-format too
+	git checkout-index --prefix=$stagedir/ -- $partial .clang-format
+endif
+
+# -----------------------------------------------------------------
 # 2) Enforce YottaDB Copyright in changed modules
 # -----------------------------------------------------------------
 foreach file ($filelist)
@@ -56,16 +83,22 @@ foreach file ($filelist)
 	if ($status != 0) then
 		continue
 	endif
+	set checkfile = $file
+	if (" $partial " =~ "* $file *") then
+		set checkfile = $stagedir/$file
+	endif
 	# Optimization: don't run the python script unless necessary
-	grep 'Copyright (c) .*'$curyear' YottaDB LLC' $file >& /dev/null
+	grep 'Copyright (c) .*'$curyear' YottaDB LLC' $checkfile >& /dev/null
 	if ($status == 0) then
 		continue
 	endif
 	# Try to automatically add a copyright to the file
 	set tempfile = `mktemp`
-	./tools/ci/copyright.py $file > $tempfile
+	./tools/ci/copyright.py $checkfile > $tempfile
 	set copyright_status = $status
-	if ($copyright_status == 1) then
+	if ($copyright_status == 1 && $checkfile != $file) then
+		set partialfixlist = "$partialfixlist $file"
+	else if ($copyright_status == 1) then
 		echo "note: automatically committing copyright updates to $file"
 		# Preserve the original file permissions
 		chmod --reference=$file $tempfile
@@ -110,11 +143,19 @@ foreach file ($filelist)
 		file --mime $file | grep "binary" > /dev/null
 		if ($status == 0) then
 			set skip = 1
-			break
 		endif
 		if ($skip) then
 			continue
 		endif
+	endif
+	# Only check the staged copy of a partly staged file. Fixing the file itself and running "git add" on it
+	# would commit its unstaged changes too. See step 1b.
+	if (" $partial " =~ "* $file *") then
+		grep -q'[ 	][ 	]*$' $stagedir/$file
+		if ! ($status) then
+			set partialfixlist = "$partialfixlist $file"
+		endif
+		continue
 	endif
 	grep -q '[ 	][ 	]*$' $file
 	if ! ($status) then
@@ -132,30 +173,71 @@ end
 # 4) Runs clang-format on all changed lines and commit any differences.
 # ---------------------------------------------------------------------------
 if ( `where clang-format-diff` == "" ) then
-	echo "clang-format (including clang-format-diff) is required to commit" && exit 1
+	echo "clang-format (including clang-format-diff) is required to commit"
+	if ("$stagedir" != "") then
+		rm -rf $stagedir
+	endif
+	exit 1
 else
-	# Run clang-format on any modified lines
-	git diff -U0 --no-color --cached HEAD | clang-format-diff -p1 -i -regex=".*\.(c|h)"
-	# Check if there are unstaged changes (as opposed to staged and uncommitted)
+	set fullcfiles = ""
+	set partialcfiles = ""
 	foreach file ($filelist)
 		if (! -e $file) then
 			continue
 		endif
 		set extension = $file:e
-		set fixlist = ""
 		if ( "c" == "$extension" || "h" == "$extension" ) then
-			# Check if there are unstaged changes (as opposed to staged and uncommitted)
+			# Separate the partly staged files, which are only checked, from the fully staged ones, which are fixed.
+			# The spaces around the list and the name make "=~" match only a whole file name.
+			if (" $partial " =~ "* $file *") then
+				set partialcfiles = "$partialcfiles $file"
+			else
+				set fullcfiles = "$fullcfiles $file"
+			endif
+		endif
+	end
+	# Run clang-format on any modified lines of fully staged files.
+	# Unstaged changes in them afterwards are clang-format's own, so add them.
+	if ("" != "$fullcfiles") then
+		git diff -U0 --no-color --cached HEAD -- $fullcfiles | clang-format-diff -p1 -i -regex=".*\.(c|h)"
+		set fixlist = ""
+		foreach file ($fullcfiles)
 			git diff-files --exit-code --name-only -- "$file" >/dev/null
 			if ($status) then
 				git add "$file"
 				set fixlist = "$fixlist $file"
 			endif
-		endif
+		end
 		if ("" != "$fixlist") then
 			echo "note: automatically committing clang-format changes for the following files:"
 			echo "$fixlist"
 		endif
+	endif
+	# Only check a partly staged file, in its staged copy. The staged diff's line numbers match that copy, not the
+	# working file. Without -i, clang-format-diff prints the changes it would make, and changes nothing.
+	foreach file ($partialcfiles)
+		set fmtout = `mktemp`
+		git diff -U0 --no-color --cached HEAD -- "$file" | (cd $stagedir && clang-format-diff -p1 -regex=".*\.(c|h)") \
+			> $fmtout
+		if (! -z $fmtout) then
+			set partialfixlist = "$partialfixlist $file"
+		endif
+		rm $fmtout
 	end
+endif
+if ("" != "$stagedir") then
+	rm -rf $stagedir
+endif
+if ("" != "$partialfixlist") then
+	echo "  --> Hook $0 returned non-zero status"
+	echo "  --> Below partly staged files need a copyright, trailing white space or clang-format fix."
+	echo "  --> The hook fixes only fully staged files, as it would otherwise commit their unstaged changes too."
+	echo "  --> Fix the staged part of each file, restage it and retry commit"
+	# A file can need several fixes, so list it once
+	foreach file (`echo $partialfixlist | tr ' ' '\n' | sort -u`)
+		echo "	$file"
+	end
+	@ exitstatus = 1
 endif
 
 # ---------------------------------------------------------------------------

@@ -565,3 +565,73 @@ print_two27_walk_lines() {
 
 	verify_output TWO27 output.txt noinfo nodebug
 }
+
+@test "TWO28 : OCTO1235 : A column compared with the cast of a value uses its key or cross reference, as with a literal" {
+	echo "# $BATS_TEST_DESCRIPTION" > output.txt
+	echo "# A cast of a literal, e.g. '1950-01-01'::date, is one value for the whole query, as DATE '1950-01-01' is. So key" >> output.txt
+	echo "# fixing looks the value up in the key column or the cross reference. It used to check the condition on each row." >> output.txt
+	echo "# Each statement below is followed by its result, and each SELECT by the plan Octo chose (PLAN:):" >> output.txt
+	echo "#   xref:  the columns whose AIM cross reference the plan walks or probes" >> output.txt
+	echo "#   fixed: the keys that the WHERE or ON fixes; (walk) for a key fixed to each value of a range in turn" >> output.txt
+	echo "#   check: \"on each row\" if a condition of the WHERE or ON is still checked on each row, \"none\" otherwise" >> output.txt
+	echo "# The comment above each query states the rows it should give, and in [] how it should find them." >> output.txt
+	# Octo prints TIMESTAMP WITH TIME ZONE values in the time zone of the process
+	export TZ=UTC
+	load_fixture xecutemcode.sql
+	grep -v '^#' @PROJECT_SOURCE_DIR@/tests/fixtures/TWO28.sql > TWO28_input.sql
+	run_queries_with_plans TWO28_input.sql oneprocess check
+	export TZ=America/New_York
+	grep -v '^#' @PROJECT_SOURCE_DIR@/tests/fixtures/TWO28_tz.sql > TWO28_tz_input.sql
+	run_queries_with_plans TWO28_tz_input.sql oneprocess check
+	echo "" >> output.txt
+	echo "# A value that the cast rejects is an error, also when the table has no rows" >> output.txt
+	octo -p >> output.txt 2>&1 <<-OCTO || true # Fails, as expected
+		SELECT id FROM TWO28a WHERE dob = 'abc'::date;
+		SELECT id FROM TWO28d WHERE id = 'abc'::integer;
+		SELECT id FROM TWO28d WHERE n = 'abc'::numeric;
+		SELECT id FROM TWO28d WHERE n = 123.4::numeric(3,1);
+		SELECT id FROM TWO28d WHERE b = 'abc'::boolean;
+		CREATE TABLE TWO28h (id INTEGER PRIMARY KEY, d DATE, n NUMERIC, b BOOLEAN);
+		SELECT id FROM TWO28h WHERE d = 'abc'::date;
+		SELECT id FROM TWO28h WHERE id = 'abc'::integer;
+		SELECT id FROM TWO28h WHERE n = 'abc'::numeric;
+		SELECT id FROM TWO28h WHERE n = 123.4::numeric(3,1);
+		SELECT id FROM TWO28h WHERE b = 'abc'::boolean;
+	OCTO
+	verify_output TWO28 output.txt nodatetimefilter noinfo nodebug
+}
+
+# Prints each query of the table TWO29 that has a plan, with the "PLAN:" line of "print_plan_line()"
+show_TWO29_plans() {
+	local plan
+	mkdir TWO29_plans
+	for plan in $PWD/_ydboctoP*.m; do
+		(
+			# A directory of its own, as "print_plan_line()" appends to output.txt
+			cd TWO29_plans
+			grep -m1 -oE 'SELECT id FROM TWO29 WHERE.*' $plan > stmt.sql || exit 0
+			rm -f output.txt
+			print_plan_line stmt.sql $plan check
+			echo "$(cat stmt.sql) $(cat output.txt)"
+		)
+	done | sort
+}
+
+@test "TWO29 : OCTO1235 : A column compared with the cast of a bind parameter uses its key or cross reference" {
+	#: The rows that a Go program (tests/go/src/TWO29) queries through rocto, with Parse and Bind messages
+	log octo -p <<-OCTO
+		CREATE TABLE TWO29 (id INTEGER PRIMARY KEY, dob DATE, name VARCHAR);
+		INSERT INTO TWO29 VALUES (1, DATE '1949-12-31', 'Ann'), (2, DATE '1950-01-01', 'Bob'), (3, NULL, NULL);
+	OCTO
+	create_default_user
+	test_port=$(start_rocto 1337 --readwrite)
+	setup_go
+	build_go TWO29
+	#: Each line has the values, the ids of the rows, and the ids expected
+	log $GOPATH/bin/TWO29 $test_port ydb hello
+	rm -f $GOPATH/bin/TWO29
+	chmod -R +w go/pkg	# The module cache is read-only, which would keep "corecheck()" from removing the directory
+	#: Expect each plan to fix a key ("fixed:"), and to check no condition on each row
+	log show_TWO29_plans
+	verify_output TWO29 output.txt nodatetimefilter noinfo nodebug
+}

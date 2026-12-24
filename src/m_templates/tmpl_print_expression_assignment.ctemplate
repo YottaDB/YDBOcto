@@ -24,6 +24,7 @@
 TEMPLATE(tmpl_print_expression_assignment, LogicalPlan *plan, PhysicalPlan *pplan, int dot_count, int depth, SqlKey *key) {
 	boolean_t	adjust_dot_count;
 	SqlDataType	key_type;
+	SqlValueType	fixed_key_value_type;
 
 	assert(NULL != key->fixed_to_value);	/* this function is only called for keys that have been fixed to a value */
 
@@ -62,14 +63,28 @@ TEMPLATE(tmpl_print_expression_assignment, LogicalPlan *plan, PhysicalPlan *ppla
 		%{}SET {{ PP_YDB_OCTO_EXPR }}=+{{ PP_YDB_OCTO_EXPR }}{}%
 		%{}`n{{ PLAN_LINE_START }}{}%
 		break;
-	case TIMESTAMP_WITH_TIME_ZONE_TYPE:;
-	case TIME_WITH_TIME_ZONE_TYPE:;
-		SqlValueType fixed_key_value_type = lp_get_plan_value_type(plan);
+	case TIMESTAMP_WITH_TIME_ZONE_TYPE:
+	case TIME_WITH_TIME_ZONE_TYPE:
+		fixed_key_value_type = lp_get_plan_value_type(plan);
 		if ((DATE_LITERAL == fixed_key_value_type) || (TIME_LITERAL == fixed_key_value_type) || (TIMESTAMP_LITERAL == fixed_key_value_type)) {
 			// We expect only compatible types to reach this code so no additional check done here for validity
 			TMPL(tmpl_print_dots, dot_count);
 			%{}SET {{ PP_YDB_OCTO_EXPR }}={}%
 			%{}$$DateTimeCast^%%ydboctoplanhelpers({{ PP_YDB_OCTO_EXPR }},{{ fixed_key_value_type|%d }},{{ key->column->data_type_struct.data_type|%d }}){}%
+			%{}`n{{ PLAN_LINE_START }}{}%
+		}
+		break;
+	case DATE_TYPE:
+	case TIME_TYPE:
+	case TIMESTAMP_TYPE:
+		/* The key holds values without a time zone. Convert a value with a time zone to the local time zone, as the same
+		 * comparison does when it is checked on each row (see "ConvertToLocalTimezone" in "tmpl_print_expression").
+		 */
+		fixed_key_value_type = lp_get_plan_value_type(plan);
+		if ((TIME_WITH_TIME_ZONE_LITERAL == fixed_key_value_type) || (TIMESTAMP_WITH_TIME_ZONE_LITERAL == fixed_key_value_type)) {
+			TMPL(tmpl_print_dots, dot_count);
+			%{}SET {{ PP_YDB_OCTO_EXPR }}={}%
+			%{}$$ConvertToLocalTimezone^%%ydboctoplanhelpers({{ fixed_key_value_type|%d }},{{ PP_YDB_OCTO_EXPR }}){}%
 			%{}`n{{ PLAN_LINE_START }}{}%
 		}
 		break;

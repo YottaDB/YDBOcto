@@ -1,0 +1,25 @@
+# TWO29 : OCTO1235 : A column compared with the cast of a bind parameter uses its key or cross reference
+
+# The rows that a Go program (tests/go/src/TWO29) queries through rocto, with Parse and Bind messages
+OCTO> CREATE TABLE TWO29 (id INTEGER PRIMARY KEY, dob DATE, name VARCHAR);
+CREATE TABLE
+OCTO> INSERT INTO TWO29 VALUES (1, DATE '1949-12-31', 'Ann'), (2, DATE '1950-01-01', 'Bob'), (3, NULL, NULL);
+INSERT 0 3
+OCTO> 
+
+# Each line has the values, the ids of the rows, and the ids expected
+dob = $1::date, $1 = 1950-01-01: [2], expected [2]
+dob = $1::date, $1 = 1949-12-31: [1], expected [1]
+dob = $1::date, $1 = <nil>: [], expected []
+dob <= $1::date, $1 = 1950-01-01: [1,2], expected [1,2]
+dob <= $1::date, $1 = <nil>: [], expected []
+id = $1::integer, $1 = 2: [2], expected [2]
+id = $1::integer, $1 = <nil>: [], expected []
+name = $1::varchar, $1 = Ann: [1], expected [1]
+name = $1::varchar, $1 = <nil>: [], expected []
+
+# Expect each plan to fix a key ("fixed:"), and to check no condition on each row
+SELECT id FROM TWO29 WHERE dob = $1::date PLAN: xref: two29.dob fixed: two29.dob check: none
+SELECT id FROM TWO29 WHERE dob <= $1::date PLAN: xref: two29.dob fixed: two29.dob (walk) check: none
+SELECT id FROM TWO29 WHERE id = $1::integer PLAN: xref: none fixed: two29.id check: none
+SELECT id FROM TWO29 WHERE name = $1::varchar PLAN: xref: two29.name fixed: two29.name check: none

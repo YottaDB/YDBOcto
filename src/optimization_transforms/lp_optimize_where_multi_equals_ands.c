@@ -20,6 +20,20 @@
 #include "logical_plan.h"
 #include "template_helpers.h"
 
+/* Test if an operand of a comparison is one value for the whole query
+ *
+ * Returns TRUE if "operand" is a literal or a parameter, with any number of signs before it and casts of it. E.g. "-1",
+ * which the parser makes a unary minus of the literal 1 (YDBOcto#1020), "'1950-01-01'::date" or "-'5'::integer". The plan
+ * can compute such a value once, before the FOR loop of the key that is fixed to it. Returns FALSE for a sign before, or a
+ * cast of, anything else (e.g. "-v" or "v::date", where "v" is a column).
+ */
+static boolean_t is_value_operand(LogicalPlan *operand) {
+	while ((LP_NEGATIVE == operand->type) || (LP_FORCE_NUM == operand->type) || (LP_COERCE_TYPE == operand->type)) {
+		operand = operand->v.lp_default.operand[0];
+	}
+	return (LP_VALUE == operand->type);
+}
+
 /* Test if a key column is transformed by AIM (currently boolean and date/time key columns of a READONLY table)
  *
  * Returns TRUE if "operand" (an LP_COLUMN_ALIAS) is a primary key column whose AIM cross reference holds its values
@@ -548,12 +562,9 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 	switch (left->type) {
 	case LP_NEGATIVE:
 	case LP_FORCE_NUM:
-		/* A sign before a value or a parameter (e.g. "-1", which the parser makes a unary minus of the literal 1,
-		 * YDBOcto#1020) is a value too: the plan computes it once, before the FOR loop of the key. A sign before
-		 * anything else (e.g. "-v") is not.
-		 */
-		if (LP_VALUE != left->v.lp_default.operand[0]->type) {
-			return where; /* A sign before a column or an expression: no key to fix */
+	case LP_COERCE_TYPE:
+		if (!is_value_operand(left)) {
+			return where; /* A sign before, or a cast of, a column or an expression: no key to fix */
 		}
 		/* fall through */
 	case LP_VALUE:
@@ -582,12 +593,9 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 	switch (right->type) {
 	case LP_NEGATIVE:
 	case LP_FORCE_NUM:
-		/* A sign before a value or a parameter (e.g. "-1", which the parser makes a unary minus of the literal 1,
-		 * YDBOcto#1020) is a value too: the plan computes it once, before the FOR loop of the key. A sign before
-		 * anything else (e.g. "-v") is not.
-		 */
-		if (LP_VALUE != right->v.lp_default.operand[0]->type) {
-			return where; /* A sign before a column or an expression: no key to fix */
+	case LP_COERCE_TYPE:
+		if (!is_value_operand(right)) {
+			return where; /* A sign before, or a cast of, a column or an expression: no key to fix */
 		}
 		/* fall through */
 	case LP_VALUE:
@@ -737,8 +745,8 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 			}
 		} else {
 			// Both left and right are values.
-			assert((LP_VALUE == left->type) || (LP_NEGATIVE == left->type) || (LP_FORCE_NUM == left->type));
-			assert((LP_VALUE == right->type) || (LP_NEGATIVE == right->type) || (LP_FORCE_NUM == right->type));
+			assert(is_value_operand(left));
+			assert(is_value_operand(right));
 			/* This is one of the following cases.
 			 *	WHERE 5=5		-> LP_BOOLEAN_EQUALS
 			 *	WHERE 5<3		-> LP_BOOLEAN_LESS_THAN

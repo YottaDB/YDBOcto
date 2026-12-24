@@ -364,6 +364,22 @@ teardown() {
 	verify_output TJC029 output.txt nodatetimefilter
 }
 
+@test "TJC030 : OCTO1236 : Queries in rocto, e.g. of a reused prepared statement, do not increment ^%ydboctoschema" {
+	load_fixture names.sql
+	load_fixture names.zwr
+	log_source_data ^names
+	#: Before YDBOcto#1236, each Parse and each Execute message incremented ^%ydboctoschema, which was journaled.
+	#: Expect it to have no value.
+	log yottadb -run %XCMD 'write "^%ydboctoschema = ",$get(^%ydboctoschema,"<no value>"),!'
+
+	#: Run TJC030.java, which runs a prepared statement 5 times: first parsed once and reused, then parsed for each run
+	log run_java TJC030 $test_port
+
+	#: Expect ^%ydboctoschema to still have no value
+	log yottadb -run %XCMD 'write "^%ydboctoschema = ",$get(^%ydboctoschema,"<no value>"),!'
+	verify_output TJC030 output.txt nodebug noinfo
+}
+
 @test "TJC024 : OCTO1081 : Rocto exits and closes the connection when it has a send error using the extended query protocol" {
 	stop_rocto
 	# Fixture uses Northwind database to help construct long running query with lots of return data

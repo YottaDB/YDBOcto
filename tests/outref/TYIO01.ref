@@ -136,13 +136,13 @@ octo_region_label|EPOCH|4
 octo_region_label|PFIN|5
 octo_region_label|PINI|5
 octo_region_label|ZKILL|8
+octo_region_label|PBLK|15
 octo_region_label|INCTN|16
-octo_region_label|PBLK|17
 default_region_label|SET|27
 octo_region_label|KILL|41
 octo_region_label|TCOM|62
 octo_region_label|TSET|62
-octo_region_label|SET|6406
+octo_region_label|SET|5963
 (17 rows)
 OCTO> SELECT RECTYPE, TBLTYPE FROM YDBJNLFRECTYPE;
 rectype|tbltype
@@ -1626,9 +1626,7 @@ PBLK
 PBLK
 PBLK
 PBLK
-PBLK
-PBLK
-(21 rows)
+(19 rows)
 OCTO> SELECT op FROM YDBJNLFTYPE6;
 op
 EOF

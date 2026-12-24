@@ -36,7 +36,7 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 	ydb_buffer_t	    null_portal_subs[6], null_cursor_subs[4];
 	unsigned int	    data_ret;
 	ydb_buffer_t	    routine_buffer, tag_buf, num_parms_buf, parm_buf;
-	ydb_buffer_t	    schema_global, cursor_buffer;
+	ydb_buffer_t	    cursor_buffer;
 	ydb_string_t	    ci_routine;
 	ydb_long_t	    result;
 	boolean_t	    canceled = FALSE;
@@ -140,8 +140,7 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 
 		// Create a new cursor
 		OCTO_SET_BUFFER(cursor_buffer, cursor_str);
-		YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
-		*cursorId = create_cursor(&schema_global, &cursor_buffer);
+		*cursorId = create_cursor(&cursor_buffer);
 
 		YDB_STRING_TO_BUFFER(config->global_names.cursor, &cursor_subs[0]);
 		YDB_STRING_TO_BUFFER(cursor_buffer.buf_addr, &cursor_subs[1]);

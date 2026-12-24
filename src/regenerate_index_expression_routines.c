@@ -589,9 +589,7 @@ static int run_with_parse_state(reparse_fn_t reparse_fn, char *table_name, char 
 	ParseContext	parse_context;
 	int		status;
 
-	if (init_stored_statement_parse(&parse_context, &cursor_ydb_buff, cursor_buffer))
-		return 1; /* An error was already issued */
-
+	init_stored_statement_parse(&parse_context, &cursor_ydb_buff, cursor_buffer);
 	status = reparse_fn(table_name, cache_key, index_name, &index_defn, &parse_context);
 	DELETE_QUERY_PARAMETER_CURSOR_LVN(&cursor_ydb_buff);
 	OCTO_CFREE(memory_chunks);

@@ -1,0 +1,29 @@
+# TJC030 : OCTO1236 : Queries in rocto, e.g. of a reused prepared statement, do not increment ^%ydboctoschema
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Before YDBOcto#1236, each Parse and each Execute message incremented ^%ydboctoschema, which was journaled.
+# Expect it to have no value.
+^%ydboctoschema = <no value>
+
+# Run TJC030.java, which runs a prepared statement 5 times: first parsed once and reused, then parsed for each run
+SELECT firstname FROM names WHERE id = ? (prepareThreshold = 1)
+  id = 1: Acid
+  id = 2: Cereal
+  id = 3: Lord
+  id = 4: Joey
+  id = 5: Zero
+SELECT firstname FROM names WHERE id = ? (prepareThreshold = 0)
+  id = 1: Acid
+  id = 2: Cereal
+  id = 3: Lord
+  id = 4: Joey
+  id = 5: Zero
+
+# Expect ^%ydboctoschema to still have no value
+^%ydboctoschema = <no value>

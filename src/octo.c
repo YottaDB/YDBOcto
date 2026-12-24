@@ -112,8 +112,6 @@ int main(int argc, char **argv) {
 				       * This lets octo -vv dump the current query that is being parsed instead of dumping
 				       * all queries that have been keyed in till now.
 				       */
-			ydb_long_t	 cursorId;
-			ydb_buffer_t	 schema_global;
 			SqlStatementType result_type = invalid_STATEMENT; // for History statement
 
 			/* All current queries in the buffer will have been read when
@@ -133,12 +131,7 @@ int main(int argc, char **argv) {
 			memset(&parse_context, 0, sizeof(parse_context));
 			cursor_ydb_buff.buf_addr = cursor_buffer;
 			cursor_ydb_buff.len_alloc = sizeof(cursor_buffer);
-			YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
-			cursorId = create_cursor(&schema_global, &cursor_ydb_buff);
-			if (0 > cursorId) {
-				break; /* Exit from "OCTO>" prompt in case of errors in "create_cursor()" */
-			}
-			parse_context.cursorId = cursorId;
+			parse_context.cursorId = create_cursor(&cursor_ydb_buff);
 			parse_context.cursorIdString = cursor_ydb_buff.buf_addr;
 			memory_chunks = alloc_chunk(MEMORY_CHUNK_SIZE);
 			old_input_index = cur_input_index;

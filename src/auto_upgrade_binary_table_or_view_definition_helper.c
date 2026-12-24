@@ -119,9 +119,7 @@ int auto_upgrade_binary_table_or_view_definition_helper(ydb_buffer_t *view_or_ta
 	ydb_buffer_t cursor_ydb_buff;
 	char	     cursor_buffer[INT64_TO_STRING_MAX];
 
-	if (init_stored_statement_parse(&parse_context, &cursor_ydb_buff, cursor_buffer)) {
-		CLEANUP_AND_RETURN(1, table_or_view_buff, NULL, FALSE, NULL);
-	}
+	init_stored_statement_parse(&parse_context, &cursor_ydb_buff, cursor_buffer);
 	assert(0 == cur_input_index);
 
 	SqlStatement *result;

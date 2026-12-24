@@ -21,28 +21,15 @@
  * (INT64_TO_STRING_MAX bytes) gets its id, and "cursor_ydb_buff" points to it.
  * Once done with the parsed statement, the caller frees "memory_chunks" (OCTO_CFREE), and deletes the local variables of
  * the cursor (DELETE_QUERY_PARAMETER_CURSOR_LVN).
- * Returns 0 on success, or 1 on failure (an ERROR will already have been issued). "memory_chunks" is then freed again.
  */
-int init_stored_statement_parse(ParseContext *parse_context, ydb_buffer_t *cursor_ydb_buff, char *cursor_buffer) {
-	ydb_buffer_t schema_global;
-	ydb_long_t   cursor_id;
-
+void init_stored_statement_parse(ParseContext *parse_context, ydb_buffer_t *cursor_ydb_buff, char *cursor_buffer) {
 	memset(parse_context, 0, sizeof(*parse_context));
 	memory_chunks = alloc_chunk(MEMORY_CHUNK_SIZE);
-	YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
 	cursor_ydb_buff->buf_addr = cursor_buffer;
 	cursor_ydb_buff->len_alloc = INT64_TO_STRING_MAX;
 	cursor_ydb_buff->len_used = 0;
-	cursor_id = create_cursor(&schema_global, cursor_ydb_buff);
-	if (0 > cursor_id) {
-		/* No cursor, so no parse. The error was issued already. */
-		OCTO_CFREE(memory_chunks);
-		return 1;
-	}
-
-	parse_context->cursorId = cursor_id;
+	parse_context->cursorId = create_cursor(cursor_ydb_buff);
 	parse_context->cursorIdString = cursor_ydb_buff->buf_addr;
-	return 0;
 }
 
 /* Parse a statement that was read from the catalog

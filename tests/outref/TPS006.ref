@@ -1,0 +1,29 @@
+# TPS006 : OCTO1236 : Queries in octo do not increment ^%ydboctoschema
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Before YDBOcto#1236, each query incremented ^%ydboctoschema, which was journaled. Expect it to have no value.
+^%ydboctoschema = <no value>
+
+# Run a query, run it again with its plan reused, and run another one
+OCTO> SELECT * FROM names WHERE id = 1;
+id|firstname|lastname
+1|Acid|Burn
+(1 row)
+OCTO> SELECT * FROM names WHERE id = 2;
+id|firstname|lastname
+2|Cereal|Killer
+(1 row)
+OCTO> SELECT count(*) FROM names;
+count(*)
+6
+(1 row)
+OCTO> 
+
+# Expect ^%ydboctoschema to still have no value
+^%ydboctoschema = <no value>

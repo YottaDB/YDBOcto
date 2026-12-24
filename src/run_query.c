@@ -828,14 +828,11 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		kill(getpid(), QUERY_CANCEL_SIGNAL);
 	}
 #endif
-	// Assign cursor prior to parsing to allow tracking and storage of literal parameters under the cursor local variable
 	YDB_STRING_TO_BUFFER(config->global_names.schema, &schema_global);
+	// Assign cursor prior to parsing to allow tracking and storage of literal parameters under the cursor local variable
 	cursor_ydb_buff.buf_addr = cursor_buffer;
 	cursor_ydb_buff.len_alloc = sizeof(cursor_buffer);
-	cursorId = create_cursor(&schema_global, &cursor_ydb_buff);
-	if (0 > cursorId) {
-		return 1;
-	}
+	cursorId = create_cursor(&cursor_ydb_buff);
 	parse_context->cursorId = cursorId;
 	parse_context->cursorIdString = cursor_ydb_buff.buf_addr;
 	STRCPY_LIT(parse_context->routine, OCTOLIT_NONE, MAX_ROUTINE_LEN);

@@ -1631,7 +1631,7 @@ char *m_unescape_string(const char *string);
 
 int	      readline_get_more(void);
 SqlStatement *parse_line(ParseContext *parse_context);
-int	      init_stored_statement_parse(ParseContext *parse_context, ydb_buffer_t *cursor_ydb_buff, char *cursor_buffer);
+void	      init_stored_statement_parse(ParseContext *parse_context, ydb_buffer_t *cursor_ydb_buff, char *cursor_buffer);
 SqlStatement *parse_stored_statement(ParseContext *parse_context);
 
 int	     check_column_lists_for_type_match(SqlStatement *v,
@@ -1874,7 +1874,7 @@ int set_parameter_in_pg_settings(char *variable, char *value);
 char *get_parameter_from_pg_settings(char **variable, ydb_buffer_t *out);
 
 // Creates a new cursor by assigning a new cursorId
-int64_t	  create_cursor(ydb_buffer_t *schema_global, ydb_buffer_t *cursor_buffer);
+ydb_long_t create_cursor(ydb_buffer_t *cursor_buffer);
 boolean_t is_query_canceled(callback_fnptr_t callback);
 void	  ignore_query_cancel(boolean_t ignore);
 int	  check_relation_name_in_use(const char *name, boolean_t *in_use);

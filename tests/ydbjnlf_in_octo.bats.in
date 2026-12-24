@@ -54,8 +54,8 @@ teardown() {
 		cp @PROJECT_SOURCE_DIR@/tests/outref/TYIO01.ref outref/TYIO01.ref
 		awk 'BEGIN{FS=OFS="|"} $1=="octo_region_label" && $2=="SET" {$3+=1} {print}' outref/TYIO01.ref > outref/TYIO01.ref.tmp
 		mv outref/TYIO01.ref.tmp outref/TYIO01.ref
-		sed -i -e 's/octo_region_label|PBLK|17/octo_region_label|PBLK|16/' outref/TYIO01.ref
-		sed -z -i 's/PBLK\n(21 rows)/(20 rows)/' outref/TYIO01.ref
+		sed -i -e 's/octo_region_label|PBLK|15/octo_region_label|PBLK|14/' outref/TYIO01.ref
+		sed -z -i 's/PBLK\n(19 rows)/(18 rows)/' outref/TYIO01.ref
 	fi
 	verify_output TYIO01 output.txt
 }

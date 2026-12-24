@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2020-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2020-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -104,7 +104,6 @@ int auto_upgrade_binary_function_definition(void) {
 			long	     text_defn_len;
 			ydb_buffer_t text_defn_buff;
 			ydb_buffer_t cursor_ydb_buff;
-			ydb_long_t   cursorId;
 			char	     cursor_buffer[INT64_TO_STRING_MAX];
 			char	     cur_frag_str[INT64_TO_STRING_MAX];
 			SqlFunction *function;
@@ -259,11 +258,7 @@ int auto_upgrade_binary_function_definition(void) {
 			 */
 			cursor_ydb_buff.buf_addr = cursor_buffer;
 			cursor_ydb_buff.len_alloc = sizeof(cursor_buffer);
-			cursorId = create_cursor(&octo_global, &cursor_ydb_buff);
-			if (0 > cursorId) {
-				CLEANUP_AND_RETURN(1, function_buff, ret_buff, TRUE, NULL);
-			}
-			parse_context.cursorId = cursorId;
+			parse_context.cursorId = create_cursor(&cursor_ydb_buff);
 			parse_context.cursorIdString = cursor_ydb_buff.buf_addr;
 			/* To print only the current query store the index for the last one
 			 * then print the difference between the cur_input_index - old_input_index

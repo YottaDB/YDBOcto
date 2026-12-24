@@ -70,3 +70,20 @@ select id-2*((id/2)::integer) from names;
 OCTO
   verify_output TPS005 output.txt
 }
+
+@test "TPS006 : OCTO1236 : Queries in octo do not increment ^%ydboctoschema" {
+  log_source_data ^names
+  #: Before YDBOcto#1236, each query incremented ^%ydboctoschema, which was journaled. Expect it to have no value.
+  log yottadb -run %XCMD 'write "^%ydboctoschema = ",$get(^%ydboctoschema,"<no value>"),!'
+
+  #: Run a query, run it again with its plan reused, and run another one
+  log octo -p <<-OCTO
+	SELECT * FROM names WHERE id = 1;
+	SELECT * FROM names WHERE id = 2;
+	SELECT count(*) FROM names;
+	OCTO
+
+  #: Expect ^%ydboctoschema to still have no value
+  log yottadb -run %XCMD 'write "^%ydboctoschema = ",$get(^%ydboctoschema,"<no value>"),!'
+  verify_output TPS006 output.txt
+}

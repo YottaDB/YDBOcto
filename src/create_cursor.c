@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2020 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -10,30 +10,23 @@
  *								*
  ****************************************************************/
 
-#include <errno.h>
 #include <assert.h>
-
-#include <libyottadb.h>
+#include <stdio.h>
 
 #include "octo.h"
 
-ydb_long_t create_cursor(ydb_buffer_t *schema_global, ydb_buffer_t *cursor_buffer) {
-	int	   status = 0;
-	ydb_long_t cursorId;
+/* Create a cursor: assign the next cursor id of this process
+ *
+ * The id is only used as a subscript of the local variable %ydboctocursor, so it only has to be unique in this process.
+ * A rocto server process inherits both this counter and its local variables from the listener, so its ids stay unique too.
+ * Returns the id, and stores it as a null-terminated string in "cursor_buffer", which needs room for INT64_TO_STRING_MAX bytes.
+ */
+ydb_long_t create_cursor(ydb_buffer_t *cursor_buffer) {
+	static ydb_long_t cursor_id = 0;
 
-	status = ydb_incr_s(schema_global, 0, NULL, NULL, cursor_buffer);
-	YDB_ERROR_CHECK(status);
-	if (YDB_OK != status) {
-		assert(FALSE);
-		return -1;
-	}
-	cursor_buffer->buf_addr[cursor_buffer->len_used] = '\0';
+	cursor_id++;
+	cursor_buffer->len_used = snprintf(cursor_buffer->buf_addr, cursor_buffer->len_alloc, "%ld", cursor_id);
+	assert(cursor_buffer->len_used < cursor_buffer->len_alloc);
 
-	cursorId = strtol(cursor_buffer->buf_addr, NULL, 10);
-	if ((LONG_MAX != cursorId) && (LONG_MIN != cursorId) && (0 <= cursorId)) {
-		return cursorId;
-	} else {
-		ERROR(ERR_LIBCALL, "strtol")
-		return -1;
-	}
+	return cursor_id;
 }

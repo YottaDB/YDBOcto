@@ -1,0 +1,87 @@
+# TCI211 : an invalid CREATE INDEX fails at once with its own error while another process holds the DDL lock
+
+# Make a table with a computed (EXTRACT) column, a table with an ITERATOR, a view, and an index on names.firstName
+OCTO> CREATE TABLE extractnames (id INTEGER PRIMARY KEY, firstName VARCHAR(30), lastName VARCHAR(30),
+  fullname VARCHAR EXTRACT CONCAT(firstName, ' ', lastName)) GLOBAL "^names" READONLY;
+CREATE TABLE
+OCTO> CREATE TABLE iternames (id INTEGER PRIMARY KEY ITERATOR "$O(^names(keys(""id"")))", firstName VARCHAR(30))
+  GLOBAL "^names(keys(""id""))" READONLY;
+CREATE TABLE
+OCTO> CREATE VIEW names_view AS SELECT * FROM names;
+CREATE VIEW
+OCTO> CREATE INDEX names_first ON names (firstName);
+CREATE INDEX
+OCTO> 
+
+# PART 1 : statements that can never work.
+# Hold the shared DDL lock of another process, as a long query does. A CREATE INDEX cannot get the exclusive DDL lock.
+
+# Expect each to fail at once, and not after 10 s with a lock timeout error:
+#   ERR_FEATURE_NOT_IMPLEMENTED for the EXTRACT column, alone, in an expression and after a valid column
+#   ERR_FEATURE_NOT_IMPLEMENTED for the table with an ITERATOR
+#   ERR_UNKNOWN_TABLE, ERR_TABLE_UNKNOWN_COLUMN_NAME, ERR_WRONG_TYPE for the view, and ERR_CANNOT_CREATE_INDEX for
+#   the index name that exists
+OCTO> CREATE INDEX bad1 ON extractnames (fullname);
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a computed (EXTRACT) column
+OCTO> CREATE INDEX bad2 ON extractnames (upper(fullname));
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a computed (EXTRACT) column
+OCTO> CREATE INDEX bad3 ON extractnames (firstName, fullname);
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a computed (EXTRACT) column
+OCTO> CREATE INDEX bad4 ON iternames (firstName);
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on a table with an ITERATOR
+OCTO> CREATE INDEX bad5 ON nosuchtable (firstName);
+[ERROR]: ERR_UNKNOWN_TABLE: Unknown table: nosuchtable
+OCTO> CREATE INDEX bad6 ON names (nosuchcolumn);
+[ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcolumn" of table "names" does not exist
+LINE 6:1: CREATE INDEX bad6 ON names (nosuchcolumn);
+                                        ^^^^^^^^^^^^
+OCTO> CREATE INDEX bad7 ON names_view (firstName);
+[ERROR]: ERR_WRONG_TYPE: "names_view" is not a TABLE
+OCTO> CREATE INDEX names_first ON names (lastName);
+[ERROR]: ERR_CANNOT_CREATE_INDEX: Index, Table or View "names_first" already exists
+OCTO> 
+# Took 9 s or more: no
+
+# A valid CREATE INDEX. Expect it to wait 10 s, and then to fail with the lock timeout error, as the lock is still held.
+OCTO> CREATE INDEX names_last ON names (lastName);
+[ERROR]: ERR_YOTTADB: YottaDB error: ydb_lock_s()/ydb_lock_incr_s() call timed out likely due to a concurrent long-running query.
+OCTO> 
+# Took 9 s or more: yes
+
+# PART 2 : a statement that becomes invalid while it waits for the lock.
+# With the lock still held, start two CREATE INDEX with the same index name. Each is valid when it starts, so expect
+# both to wait for the lock. Then release it.
+
+# Either can get the lock first. Expect that one to create the index. Expect the other to find, once it has the lock,
+# that the name is taken, and to fail with ERR_CANNOT_CREATE_INDEX.
+CREATE INDEX
+[ERROR]: ERR_CANNOT_CREATE_INDEX: Index, Table or View "names_last" already exists
+
+# Expect only names_first and names_last on names, and no index on the other tables
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+    "names_first" btree (firstname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(1)
+    "names_last" btree (lastname), Global ^%ydbAIMDERzGTIrQTVBoOhdanoKcC7(2)
+OCTO> \d extractnames;
+Table "extractnames" stored in Global: ^names(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+fullname|VARCHAR|||
+Indexes:
+    "extractnames_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> \d iternames;
+Table "iternames" stored in Global: ^names(id) : Type = READONLY
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|ITERATOR "$O(^names(keys("id")))"
+firstname|VARCHAR(30)|||
+Indexes:
+    "iternames_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> 

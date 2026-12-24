@@ -193,6 +193,188 @@ static int lock_ddl_for_drop_index(char *index_name) {
 	}
 }
 
+/* What "validate_create_index()" found out about a CREATE INDEX statement
+ *
+ * The first "num_columns" entries of each array describe the elements of the index's list, in order.
+ * "table" and "columns[]" point into the cached table definition. That cache is freed if the table changes. So use them only
+ * while holding a lock that keeps DDL off the table. All else is owned by the query's "memory_chunks" or by the statement.
+ */
+typedef struct {
+	char	  *index_name;
+	char	  *table_name;
+	SqlTable  *table;
+	int	   num_columns;
+	SqlColumn *columns[OCTO_MAX_INDEX_COLUMNS];
+	/* "display_texts[i]" is what "\d tablename"/pg_catalog show for list element i: a plain column's own name, or an
+	 * expression element's canonical text, rebuilt from its tree by "get_index_expression_display_text()".
+	 * "cache_keys[i]" is the key used to address Octo's own AIM bookkeeping ("^%ydbAIMOctoCache(table,KEY,...)") for that
+	 * same element: identical to "display_texts[i]" for a plain column, or the generated transform routine's name for an
+	 * expression element. See comments on "SqlKey.index_column_expression_routine" (logical_plan.h) for why an expression
+	 * element needs a cache key distinct from its display text.
+	 */
+	char	 *display_texts[OCTO_MAX_INDEX_COLUMNS];
+	char	 *cache_keys[OCTO_MAX_INDEX_COLUMNS];
+	boolean_t is_expression[OCTO_MAX_INDEX_COLUMNS];
+	/* The transform routine of an expression element, generated in memory only. NULL for a plain column. */
+	char *routine_texts[OCTO_MAX_INDEX_COLUMNS];
+	char *body_hashes[OCTO_MAX_INDEX_COLUMNS];
+} ValidatedIndex;
+
+/* Validate a CREATE INDEX statement
+ *
+ * Checks the names of the index and its table, and each column or expression in its list. Changes nothing in the database.
+ * CREATE INDEX calls this twice:
+ *   1. Under the shared DDL lock, before it waits for the exclusive one. So a statement that can never work fails at once
+ *      with its own error. Else it would fail with a lock timeout error if a long query or an index build is running.
+ *   2. Under the exclusive DDL lock, as other DDL may have run since. Only this result may be used to build the index.
+ * Fills in "*index". Returns 0 if the statement is valid, else 1 (an ERROR will already have been issued).
+ */
+static int validate_create_index(SqlCreateIndexStatement *create_index, ValidatedIndex *index) {
+	SqlValue      *value;
+	SqlColumnList *start_cl, *cur_cl;
+	SqlStatement  *table_or_view_stmt;
+	boolean_t      in_use;
+	int	       col_i, status;
+
+	memset(index, 0, sizeof(*index));
+	UNPACK_SQL_STATEMENT(value, create_index->indexName, value);
+	index->index_name = value->v.reference;
+
+	if (create_index->global_name != NULL) {
+		ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX ... GLOBAL clause");
+		return 1;
+	}
+
+	/* Index names share the single flat ^%ydboctoschema(name) namespace with tables/views */
+	status = check_relation_name_in_use(index->index_name, &in_use);
+	YDB_ERROR_CHECK(status);
+	if (status != YDB_OK)
+		return 1;
+	if (in_use) {
+		ERROR(ERR_CANNOT_CREATE_INDEX, index->index_name);
+		return 1;
+	}
+
+	UNPACK_SQL_STATEMENT(value, create_index->tableName, value);
+	index->table_name = value->v.reference;
+	table_or_view_stmt = find_view_or_table(index->table_name);
+	if (table_or_view_stmt == NULL) {
+		issue_unknown_relation_error(index->table_name, NULL, TRUE);
+		return 1;
+	}
+	if (create_table_STATEMENT != table_or_view_stmt->type) {
+		ERROR(ERR_WRONG_TYPE, index->table_name, OCTOLIT_A_TABLE);
+		return 1;
+	}
+	UNPACK_SQL_STATEMENT(index->table, table_or_view_stmt, create_table);
+	/* An ITERATOR decides which subscripts of the table's global are rows. An index is built from every stored
+	 * node without calling the ITERATOR, so no query uses an index of such a table, on any column.
+	 */
+	if (index->table->has_iterator) {
+		ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on a table with an ITERATOR");
+		return 1;
+	}
+
+	/* Validate every column in the list, in order. The caller builds AIM data only after this, so a rejected
+	 * statement never leaves a partially-built index behind. Each resolved column gets its own, fully independent
+	 * AIM cross reference -- there is no single combined multi-column index primitive in AIM.
+	 * Clear the lvn in which qualification will record the functions each element uses.
+	 */
+	if (clear_index_function_dependencies() != YDB_OK)
+		return 1;
+	UNPACK_SQL_STATEMENT(start_cl, create_index->columns, column_list);
+	cur_cl = start_cl;
+	index->num_columns = 0;
+	do {
+		boolean_t cur_is_expression;
+
+		if (index->num_columns >= OCTO_MAX_INDEX_COLUMNS) {
+			ERROR(ERR_TOO_MANY_INDEX_COLUMNS, OCTO_MAX_INDEX_COLUMNS);
+			return 1;
+		}
+		/* Validates this list element (plain column or expression) against "index->table": resolves
+		 * every column reference it contains, and rejects an expression that reads zero or
+		 * two-or-more distinct columns, an aggregate function, or a subquery.
+		 */
+		if (qualify_create_index_expression(cur_cl->value, index->table, &index->columns[index->num_columns]))
+			return 1;
+		cur_is_expression = IS_INDEX_ELEMENT_EXPRESSION(cur_cl->value);
+		index->is_expression[index->num_columns] = cur_is_expression;
+		/* A duplicate PLAIN column reference (e.g. "ON t(a, a)") is rejected as redundant. Two
+		 * different expressions on the same underlying column (e.g. "ON t(a, upper(a))") are not
+		 * duplicates -- each is its own independent AIM cross reference -- so the check below only
+		 * ever fires between two plain-column elements.
+		 */
+		if (!cur_is_expression) {
+			for (col_i = 0; col_i < index->num_columns; col_i++) {
+				if (!index->is_expression[col_i] && index->columns[col_i] == index->columns[index->num_columns]) {
+					SqlValue *col_name_value;
+
+					UNPACK_SQL_STATEMENT(col_name_value, cur_cl->value, value);
+					ERROR(ERR_DUPLICATE_COLUMN, col_name_value->v.string_literal);
+					return 1;
+				}
+			}
+		}
+		/* CREATE INDEX is only supported on GLOBAL-backed tables. Local-variable-backed tables
+		 * (e.g. pg_settings) use a structurally different cross-reference mechanism (see
+		 * handleSetKill^%ydboctoxrefupdate) that AIM (and so build_index_via_aim()) cannot build
+		 * against.
+		 */
+		if (get_column_source(index->columns[index->num_columns], index->table)[0] != '^') {
+			ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on a local-variable-backed table");
+			return 1;
+		}
+		/* An EXTRACT column is computed from arbitrary M code, so AIM cannot maintain its index */
+		if (get_keyword(index->columns[index->num_columns], OPTIONAL_EXTRACT) != NULL) {
+			ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on a computed (EXTRACT) column");
+			return 1;
+		}
+		/* The planner declines the cross reference of a non-key column whose GLOBAL does not list a
+		 * leading prefix of the key columns in key order ("get_xref_advance_keys()"). With no key
+		 * subscript, AIM cannot build it (%YDBAIM-F-NOSUBS, YDBOcto#1191). With the keys in another order,
+		 * no query would read it. So reject both here, rather than build an index that is never used.
+		 */
+		if (!IS_KEY_COLUMN(index->columns[index->num_columns])
+		    && get_column_global_key_prefix(index->columns[index->num_columns], index->table) <= 0) {
+			ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on a column whose GLOBAL does not start "
+							   "with the table's first key columns,"
+							   " in key order");
+			return 1;
+		}
+		if (cur_is_expression) {
+			char *routine_name, *routine_text, *display_text;
+			char  body_hash[INDEX_XFORM_BODY_HASH_LEN + 1];
+
+			/* Only generate the routine here. A later list element can still be rejected, and that
+			 * must not leave a routine file of this element behind. The caller writes them later.
+			 * The generator also gives the canonical display text, built from the same tree.
+			 */
+			if (generate_index_column_expression_routine(index->table, index->columns[index->num_columns],
+								     cur_cl->value, &routine_name, &routine_text, body_hash,
+								     &display_text))
+				return 1;
+			index->routine_texts[index->num_columns] = octo_cmalloc(memory_chunks, strlen(routine_text) + 1);
+			strcpy(index->routine_texts[index->num_columns], routine_text);
+			free(routine_text);
+			index->body_hashes[index->num_columns] = octo_cmalloc(memory_chunks, sizeof(body_hash));
+			strcpy(index->body_hashes[index->num_columns], body_hash);
+			index->display_texts[index->num_columns] = display_text;
+			index->cache_keys[index->num_columns] = routine_name;
+		} else {
+			SqlValue *col_name_value;
+
+			UNPACK_SQL_STATEMENT(col_name_value, cur_cl->value, value);
+			index->display_texts[index->num_columns] = col_name_value->v.string_literal;
+			index->cache_keys[index->num_columns] = col_name_value->v.string_literal;
+		}
+		index->num_columns++;
+		cur_cl = cur_cl->next;
+	} while (cur_cl != start_cl);
+
+	return 0;
+}
+
 /* Release the build lock that "start_index_build()" took
  *
  * The lock is ^%ydboctoocto("indexbuild",table_name).
@@ -1809,6 +1991,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			status = lock_ddl_for_drop_index(value->v.reference);
 		} else {
 			SqlCreateIndexStatement *lock_create_index;
+			ValidatedIndex		 unlocked_index; /* Not used: only the validation under the exclusive lock counts */
 
 			/* Use the stored table name from here on, e.g. "names" for "public.names". So the build lock, its marker
 			 * and the index's record all name the table as other processes look it up.
@@ -1816,6 +1999,11 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			UNPACK_SQL_STATEMENT(lock_create_index, result, create_index);
 			UNPACK_SQL_STATEMENT(value, lock_create_index->tableName, value);
 			value->v.reference = stored_table_name(value->v.reference);
+			/* Reject a bad statement before waiting for the exclusive lock (see "validate_create_index()") */
+			if (validate_create_index(lock_create_index, &unlocked_index)) {
+				CLEANUP_QUERY_LOCK_AND_MEMORY_CHUNKS(query_lock, memory_chunks, &cursor_ydb_buff);
+				return 1;
+			}
 			status = take_exclusive_ddl_lock(value->v.reference);
 		}
 		if (status != YDB_OK)
@@ -1868,171 +2056,13 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		} else {
 			assert(create_index_STATEMENT == result_type);
 			SqlCreateIndexStatement *create_index;
-			SqlColumnList		*start_cl, *cur_cl;
-			char			*indexname, *idx_tablename;
-			SqlStatement		*table_or_view_stmt;
-			SqlTable		*idx_table;
-			SqlColumn		*columns[OCTO_MAX_INDEX_COLUMNS];
-			/* "display_texts[i]" is what "\d tablename"/pg_catalog show for list element i: a plain column's
-			 * own name, or an expression element's canonical text, rebuilt from its tree by
-			 * "get_index_expression_display_text()". "cache_keys[i]" is the key used to
-			 * address Octo's own AIM bookkeeping ("^%ydbAIMOctoCache(table,KEY,...)") for that same element:
-			 * identical to "display_texts[i]" for a plain column, or the generated transform routine's name
-			 * for an expression element. See comments on "SqlKey.index_column_expression_routine"
-			 * (logical_plan.h) for why an expression element needs a cache key distinct from its display
-			 * text.
-			 */
-			char	 *display_texts[OCTO_MAX_INDEX_COLUMNS];
-			char	 *cache_keys[OCTO_MAX_INDEX_COLUMNS];
-			boolean_t is_expression[OCTO_MAX_INDEX_COLUMNS];
-			/* The transform routine of an expression element, generated in memory while validating */
-			char *routine_texts[OCTO_MAX_INDEX_COLUMNS] = {NULL};
-			char *body_hashes[OCTO_MAX_INDEX_COLUMNS] = {NULL};
-			int   num_columns, col_i;
+			ValidatedIndex		 index;
+			int			 col_i;
 
+			/* Validate again: other DDL may have run between the shared DDL lock and the exclusive one */
 			UNPACK_SQL_STATEMENT(create_index, result, create_index);
-			UNPACK_SQL_STATEMENT(value, create_index->indexName, value);
-			indexname = value->v.reference;
-
-			if (create_index->global_name != NULL) {
-				ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX ... GLOBAL clause");
+			if (validate_create_index(create_index, &index))
 				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-			}
-
-			/* Index names share the single flat ^%ydboctoschema(name) namespace with tables/views */
-			boolean_t in_use;
-
-			status = check_relation_name_in_use(indexname, &in_use);
-			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-			if (in_use) {
-				ERROR(ERR_CANNOT_CREATE_INDEX, indexname);
-				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-			}
-
-			UNPACK_SQL_STATEMENT(value, create_index->tableName, value);
-			idx_tablename = value->v.reference;
-			table_or_view_stmt = find_view_or_table(idx_tablename);
-			if (table_or_view_stmt == NULL) {
-				issue_unknown_relation_error(idx_tablename, NULL, TRUE);
-				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-			}
-			if (create_table_STATEMENT != table_or_view_stmt->type) {
-				ERROR(ERR_WRONG_TYPE, idx_tablename, OCTOLIT_A_TABLE);
-				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-			}
-			UNPACK_SQL_STATEMENT(idx_table, table_or_view_stmt, create_table);
-			/* An ITERATOR decides which subscripts of the table's global are rows. An index is built from every stored
-			 * node without calling the ITERATOR, so no query uses an index of such a table, on any column.
-			 */
-			if (idx_table->has_iterator) {
-				ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on a table with an ITERATOR");
-				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-			}
-
-			/* Validate every column in the list up front, in order, before building any AIM cross reference
-			 * below -- this checks for errors before any AIM data is built, so a rejected statement never
-			 * leaves a partially-built index behind. Each resolved column gets its own, fully independent
-			 * AIM cross reference -- there is no single combined multi-column index primitive in AIM.
-			 * Clear the lvn in which qualification will record the functions each element uses.
-			 */
-			status = clear_index_function_dependencies();
-			CLEANUP_AND_RETURN_IF_NOT_YDB_OK(status, memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
-			UNPACK_SQL_STATEMENT(start_cl, create_index->columns, column_list);
-			cur_cl = start_cl;
-			num_columns = 0;
-			do {
-				boolean_t cur_is_expression;
-
-				if (num_columns >= OCTO_MAX_INDEX_COLUMNS) {
-					ERROR(ERR_TOO_MANY_INDEX_COLUMNS, OCTO_MAX_INDEX_COLUMNS);
-					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
-								      &cursor_ydb_buff);
-				}
-				/* Validates this list element (plain column or expression) against "idx_table": resolves
-				 * every column reference it contains, and rejects an expression that reads zero or
-				 * two-or-more distinct columns, an aggregate function, or a subquery.
-				 */
-				if (qualify_create_index_expression(cur_cl->value, idx_table, &columns[num_columns]))
-					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
-								      &cursor_ydb_buff);
-				cur_is_expression = IS_INDEX_ELEMENT_EXPRESSION(cur_cl->value);
-				is_expression[num_columns] = cur_is_expression;
-				/* A duplicate PLAIN column reference (e.g. "ON t(a, a)") is rejected as redundant. Two
-				 * different expressions on the same underlying column (e.g. "ON t(a, upper(a))") are not
-				 * duplicates -- each is its own independent AIM cross reference -- so the check below only
-				 * ever fires between two plain-column elements.
-				 */
-				if (!cur_is_expression) {
-					for (col_i = 0; col_i < num_columns; col_i++) {
-						if (!is_expression[col_i] && columns[col_i] == columns[num_columns]) {
-							SqlValue *col_name_value;
-
-							UNPACK_SQL_STATEMENT(col_name_value, cur_cl->value, value);
-							ERROR(ERR_DUPLICATE_COLUMN, col_name_value->v.string_literal);
-							CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer,
-										      query_lock, &cursor_ydb_buff);
-						}
-					}
-				}
-				/* CREATE INDEX is only supported on GLOBAL-backed tables. Local-variable-backed tables
-				 * (e.g. pg_settings) use a structurally different cross-reference mechanism (see
-				 * handleSetKill^%ydboctoxrefupdate) that AIM (and so build_index_via_aim()) cannot build
-				 * against.
-				 */
-				if (get_column_source(columns[num_columns], idx_table)[0] != '^') {
-					ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on a local-variable-backed table");
-					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
-								      &cursor_ydb_buff);
-				}
-				/* An EXTRACT column is computed from arbitrary M code, so AIM cannot maintain its index */
-				if (get_keyword(columns[num_columns], OPTIONAL_EXTRACT) != NULL) {
-					ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on a computed (EXTRACT) column");
-					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
-								      &cursor_ydb_buff);
-				}
-				/* The planner declines the cross reference of a non-key column whose GLOBAL does not list a
-				 * leading prefix of the key columns in key order ("get_xref_advance_keys()"). With no key
-				 * subscript, AIM cannot build it (%YDBAIM-F-NOSUBS, YDBOcto#1191). With the keys in another order,
-				 * no query would read it. So reject both here, rather than build an index that is never used.
-				 */
-				if (!IS_KEY_COLUMN(columns[num_columns])
-				    && get_column_global_key_prefix(columns[num_columns], idx_table) <= 0) {
-					ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "CREATE INDEX on a column whose GLOBAL does not start "
-									   "with the table's first key columns,"
-									   " in key order");
-					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
-								      &cursor_ydb_buff);
-				}
-				if (cur_is_expression) {
-					char *routine_name, *routine_text, *display_text;
-					char  body_hash[INDEX_XFORM_BODY_HASH_LEN + 1];
-
-					/* Only generate the routine here. A later list element can still be rejected, and that
-					 * must not leave a routine file of this element behind. The loop below writes them.
-					 * The generator also gives the canonical display text, built from the same tree.
-					 */
-					if (generate_index_column_expression_routine(idx_table, columns[num_columns], cur_cl->value,
-										     &routine_name, &routine_text, body_hash,
-										     &display_text))
-						CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
-									      &cursor_ydb_buff);
-					routine_texts[num_columns] = octo_cmalloc(memory_chunks, strlen(routine_text) + 1);
-					strcpy(routine_texts[num_columns], routine_text);
-					free(routine_text);
-					body_hashes[num_columns] = octo_cmalloc(memory_chunks, sizeof(body_hash));
-					strcpy(body_hashes[num_columns], body_hash);
-					display_texts[num_columns] = display_text;
-					cache_keys[num_columns] = routine_name;
-				} else {
-					SqlValue *col_name_value;
-
-					UNPACK_SQL_STATEMENT(col_name_value, cur_cl->value, value);
-					display_texts[num_columns] = col_name_value->v.string_literal;
-					cache_keys[num_columns] = col_name_value->v.string_literal;
-				}
-				num_columns++;
-				cur_cl = cur_cl->next;
-			} while (cur_cl != start_cl);
 
 			/* CREATE INDEX holds the exclusive DDL lock only at its start. So queries on any table, and DDL on other
 			 * tables, keep running while AIM builds. It runs in these steps:
@@ -2055,7 +2085,7 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 * Steps 2 to 4 are not one transaction: that would not stop another process from starting a build, and AIM
 			 * builds commit outside a transaction.
 			 */
-			status = start_index_build(idx_tablename, indexname);
+			status = start_index_build(index.table_name, index.index_name);
 			if (status != YDB_OK)
 				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 
@@ -2065,20 +2095,22 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 * table to end, and that build may complete one of the columns. Noted before, that column would count as
 			 * built by this statement, and a failure would undo an automatic index that this statement did not build.
 			 */
-			boolean_t needs_build[OCTO_MAX_INDEX_COLUMNS];
+			boolean_t needs_build[OCTO_MAX_INDEX_COLUMNS] = {FALSE};
 			boolean_t any_column_needs_build = FALSE;
-			for (col_i = 0; col_i < num_columns; col_i++) {
-				needs_build[col_i] = !aim_xref_already_built(idx_tablename, cache_keys[col_i]);
+			for (col_i = 0; col_i < index.num_columns; col_i++) {
+				needs_build[col_i] = !aim_xref_already_built(index.table_name, index.cache_keys[col_i]);
 				if (needs_build[col_i])
 					any_column_needs_build = TRUE;
 			}
 
 			/* Every element is valid, so it is now safe to write the transform routines */
-			for (col_i = 0; col_i < num_columns; col_i++)
-				if (is_expression[col_i]
-				    && write_index_column_expression_routine(idx_table, cache_keys[col_i], routine_texts[col_i],
-									     body_hashes[col_i])) {
-					discard_failed_index_columns(idx_tablename, cache_keys, needs_build, num_columns);
+			for (col_i = 0; col_i < index.num_columns; col_i++)
+				if (index.is_expression[col_i]
+				    && write_index_column_expression_routine(index.table, index.cache_keys[col_i],
+									     index.routine_texts[col_i],
+									     index.body_hashes[col_i])) {
+					discard_failed_index_columns(index.table_name, index.cache_keys, needs_build,
+								     index.num_columns);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}
@@ -2090,13 +2122,15 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 * same source global sees its ^%ydbAIMOctoCache entry, and so keeps that AIM global during the build.
 			 */
 			char *xref_routines[OCTO_MAX_INDEX_COLUMNS];
-			for (col_i = 0; col_i < num_columns; col_i++) {
+			for (col_i = 0; col_i < index.num_columns; col_i++) {
 				/* Run the following regardless of "needs_build[]" because it does its own already_built
 				 * check and outputs INFO_INDEX_USE message which test TCI004 uses
 				 */
-				if (prepare_index_xref(idx_table, columns[col_i], is_expression[col_i] ? cache_keys[col_i] : NULL,
-						       FALSE, &xref_routines[col_i])) {
-					discard_failed_index_columns(idx_tablename, cache_keys, needs_build, num_columns);
+				if (prepare_index_xref(index.table, index.columns[col_i],
+						       index.is_expression[col_i] ? index.cache_keys[col_i] : NULL, FALSE,
+						       &xref_routines[col_i])) {
+					discard_failed_index_columns(index.table_name, index.cache_keys, needs_build,
+								     index.num_columns);
 					/* A CancelRequest (rocto) or a Ctrl-C (octo) arrived before the build started, and
 					 * "prepare_index_xref()" stopped because of that (see the "ctrlc_pressed" check in
 					 * "emit_and_reserve_xref_plan()"). Report the CREATE INDEX as canceled, not as failed.
@@ -2117,9 +2151,10 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 * "index_build_in_progress()").
 			 */
 			if (any_column_needs_build) {
-				status = discard_table_plans(idx_tablename);
+				status = discard_table_plans(index.table_name);
 				if (status != YDB_OK) {
-					discard_failed_index_columns(idx_tablename, cache_keys, needs_build, num_columns);
+					discard_failed_index_columns(index.table_name, index.cache_keys, needs_build,
+								     index.num_columns);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock,
 								      &cursor_ydb_buff);
 				}
@@ -2132,13 +2167,13 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			status = ydb_lock_decr_s(&query_lock[0], 1, &query_lock[1]);
 			YDB_ERROR_CHECK(status);
 			if (status != YDB_OK) {
-				discard_failed_index_columns(idx_tablename, cache_keys, needs_build, num_columns);
+				discard_failed_index_columns(index.table_name, index.cache_keys, needs_build, index.num_columns);
 				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, query_lock, &cursor_ydb_buff);
 			}
 			/* If a build fails, for example because a row's value makes the expression fail, or is canceled, undo
 			 * the columns this statement builds. That includes those built before it, and the routines of later ones.
 			 */
-			for (col_i = 0; col_i < num_columns; col_i++) {
+			for (col_i = 0; col_i < index.num_columns; col_i++) {
 				boolean_t build_failed;
 
 #ifndef NDEBUG
@@ -2160,7 +2195,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				query_running_in_m = TRUE;
 				if (ctrlc_pressed && report_cancel_during_xref_plan(callback)) {
 					query_running_in_m = FALSE;
-					discard_failed_index_columns(idx_tablename, cache_keys, needs_build, num_columns);
+					discard_failed_index_columns(index.table_name, index.cache_keys, needs_build,
+								     index.num_columns);
 					CLEANUP_AND_RETURN_COMMON(memory_chunks, buffer, spcfc_buffer, null_query_lock,
 								  &cursor_ydb_buff);
 					return QUERY_CANCELED;
@@ -2169,7 +2205,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				build_failed = run_index_xref_build(xref_routines[col_i]);
 				query_running_in_m = FALSE;
 				if (build_failed) {
-					discard_failed_index_columns(idx_tablename, cache_keys, needs_build, num_columns);
+					discard_failed_index_columns(index.table_name, index.cache_keys, needs_build,
+								     index.num_columns);
 					CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, null_query_lock,
 								      &cursor_ydb_buff);
 				}
@@ -2177,7 +2214,8 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 				 * returns no error. So check for the cancel here. "is_query_canceled()" reports it.
 				 */
 				if (is_query_canceled(callback)) {
-					discard_failed_index_columns(idx_tablename, cache_keys, needs_build, num_columns);
+					discard_failed_index_columns(index.table_name, index.cache_keys, needs_build,
+								     index.num_columns);
 					CLEANUP_AND_RETURN_COMMON(memory_chunks, buffer, spcfc_buffer, null_query_lock,
 								  &cursor_ydb_buff);
 					return QUERY_CANCELED;
@@ -2193,16 +2231,17 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			 * The same transaction marks each cross reference complete, kills the build marker, and starts a new index
 			 * generation of the table. A plan made during the build would otherwise never use the new cross reference.
 			 */
-			status = store_index_in_pg_catalog(indexname, idx_table, columns, display_texts, cache_keys, is_expression,
-							   num_columns, input_buffer_combined + old_input_index,
-							   cur_input_index - old_input_index);
+			status
+			    = store_index_in_pg_catalog(index.index_name, index.table, index.columns, index.display_texts,
+							index.cache_keys, index.is_expression, index.num_columns,
+							input_buffer_combined + old_input_index, cur_input_index - old_input_index);
 			if (status) {
 				/* No record names the cross references built above, so nothing would ever discard them */
-				discard_failed_index_columns(idx_tablename, cache_keys, needs_build, num_columns);
+				discard_failed_index_columns(index.table_name, index.cache_keys, needs_build, index.num_columns);
 				CLEANUP_AND_RETURN_WITH_ERROR(memory_chunks, buffer, spcfc_buffer, null_query_lock,
 							      &cursor_ydb_buff);
 			}
-			release_index_build_lock(idx_tablename);
+			release_index_build_lock(index.table_name);
 		}
 		/* CREATE INDEX released the exclusive DDL lock in its step 3 */
 		if (result_type == drop_index_STATEMENT) {

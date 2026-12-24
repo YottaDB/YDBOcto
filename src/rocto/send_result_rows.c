@@ -434,6 +434,11 @@ int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name, RowDesc
 		}
 		// Send row data to client
 		data_row = make_data_row(data_row_parms, cur_column, col_data_types);
+		if (NULL == data_row) {
+			// A value has no binary format. "make_data_row()" issued the error, so do not send the rest of the rows.
+			result = GENERIC_ERROR;
+			break;
+		}
 		result = send_message(parms->session, (BaseMessage *)(&data_row->type));
 		free(data_row);
 		if (SOCK_OP_SHUTDOWN == result) {
@@ -449,7 +454,7 @@ int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name, RowDesc
 	free(col_format_codes);
 
 	// Cleanup tables
-	if ((SOCK_OP_SHUTDOWN == result) || (0 == rows_remaining)) {
+	if ((SOCK_OP_SHUTDOWN == result) || (GENERIC_ERROR == result) || (0 == rows_remaining)) {
 		YDB_FREE_BUFFER(&row_value_buffer);
 		status = ydb_delete_s(&cursor_subs[0], 1, &cursor_subs[1], YDB_DEL_TREE);
 		YDB_ERROR_CHECK(status);

@@ -2226,6 +2226,14 @@ ERR_ROCTO_NONEXISTENT_KEY
 
   Description/Action: This error is generated when there is an invalid authorization specification or a non-existent secret key. PSQL Error Code: 28000
 
+++++++++++++++++++++++++++
+ERR_ROCTO_NO_BINARY_FORMAT
+++++++++++++++++++++++++++
+
+  Text: Value xxx cannot be sent in the binary format of type xxx
+
+  Description/Action: This error indicates that a client asked for a query result in binary format, but a value in it has no PostgreSQL binary format. For example, Rocto reports an :code:`INTEGER` column as a 4-byte integer, so it cannot send an :code:`INTEGER` value less than -2147483648 or greater than 2147483647 in binary format. Ask for the result in text format instead, e.g. with the :code:`binaryTransfer=false` connection option of the PostgreSQL JDBC driver. PSQL Error Code: 22003
+
 +++++++++++++++++++
 ERR_ROCTO_NO_SCHEMA
 +++++++++++++++++++

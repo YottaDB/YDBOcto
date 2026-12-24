@@ -1,0 +1,113 @@
+
+-- TJC029 : OCTO1237 : Result columns in binary format: date/time types, NULL values and integers that do not fit in an int4
+-- The rows are read by TJC029.java. Dates are on both sides of 2000-01-01, which is day 0 of the binary format.
+
+CREATE TABLE TJC029 (id INTEGER PRIMARY KEY, d DATE, t TIME, ttz TIME WITH TIME ZONE, ts TIMESTAMP,
+	tstz TIMESTAMP WITH TIME ZONE, i INTEGER) GLOBAL "^TJC029";
+INSERT INTO TJC029 VALUES (1, date'2024-02-29', time'12:34:56', time with time zone'12:34:56+05:30',
+	timestamp'2024-02-29 12:34:56', timestamp with time zone'2024-02-29 12:34:56+05:30', 2147483647);
+INSERT INTO TJC029 VALUES (2, date'1969-07-20', time'23:59:59.123456', time with time zone'23:59:59.123456-08:00',
+	timestamp'1969-07-20 20:17:40.123456', timestamp with time zone'1969-07-20 20:17:40.5+00:00', -2147483648);
+INSERT INTO TJC029 VALUES (3, date'2000-01-01', time'00:00:00', time with time zone'00:00:00+00:00',
+	timestamp'2000-01-01 00:00:00', timestamp with time zone'2000-01-01 00:00:00+00:00', 0);
+INSERT INTO TJC029 VALUES (4, date'0001-01-01', time'00:00:00.000001', time with time zone'12:00:00.000001+00:00',
+	timestamp'0001-01-01 00:00:00.000001', timestamp with time zone'1900-01-01 00:00:00.000001+00:00', -1);
+INSERT INTO TJC029 VALUES (5, date'9999-12-31', time'23:59:59.999999', time with time zone'23:59:59.999999+00:00',
+	timestamp'9999-12-31 23:59:59.999999', timestamp with time zone'9999-12-30 23:59:59.999999+00:00', 1);
+INSERT INTO TJC029 VALUES (6, NULL, NULL, NULL, NULL, NULL, NULL);
+
+-- Integers of 10, 11, 12 and 18 characters. None fits in an int4, the type rocto reports for an INTEGER column.
+CREATE TABLE TJC029B (id INTEGER PRIMARY KEY, i INTEGER) GLOBAL "^TJC029B";
+INSERT INTO TJC029B VALUES (1, 2147483648), (2, 12345678901), (3, 123456789012), (4, 123456789012345678);
+OCTO> CREATE TABLE TJC029 (id INTEGER PRIMARY KEY, d DATE, t TIME, ttz TIME WITH TIME ZONE, ts TIMESTAMP,
+	tstz TIMESTAMP WITH TIME ZONE, i INTEGER) GLOBAL "^TJC029";
+CREATE TABLE
+OCTO> INSERT INTO TJC029 VALUES (1, date'2024-02-29', time'12:34:56', time with time zone'12:34:56+05:30',
+	timestamp'2024-02-29 12:34:56', timestamp with time zone'2024-02-29 12:34:56+05:30', 2147483647);
+INSERT 0 1
+OCTO> INSERT INTO TJC029 VALUES (2, date'1969-07-20', time'23:59:59.123456', time with time zone'23:59:59.123456-08:00',
+	timestamp'1969-07-20 20:17:40.123456', timestamp with time zone'1969-07-20 20:17:40.5+00:00', -2147483648);
+INSERT 0 1
+OCTO> INSERT INTO TJC029 VALUES (3, date'2000-01-01', time'00:00:00', time with time zone'00:00:00+00:00',
+	timestamp'2000-01-01 00:00:00', timestamp with time zone'2000-01-01 00:00:00+00:00', 0);
+INSERT 0 1
+OCTO> INSERT INTO TJC029 VALUES (4, date'0001-01-01', time'00:00:00.000001', time with time zone'12:00:00.000001+00:00',
+	timestamp'0001-01-01 00:00:00.000001', timestamp with time zone'1900-01-01 00:00:00.000001+00:00', -1);
+INSERT 0 1
+OCTO> INSERT INTO TJC029 VALUES (5, date'9999-12-31', time'23:59:59.999999', time with time zone'23:59:59.999999+00:00',
+	timestamp'9999-12-31 23:59:59.999999', timestamp with time zone'9999-12-30 23:59:59.999999+00:00', 1);
+INSERT 0 1
+OCTO> INSERT INTO TJC029 VALUES (6, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT 0 1
+OCTO> CREATE TABLE TJC029B (id INTEGER PRIMARY KEY, i INTEGER) GLOBAL "^TJC029B";
+CREATE TABLE
+OCTO> INSERT INTO TJC029B VALUES (1, 2147483648), (2, 12345678901), (3, 123456789012), (4, 123456789012345678);
+INSERT 0 4
+OCTO> 
+# TJC029 : OCTO1237 : Result columns in binary format: date/time types, NULL values and integers that do not fit in an int4
+# Run TJC029.java. Each run of a query must return the same rows, in text and in binary format.
+# Read all date/time types and an INTEGER 3 times, with binaryTransfer=false
+Run 1
+  d (text) | t (text) | ttz (text) | ts (text) | tstz (text) | i (text)
+  2024-02-29 | 12:34:56 | 07:04:56Z | 2024-02-29T12:34:56 | 2024-02-29T07:04:56Z | 2147483647
+  1969-07-20 | 23:59:59.123456 | 07:59:59.123456Z | 1969-07-20T20:17:40.123456 | 1969-07-20T20:17:40.500Z | -2147483648
+  2000-01-01 | 00:00 | 00:00Z | 2000-01-01T00:00 | 2000-01-01T00:00Z | 0
+  0001-01-01 | 00:00:00.000001 | 12:00:00.000001Z | 0001-01-01T00:00:00.000001 | 1900-01-01T00:00:00.000001Z | -1
+  9999-12-31 | 23:59:59.999999 | 23:59:59.999999Z | 9999-12-31T23:59:59.999999 | 9999-12-30T23:59:59.999999Z | 1
+  NULL | NULL | NULL | NULL | NULL | NULL
+Run 2
+  d (text) | t (text) | ttz (text) | ts (text) | tstz (text) | i (text)
+  Same 6 rows as run 1 in text format
+Run 3
+  d (text) | t (text) | ttz (text) | ts (text) | tstz (text) | i (text)
+  Same 6 rows as run 1 in text format
+# Read all date/time types and an INTEGER 3 times, with binaryTransfer=true
+Run 1
+  d (text) | t (text) | ttz (text) | ts (text) | tstz (text) | i (text)
+  Same 6 rows as run 1 in text format
+Run 2
+  d (binary) | t (binary) | ttz (binary) | ts (binary) | tstz (binary) | i (binary)
+  Same 6 rows as run 1 in text format
+Run 3
+  d (binary) | t (binary) | ttz (binary) | ts (binary) | tstz (binary) | i (binary)
+  Same 6 rows as run 1 in text format
+# Read an integer that does not fit in an int4 3 times. Expect its value in text format, and then an
+# error each time, as the driver asks for binary format from the 2nd run on.
+Run 1
+  i (text)
+  123456789012345678
+Run 2
+  SQL State: 22003 : ERROR: Value 123456789012345678 cannot be sent in the binary format of type INTEGER
+Run 3
+  SQL State: 22003 : ERROR: Value 123456789012345678 cannot be sent in the binary format of type INTEGER
+# Read integers that do not fit in an int4 in binary format. Expect an error for each. After each
+# error, read an integer that does fit, to check that the connection still works.
+Read 2147483648 (does not fit)
+  SQL State: 22003 : ERROR: Value 2147483648 cannot be sent in the binary format of type INTEGER
+Read 2147483647 (the largest int4) on the same connection
+  i (binary)
+  2147483647
+Read 12345678901 (does not fit)
+  SQL State: 22003 : ERROR: Value 12345678901 cannot be sent in the binary format of type INTEGER
+Read 2147483647 (the largest int4) on the same connection
+  i (binary)
+  2147483647
+Read 123456789012 (does not fit)
+  SQL State: 22003 : ERROR: Value 123456789012 cannot be sent in the binary format of type INTEGER
+Read 2147483647 (the largest int4) on the same connection
+  i (binary)
+  2147483647
+Read 123456789012345678 (does not fit)
+  SQL State: 22003 : ERROR: Value 123456789012345678 cannot be sent in the binary format of type INTEGER
+Read 2147483647 (the largest int4) on the same connection
+  i (binary)
+  2147483647
+# Read an array of dates 3 times. Its type is reported as DATE, but it is not one. Expect its
+# value in text format, and then an error each time.
+Run 1
+  s (text)
+  {2024-02-29}
+Run 2
+  SQL State: 22003 : ERROR: Value {2024-02-29} cannot be sent in the binary format of type DATE
+Run 3
+  SQL State: 22003 : ERROR: Value {2024-02-29} cannot be sent in the binary format of type DATE

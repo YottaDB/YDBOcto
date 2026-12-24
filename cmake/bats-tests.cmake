@@ -113,6 +113,7 @@ if("${FULL_TEST_SUITE}")
 			${PROJECT_SOURCE_DIR}/tests/fixtures/TJC026.java
 			${PROJECT_SOURCE_DIR}/tests/fixtures/TJC027.java
 			${PROJECT_SOURCE_DIR}/tests/fixtures/TJC028.java
+			${PROJECT_SOURCE_DIR}/tests/fixtures/TJC029.java
 			${PROJECT_SOURCE_DIR}/tests/fixtures/TII12.java
 			${PROJECT_SOURCE_DIR}/tests/fixtures/TBCR002.java
 			${PROJECT_SOURCE_DIR}/tests/fixtures/run_multi_query.java

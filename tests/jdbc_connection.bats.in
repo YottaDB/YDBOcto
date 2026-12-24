@@ -356,6 +356,14 @@ teardown() {
 	verify_output TJC028 output.txt nodebug noinfo
 }
 
+@test "TJC029 : OCTO1237 : Result columns in binary format: date/time types, NULL values and integers that do not fit in an int4" {
+	load_fixture TJC029.sql subtest novv
+	echo "# $BATS_TEST_DESCRIPTION" >> output.txt
+	echo "# Run TJC029.java. Each run of a query must return the same rows, in text and in binary format." >> output.txt
+	run_java TJC029 $test_port >> output.txt 2>&1
+	verify_output TJC029 output.txt nodatetimefilter
+}
+
 @test "TJC024 : OCTO1081 : Rocto exits and closes the connection when it has a send error using the extended query protocol" {
 	stop_rocto
 	# Fixture uses Northwind database to help construct long running query with lots of return data

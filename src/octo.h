@@ -1857,6 +1857,7 @@ int  validate_global_keyword(SqlOptionalKeyword *keyword, SqlTable *table, int m
 int  validate_pg_catalog_schema(SqlStatement *schema_value_stmt, enum ERROR error);
 int  validate_start_end_keyword(SqlOptionalKeyword *keyword, SqlTable *table, SqlColumn *cur_column);
 int  validate_date_time_value(char **literal_ptr, SqlValueType date_time_type, OptionalKeyword internal_format, char *text_format);
+ydb_long_t ydboctoText2InternalFormatC(int count, ydb_string_t *op1, ydb_string_t *format);
 int  set_date_time_format_from_datestyle(char *date_style_value);
 int  validate_iterator_keyword(SqlColumn *cur_column, SqlTable *table);
 

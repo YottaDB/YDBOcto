@@ -1,0 +1,110 @@
+# TIJ10 : OCTO317 : The logical plan of a query with an INNER JOIN before and after its tables are reordered
+
+# Expect these changes:
+# - o comes first, as it has the constant condition o.ShipperID = 1. That condition moves to it.
+# - c.CustomerID = o.CustomerID moves to c, which is now read after o. It comes before c.CustomerID < 50, so that each
+#   order reads only its own customer.
+# - The condition with a sub-query is checked last, in the WHERE clause: the LP_WHERE after all tables.
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID INNER JOIN Employees e ON e.EmployeeID = o.EmployeeID WHERE o.ShipperID = 1 AND c.CustomerID < 50 AND EXISTS (SELECT 1 FROM Shippers s WHERE s.ShipperID = o.ShipperID);
+
+  BEFORE optimize_logical_plan()
+      LP_TABLE_JOIN: 
+        LP_WHERE: 
+          LP_BOOLEAN_LESS_THAN: 
+            LP_COLUMN_ALIAS: c(1).customerid
+            LP_VALUE: '50'
+        LP_TABLE: c(1)
+        LP_TABLE_JOIN: INNER_JOIN: 
+          LP_WHERE: 
+            LP_BOOLEAN_AND: 
+              LP_BOOLEAN_EQUALS: 
+                LP_COLUMN_ALIAS: c(1).customerid
+                LP_COLUMN_ALIAS: o(2).customerid
+              LP_BOOLEAN_EQUALS: 
+                LP_COLUMN_ALIAS: o(2).shipperid
+                LP_VALUE: '1'
+          LP_TABLE: o(2)
+          LP_TABLE_JOIN: INNER_JOIN: 
+            LP_WHERE: 
+              LP_BOOLEAN_EQUALS: 
+                LP_COLUMN_ALIAS: e(3).employeeid
+                LP_COLUMN_ALIAS: o(2).employeeid
+            LP_TABLE: e(3)
+          LP_WHERE: 
+            LP_BOOLEAN_EXISTS: 
+              LP_SELECT_QUERY: 
+                LP_PROJECT: 
+                  LP_COLUMN_LIST: 
+                    LP_WHERE: 
+                      LP_VALUE: '1'
+                      LP_COLUMN_LIST_ALIAS: 
+                      - type: INTEGER_LITERAL
+                      - alias: ???
+                  LP_SELECT: 
+                    LP_TABLE_JOIN: 
+                      LP_TABLE: s(4)
+                        LP_KEY: 
+                        - table_name: shippers
+                        - column_name: shipperid
+                        - unique_id: 4
+                        - method: LP_KEY_FIX
+                        - xref_key: false
+                        - uses_xref_key: false
+                        - value:
+                            LP_COLUMN_ALIAS: o(2).shipperid
+                            fix_type: LP_BOOLEAN_EQUALS
+                        LP_WHERE: 
+                          LP_BOOLEAN_EQUALS: 
+                            LP_COLUMN_ALIAS: s(4).shipperid
+                            LP_COLUMN_ALIAS: o(2).shipperid
+
+  AFTER lp_optimize_inner_join()
+      LP_TABLE_JOIN: 
+        LP_WHERE: 
+          LP_BOOLEAN_EQUALS: 
+            LP_COLUMN_ALIAS: o(2).shipperid
+            LP_VALUE: '1'
+        LP_TABLE: o(2)
+        LP_TABLE_JOIN: INNER_JOIN: 
+          LP_WHERE: 
+            LP_BOOLEAN_AND: 
+              LP_BOOLEAN_EQUALS: 
+                LP_COLUMN_ALIAS: c(1).customerid
+                LP_COLUMN_ALIAS: o(2).customerid
+              LP_BOOLEAN_LESS_THAN: 
+                LP_COLUMN_ALIAS: c(1).customerid
+                LP_VALUE: '50'
+          LP_TABLE: c(1)
+          LP_TABLE_JOIN: INNER_JOIN: 
+            LP_WHERE: 
+              LP_BOOLEAN_EQUALS: 
+                LP_COLUMN_ALIAS: e(3).employeeid
+                LP_COLUMN_ALIAS: o(2).employeeid
+            LP_TABLE: e(3)
+          LP_WHERE: 
+            LP_BOOLEAN_EXISTS: 
+              LP_SELECT_QUERY: 
+                LP_PROJECT: 
+                  LP_COLUMN_LIST: 
+                    LP_WHERE: 
+                      LP_VALUE: '1'
+                      LP_COLUMN_LIST_ALIAS: 
+                      - type: INTEGER_LITERAL
+                      - alias: ???
+                  LP_SELECT: 
+                    LP_TABLE_JOIN: 
+                      LP_TABLE: s(4)
+                        LP_KEY: 
+                        - table_name: shippers
+                        - column_name: shipperid
+                        - unique_id: 4
+                        - method: LP_KEY_FIX
+                        - xref_key: false
+                        - uses_xref_key: false
+                        - value:
+                            LP_COLUMN_ALIAS: o(2).shipperid
+                            fix_type: LP_BOOLEAN_EQUALS
+                        LP_WHERE: 
+                          LP_BOOLEAN_EQUALS: 
+                            LP_COLUMN_ALIAS: s(4).shipperid
+                            LP_COLUMN_ALIAS: o(2).shipperid

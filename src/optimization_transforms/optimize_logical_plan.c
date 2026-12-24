@@ -230,7 +230,8 @@ LogicalPlan *optimize_logical_plan(LogicalPlan *plan, LogicalPlanOptions *option
 	select = lp_get_select(plan);
 	assert(where == lp_get_select_where(plan));
 	GET_LP(table_join, select, 0, LP_TABLE_JOIN);
-	lp_optimize_cross_join(plan, table_join, where); /* Optimize CROSS JOINs in plan (if any) */
+	lp_optimize_inner_join(plan, table_join, where); /* Reorder the tables if there is an INNER JOIN */
+	lp_optimize_cross_join(plan, table_join, where); /* Optimize CROSS JOINs in plan (if there is no INNER JOIN) */
 	/* Now that optimal join order has been determined, "join" all the tables to generate keys for the physical plan.
 	 * This will be needed by the key fixing optimization which is invoked next.
 	 */

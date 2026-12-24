@@ -302,6 +302,7 @@ add_library(libocto OBJECT
   optimization_transforms/lp_make_key.c
   optimization_transforms/lp_make_normal_disjunctive_form.c
   optimization_transforms/lp_optimize_cross_join.c
+  optimization_transforms/lp_optimize_inner_join.c
   optimization_transforms/lp_optimize_order_by.c
   optimization_transforms/lp_optimize_where_multi_equals_ands.c
   optimization_transforms/lp_replace_derived_table_references.c

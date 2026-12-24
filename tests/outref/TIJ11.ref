@@ -1,0 +1,15 @@
+# TIJ11 : OCTO317 : Order in which the tables of a query with an INNER JOIN and an ORDER BY are read through ROcto
+
+# The extended protocol gives each query without a LIMIT a very large one. Expect it not to count: nworders, nwcustomers.
+usesimple: SELECT c.CustomerName, o.OrderID FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1 ORDER BY o.OrderID;
+  -> nworders, nwcustomers
+useextended: SELECT c.CustomerName, o.OrderID FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1 ORDER BY o.OrderID;
+  -> nworders, nwcustomers
+useextended: SELECT c.CustomerName, o.OrderID FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1 ORDER BY c.CustomerID;
+  -> nworders, nwcustomers
+
+# With a LIMIT in the query, expect the order as written: nwcustomers, nworders.
+usesimple: SELECT c.CustomerName, o.OrderID FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1 ORDER BY c.CustomerID LIMIT 3;
+  -> nwcustomers, nworders
+useextended: SELECT c.CustomerName, o.OrderID FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1 ORDER BY c.CustomerID LIMIT 3;
+  -> nwcustomers, nworders

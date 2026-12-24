@@ -225,7 +225,7 @@ SELECT x.id, y.id FROM TWO28a x INNER JOIN TWO28a y ON x.id = y.id AND y.dob = '
 id|id
 3|3
 (1 row)
-PLAN: xref: none fixed: two28a.id check: on each row
+PLAN: xref: two28a.dob fixed: two28a.dob two28a.id check: none
 
 -- in a sub-query: 2 and 4
 SELECT id FROM TWO28a WHERE id IN (SELECT y.id FROM TWO28a y WHERE y.dob = '1950-01-01'::date);

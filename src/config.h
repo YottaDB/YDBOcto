@@ -97,6 +97,9 @@ typedef struct OctoConfig {
 	boolean_t   autoindex;				   /* TRUE (the default) allows automatic AIM cross-reference
 							    * creation; FALSE disables it for all tables.
 							    */
+	boolean_t   joinreorder;			   /* TRUE (the default) allows the tables of a query with an INNER
+							    * JOIN to be read in another order than the one written.
+							    */
 	const char *octo_history;			   /* User supplied and also final parsed location of history */
 	int	    octo_history_max_length;		   /* User supplied */
 #ifndef NDEBUG

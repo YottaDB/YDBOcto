@@ -839,6 +839,10 @@ typedef struct SqlTableAlias {
  * Represents an optional KEYWORD which has a value associated with it */
 typedef struct SqlOptionalKeyword {
 	enum OptionalKeyword keyword;
+	/* TRUE only for the OPTIONAL_LIMIT that "parser.y" adds to a query with no LIMIT that comes through the extended query
+	 * protocol, as the Execute message can later lower it. It does not tell how many rows the user wants.
+	 */
+	boolean_t is_added_by_parser;
 	// Keyword value (SqlValue) or UNION statement (SqlSelectStatement) or CONSTRAINT (SqlConstraint)
 	struct SqlStatement *v;
 	dqcreate(SqlOptionalKeyword);

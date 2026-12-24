@@ -98,3 +98,123 @@ OCTO
   verify_output TIJ07 output.txt
 }
 
+@test "TIJ08 : OCTO317 : Tables of a query with an INNER JOIN are read in another order, with the same results" {
+	load_fixture northwind.sql
+	load_fixture northwind.zwr
+	run_query_in_octo_and_postgres_and_crosscheck_multiple_queries northwind TIJ08.sql
+}
+
+# Runs query "$1", and prints it and the tables that its plan reads, in the order of their FOR loops or lookups
+show_table_order() {
+	rm -f _ydboctoP*.m _ydboctoP*.o
+	octo <<< "$1" > /dev/null
+	echo "$1"
+	show_order_of_plans
+}
+
+# Shows the order in which the plans in the current directory read their tables
+show_order_of_plans() {
+	# A plan sets the keys of a table when it reads its next row, e.g. SET %ydboctocursor(cursorId,"keys",2,"nwOrders","orderid")
+	grep -hoE 'SET %ydboctocursor\(cursorId,"keys",[0-9]+,"[^"]+"' _ydboctoP*.m \
+		| awk -F'[,"]+' '!seen[$3]++ {printf "%s%s", (n++ ? ", " : "  -> "), $4} END {print ""}'
+}
+
+@test "TIJ09 : OCTO317 : Order in which the tables of a query with an INNER JOIN are read" {
+	load_fixture northwind.sql
+	load_fixture northwind.zwr
+	#: The table with the constant condition comes first, then the tables joined to it. Expect nworders, nwcustomers.
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1;"
+	#: The same query written in that order. Expect the same order.
+	log show_table_order "SELECT c.CustomerName FROM nwOrders o INNER JOIN nwCustomers c ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1;"
+	#: A chain of four tables, with the condition on the last one. Expect products, orderdetails, nworders, nwcustomers.
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID INNER JOIN OrderDetails d ON d.OrderID = o.OrderID INNER JOIN Products p ON p.ProductID = d.ProductID WHERE p.ProductName = 'Tofu';"
+	#: The constant has a cast, or a sign and a cast (YDBOcto#1235). Expect nworders, nwcustomers.
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = '1'::integer;"
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.OrderDate = CAST('1996-07-08' AS date);"
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE -'1'::integer = o.ShipperID;"
+	#: The condition with the constant uses an index on an expression. Expect nwcustomers, nworders.
+	octo <<< "CREATE INDEX nwcustomers_country ON nwCustomers (upper(Country));" > /dev/null
+	log show_table_order "SELECT c.CustomerName FROM nwOrders o INNER JOIN nwCustomers c ON c.CustomerID = o.CustomerID WHERE upper(c.Country) = 'GERMANY';"
+	#: Two tables have a constant condition. Expect the first one as written, nwcustomers, to stay first.
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1 AND c.Country = 'Germany';"
+	#: From here on, expect the order as written: nwcustomers, nworders.
+	#: No constant condition
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID;"
+	#: The cast is of a column, not of a constant
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = o.EmployeeID::integer;"
+	#: An IN list with an expression
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID IN (1, o.EmployeeID + 1);"
+	#: IS TRUE, and a column with an EXTRACT, which has no index. Expect nwcustomers, tij09.
+	octo <<< 'CREATE TABLE tij09 (id INTEGER PRIMARY KEY, CustomerID INTEGER, paid BOOLEAN, total INTEGER EXTRACT "$PIECE(^tij09(keys(""id"")),""|"",1)*2") GLOBAL "^tij09" READONLY;' > /dev/null
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN tij09 t ON c.CustomerID = t.CustomerID WHERE t.paid IS TRUE;"
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN tij09 t ON c.CustomerID = t.CustomerID WHERE t.total = 4;"
+	#: From here on, expect nwcustomers, nworders again.
+	#: nwcustomers could only be read in full for each order
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID < o.CustomerID WHERE o.ShipperID = 1;"
+	#: ORDER BY with a LIMIT
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1 ORDER BY c.CustomerID LIMIT 3;"
+	#: An OUTER JOIN in the query
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID LEFT JOIN Shippers s ON s.ShipperID = o.ShipperID WHERE o.ShipperID = 1;"
+	#: joinreorder = false in octo.conf
+	echo 'joinreorder = false' > octo.conf
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1;"
+	#: autoindex = false, and ShipperID has no index yet. Expect nwcustomers, nworders.
+	echo 'autoindex = false' > octo.conf
+	octo <<< "DISCARD ALL;" > /dev/null
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1;"
+	octo <<< "CREATE INDEX nworders_shipper ON nwOrders (ShipperID);" > /dev/null
+	#: With an index on ShipperID. Expect nworders, nwcustomers.
+	log show_table_order "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1;"
+	verify_output TIJ09 output.txt noinfo nodebug
+}
+
+@test "TIJ10 : OCTO317 : The logical plan of a query with an INNER JOIN before and after its tables are reordered" {
+	load_fixture northwind.sql
+	load_fixture northwind.zwr
+	# Shows the tables and conditions in the logical plan of query "$1", before and after they are reordered
+	show_logical_plans() {
+		echo "$1"
+		octo -vv <<< "$1" > verbose.txt 2>&1
+		for stage in "BEFORE optimize_logical_plan()" "AFTER lp_optimize_inner_join()"; do
+			echo
+			echo "  $stage"
+			# From the line after LP_SELECT to the end of the WHERE clause, without the lines of the keys, which are not set yet
+			awk -v stage="LOGICAL_PLAN $stage" 'index($0, stage) {found = 1; next}
+				found && /^    LP_SELECT:/ {show = 1; next}
+				show && /LP_SELECT_MORE_OPTIONS/ {exit}
+				show && !/LP_CRITERIA|LP_KEYS|LP_SELECT_OPTIONS/' verbose.txt
+		done
+	}
+	#: Expect these changes:
+	#: - o comes first, as it has the constant condition o.ShipperID = 1. That condition moves to it.
+	#: - c.CustomerID = o.CustomerID moves to c, which is now read after o. It comes before c.CustomerID < 50, so that each
+	#:   order reads only its own customer.
+	#: - The condition with a sub-query is checked last, in the WHERE clause: the LP_WHERE after all tables.
+	log show_logical_plans "SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID INNER JOIN Employees e ON e.EmployeeID = o.EmployeeID WHERE o.ShipperID = 1 AND c.CustomerID < 50 AND EXISTS (SELECT 1 FROM Shippers s WHERE s.ShipperID = o.ShipperID);"
+	verify_output TIJ10 output.txt noinfo nodebug
+}
+
+@test "TIJ11 : OCTO317 : Order in which the tables of a query with an INNER JOIN and an ORDER BY are read through ROcto" {
+	load_fixture northwind.sql
+	load_fixture northwind.zwr
+	create_default_user
+	test_port=$(start_rocto 1340)
+	# Shows the order for query "$2", sent by a JDBC client with protocol "$1"
+	show_jdbc_table_order() {
+		rm -f _ydboctoP*.m _ydboctoP*.o
+		echo "$2" > jdbcquery-1.sql
+		run_java run_multiple_query_files $test_port jdbcquery- "$1" ".out" > /dev/null
+		echo "$1: $2"
+		show_order_of_plans
+	}
+	query="SELECT c.CustomerName, o.OrderID FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1 ORDER BY"
+	#: The extended protocol gives each query without a LIMIT a very large one. Expect it not to count: nworders, nwcustomers.
+	log show_jdbc_table_order usesimple "$query o.OrderID;"
+	log show_jdbc_table_order useextended "$query o.OrderID;"
+	log show_jdbc_table_order useextended "$query c.CustomerID;"
+	#: With a LIMIT in the query, expect the order as written: nwcustomers, nworders.
+	log show_jdbc_table_order usesimple "$query c.CustomerID LIMIT 3;"
+	log show_jdbc_table_order useextended "$query c.CustomerID LIMIT 3;"
+	stop_rocto
+	verify_output TIJ11 output.txt noinfo nodebug
+}

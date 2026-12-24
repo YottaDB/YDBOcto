@@ -1,0 +1,73 @@
+# TIJ09 : OCTO317 : Order in which the tables of a query with an INNER JOIN are read
+
+# The table with the constant condition comes first, then the tables joined to it. Expect nworders, nwcustomers.
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1;
+  -> nworders, nwcustomers
+
+# The same query written in that order. Expect the same order.
+SELECT c.CustomerName FROM nwOrders o INNER JOIN nwCustomers c ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1;
+  -> nworders, nwcustomers
+
+# A chain of four tables, with the condition on the last one. Expect products, orderdetails, nworders, nwcustomers.
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID INNER JOIN OrderDetails d ON d.OrderID = o.OrderID INNER JOIN Products p ON p.ProductID = d.ProductID WHERE p.ProductName = 'Tofu';
+  -> products, orderdetails, nworders, nwcustomers
+
+# The constant has a cast, or a sign and a cast (YDBOcto#1235). Expect nworders, nwcustomers.
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = '1'::integer;
+  -> nworders, nwcustomers
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.OrderDate = CAST('DATE' AS date);
+  -> nworders, nwcustomers
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE -'1'::integer = o.ShipperID;
+  -> nworders, nwcustomers
+
+# The condition with the constant uses an index on an expression. Expect nwcustomers, nworders.
+SELECT c.CustomerName FROM nwOrders o INNER JOIN nwCustomers c ON c.CustomerID = o.CustomerID WHERE upper(c.Country) = 'GERMANY';
+  -> nwcustomers, nworders
+
+# Two tables have a constant condition. Expect the first one as written, nwcustomers, to stay first.
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1 AND c.Country = 'Germany';
+  -> nwcustomers, nworders
+
+# From here on, expect the order as written: nwcustomers, nworders.
+# No constant condition
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID;
+  -> nwcustomers, nworders
+
+# The cast is of a column, not of a constant
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = o.EmployeeID::integer;
+  -> nwcustomers, nworders
+
+# An IN list with an expression
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID IN (1, o.EmployeeID + 1);
+  -> nwcustomers, nworders
+
+# IS TRUE, and a column with an EXTRACT, which has no index. Expect nwcustomers, tij09.
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN tij09 t ON c.CustomerID = t.CustomerID WHERE t.paid IS TRUE;
+  -> nwcustomers, tij09
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN tij09 t ON c.CustomerID = t.CustomerID WHERE t.total = 4;
+  -> nwcustomers, tij09
+
+# From here on, expect nwcustomers, nworders again.
+# nwcustomers could only be read in full for each order
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID < o.CustomerID WHERE o.ShipperID = 1;
+  -> nwcustomers, nworders
+
+# ORDER BY with a LIMIT
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1 ORDER BY c.CustomerID LIMIT 3;
+  -> nwcustomers, nworders
+
+# An OUTER JOIN in the query
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID LEFT JOIN Shippers s ON s.ShipperID = o.ShipperID WHERE o.ShipperID = 1;
+  -> nwcustomers, nworders, shippers
+
+# joinreorder = false in octo.conf
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1;
+  -> nwcustomers, nworders
+
+# autoindex = false, and ShipperID has no index yet. Expect nwcustomers, nworders.
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1;
+  -> nwcustomers, nworders
+
+# With an index on ShipperID. Expect nworders, nwcustomers.
+SELECT c.CustomerName FROM nwCustomers c INNER JOIN nwOrders o ON c.CustomerID = o.CustomerID WHERE o.ShipperID = 1;
+  -> nworders, nwcustomers

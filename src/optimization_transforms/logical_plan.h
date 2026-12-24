@@ -672,6 +672,12 @@ int lp_optimize_where_replace_non_key_equal(LogicalPlan *plan, LogicalPlan *wher
 /* Attempts to optimize any CROSS JOINs in the query */
 void lp_optimize_cross_join(LogicalPlan *plan, LogicalPlan *table_join, LogicalPlan *where);
 
+/* Reorders the tables of a query that has an INNER JOIN, together with its conditions (YDBOcto#317) */
+void lp_optimize_inner_join(LogicalPlan *plan, LogicalPlan *table_join, LogicalPlan *where);
+
+/* Returns the first LP_ORDER_BY of "plan" if the query has both an ORDER BY and a LIMIT, and NULL otherwise */
+LogicalPlan *lp_get_order_by_of_query_with_limit(LogicalPlan *plan);
+
 /* Attempts to optimize any ORDER BY in the query (YDBOcto#959) */
 void lp_optimize_order_by(LogicalPlan *plan);
 
@@ -690,6 +696,7 @@ void lp_optimize_order_by_with_limit(LogicalPlan *plan);
 void lp_optimize_where_multi_equals_ands(LogicalPlan *plan, LogicalPlan *where, SqlTableAlias *right_table_alias,
 					 boolean_t num_outer_joins);
 
+boolean_t    lp_is_value_operand(LogicalPlan *operand);
 LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, LogicalPlan *where, int *key_unique_id_array, void *ptr,
 							boolean_t num_outer_joins);
 

@@ -162,6 +162,33 @@ void hash_canonical_query_column_list_alias(hash128_state_t *state, SqlStatement
 	return;
 }
 
+/* Test if a query has an INNER JOIN and an ORDER BY, and a LIMIT that the parser added (see "is_added_by_parser")
+ *
+ * Such a query is the only one whose plan depends on who wrote its LIMIT.
+ */
+static boolean_t is_join_order_affected_by_limit(SqlSelectStatement *select) {
+	SqlOptionalKeyword *keywords, *limit;
+	SqlJoin		   *start_join, *join;
+
+	if ((NULL == select->order_by_expression) || (NULL == select->optional_words) || (NULL == select->table_list)) {
+		return FALSE;
+	}
+	UNPACK_SQL_STATEMENT(keywords, select->optional_words, keyword);
+	limit = get_keyword_from_keywords(keywords, OPTIONAL_LIMIT);
+	if ((NULL == limit) || !limit->is_added_by_parser) {
+		return FALSE;
+	}
+	UNPACK_SQL_STATEMENT(start_join, select->table_list, join);
+	join = start_join;
+	do {
+		if (INNER_JOIN == join->type) {
+			return TRUE;
+		}
+		join = join->next;
+	} while (join != start_join);
+	return FALSE;
+}
+
 void hash_canonical_query(hash128_state_t *state, SqlStatement *stmt, int *status) {
 	// Prepares SqlStatement for hashing by adding all statement elements to state using ydb_mmr_hash_128_ingest.
 	// Assumes state initialized by caller (using HASH128_STATE_INIT macro)
@@ -322,6 +349,13 @@ void hash_canonical_query(hash128_state_t *state, SqlStatement *stmt, int *statu
 		hash_canonical_query_column_list_alias(state, select->order_by_expression, status, TRUE);
 		// SqlOptionalKeyword
 		hash_canonical_query(state, select->optional_words, status);
+		if (is_join_order_affected_by_limit(select)) {
+			/* The hash of a LIMIT does not include its value. But this query can read its tables in another order than
+			 * the same query with a LIMIT that the user wrote (see "lp_optimize_inner_join()"), so give it its own
+			 * plan.
+			 */
+			ADD_INT_HASH(state, join_STATEMENT);
+		}
 		break;
 	case coalesce_STATEMENT:; /* semicolon for empty statement so we can declare variables in case block */
 		SqlCoalesceCall *coalesce_call;

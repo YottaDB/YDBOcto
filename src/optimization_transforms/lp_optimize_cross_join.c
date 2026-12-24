@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2020-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2020-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -49,6 +49,17 @@ void lp_optimize_cross_join(LogicalPlan *plan, LogicalPlan *table_join, LogicalP
 	 * to the front helps us later do reordering within them for query optimization. Also note that the order of
 	 * non-CROSS-JOINs in the table join list has to be preserved as is (or else we would have correctness issues).
 	 */
+	/* Check this for all joins before any is moved. A CROSS JOIN can have an ON condition once "lp_optimize_inner_join()" has
+	 * reordered the tables, so moving it before a table that the condition names gives wrong results.
+	 */
+	left = table_join;
+	do {
+		next_join_type = left->extra_detail.lp_table_join.cur_join_type;
+		if ((NO_JOIN != next_join_type) && !IS_CROSS_JOIN_COMPATIBLE(next_join_type)) {
+			return; /* Found at least one incompatible JOIN type. No optimization possible currently */
+		}
+		left = left->v.lp_default.operand[1];
+	} while (NULL != left);
 	left = table_join;
 	/* Find first tablejoin that is followed by a non-CROSS-JOIN. After this is the point where a CROSS JOIN
 	 * (if any, found later in the tablejoin linked list) will be moved into.
@@ -61,9 +72,7 @@ void lp_optimize_cross_join(LogicalPlan *plan, LogicalPlan *table_join, LogicalP
 			break;
 		}
 		next_join_type = next_left->extra_detail.lp_table_join.cur_join_type;
-		if (!IS_CROSS_JOIN_COMPATIBLE(next_join_type)) {
-			return; /* Found at least one incompatible JOIN type. No optimization possible currently */
-		}
+		assert(IS_CROSS_JOIN_COMPATIBLE(next_join_type)); /* Checked above */
 		if (CROSS_JOIN != next_join_type) {
 			break;
 		}
@@ -82,9 +91,7 @@ void lp_optimize_cross_join(LogicalPlan *plan, LogicalPlan *table_join, LogicalP
 					break;
 				}
 				next_join_type = next_right->extra_detail.lp_table_join.cur_join_type;
-				if (!IS_CROSS_JOIN_COMPATIBLE(next_join_type)) {
-					return; /* Found at least one incompatible JOIN type. No optimization possible currently */
-				}
+				assert(IS_CROSS_JOIN_COMPATIBLE(next_join_type)); /* Checked above */
 				if (CROSS_JOIN == next_join_type) {
 					break;
 				}

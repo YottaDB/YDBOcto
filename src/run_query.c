@@ -989,6 +989,15 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 			CLEANUP_QUERY_LOCK_AND_MEMORY_CHUNKS(query_lock, memory_chunks, &cursor_ydb_buff);
 			return 1;
 		}
+		if (!config->joinreorder) {
+			/* The hash names the plan file, and processes with different settings can share the directory of the plans.
+			 * "joinreorder" is not part of the query, but changes its plan. If it did not change the name too, a
+			 * process could run the plan that one with the other setting made, and so read the tables in the order
+			 * that its own setting does not allow. The default setting adds nothing, so its plan names stay as they
+			 * are. What is added is of no importance, as long as it is always the same.
+			 */
+			ADD_INT_HASH(&state, join_STATEMENT);
+		}
 		generate_name_type(OutputPlan, &state, 0, routine_name, sizeof(routine_name));
 		/* The below call updates "filename" to be the full path including "routine_name" at the end */
 		// - 1 don't include null terminator in size

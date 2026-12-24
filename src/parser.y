@@ -360,6 +360,7 @@ sql_statement
       				SqlStatement	*limit;
       				MALLOC_KEYWORD_STMT(limit, OPTIONAL_LIMIT);
       				limit->v.keyword->v = value_stmt;
+      				limit->v.keyword->is_added_by_parser = TRUE;
 				assert(!parse_context->execute_row_limit_parm_index);
       				INVOKE_PARSE_LITERAL_TO_PARAMETER(parse_context, value_stmt->v.value, FALSE);
 				assert(value_stmt->v.value->parameter_index);

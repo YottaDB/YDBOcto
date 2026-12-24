@@ -1,4 +1,4 @@
 order1_id
 (0 rows)
-    FOR  SET %ydboctocursor(cursorId,"keys",1,"order1","order1_id")
+    . FOR  SET %ydboctocursor(cursorId,"keys",2,"order_order_actions","order1_id")
     . . FOR  SET %ydboctocursor(cursorId,"keys",2,"order_order_actions","order_order_actions_id")

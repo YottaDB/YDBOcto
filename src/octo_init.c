@@ -738,6 +738,11 @@ int parse_config_file_settings(const char *config_file_name, config_t *config_fi
 		CONFIG_ERROR_CHECK(config_file, "autoindex");
 		config->autoindex = TRUE; /* default is autoindex = true (automatic index creation enabled) */
 	}
+	/* Read in "joinreorder" setting */
+	if (config_lookup_bool(config_file, "joinreorder", &config->joinreorder) == CONFIG_FALSE) {
+		CONFIG_ERROR_CHECK(config_file, "joinreorder");
+		config->joinreorder = TRUE; /* default is joinreorder = true (INNER JOINs can be reordered) */
+	}
 #ifndef NDEBUG
 	/* Read in "seedreload" setting */
 	/* Only used for testing */

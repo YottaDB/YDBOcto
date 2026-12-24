@@ -37,8 +37,8 @@ message(STATUS "$ydb_dist: $ENV{ydb_dist}")
 project(YDBOcto C M)
 set(CMAKE_C_STANDARD 11)
 set(YDBOCTO_MAJOR_VERSION 2)
-set(YDBOCTO_MINOR_VERSION 1)
-set(YDBOCTO_PATCH_VERSION 2)
+set(YDBOCTO_MINOR_VERSION 2)
+set(YDBOCTO_PATCH_VERSION 0)
 
 set(MIN_YDB_RELEASE "1.29")
 execute_process(

@@ -2122,6 +2122,25 @@ JOINS
 
      Currently only the INNER and OUTER JOINs support the ON clause.
 
+  .. _join-order:
+
+  **Join order**:
+
+  Octo reads one table first, and then looks up the matching rows of the other tables. For a query with an :code:`INNER JOIN` and no :code:`OUTER JOIN`, it can choose another order than the one written. It starts with the first table that has a condition with a constant (:code:`=`, :code:`IN` or :code:`IS NULL`) on its first key column or on a column that has, or can get, an index. The tables that are joined to it with :code:`=` come next.
+
+  For example, this query reads the orders with status 0, and then the patient of each. It does not read every patient:
+
+  .. code-block:: SQL
+
+     SELECT p.name, o.order_id
+     FROM patient p
+     INNER JOIN orders o ON p.patient_id = o.patient_id
+     WHERE o.status = 0;
+
+  Octo keeps the order written if no table has such a condition, if a table would have to be read in full several times, or if the query has an :code:`ORDER BY` with a :code:`LIMIT`. To always keep it, see :ref:`config-joinreorder`.
+
+  A query without an :code:`ORDER BY` can return its rows in any order, and the join order can change it.
+
 ++++++++
 WHERE
 ++++++++

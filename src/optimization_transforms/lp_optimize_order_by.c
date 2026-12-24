@@ -86,7 +86,7 @@ static boolean_t is_key_column_loop_in_order_by_order(SqlTable *table, SqlColumn
 }
 
 /* Returns the first LP_ORDER_BY of "plan" if the query has both an ORDER BY and a LIMIT. Returns NULL otherwise. */
-static LogicalPlan *get_order_by_of_query_with_limit(LogicalPlan *plan) {
+LogicalPlan *lp_get_order_by_of_query_with_limit(LogicalPlan *plan) {
 	LogicalPlan *lp_out, *lp_order_by_start;
 
 	lp_out = lp_get_output(plan);
@@ -122,7 +122,7 @@ boolean_t lp_is_order_by_with_limit_given_by_key_loops(LogicalPlan *plan, SqlTab
 	SqlTable    *table;
 	boolean_t    key_before_matched;
 
-	cur_order_by = get_order_by_of_query_with_limit(plan);
+	cur_order_by = lp_get_order_by_of_query_with_limit(plan);
 	if (NULL == cur_order_by) {
 		/* No ORDER BY: the order of the rows does not matter. Or no LIMIT: every matching row is read anyway, and the
 		 * cross reference reads fewer.
@@ -415,7 +415,7 @@ static void insert_order_by_xref_walk_key(LogicalPlan *plan, LogicalPlan *lp_ord
 void lp_optimize_order_by_with_limit(LogicalPlan *plan) {
 	LogicalPlan *lp_order_by_start;
 
-	lp_order_by_start = get_order_by_of_query_with_limit(plan);
+	lp_order_by_start = lp_get_order_by_of_query_with_limit(plan);
 	if (NULL == lp_order_by_start) {
 		return; /* No ORDER BY, or no LIMIT: the WHERE and ON conditions choose first */
 	}

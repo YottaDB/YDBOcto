@@ -27,7 +27,7 @@
  * can compute such a value once, before the FOR loop of the key that is fixed to it. Returns FALSE for a sign before, or a
  * cast of, anything else (e.g. "-v" or "v::date", where "v" is a column).
  */
-static boolean_t is_value_operand(LogicalPlan *operand) {
+boolean_t lp_is_value_operand(LogicalPlan *operand) {
 	while ((LP_NEGATIVE == operand->type) || (LP_FORCE_NUM == operand->type) || (LP_COERCE_TYPE == operand->type)) {
 		operand = operand->v.lp_default.operand[0];
 	}
@@ -563,7 +563,7 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 	case LP_NEGATIVE:
 	case LP_FORCE_NUM:
 	case LP_COERCE_TYPE:
-		if (!is_value_operand(left)) {
+		if (!lp_is_value_operand(left)) {
 			return where; /* A sign before, or a cast of, a column or an expression: no key to fix */
 		}
 		/* fall through */
@@ -594,7 +594,7 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 	case LP_NEGATIVE:
 	case LP_FORCE_NUM:
 	case LP_COERCE_TYPE:
-		if (!is_value_operand(right)) {
+		if (!lp_is_value_operand(right)) {
 			return where; /* A sign before, or a cast of, a column or an expression: no key to fix */
 		}
 		/* fall through */
@@ -745,8 +745,8 @@ LogicalPlan *lp_optimize_where_multi_equals_ands_helper(LogicalPlan *plan, Logic
 			}
 		} else {
 			// Both left and right are values.
-			assert(is_value_operand(left));
-			assert(is_value_operand(right));
+			assert(lp_is_value_operand(left));
+			assert(lp_is_value_operand(right));
 			/* This is one of the following cases.
 			 *	WHERE 5=5		-> LP_BOOLEAN_EQUALS
 			 *	WHERE 5<3		-> LP_BOOLEAN_LESS_THAN

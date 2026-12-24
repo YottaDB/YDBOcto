@@ -137,6 +137,18 @@ autoindex
 
      If you change the setting to the non-default :code:`false`, keep in mind that existing plans and indexes are not automatically discarded and will continue to be used. To ensure that you are starting from a clean slate, run :code:`DISCARD ALL`, which removes every plan and index.
 
+.. _config-joinreorder:
+
+~~~~~~~~~~~~~~~
+joinreorder
+~~~~~~~~~~~~~~~
+
+  By default, :code:`joinreorder = true`, which means that Octo can read the tables of a query with an :code:`INNER JOIN` in another order than the one written, to read fewer rows (see :ref:`Join order <join-order>`). With :code:`joinreorder = false`, Octo reads them in the order written. Set it to false if you know a better order for your queries than the one Octo chooses.
+
+  .. code-block:: none
+
+     joinreorder = false
+
 ~~~~~~~~~~~~~
 verbosity
 ~~~~~~~~~~~~~

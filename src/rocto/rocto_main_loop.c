@@ -27,6 +27,7 @@
 int rocto_main_loop(RoctoSession *session) {
 	BaseMessage   *message = NULL;
 	Bind	      *bind;
+	Close	      *close_request;
 	Describe      *describe;
 	Execute	      *execute;
 	Parse	      *parse;
@@ -174,6 +175,22 @@ int rocto_main_loop(RoctoSession *session) {
 			// result rows remain to be sent.
 			result = handle_execute(execute, session, &cursorId);
 			free(execute);
+			if (GENERIC_ERROR == result) {
+				extended_query_error = TRUE;
+				break;
+			} else if (SOCK_OP_SHUTDOWN == result) {
+				terminated = TRUE;
+				break;
+			} // Ignore SOCK_OP_FAIL (transient network failures)
+			break;
+		case PSQL_Close:
+			close_request = read_close(message);
+			if (NULL == close_request) {
+				extended_query_error = TRUE;
+				break;
+			}
+			result = handle_close(close_request, session);
+			free(close_request);
 			if (GENERIC_ERROR == result) {
 				extended_query_error = TRUE;
 				break;

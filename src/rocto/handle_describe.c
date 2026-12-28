@@ -62,7 +62,13 @@ int handle_describe(Describe *describe, RoctoSession *session) {
 	// Check if portal exists
 	status = ydb_data_s(&describe_subs[0], 3, &describe_subs[1], &found);
 	YDB_ERROR_CHECK(status);
-	if ((YDB_OK != status) || (0 == found)) {
+	if (YDB_OK != status) {
+		return GENERIC_ERROR;
+	}
+	if (0 == found) {
+		/* The client closed the portal, or it never existed */
+		assert('P' == describe->item); /* "make_parameter_description()" already failed if there is no such statement */
+		ERROR(ERR_ROCTO_NO_SUCH_PORTAL, describe->name);
 		return GENERIC_ERROR;
 	}
 

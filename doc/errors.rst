@@ -2290,6 +2290,14 @@ ERR_ROCTO_PLAN_RESULT_TYPE_CHANGED
 
   Description/Action: This error is issued for a Bind message of a prepared statement (Extended Query Protocol) whose plan DDL discarded since the Parse message, if the query, parsed again, now returns other columns, e.g. after a DROP TABLE and a CREATE TABLE of a table that a :code:`SELECT *` reads. The client may have described the statement already, and would decode the rows wrongly. Prepare the statement again. PostgreSQL issues the same error in this case. PSQL Error Code: 0A000
 
+++++++++++++++++++++++++
+ERR_ROCTO_NO_SUCH_PORTAL
+++++++++++++++++++++++++
+
+  Text: portal "xxx" does not exist
+
+  Description/Action: This error is issued for a Describe or Execute message (Extended Query Protocol) of a portal that does not exist. The client may have closed the portal. PSQL Error Code: 34000
+
 +++++++++++++++++++++++++++++++
 ERR_ROCTO_PORTAL_PLAN_DISCARDED
 +++++++++++++++++++++++++++++++

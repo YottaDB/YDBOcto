@@ -65,7 +65,13 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 	YDB_STRING_TO_BUFFER(OCTOLIT_ROUTINE, &portal_subs[4]);
 	// Retrieve routine from portal
 	OCTO_SET_BUFFER(routine_buffer, routine_str);
+	/* M: %ydboctosession(id,"bound",<portal>,"routine"), read into the C variable "routine_buffer" */
 	status = ydb_get_s(&portal_subs[0], 4, &portal_subs[1], &routine_buffer);
+	if (YDB_ERR_LVUNDEF == status) {
+		/* The client closed the portal, or it never existed */
+		ERROR(ERR_ROCTO_NO_SUCH_PORTAL, execute->source);
+		return GENERIC_ERROR;
+	}
 	YDB_ERROR_CHECK(status);
 	if (YDB_OK != status) {
 		return GENERIC_ERROR;

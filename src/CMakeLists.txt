@@ -466,6 +466,7 @@ add_library(librocto OBJECT
   rocto/handle_query.c
   rocto/handle_parse.c
   rocto/handle_execute.c
+  rocto/handle_close.c
   rocto/handle_describe.c
   rocto/handle_password_message.c
   rocto/make_error_response.c

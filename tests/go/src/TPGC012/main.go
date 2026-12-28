@@ -10,8 +10,9 @@
 //								//
 //////////////////////////////////////////////////////////////////
 
-// YDBOcto#1227 : Send protocol messages to a server, and print what was sent and the types of all replies. The subtest
-// TPGC012 has the cases and what to expect of each. Arguments: port, user and database to connect to, and the case.
+// YDBOcto#1227 : Send protocol messages to a server, and print what was sent and the types of all replies. The subtests
+// TPGC012 and TPGC017 have the cases and what to expect of each. Arguments: port, user and database to connect to, and
+// the case.
 package main
 
 import (
@@ -50,6 +51,10 @@ func parse(name string, sql string) message {
 	return newMessage("Parse '"+sql+"' as statement '"+name+"'", "P", name+"\x00"+sql+"\x00"+"\x00\x00")
 }
 
+func describePortal(portal string) message {
+	return newMessage("Describe portal '"+portal+"'", "D", "P"+portal+"\x00")
+}
+
 // Bind the prepared statement "name" to the unnamed portal, without parameters
 func bind(name string) message {
 	return newMessage("Bind statement '"+name+"'", "B", "\x00"+name+"\x00"+"\x00\x00"+"\x00\x00"+"\x00\x00")
@@ -57,6 +62,12 @@ func bind(name string) message {
 
 var execute = newMessage("Execute", "E", "\x00"+"\x00\x00\x00\x00")
 var sync = newMessage("Sync", "S", "")
+
+func closeStatement(name string) message {
+	return newMessage("Close statement '"+name+"'", "C", "S"+name+"\x00")
+}
+
+var closePortal = newMessage("Close portal ''", "C", "P\x00")
 
 // Call the function with the OID 0, without arguments. No such function exists.
 var functionCall = newMessage("FunctionCall of a function that does not exist", "F", "\x00\x00\x00\x00"+"\x00\x00"+"\x00\x00"+"\x00\x00")
@@ -73,6 +84,13 @@ var cases = map[string][][]message{
 	"function": {{functionCall}},
 	"copy":     {{newMessage("CopyDone, without a COPY", "c", ""), query("SELECT 1")}},
 	"unknown":  {{newMessage("a message of the unknown type 'z'", "z", ""), query("SELECT 1")}},
+	"closestatement": {{parse("s", "SELECT 1"), closeStatement("s"), sync}, {bind("s"), sync},
+		{parse("s", "SELECT 2"), bind("s"), execute, sync}},
+	"closeportal":   {{parse("s", "SELECT 1"), bind("s"), closePortal, execute, sync}, {bind("s"), execute, sync}},
+	"closedescribe": {{parse("s", "SELECT 1"), bind("s"), closePortal, describePortal(""), execute, sync}},
+	"closeparent":   {{parse("s", "SELECT 1"), bind("s"), closeStatement("s"), execute, sync}},
+	"closeunknown":  {{closeStatement("nosuch"), closePortal, sync}},
+	"closeskipped":  {{bind("nosuch"), closePortal, sync}},
 }
 
 // Send the messages of a case, and print them, and then the types of the replies, with a new line after each ReadyForQuery

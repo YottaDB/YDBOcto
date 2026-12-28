@@ -184,6 +184,7 @@ int32_t handle_cancel_request(CancelRequest *cancel_request);
 int32_t handle_query(Query *query, RoctoSession *session);
 int32_t handle_parse(Parse *parse, RoctoSession *session);
 int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *cursorId);
+int32_t handle_close(Close *close_request, RoctoSession *session);
 int32_t handle_describe(Describe *describe, RoctoSession *session);
 int32_t handle_password_message(PasswordMessage *password_message, StartupMessage *startup_message, char *salt);
 

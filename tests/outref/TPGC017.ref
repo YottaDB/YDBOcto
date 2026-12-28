@@ -1,0 +1,77 @@
+# TPGC017 : OCTO1238 : Rocto closes a prepared statement or a portal, and replies with CloseComplete
+
+# Each case below shows the messages that a client sends, and the types of all replies of rocto.
+# PostgreSQL gets the same messages, and must send the same replies.
+# Wrong in all cases: there is no CloseComplete. A client that waits for it would then hang.
+
+# === Close a prepared statement, and use its name again ===
+# Expect a CloseComplete, then an ErrorResponse for the Bind, as the statement is gone.
+# Expect the new statement with the same name to work.
+  sent:     Parse 'SELECT 1' as statement 's'
+            Close statement 's'
+            Sync
+  (pause)
+  sent:     Bind statement 's'
+            Sync
+  (pause)
+  sent:     Parse 'SELECT 2' as statement 's'
+            Bind statement 's'
+            Execute
+            Sync
+  received: ParseComplete CloseComplete ReadyForQuery
+            ErrorResponse ReadyForQuery
+            ParseComplete BindComplete DataRow CommandComplete ReadyForQuery
+  PostgreSQL: the same replies
+
+# === Close a portal, and bind the statement again ===
+# Expect a CloseComplete, then an ErrorResponse for the first Execute, as the portal is gone.
+# Expect the statement to work with a new portal.
+  sent:     Parse 'SELECT 1' as statement 's'
+            Bind statement 's'
+            Close portal ''
+            Execute
+            Sync
+  (pause)
+  sent:     Bind statement 's'
+            Execute
+            Sync
+  received: ParseComplete BindComplete CloseComplete ErrorResponse ReadyForQuery
+            BindComplete DataRow CommandComplete ReadyForQuery
+  PostgreSQL: the same replies
+
+# === Close a portal, and describe it ===
+# Expect a CloseComplete, then an ErrorResponse for the Describe. Wrong: no ErrorResponse, which looks like success.
+  sent:     Parse 'SELECT 1' as statement 's'
+            Bind statement 's'
+            Close portal ''
+            Describe portal ''
+            Execute
+            Sync
+  received: ParseComplete BindComplete CloseComplete ErrorResponse ReadyForQuery
+  PostgreSQL: the same replies
+
+# === Close a prepared statement before its portal is executed ===
+# Expect a CloseComplete, and then the row, as the portal is still there.
+  sent:     Parse 'SELECT 1' as statement 's'
+            Bind statement 's'
+            Close statement 's'
+            Execute
+            Sync
+  received: ParseComplete BindComplete CloseComplete DataRow CommandComplete ReadyForQuery
+  PostgreSQL: the same replies
+
+# === Close a statement and a portal that do not exist ===
+# Expect two CloseComplete messages, and no error.
+  sent:     Close statement 'nosuch'
+            Close portal ''
+            Sync
+  received: CloseComplete CloseComplete ReadyForQuery
+  PostgreSQL: the same replies
+
+# === A Close after an error ===
+# Expect only the ErrorResponse, as rocto skips all messages up to the Sync.
+  sent:     Bind statement 'nosuch'
+            Close portal ''
+            Sync
+  received: ErrorResponse ReadyForQuery
+  PostgreSQL: the same replies

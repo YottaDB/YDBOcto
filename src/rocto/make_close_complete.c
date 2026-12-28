@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2020 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -20,11 +20,10 @@
 
 #include "octo.h"
 #include "message_formats.h"
+#include "rocto.h"
 
-CloseComplete *make_close_complete(char *command_tag) {
+CloseComplete *make_close_complete(void) {
 	CloseComplete *ret;
-
-	UNUSED(command_tag);
 
 	ret = (CloseComplete *)malloc(sizeof(CloseComplete));
 	memset(ret, 0, sizeof(CloseComplete));

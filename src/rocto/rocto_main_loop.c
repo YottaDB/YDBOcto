@@ -52,6 +52,8 @@ int rocto_main_loop(RoctoSession *session) {
 
 	TRACE(INFO_ENTERING_FUNCTION, "rocto_main_loop");
 	buffer = (char *)malloc(sizeof(char) * buffer_size);
+	/* Only now, as the login may switch to TLS. What the client sent before that must not be taken for a later message. */
+	session->buffer_input = TRUE;
 	while (!terminated) {
 		if (request_done) {
 			/* The client counts these messages to know which of its requests are done. So send exactly one after each

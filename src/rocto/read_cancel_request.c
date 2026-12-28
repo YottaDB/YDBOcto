@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -69,7 +69,7 @@ CancelRequest *read_cancel_request(RoctoSession *session, char **data, int32_t *
 	// Retrieve remaining fields from cancel request message
 	tmp_len = expected_length - data_length;
 	tmp = (char *)&ret->pid;
-	read_bytes(session, &tmp, &tmp_len, expected_length - data_length, FALSE);
+	read_bytes(session, &tmp, &tmp_len, expected_length - data_length);
 	ret->pid = ntohl(ret->pid);
 	ret->secret_key = ntohl(ret->secret_key);
 

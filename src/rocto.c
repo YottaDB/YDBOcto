@@ -342,6 +342,7 @@ int main(int argc, char **argv) {
 		// 2x32-bit ints
 		rocto_session.connection_fd = cfd;
 		rocto_session.ssl_active = FALSE;
+		rocto_session.buffer_input = FALSE; // Until the login is done, see "rocto_main_loop()"
 		if (config->rocto_config.use_dns) {
 			status
 			    = getnameinfo((const struct sockaddr *)address, addrlen, host_buf, NI_MAXHOST, serv_buf, NI_MAXSERV, 0);
@@ -364,7 +365,7 @@ int main(int argc, char **argv) {
 		}
 		// Establish the connection first
 		rocto_session.session_id = NULL;
-		read_bytes(&rocto_session, &buffer, &buffer_size, sizeof(int) * 2, TRUE);
+		read_bytes(&rocto_session, &buffer, &buffer_size, sizeof(int) * 2);
 
 		// Attempt TLS connection, if configured
 		ssl_request = read_ssl_request(&rocto_session, buffer, sizeof(int) * 2);
@@ -425,12 +426,12 @@ int main(int argc, char **argv) {
 			} while ((GTMTLS_WANT_READ == status) || (GTMTLS_WANT_WRITE == status));
 			rocto_session.tls_socket = tls_socket;
 			rocto_session.ssl_active = TRUE;
-			read_bytes(&rocto_session, &buffer, &buffer_size, sizeof(int) * 2, TRUE);
+			read_bytes(&rocto_session, &buffer, &buffer_size, sizeof(int) * 2);
 #endif
 			// Attempt unencrypted connection if SSL is disabled
 		} else if ((NULL != ssl_request) && !config->rocto_config.ssl_on) {
 			status = send_bytes(&rocto_session, "N", sizeof(char));
-			read_bytes(&rocto_session, &buffer, &buffer_size, sizeof(int) * 2, TRUE);
+			read_bytes(&rocto_session, &buffer, &buffer_size, sizeof(int) * 2);
 		} else if ((NULL == ssl_request) && config->rocto_config.ssl_required) {
 			// Do not continue if TLS/SSL is required, but not requested by the client
 			rocto_session.sending_message = FALSE; // Must enable message sending for client to be notified

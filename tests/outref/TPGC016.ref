@@ -1,0 +1,30 @@
+# TPGC016 : OCTO1238 : Rocto finds each message with TLS too, and rejects a login that is sent before TLS starts
+
+# The first four cases are those of TPGC015, with TLS.
+
+# === 50 queries sent together: SELECT 1 up to SELECT 50 ===
+# Expect the numbers 1 to 50, each once and in this order.
+  values: 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50
+
+# === 3 queries, and each byte sent on its own ===
+# Expect the numbers 1 to 3.
+  values: 1 2 3
+
+# === Queries that are larger than 8 KiB, between small ones, sent together ===
+# Expect 1, a string of 20000 characters, 2, a string of 50000 characters, and 3.
+  values: 1 (abcdefghij... of 20000 characters, all right: true) 2 (klmnopqrst... of 50000 characters, all right: true) 3
+
+# === A client reads its rows slowly, and cancels the query while rocto waits to send more ===
+# The signal that cancels the query interrupts rocto while it sends.
+# Expect all rows up to there, and then a ReadyForQuery.
+# Wrong: rows are lost, or the connection ends with an error.
+  no row is missing or damaged: true
+  ends with ReadyForQuery: true
+
+# === A client asks for TLS, and sends its login without TLS in the same packet ===
+# Someone between the client and rocto could have added such a login. So it must not be used.
+# Expect rocto to accept TLS (S), and then to end the connection, as the login is not a valid start of TLS.
+# Wrong: rocto keeps the login for later, and waits for the start of TLS.
+  answer to the TLS request: S
+  asks for the password without TLS: false
+  ends the connection: true

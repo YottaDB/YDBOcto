@@ -27,6 +27,7 @@ typedef struct {
 	ydb_buffer_t *session_id;
 	int32_t	      session_ending;
 	int32_t	      ssl_active;
+	boolean_t     buffer_input; // Whether "read_bytes()" may read more than asked for, and keep the rest
 	int32_t	      pid;
 	int32_t	      secret_key;
 	int32_t	      permissions;

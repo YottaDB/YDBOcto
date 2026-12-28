@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -64,7 +64,7 @@ StartupMessage *read_startup_message(RoctoSession *session, char **data, int32_t
 	memcpy(&ret->length, data, hard_coded_ints);
 	tmp = (char *)&ret->data;
 	tmp_len = to_read - hard_coded_ints;
-	read_bytes(session, &tmp, &tmp_len, to_read - hard_coded_ints, FALSE);
+	read_bytes(session, &tmp, &tmp_len, to_read - hard_coded_ints);
 
 	c = ret->data;
 	message_end = (char *)(&ret->length) + to_read;

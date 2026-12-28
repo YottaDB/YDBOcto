@@ -140,12 +140,13 @@ teardown() {
 }
 
 # Runs the case "$2" of the Go program "$1" against rocto, then against PostgreSQL. Prints the messages sent to rocto and
-# its replies, and whether PostgreSQL sent the same replies, or else the difference.
+# its replies, and whether PostgreSQL sent the same replies, or else the difference. "$3" is an optional "sslmode".
+# PostgreSQL must listen on port 5432, or on the port that the environment variable PGPORT names.
 show_replies() {
 	local program=$GOPATH/bin/$1
 	shift
-	$program $test_port ydb hello $1 > octo.$1.out 2>&1
-	$program 5432 $USER ${postgres_database:-names} $1 > psql.$1.out 2>&1
+	$program $test_port ydb hello "$@" > octo.$1.out 2>&1
+	$program ${PGPORT:-5432} $USER ${postgres_database:-names} "$@" > psql.$1.out 2>&1
 	cat octo.$1.out
 	if diff psql.$1.out octo.$1.out > $1.diff; then
 		echo "  PostgreSQL: the same replies"
@@ -348,4 +349,110 @@ show_replies() {
 
 	rm -f $GOPATH/bin/TPGC014
 	verify_output TPGC014 output.txt nodebug noinfo
+}
+
+@test "TPGC015 : OCTO1238 : Rocto finds each message, no matter how the messages are split into packets" {
+	build_go TPGC015
+	chmod -R +w go/pkg
+
+	#: Rocto reads all that has arrived, up to 8 KiB at once, and keeps what belongs to later messages.
+	#: Each case below shows the values that the queries of a client return. PostgreSQL gets the same messages.
+
+	#: === 50 queries in one packet: SELECT 1 up to SELECT 50 ===
+	#: Expect the numbers 1 to 50, each once and in this order.
+	log show_replies TPGC015 together
+
+	#: === 3 queries, and each byte in a packet of its own ===
+	#: Expect the numbers 1 to 3.
+	log show_replies TPGC015 pieces
+
+	#: === Queries that are larger than 8 KiB, between small ones, sent together ===
+	#: Expect 1, a string of 20000 characters, 2, a string of 50000 characters, and 3.
+	log show_replies TPGC015 large
+
+	#: === A client reads its rows slowly, and cancels the query while the server waits to send more ===
+	#: The signal that cancels the query interrupts rocto while it sends.
+	#: Expect all rows up to there, and then a ReadyForQuery.
+	#: Wrong: rows are lost, or the connection ends with an error.
+	log show_replies TPGC015 cancel
+
+	rm -f $GOPATH/bin/TPGC015
+	verify_output TPGC015 output.txt nodebug noinfo
+}
+
+@test "TPGC016 : OCTO1238 : Rocto finds each message with TLS too, and rejects a login that is sent before TLS starts" {
+	if [[ @YDB_TLS_AVAILABLE@ -ne 1 ]]; then
+		skip "Octo was built without the YottaDB TLS plugin"
+	fi
+	stop_rocto
+	init_tls
+	test_port=$(start_rocto 1337 --readwrite)
+	build_go TPGC015
+	chmod -R +w go/pkg
+
+	#: The first four cases are those of TPGC015, with TLS.
+
+	#: === 50 queries sent together: SELECT 1 up to SELECT 50 ===
+	#: Expect the numbers 1 to 50, each once and in this order.
+	log $GOPATH/bin/TPGC015 $test_port ydb hello together require
+
+	#: === 3 queries, and each byte sent on its own ===
+	#: Expect the numbers 1 to 3.
+	log $GOPATH/bin/TPGC015 $test_port ydb hello pieces require
+
+	#: === Queries that are larger than 8 KiB, between small ones, sent together ===
+	#: Expect 1, a string of 20000 characters, 2, a string of 50000 characters, and 3.
+	log $GOPATH/bin/TPGC015 $test_port ydb hello large require
+
+	#: === A client reads its rows slowly, and cancels the query while rocto waits to send more ===
+	#: The signal that cancels the query interrupts rocto while it sends.
+	#: Expect all rows up to there, and then a ReadyForQuery.
+	#: Wrong: rows are lost, or the connection ends with an error.
+	log $GOPATH/bin/TPGC015 $test_port ydb hello cancel require
+
+	#: === A client asks for TLS, and sends its login without TLS in the same packet ===
+	#: Someone between the client and rocto could have added such a login. So it must not be used.
+	#: Expect rocto to accept TLS (S), and then to end the connection, as the login is not a valid start of TLS.
+	#: Wrong: rocto keeps the login for later, and waits for the start of TLS.
+	log $GOPATH/bin/TPGC015 $test_port ydb hello early
+
+	rm -f $GOPATH/bin/TPGC015
+	verify_output TPGC016 output.txt nodebug noinfo
+}
+
+@test "TPGC021 : OCTO1238 : Rocto and PostgreSQL return the same values over TLS" {
+	if [[ @YDB_TLS_AVAILABLE@ -ne 1 ]]; then
+		skip "Octo was built without the YottaDB TLS plugin"
+	fi
+	if [[ $(psql names -Atc "SHOW ssl") != "on" ]]; then
+		skip "PostgreSQL runs without TLS"
+	fi
+	stop_rocto
+	init_tls
+	test_port=$(start_rocto 1337 --readwrite)
+	build_go TPGC015
+	chmod -R +w go/pkg
+
+	#: These are the cases of TPGC015. Here, the connections to rocto and to PostgreSQL both use TLS.
+	#: The client connects with sslmode=require, so it fails if the server does not use TLS.
+
+	#: === 50 queries sent together: SELECT 1 up to SELECT 50 ===
+	#: Expect the numbers 1 to 50, each once and in this order.
+	log show_replies TPGC015 together require
+
+	#: === 3 queries, and each byte sent on its own ===
+	#: Expect the numbers 1 to 3.
+	log show_replies TPGC015 pieces require
+
+	#: === Queries that are larger than 8 KiB, between small ones, sent together ===
+	#: Expect 1, a string of 20000 characters, 2, a string of 50000 characters, and 3.
+	log show_replies TPGC015 large require
+
+	#: === A client reads its rows slowly, and cancels the query while the server waits to send more ===
+	#: Expect all rows up to there, and then a ReadyForQuery.
+	#: Wrong: rows are lost, or the connection ends with an error.
+	log show_replies TPGC015 cancel require
+
+	rm -f $GOPATH/bin/TPGC015
+	verify_output TPGC021 output.txt nodebug noinfo
 }

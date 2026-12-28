@@ -133,7 +133,7 @@ int32_t	     send_buffered_errors(RoctoSession *session);
 void	     add_position_to_last_error(size_t position);
 int32_t	     send_bytes(RoctoSession *session, char *message, size_t length);
 BaseMessage *read_message(RoctoSession *session, char **buffer, int32_t *buffer_size, int32_t *rocto_err);
-int32_t	     read_bytes(RoctoSession *session, char **buffer, int32_t *buffer_size, int32_t bytes_to_read, boolean_t allow_resize);
+int32_t	     read_bytes(RoctoSession *session, char **buffer, int32_t *buffer_size, int32_t bytes_to_read);
 int32_t	     rocto_main_loop(RoctoSession *session);
 void	     free_error_response(ErrorResponse *err);
 void	     free_data_row(DataRow *drow);

@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -26,15 +26,9 @@ BaseMessage *read_message(RoctoSession *session, char **buffer, int32_t *buffer_
 	char	    *tmp;
 	int32_t	     bytes_to_read, tmp_len;
 
-	// Expand buffer if inadequate to hold initial bytes of a PostgreSQL protocol message
-	if ((int)(sizeof(char) + sizeof(uint32_t)) > *buffer_size) {
-		free(*buffer);
-		*buffer_size = sizeof(char) + sizeof(uint32_t);
-		*buffer = (char *)malloc(sizeof(char) * (*buffer_size));
-	}
 	// Read BaseMessage fields (type, length)
 	message = (void *)*buffer;
-	*rocto_err = read_bytes(session, (char **)&message, buffer_size, sizeof(char) + sizeof(uint32_t), FALSE);
+	*rocto_err = read_bytes(session, (char **)&message, buffer_size, sizeof(char) + sizeof(uint32_t));
 	if (0 != *rocto_err)
 		return NULL;
 
@@ -58,7 +52,7 @@ BaseMessage *read_message(RoctoSession *session, char **buffer, int32_t *buffer_
 	tmp = (char *)(&message->data);
 	assert(tmp_len >= bytes_to_read);
 	// Read the rest of the message
-	*rocto_err = read_bytes(session, &tmp, &tmp_len, bytes_to_read, FALSE);
+	*rocto_err = read_bytes(session, &tmp, &tmp_len, bytes_to_read);
 	if (0 != *rocto_err)
 		return NULL;
 

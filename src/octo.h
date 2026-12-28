@@ -1026,7 +1026,6 @@ typedef enum DDLDependencyType {
 		cur_input_index = 0;                                                         \
 		cur_input_line_num = 0;                                                      \
 		cur_input_more = &no_more;                                                   \
-		leading_spaces = 0;                                                          \
 		eof_hit = EOF_NONE;                                                          \
 	}
 
@@ -1086,8 +1085,6 @@ typedef enum DDLDependencyType {
 		/* See INIT_INPUT_BUFFER and COPY_QUERY_TO_INPUT_BUFFER macros for why the below assert is valid */ \
 		assert((INIT_QUERY_SIZE - 1) <= cur_input_max);                                                     \
 		memset(input_buffer_combined, 0, cur_input_max + 1);                                                \
-		/* Needed to avoid incorrect syntax highlighting in error messages (YDBOcto!1157) */                \
-		leading_spaces = 0;                                                                                 \
 	}
 
 #define DELETE_QUERY_PARAMETER_CURSOR_LVN(CURSOR_YDB_BUFF)                                 \
@@ -1965,7 +1962,6 @@ extern int old_input_index;			// The previous value of cur_input_index before th
 extern int   old_input_line_num;		// The line number pointed to by old_input_index
 extern int   prev_input_line_num;		// The line number pointed to by the previous value of old_input_index
 extern char *old_input_line_begin;		// Pointer to the beginning of the line pointed to by old_input_index
-extern int   leading_spaces;			// leading spaces in the current query it needs to be stored somewhere
 						// accessible but should be ignored, except by the lexer and yyerror
 extern int   cur_input_line_num;		// The line number pointed to by cur_input_index
 extern int   cur_input_max;

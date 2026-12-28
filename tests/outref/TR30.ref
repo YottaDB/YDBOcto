@@ -1,0 +1,16 @@
+# TR30 : OCTO1238 : The line number of an error in a query that starts on the last line of the query before it
+
+# Start octo and wait for the OCTO> prompt
+
+# Enter two lines: [select], and then [1;selct 2;]
+# The second line ends the first query, and has all of the second one, where SELECT is misspelled.
+# Expect the row of [select 1;], and then an error for [selct 2;] with LINE 2, and selct underlined.
+# Wrong: LINE 3.
+???
+1
+(1 row)
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected IDENTIFIER_ALONE
+LINE 2:1: selct 2;
+          ^^^^^
+
+# Exit octo

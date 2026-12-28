@@ -49,7 +49,7 @@ expect "OCTO> "
 send -- "\x04"
 expect -exact "\[ERROR\]: ERR_PARSE_FAILED: syntax error, unexpected ENDOFFILE, expecting FUNCTION or INDEX or TABLE or VIEW\r
 LINE 1:1: create\r
-           \r
+                ^\r
 \r
 OCTO> "
 

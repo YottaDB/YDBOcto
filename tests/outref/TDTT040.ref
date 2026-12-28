@@ -323,7 +323,7 @@ OCTO> select date(horolog)'2980013';
 (1 row)
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting LITERAL
 LINE 7:1: select date(horolog)'';
-                               ^
+                              ^^
 OCTO> select date(horolog)'';
 [ERROR]: ERR_INVALID_DATE_TIME_VALUE: "-1" is invalid for type "TIME", format "HOROLOG" and datestyle "ISO, YMD"
 LINE 9:1: select time(horolog)'-1';
@@ -343,7 +343,7 @@ OCTO> select time(horolog)'86399';
 (1 row)
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting LITERAL
 LINE 13:1: select time(horolog)'';
-                                ^
+                               ^^
 OCTO> select time(horolog)'';
 [ERROR]: ERR_INVALID_DATE_TIME_VALUE: "-365,-1" is invalid for type "TIMESTAMP", format "HOROLOG" and datestyle "ISO, YMD"
 LINE 15:1: select timestamp(horolog)'-365,-1';
@@ -379,7 +379,7 @@ OCTO> select timestamp(horolog) with time zone'2980013,86399';
 (1 row)
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting LITERAL
 LINE 23:1: select timestamp(horolog)'';
-                                     ^
+                                    ^^
 OCTO> select timestamp(horolog)'';
 [ERROR]: ERR_INVALID_DATE_TIME_VALUE: "0," is invalid for type "TIMESTAMP", format "HOROLOG" and datestyle "ISO, YMD"
 LINE 24:1: select timestamp(horolog)'0,';
@@ -391,7 +391,7 @@ LINE 25:1: select timestamp(horolog)',0';
 OCTO> select timestamp(horolog)',0';
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting LITERAL
 LINE 26:1: select timestamp(horolog) with time zone'';
-                                                    ^
+                                                   ^^
 OCTO> select timestamp(horolog) with time zone'';
 [ERROR]: ERR_INVALID_DATE_TIME_VALUE: "-366,,," is invalid for type "DATE", format "ZHOROLOG" and datestyle "ISO, YMD"
 LINE 29:2: select date(zhorolog)'-366,,,';
@@ -578,7 +578,7 @@ LINE 75:1: select date(fileman)'+9991231';
 OCTO> select date(fileman)'+9991231';
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting LITERAL
 LINE 76:1: select date(fileman)'';
-                                ^
+                               ^^
 OCTO> select date(fileman)'';
 [ERROR]: ERR_INVALID_DATE_TIME_TYPE_FORMAT: The given type and format is invalid
 LINE 77:1: select time(fileman)'0';
@@ -618,7 +618,7 @@ LINE 87:1: select timestamp(fileman)'0000000';
 OCTO> select timestamp(fileman)'0000000';
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting LITERAL
 LINE 88:1: select timestamp(fileman)'';
-                                     ^
+                                    ^^
 OCTO> select timestamp(fileman)'';
 [ERROR]: ERR_INVALID_DATE_TIME_VALUE: "0.0" is invalid for type "TIMESTAMP WITH TIME ZONE", format "FILEMAN" and datestyle "ISO, YMD"
 LINE 89:1: select timestamp(fileman) with time zone'0.0';
@@ -630,7 +630,7 @@ LINE 90:1: select timestamp(fileman) with time zone'0.';
 OCTO> select timestamp(fileman) with time zone'0.';
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting LITERAL
 LINE 91:1: select timestamp(fileman) with time zone'';
-                                                    ^
+                                                   ^^
 OCTO> select timestamp(fileman) with time zone'';
 [ERROR]: ERR_INVALID_DATE_TIME_VALUE: "-62167201439000000" is invalid for type "DATE", format "ZUT" and datestyle "ISO, YMD"
 LINE 94:2: select date(zut)'-62167201439000000';
@@ -667,7 +667,7 @@ LINE 101:1: select date(zut)'253402214500000000';
 OCTO> select date(zut)'253402214500000000';
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting LITERAL
 LINE 102:1: select date(zut)'';
-                             ^
+                            ^^
 OCTO> select date(zut)'';
 OCTO> select date(zut)'-62135596800000000';
 ???
@@ -727,7 +727,7 @@ LINE 116:1: select timestamp(zut)'253402300800000000';
 OCTO> select timestamp(zut)'253402300800000000';
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting LITERAL
 LINE 117:1: select timestamp(zut)'';
-                                  ^
+                                 ^^
 OCTO> select timestamp(zut)'';
 OCTO> select timestamp(zut)'-62135596800000000';
 ???
@@ -735,7 +735,7 @@ OCTO> select timestamp(zut)'-62135596800000000';
 (1 row)
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting LITERAL
 LINE 119:1: select time with time zone'';
-                                       ^
+                                      ^^
 OCTO> select time with time zone'';
 [ERROR]: ERR_INVALID_DATE_TIME_VALUE: "0" is invalid for type "TIMESTAMP WITH TIME ZONE", format "TEXT" and datestyle "ISO, YMD"
 LINE 120:1: select timestamp with time zone'0';
@@ -743,7 +743,7 @@ LINE 120:1: select timestamp with time zone'0';
 OCTO> select timestamp with time zone'0';
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting LITERAL
 LINE 121:1: select timestamp with time zone'';
-                                            ^
+                                           ^^
 OCTO> select timestamp with time zone'';
 [ERROR]: ERR_INVALID_DATE_TIME_VALUE: "0000-01-01" is invalid for type "DATE", format "TEXT" and datestyle "ISO, YMD"
 LINE 123:1: select date '0000-01-01';
@@ -779,7 +779,7 @@ OCTO> select date'0001-01-01';
 (1 row)
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
 LINE 131:1: select date'';
-                        ^
+                       ^^
 OCTO> select date'';
 OCTO> select time'00:00:00.000000';
 ???
@@ -823,7 +823,7 @@ OCTO> select time'00:00:60';
 (1 row)
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
 LINE 143:1: select time'';
-                        ^
+                       ^^
 OCTO> select time'';
 OCTO> select time'T00:00:00.000000';
 ???
@@ -965,7 +965,7 @@ OCTO> select timestamp '9999-12-31 23:59:59.1000000';
 (1 row)
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
 LINE 181:1: select timestamp '';
-                              ^
+                             ^^
 OCTO> select timestamp '';
 [ERROR]: ERR_INVALID_DATE_TIME_VALUE: "0000-01-01T00:00:00" is invalid for type "TIMESTAMP", format "TEXT" and datestyle "ISO, YMD"
 LINE 182:1: select timestamp'0000-01-01T00:00:00';
@@ -1091,7 +1091,7 @@ LINE 214:1: ...lect timestamp with time zone'9999-12-31 23:59:59.999999+16:00';
 OCTO> select timestamp with time zone'9999-12-31 23:59:59.999999+16:00';
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting LITERAL
 LINE 215:1: select timestamp with time zone'';
-                                            ^
+                                           ^^
 OCTO> select timestamp with time zone'';
 [ERROR]: ERR_INVALID_DATE_TIME_VALUE: "0000-01-01T00:00:00.000000-16:00" is invalid for type "TIMESTAMP WITH TIME ZONE", format "TEXT" and datestyle "ISO, YMD"
 LINE 216:1: ...lect timestamp with time zone'0000-01-01T00:00:00.000000-16:00';

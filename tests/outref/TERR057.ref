@@ -1,0 +1,108 @@
+# TERR057 : OCTO1238 : The underline of an error starts at the error
+# Source data: SELECT id FROM names;
+id
+0
+1
+2
+3
+4
+5
+(6 rows)
+
+# === A second query on the same line, without a space before it ===
+# Expect nosuch to be marked.
+# Wrong: the underline starts one character too early.
+OCTO> SELECT 1;
+???
+1
+(1 row)
+[ERROR]: ERR_UNKNOWN_COLUMN_NAME: Unknown column: nosuch
+LINE 1:1: SELECT nosuch FROM names;
+                 ^^^^^^
+OCTO> SELECT nosuch FROM names;
+OCTO> 
+
+# === The same with three spaces before the second query ===
+# Expect nosuch to be marked.
+# Wrong: the underline starts two characters too late.
+OCTO> SELECT 1;
+???
+1
+(1 row)
+[ERROR]: ERR_UNKNOWN_COLUMN_NAME: Unknown column: nosuch
+LINE 1:1: SELECT nosuch FROM names;
+                 ^^^^^^
+OCTO> SELECT nosuch FROM names;
+OCTO> 
+
+# === The first query starts after spaces, the second one does not ===
+# Expect nosuch to be marked.
+# Wrong: the underline starts two characters too late, as the spaces before the first query still count.
+OCTO> SELECT 1;
+???
+1
+(1 row)
+[ERROR]: ERR_UNKNOWN_COLUMN_NAME: Unknown column: nosuch
+LINE 1:1: SELECT nosuch FROM names;
+                 ^^^^^^
+OCTO> SELECT nosuch FROM names;
+OCTO> 
+
+# === A second query on the same line, with the error on its last line ===
+# Expect nosuch to be marked in LINE 3:3, which is line 3 of the input, and also of the query.
+# Wrong: the underline starts one character too early.
+OCTO> SELECT 1;
+???
+1
+(1 row)
+[ERROR]: ERR_UNKNOWN_COLUMN_NAME: Unknown column: nosuch
+LINE 3:3: WHERE nosuch = 1;
+                ^^^^^^
+OCTO> SELECT id
+FROM names
+WHERE nosuch = 1;
+OCTO> 
+
+# === A tab before the query ===
+# Expect nosuch to be marked.
+[ERROR]: ERR_UNKNOWN_COLUMN_NAME: Unknown column: nosuch
+LINE 1:1: 	SELECT id, nosuch FROM names;
+          	           ^^^^^^
+OCTO> SELECT id, nosuch FROM names;
+OCTO> 
+
+# === Letters of 2 bytes before the error ===
+# Expect nosuch to be marked.
+# Wrong: the underline starts 4 characters too late, one for each of these letters.
+[ERROR]: ERR_UNKNOWN_COLUMN_NAME: Unknown column: nosuch
+LINE 1:1: SELECT 'żółć', nosuch FROM names;
+                         ^^^^^^
+OCTO> SELECT 'żółć', nosuch FROM names;
+OCTO> 
+
+# === The expression that is wrong continues on the next line ===
+# Expect the underline to start at CAST, and to end with the line that is shown.
+# Wrong: there is no underline.
+OCTO> CREATE INDEX names_date ON names (CAST(firstName
+  AS DATE));
+[ERROR]: ERR_FEATURE_NOT_IMPLEMENTED: Feature not implemented: CREATE INDEX on an expression of type DATE
+LINE 1:1: CREATE INDEX names_date ON names (CAST(firstName
+                                            ^^^^^^^^^^^^^^
+OCTO> 
+
+# === A string that has two quotes and a newline ===
+# Expect the first line of the string to be marked, from its opening quote on.
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected LITERAL, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
+LINE 1:1: SELECT id FROM names WHERE id = 1 'it''s
+                                            ^^^^^^
+OCTO> SELECT id FROM names WHERE id = 1 'it''s
+ long';
+OCTO> 
+
+# === An empty string ===
+# Expect both quotes to be marked.
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING
+LINE 1:1: SELECT id FROM names WHERE id IS '';
+                                           ^^
+OCTO> SELECT id FROM names WHERE id IS '';
+OCTO> 

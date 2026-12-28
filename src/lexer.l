@@ -29,7 +29,6 @@
 		if (yytext[i] == '\n') {				\
 			cur_input_line_num++;				\
 			yylloc->last_line++;				\
-			yylloc->first_column = 1;			\
 			yylloc->last_column = 1;			\
 		} else {						\
 			yylloc->last_column++;				\
@@ -76,17 +75,28 @@
 	BUFFER.len_used = 0; /* Reset the length of the buffer to indicate the value is no longer needed */ \
 	BUFFER.buf_addr[0] = '\0'; /* Reset the length of the buffer to indicate the value is no longer needed */
 
-#define	LEADING_SPACE_FINISH								\
+/* Let the query start at column 0 of line 0, after its leading space. LENGTH is that of the text that ended the space. */
+#define	LEADING_SPACE_FINISH(LENGTH)							\
 	if (0 == save_yylloc_first_line) {						\
-		leading_spaces = copied_so_far;						\
 		/* skip leading whitespace */						\
 		old_input_index += copied_so_far;					\
 		assert(old_input_line_num <= cur_input_line_num);			\
 		old_input_line_num = cur_input_line_num;				\
 		old_input_line_begin = &input_buffer_combined[old_input_index];		\
-		yylloc->last_column -= leading_spaces;					\
+		yylloc->last_column = LENGTH;						\
 		yylloc->last_line = 0;							\
 	}
+
+/* The lexer matches a quoted string in several pieces. Remember where its opening quote is, and at the closing quote let the
+ * token start there, so that an error marks all of it.
+ */
+#define	START_QUOTED_TOKEN				\
+	quote_line = yylloc->first_line;		\
+	quote_column = yylloc->first_column;
+
+#define	END_QUOTED_TOKEN				\
+	yylloc->first_line = quote_line;		\
+	yylloc->first_column = quote_column;
 
 /* If a Ctrl-C discarded the query ("readline_get_more()" set "eof_hit"), first return a token no rule accepts so that the
  * parser stops right away and does not act on the query ("yyerror()" does not report the resulting syntax error). Then
@@ -101,12 +111,20 @@
 		return ENDOFFILE;		\
 	}					\
 	eof_hit = EOF_CTRLD;			\
+	/* An error here is after the last token. If that is a newline (the column is then 1, on a new line), stay before	\
+	 * it, and so on the line of the query. The last token can also be a string that has a newline.				\
+	 */							\
+	if ((yylloc->first_line == yylloc->last_line) || (1 < yylloc->last_column)) {	\
+		yylloc->first_line = yylloc->last_line;		\
+		yylloc->first_column = yylloc->last_column;	\
+	}							\
 	return ENDOFFILE;
 
 #define YYSTYPE SqlStatement *
 
 int copied_so_far;
 int save_yylloc_first_line;
+int quote_line, quote_column;
 
 %}
 
@@ -329,12 +347,12 @@ int save_yylloc_first_line;
 	}
 <LEADING_SPACE><<EOF>> {
 		BEGIN(INITIAL);
-		LEADING_SPACE_FINISH;
+		LEADING_SPACE_FINISH(0);
 		EOF_HIT;
 	}
 <LEADING_SPACE>[^ \t\r\n] {
 		BEGIN(INITIAL);
-		LEADING_SPACE_FINISH;
+		LEADING_SPACE_FINISH(1);
 		/* Undo the effect of reading one extra character that is not a space, tab or newline */
 		yyless(0);
 		yylloc->last_column--;
@@ -424,20 +442,20 @@ int save_yylloc_first_line;
 
 [ \t\r\n]      ;  /* skip whitespace which is not part of a string */
 
-\' { copied_so_far = 0; BEGIN(SINGLE_STRING); }
+\' { copied_so_far = 0; START_QUOTED_TOKEN; BEGIN(SINGLE_STRING); }
 <SINGLE_STRING>\'\' { char *yptr = yytext + 1; COPY_STRING((&lex_buffer), yptr, copied_so_far); }
 <SINGLE_STRING>[^\']* { char *yptr = yytext; COPY_STRING((&lex_buffer), yptr, copied_so_far); }
 <SINGLE_STRING>\' {
 		int	retval;
 
+		/* Reset the start of the lexer token to the opening quote to allow correct syntax highlighting in case of
+		 * error. If this step is omitted, then the syntax highlighting will only begin at the closing quote.
+		 */
+		END_QUOTED_TOKEN;
 		if (copied_so_far) {
 			/* We have read at least one byte between the starting and ending single-quote */
 			SQL_VALUE_MALLOC_STATEMENT(*yylval, STRING_LITERAL, copied_so_far);
 			strncpy((*yylval)->v.value->v.string_literal, lex_buffer.buf_addr, copied_so_far+1);
-			/* Reset the start of the lexer token to the opening quote to allow correct syntax highlighting in case of
-			 * error. If this step is omitted, then the syntax highlighting will only begin at the closing quote.
-			 */
-			yylloc->first_column = yylloc->last_column - copied_so_far - 2; // -2 for opening and closing quotes
 			retval = LITERAL;
 		} else {
 			/* We saw no bytes in between the starting and ending single-quote.
@@ -454,7 +472,7 @@ int save_yylloc_first_line;
 		return retval;
             }
 
-\" { copied_so_far = 0; BEGIN(STRING); }
+\" { copied_so_far = 0; START_QUOTED_TOKEN; BEGIN(STRING); }
 <STRING>\"\" { char *yptr = yytext + 1; COPY_STRING((&lex_buffer), yptr, copied_so_far); }
 <STRING>[^\"]* { char *yptr = yytext; COPY_STRING((&lex_buffer), yptr, copied_so_far); }
 <STRING>\" {
@@ -470,11 +488,11 @@ int save_yylloc_first_line;
 		/* Reset the start of the lexer token to the opening quote to allow correct syntax highlighting in case of
 		 * error. If this step is omitted, then the syntax highlighting will only begin at the closing quote.
 		 */
-		yylloc->first_column = yylloc->last_column - copied_so_far - 2; // -2 for opening and closing quotes
+		END_QUOTED_TOKEN;
 		return DOUBLE_QUOTE_LITERAL;
             }
 
-` { copied_so_far = 0; BEGIN(IDENTIFIER); }
+` { copied_so_far = 0; START_QUOTED_TOKEN; BEGIN(IDENTIFIER); }
 <IDENTIFIER>[^`]* { char *yptr = yytext; COPY_STRING((&lex_buffer), yptr, copied_so_far); }
 <IDENTIFIER>` {
 		BEGIN(INITIAL);
@@ -484,7 +502,7 @@ int save_yylloc_first_line;
 		/* Reset the start of the lexer token to the opening quote to allow correct syntax highlighting in case of
 		 * error. If this step is omitted, then the syntax highlighting will only begin at the closing quote.
 		 */
-		yylloc->first_column = yylloc->last_column - copied_so_far - 2; // -2 for opening and closing quotes
+		END_QUOTED_TOKEN;
 		RESET_BUFFER(lex_buffer);
                 return IDENTIFIER_BACK_TICK;
               }

@@ -1,0 +1,59 @@
+#!/usr/bin/expect
+#################################################################
+#								#
+# Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	#
+# All rights reserved.						#
+#								#
+#	This source code contains the intellectual property	#
+#	of its copyright holder(s), and is made available	#
+#	under a license.  If you do not know the terms of	#
+#	the license, please stop and do not read further.	#
+#								#
+#################################################################
+
+# This script tests the line number in the error message of a query that starts on the last line of the query before it.
+
+# Only the "puts" lines below go to stdout (and so to the reference file). The terminal session goes to expect.dbg.
+log_user 0
+set timeout 60
+
+spawnbash
+
+# Note "expect_after" needs to be done AFTER spawn or else it won't take effect
+expect_after {
+	timeout { timeout_procedure }
+}
+
+proc timeout_procedure { } {
+	puts "timeout occurred"
+	exit -1
+}
+
+expect -re "\[#\$] "
+# Enable long lines to prevent wrapping
+send -- "stty cols 4096\r"
+expect -re "\[#\$] "
+
+puts "# TR30 : OCTO1238 : The line number of an error in a query that starts on the last line of the query before it"
+puts ""
+puts "# Start octo and wait for the OCTO> prompt"
+send -- "octo\r"
+expect "OCTO> "
+
+puts ""
+puts "# Enter two lines: \[select\], and then \[1;selct 2;\]"
+puts "# The second line ends the first query, and has all of the second one, where SELECT is misspelled."
+send -- "select\r"
+expect "OCTO> "
+send -- "1;selct 2;\r"
+expect "1;selct 2;\r\n"
+puts "# Expect the row of \[select 1;\], and then an error for \[selct 2;\] with LINE 2, and selct underlined."
+puts "# Wrong: LINE 3."
+expect -re "^(.*LINE .*\\^\[^\n]*\n)OCTO> "
+puts -nonewline [string map {"\r" ""} $expect_out(1,string)]
+
+puts ""
+puts "# Exit octo"
+# Press CTRL-D. Should exit OCTO
+send -- "\x04"
+expect -re "\[#\$\] "

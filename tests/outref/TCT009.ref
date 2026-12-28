@@ -93,7 +93,7 @@ id|firstname|lastname
 (2 rows)
 [ERROR]: ERR_TYPE_NOT_COMPATIBLE: Type NULL not compatible for - operation
 LINE 15:1: select * from names where firstname = 'Zero' || -'';
-                                                             ^
+                                                            ^^
 OCTO> select * from names where firstname = 'Zero' || -'';
 OCTO> select * from names where firstname = 'Zero' || +NULL;
 id|firstname|lastname
@@ -131,6 +131,6 @@ LINE 26:1: select * from names where firstname = 'Zero' or 'abcd'::integer;
 OCTO> select * from names where firstname = 'Zero' or 'abcd'::integer;
 [ERROR]: ERR_TYPE_NOT_COMPATIBLE: Type INTEGER not compatible for boolean operations
 LINE 27:1: select * from names where firstname = 'Zero' or ''::integer;
-                                                            ^^^^^^^^^^
+                                                           ^^^^^^^^^^^
 OCTO> select * from names where firstname = 'Zero' or ''::integer;
 OCTO> 

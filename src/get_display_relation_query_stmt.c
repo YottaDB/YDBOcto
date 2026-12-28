@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2022-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2022-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -83,7 +83,6 @@ SqlStatement *get_display_relation_query_stmt(SqlDisplayRelationType relation_ty
 	int	  save_old_input_line_num = old_input_line_num;
 	char	 *save_input_buffer_combined = input_buffer_combined;
 	char	 *save_old_input_line_begin = old_input_line_begin;
-	int	  save_leading_spaces = leading_spaces;
 	int (*save_cur_input_more)(void);
 	assert(cur_input_more == &readline_get_more);
 	save_cur_input_more = cur_input_more;
@@ -122,7 +121,6 @@ SqlStatement *get_display_relation_query_stmt(SqlDisplayRelationType relation_ty
 	input_buffer_combined = save_input_buffer_combined;
 	old_input_line_begin = save_old_input_line_begin;
 	cur_input_more = save_cur_input_more;
-	leading_spaces = save_leading_spaces;
 	eof_hit = save_eof_hit;
 
 	return result;

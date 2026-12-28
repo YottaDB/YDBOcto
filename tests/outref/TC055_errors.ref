@@ -141,7 +141,7 @@ OCTO> CREATE TABLE test (id INT GENERATED ALWAYS AS IDENTITY, str TEXT);
 CREATE TABLE
 [ERROR]: ERR_UPDATE_OF_GENERATED_ALWAYS_IDENTITY: Updating a GENERATED ALWAYS IDENTITY column "id" to a non-DEFAULT value is invalid.
 LINE 22:1: UPDATE test SET id=1; -- ERROR column "id" can only be updated t...
-                             ^^
+                           ^^
 OCTO> UPDATE test SET id=1;
 [ERROR]: ERR_UPDATE_OF_GENERATED_ALWAYS_IDENTITY: Updating a GENERATED ALWAYS IDENTITY column "id" to a non-DEFAULT value is invalid.
 LINE 23:2:   UPDATE test SET id=1,str='first'; -- ERROR column "id" can onl...

@@ -163,8 +163,8 @@ OCTO> SELECT id, NULL, firstname FROM names UNION ALL SELECT id, NULL, NULL FROM
 [ERROR]: ERR_SETOPER_TYPE_MISMATCH: UNION ALL types INTEGER and VARCHAR cannot be matched
 LINE 23:1: SELECT * FROM names n1 INNER JOIN names n2 ON n1.id = n2.id
                   ^
-LINE 28:6: ...n1.firstName, n1.lastName, ''::text, NULL, NULL FROM names n1 I...
-                                          ^^^^^^^
+LINE 28:6: ... n1.firstName, n1.lastName, ''::text, NULL, NULL FROM names n1 I...
+                                          ^^^^^^^^
 OCTO> SELECT * FROM names n1 INNER JOIN names n2 ON n1.id = n2.id
 UNION ALL
 (

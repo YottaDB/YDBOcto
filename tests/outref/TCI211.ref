@@ -34,7 +34,7 @@ OCTO> CREATE INDEX bad5 ON nosuchtable (firstName);
 OCTO> CREATE INDEX bad6 ON names (nosuchcolumn);
 [ERROR]: ERR_TABLE_UNKNOWN_COLUMN_NAME: Column "nosuchcolumn" of table "names" does not exist
 LINE 6:1: CREATE INDEX bad6 ON names (nosuchcolumn);
-                                        ^^^^^^^^^^^^
+                                      ^^^^^^^^^^^^
 OCTO> CREATE INDEX bad7 ON names_view (firstName);
 [ERROR]: ERR_WRONG_TYPE: "names_view" is not a TABLE
 OCTO> CREATE INDEX names_first ON names (lastName);

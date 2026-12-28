@@ -198,7 +198,7 @@ public|pg_user|table|octo
 (68 rows)
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected LITERAL
 LINE 16:1: 1;
-            ^
+           ^
 OCTO> 1;
 OCTO> \d
 Schema|Name|Type|Owner

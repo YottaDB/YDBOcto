@@ -356,3 +356,8 @@ teardown() {
 	(expect -d -f @PROJECT_SOURCE_DIR@/tests/fixtures/TR29.exp > expect.out) &> expect.dbg
 	verify_output TR29 expect.out
 }
+
+@test "TR30 : OCTO1238 : Test the line number of an error at the OCTO> prompt after a query with more than one line" {
+	(expect -d -f @PROJECT_SOURCE_DIR@/tests/fixtures/TR30.exp > expect.out) &> expect.dbg
+	verify_output TR30 expect.out noinfo nodebug
+}

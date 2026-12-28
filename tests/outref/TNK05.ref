@@ -458,11 +458,11 @@ column1|column2|column3
 (2 rows)
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING
 LINE 62:1: select * from names where lastname is '';
-                                                  ^
+                                                 ^^
 OCTO> select * from names where lastname is '';
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting UNKNOWN or TRUE_TOKEN or FALSE_TOKEN or NULL_TOKEN
 LINE 63:1: select * from names where lastname is NOT '';
-                                                      ^
+                                                     ^^
 OCTO> select * from names where lastname is NOT '';
 OCTO> select '' from names order by 1;
 ???
@@ -524,11 +524,11 @@ LINE 75:1: select n1.* similar to '' from names n1;
                   ^^
 [ERROR]: ERR_TYPE_NOT_COMPATIBLE: Type TABLENAME.* not compatible for regex operations
 LINE 75:1: select n1.* similar to '' from names n1;
-                                   ^
+                                  ^^
 OCTO> select n1.* similar to '' from names n1;
 [ERROR]: ERR_TYPE_NOT_COMPATIBLE: Type TABLENAME.* not compatible for regex operations
 LINE 76:1: select '' similar to n1.* from names n1;
-                   ^
+                  ^^
 [ERROR]: ERR_TYPE_NOT_COMPATIBLE: Type TABLENAME.* not compatible for regex operations
 LINE 76:1: select '' similar to n1.* from names n1;
                                 ^^

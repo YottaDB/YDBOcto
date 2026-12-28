@@ -57,6 +57,25 @@
 
 void print_yyloc(YYLTYPE *llocp); /* A helper function internal to this file */
 
+/* Return where "llocp" starts, as an offset in "input_buffer_combined"
+ *
+ * Lines start at 0. The first column is 0 on the first line of the query, and 1 on later lines (see YY_USER_ACTION in
+ * "lexer.l"). "old_input_index" is where the query starts, after any leading space.
+ */
+static int get_error_offset(YYLTYPE *llocp) {
+	int offset, line;
+
+	offset = old_input_index;
+	if (0 == llocp->first_line)
+		return offset + llocp->first_column;
+
+	for (line = 0; ('\0' != input_buffer_combined[offset]) && (line < llocp->first_line); offset++) {
+		if ('\n' == input_buffer_combined[offset])
+			line++;
+	}
+	return offset + llocp->first_column - 1;
+}
+
 void yyerror(YYLTYPE *llocp, yyscan_t scan, SqlStatement **out, int *plan_id, ParseContext *parse_context, char const *s) {
 	UNUSED(plan_id);
 	UNUSED(parse_context);
@@ -103,14 +122,14 @@ void yyerror(YYLTYPE *llocp, yyscan_t scan, SqlStatement **out, int *plan_id, Pa
 }
 
 void print_yyloc(YYLTYPE *llocp) {
-	int	  cur_line, line_in_file, cur_column, err_out_len, prev_query_len;
-	int	  prefix_len, line_len, highlight_len, i, newline_offset;
+	int	  cur_line, line_in_file, cur_column, err_out_len;
+	int	  prefix_len, line_len, highlight_len;
 	char	 *c, *line_end, old_terminator, placeholder;
-	char	 *highlight_begin, *highlight_end, *excerpt_begin, *excerpt_end, *prev_query_end;
+	char	 *highlight_begin, *highlight_end, *excerpt_begin, *excerpt_end;
 	char	 *left_ellipsis, *right_ellipsis;
 	char	 *err_out, *err_ptr;
 	char	  prefix[sizeof(LINE_LIT) + INT32_TO_STRING_MAX];
-	boolean_t is_multiquery_line, line_begin_was_reset;
+	boolean_t is_multiquery_line, is_end_of_line;
 
 	// Initialize variables used throughout print_yyloc
 	// Allocate error buffer
@@ -124,10 +143,6 @@ void print_yyloc(YYLTYPE *llocp) {
 	 *
 	 * In either case, we then iterate up to the previous input index, `old_input_index`,
 	 * which is set to the index where the previous query ended.
-	 *
-	 * If a newline is found before `old_input_index`, the previous query was a multiline
-	 * query. In that case, move the start of the string to the start of the new line
-	 * to account for the characters from previous lines that are now ignored.
 	 */
 	assert(0 <= old_input_line_num);
 	if (0 == old_input_line_num) { // Initialized by INIT_INPUT_BUFFER() prior to reading query
@@ -154,30 +169,15 @@ void print_yyloc(YYLTYPE *llocp) {
 		}
 	}
 
-	/* Check for blank newlines and count them toward the input line number, but don't update `old_input_line_begin` on their
-	 * account, since they contain no query input. This is necessary to prevent erroneous omission of query strings in error
-	 * messages when:
-	 *   1. There are multiple whole queries on a single line (the multiple partial queries case is handled below)
-	 *   2. There is one or more error in each of these queries
-	 *
-	 * Specifically, we need to count the newlines to get the correct input line number where the error occurs for the error
-	 * message output. The number of newlines (`old_input_line_num`) is used to determine the start of the previous query, per
-	 * the `if (0 == old_input_line_num) ...` block above.
-	 *
-	 * In most cases, this safe to do naively. However, in the case described above, `old_input_line_num` will be greater than
-	 * 0, but there will in fact be 0 input lines, since all the previous lines contained no query input, only newline
-	 * characters. Accordingly, we must account for this edge case by NOT counting them toward `old_input_line_begin`, as is
-	 * done with other newlines in the loop below.
+	/* Check if an earlier query is on the same line. If so, the text up to the start of the current query, which is at
+	 * "old_input_index", has the semicolon of that query. That text has no newline: the callers of the parser, and the lexer
+	 * for the leading space of a query, move "old_input_line_begin" and "old_input_line_num" along with "old_input_index".
 	 */
-	prev_query_end = NULL;
 	c = old_input_line_begin;
 	is_multiquery_line = FALSE;
 	for (; ('\0' != *c) && (cur_column < old_input_index); c++, cur_column++) {
-		if ('\n' == *c) {
-			old_input_line_num++;
-			old_input_line_begin = c + 1;
-			is_multiquery_line = FALSE;
-		} else if (';' == *c) {
+		assert('\n' != *c);
+		if (';' == *c) {
 			/* It is safe to treat the most recently encountered `;` character as the end of the previous query, since
 			 * `old_input_index` points to the start of the current query. This means that
 			 *  1. This loop iterates over characters in a previous query or queries
@@ -199,9 +199,8 @@ void print_yyloc(YYLTYPE *llocp) {
 			 *
 			 * Thus, it is safe to consider such a `;` as the end of any query preceding the one that is currently
 			 * erroring out.
-			 */
-			prev_query_end = c;
-			/* If the line number pointed to by `old_input_index` (i.e. `old_input_line_num`) matches that line number
+			 *
+			 * If the line number pointed to by `old_input_index` (i.e. `old_input_line_num`) matches that line number
 			 * pointed to by the previous value of `old_input_index` (i.e. `prev_input_line_num`), then we know that
 			 * these indices point to multiple queries on the same line. So, we note this down here so that we can
 			 * correctly set `old_input_line_begin` below.
@@ -209,12 +208,6 @@ void print_yyloc(YYLTYPE *llocp) {
 			is_multiquery_line = ((old_input_line_num == prev_input_line_num) ? TRUE : FALSE);
 		}
 	}
-	if (prev_query_end < old_input_line_begin) {
-		prev_query_end = old_input_line_begin;
-	}
-	assert(NULL != prev_query_end);
-	prev_query_len = prev_query_end - old_input_line_begin;
-	prev_query_len += ((0 < prev_query_len) ? 1 : 0); // llocp is 0-indexed
 	prev_input_line_num = old_input_line_num;
 	/* Store the number of the line in the file where the query is located before resetting cur_line to 0 to get the line number
 	 * of the error within the query itself. This will allow the error message to include both the location of the
@@ -222,11 +215,6 @@ void print_yyloc(YYLTYPE *llocp) {
 	 * the error in both multi-line queries and multi-query files.
 	 */
 	line_in_file = old_input_line_num;
-	/* Newlines before the start of the query artificially increase the column number by 1. In that case, the additional column
-	 * must be ignored during later string manipulations to prevent off-by-one issues in output strings. So, check if there
-	 * were any newlines, i.e. cur_line > 0, and if so set the newline offset to 1.
-	 */
-	newline_offset = ((0 < old_input_line_num) ? 1 : 0);
 	/* If the previous query was a multiline query and the current query is on the same line as the last line of the previous
 	 * query, then `line_begin` will point to a location in the previous query. In that case, we should
 	 * treat the start of the current query as the beginning of the line to prevent including a portion of the previous query in
@@ -242,19 +230,12 @@ void print_yyloc(YYLTYPE *llocp) {
 	 * query.
 	 *
 	 */
-	line_begin_was_reset = FALSE;
-
 	if ((c > old_input_line_begin) && ((0 < old_input_line_num) || is_multiquery_line)) {
 		old_input_line_begin = c;
-		if (0 == old_input_line_num) {
-			assert(is_multiquery_line);
-			line_begin_was_reset = TRUE;
-		}
 	}
 	c = old_input_line_begin;
 	// Reset the line and column number for scan for offending line of multiline query
 	cur_line = 0; // Number of lines in multiline query
-	cur_column = 0;
 	/* Find the line with the offending syntax so that we know what line number to point to in the error message,
 	 * as well as where to begin syntax highlighting.
 	 */
@@ -264,18 +245,7 @@ void print_yyloc(YYLTYPE *llocp) {
 			cur_line++;
 		}
 	}
-	if (old_input_line_begin > prev_query_end) {
-		/* Reset the length of the previous query to 0 when the beginning of the offending query line is beyond the end of
-		 * the previous query, since in that case none of the contents of that query should be output.
-		 */
-		if (line_begin_was_reset) {
-			prev_query_len = -1;
-		} else {
-			prev_query_len = 0;
-		}
-	}
 	old_input_line_num += cur_line; // Include the lines from multiline query in total input line number
-	newline_offset = (((0 == newline_offset) && (0 < cur_line)) ? 1 : newline_offset);
 	/* Find the next newline or null terminator. This will signal the end of the current line. Store this line terminator for
 	 * later as it must be restored at the end so that other commands on the same line will run properly.
 	 */
@@ -285,14 +255,17 @@ void print_yyloc(YYLTYPE *llocp) {
 	old_terminator = *c;
 	line_end = c;
 
-	// Get start and end points of the highlighted area
-	highlight_len = (llocp->last_column - llocp->first_column);
-	if (0 == llocp->first_line) {
-		// Include any leading spaces if this is the first line of the query
-		highlight_begin = &old_input_line_begin[llocp->first_column + leading_spaces - newline_offset];
-	} else {
-		highlight_begin = &old_input_line_begin[llocp->first_column - newline_offset];
+	/* Get start and end points of the highlighted area. It ends with this line, even if the offending syntax does not. */
+	highlight_begin = &input_buffer_combined[get_error_offset(llocp)];
+	if ((highlight_begin < old_input_line_begin) || (highlight_begin > line_end)) {
+		assert(FALSE);
+		highlight_begin = old_input_line_begin;
 	}
+	highlight_len = llocp->last_column - llocp->first_column;
+	if ((llocp->first_line < llocp->last_line) || (highlight_len > line_end - highlight_begin))
+		highlight_len = line_end - highlight_begin;
+	/* If the error is at the end of the line, e.g. as the query ends too early, mark the place after the last character */
+	is_end_of_line = (highlight_begin == line_end);
 	highlight_end = highlight_begin + highlight_len;
 	// Extract QUERY_EXCERPT_BASE_LEN length excerpt from query for later syntax highlighting
 	line_len = line_end - old_input_line_begin;
@@ -358,28 +331,23 @@ void print_yyloc(YYLTYPE *llocp) {
 	}
 
 	// Underline the issue
-	c = excerpt_begin;
 	// Add spaces for `LINE %d:%d: ...` part of the error message
 	int left_ellipsis_len = (int)strlen(left_ellipsis);
 	SNPRINTF_ERR_BUFF(err_ptr, err_out_len, err_out, "%*s", prefix_len + left_ellipsis_len, "");
-	// Add spaces for query characters that are not being highlighted
-	while (cur_column < (highlight_begin - excerpt_begin) + prev_query_len) {
-		if ('\0' != *c) {
-			if ('\t' == *c) {
-				SNPRINTF_ERR_BUFF(err_ptr, err_out_len, err_out, "\t");
-			} else {
-				SNPRINTF_ERR_BUFF(err_ptr, err_out_len, err_out, " ");
-			}
-			c++;
+	/* Add a space for each query character before the highlighted ones, and then a "^" for each of those. Of a UTF-8
+	 * character with several bytes, only count the first byte.
+	 */
+	for (c = excerpt_begin; c < highlight_begin + highlight_len; c++) {
+		if (0x80 == (*c & 0xC0))
+			continue;
+		if (c >= highlight_begin) {
+			SNPRINTF_ERR_BUFF(err_ptr, err_out_len, err_out, "^");
 		} else {
-			SNPRINTF_ERR_BUFF(err_ptr, err_out_len, err_out, " ");
+			SNPRINTF_ERR_BUFF(err_ptr, err_out_len, err_out, "%c", ('\t' == *c) ? '\t' : ' ');
 		}
-		cur_column++;
 	}
-	// Add highlighting characters
-	for (i = 0; i < highlight_len; i++) {
+	if (is_end_of_line)
 		SNPRINTF_ERR_BUFF(err_ptr, err_out_len, err_out, "^");
-	}
 	PRINT_YYERROR("%s", err_out);
 	free(err_out);
 	// Restore line terminator

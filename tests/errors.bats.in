@@ -465,3 +465,9 @@ OCTO
 	load_fixture TERR056.sql subtest novv
 	verify_output TERR056 output.txt
 }
+
+@test "TERR057 : OCTO1238 : The underline of an error starts at the error" {
+	log_source_data "SELECT id FROM names;"
+	log_octo_fixture TERR057.sql
+	verify_output TERR057 output.txt noinfo nodebug
+}

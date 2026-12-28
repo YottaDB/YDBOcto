@@ -10,6 +10,6 @@ id|firstname|lastname
 OCTO> create
 OCTO> [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected ENDOFFILE, expecting FUNCTION or INDEX or TABLE or VIEW
 LINE 1:1: create
-           
+                ^
 
 OCTO> 

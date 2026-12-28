@@ -1051,7 +1051,7 @@ CREATE TABLE skiptest_err1 (
 ) GLOBAL "^skiptest";
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected EMPTY_STRING, expecting LITERAL or DOUBLE_QUOTE_LITERAL
 LINE 2:2:   id INTEGER PRIMARY KEY SKIP '',
-                                         ^
+                                        ^^
 OCTO> CREATE TABLE skiptest_err1 (
   id INTEGER PRIMARY KEY SKIP '',
   name VARCHAR(64)

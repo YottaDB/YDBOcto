@@ -69,7 +69,7 @@ OCTO> CREATE TABLE extractnames (
     fullname VARCHAR EXTRACT (select * from names;
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected RIGHT_PAREN
 LINE 12:1: )
-            ^
+           ^
 OCTO> )
 ) GLOBAL "^names(keys(""ID""))";
 [ERROR]: ERR_MISSING_FROM_ENTRY: Missing FROM-clause entry for table : names

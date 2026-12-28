@@ -474,6 +474,9 @@ int main(int argc, char **argv) {
 		char salt[4];
 		md5auth = make_authentication_md5_password(&rocto_session, salt);
 		status = send_message(&rocto_session, (BaseMessage *)(&md5auth->type));
+		if (!status) {
+			status = send_buffered_messages(&rocto_session); // The client waits for this before it sends the password
+		}
 		if (status) {
 			ERROR(ERR_ROCTO_SEND_FAILED, "failed to send MD5 authentication required");
 			free(md5auth);
@@ -698,6 +701,12 @@ int main(int argc, char **argv) {
 		rocto_main_loop(&rocto_session);
 		YDB_FREE_BUFFER(session_id_buffer);
 		break;
+	}
+	if (0 == thread_id) {
+		/* This is a child process that is about to end. If the login failed, send the error. If "rocto_main_loop()" ran,
+		 * it has sent everything already, so this does nothing.
+		 */
+		send_buffered_messages(&rocto_session);
 	}
 	if (0 != thread_id) {
 		// We only want to close the sfd if we are the parent process which actually listens to

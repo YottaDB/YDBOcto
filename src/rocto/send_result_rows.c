@@ -51,7 +51,7 @@ int get_column_type_oid(ydb_buffer_t *plan_meta, ydb_buffer_t *value_buffer, int
 	return 0;
 }
 
-/* Release the shared DDL lock, and send the held messages
+/* Release the shared DDL lock, and let messages be sent again
  *
  * The lock is ^%ydboctoocto("ddl",<pid>), which "run_query()" or "handle_execute()" took.
  * The messages were held while this process had the lock (see "hold_messages()").
@@ -69,7 +69,7 @@ void release_shared_ddl_lock(void) {
 	/* M: LOCK -^%ydboctoocto("ddl",$JOB) */
 	status = ydb_lock_decr_s(&shared_lock[0], 2, &shared_lock[1]);
 	YDB_ERROR_CHECK(status);
-	send_held_messages();
+	stop_holding_messages();
 }
 
 /* Send the rows of the cursor "cursorId", which the plan "plan_name" computed, to the client.

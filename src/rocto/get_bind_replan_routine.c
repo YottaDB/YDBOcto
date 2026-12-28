@@ -320,7 +320,7 @@ int32_t get_bind_replan_routine(Bind *bind, RoctoSession *session, ydb_buffer_t 
 	/* Do not let a slow client block this process while "run_query()" holds a DDL lock (see "hold_messages()") */
 	hold_messages();
 	status = run_query(&handle_query_response, (void *)&response_parms, PSQL_Parse, &parse_context);
-	send_held_messages();
+	stop_holding_messages();
 	if (0 != status) {
 		/* The same query parsed fine for the Parse message, but something it uses can have changed since then (e.g.
 		 * another connection dropped the table). The error was already issued.

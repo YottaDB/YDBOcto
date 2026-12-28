@@ -29,13 +29,14 @@ import (
 	"github.com/jackc/pgx/v5/pgproto3"
 )
 
-// Sends "messages", and prints the replies until one that ends an Execute message: PortalSuspended, CommandComplete or
-// ErrorResponse
+// Sends "messages" and a Flush, as there is no Sync yet, and prints the replies until one that ends an Execute message:
+// PortalSuspended, CommandComplete or ErrorResponse
 func exchange(frontend *pgproto3.Frontend, description string, messages ...pgproto3.FrontendMessage) {
 	fmt.Println(description)
 	for _, message := range messages {
 		frontend.Send(message)
 	}
+	frontend.Send(&pgproto3.Flush{})
 	if err := frontend.Flush(); err != nil {
 		panic(err)
 	}

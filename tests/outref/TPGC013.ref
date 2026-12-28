@@ -1,0 +1,87 @@
+# TPGC013 : OCTO1238 : Rocto sends its replies together, and supports the Flush message
+# Source data: SELECT id FROM names;
+id
+0
+1
+2
+3
+4
+5
+(6 rows)
+
+# Rocto runs with its default verbosity, so it sends no INFO messages.
+# Each case below shows the messages that a client sends together, then the types of the replies that arrive, and in
+# how many TCP packets. PostgreSQL gets the same messages, and must send the same replies in as many packets.
+
+# === A simple query of 6 rows ===
+# Expect all 9 replies in one packet.
+# Wrong: one packet for each reply.
+  sent:     Query 'SELECT id FROM names'
+  received: RowDescription 6*DataRow CommandComplete ReadyForQuery
+            packets: 1
+  PostgreSQL: the same replies
+
+# === The same query as an extended query ===
+# Expect all 11 replies in one packet, after the Sync.
+  sent:     Parse 'SELECT id FROM names' as statement ''
+            Bind statement ''
+            Describe
+            Execute
+            Sync
+  received: ParseComplete BindComplete RowDescription 6*DataRow CommandComplete ReadyForQuery
+            packets: 1
+  PostgreSQL: the same replies
+
+# === An extended query with Flush messages ===
+# Expect each Flush to deliver the replies so far, in one packet, and the Sync to deliver only its ReadyForQuery.
+# Wrong: nothing arrives after a Flush. A client that waits for the replies would then hang.
+  sent:     Parse 'SELECT 1' as statement ''
+            Bind statement ''
+            Describe
+            Flush
+  received: ParseComplete BindComplete RowDescription
+            packets: 1
+  sent:     Execute
+            Flush
+  received: 1*DataRow CommandComplete
+            packets: 1
+  sent:     Sync
+  received: ReadyForQuery
+            packets: 1
+  PostgreSQL: the same replies
+
+# === An extended query without a Flush ===
+# Expect nothing after the Bind, and then all replies in one packet after the Sync.
+  sent:     Parse 'SELECT 1' as statement ''
+            Bind statement ''
+  received: nothing
+            packets: 0
+  sent:     Execute
+            Sync
+  received: ParseComplete BindComplete 1*DataRow CommandComplete ReadyForQuery
+            packets: 1
+  PostgreSQL: the same replies
+
+# === An error in an extended query, before any Sync or Flush ===
+# Expect the error at once, with the ParseComplete before it. Then expect nothing for the messages up to the Sync,
+# as they are skipped after an error.
+# Wrong: the error only arrives after the Sync. A client that waits for it before it sends the Sync would then hang.
+  sent:     Parse 'SELECT 1' as statement ''
+            Bind statement '' with a value, although the query has no parameters
+  received: ParseComplete ErrorResponse
+            packets: 1
+  sent:     Execute
+            Flush
+  received: nothing
+            packets: 0
+  sent:     Sync
+  received: ReadyForQuery
+            packets: 1
+  PostgreSQL: the same replies
+
+# === A result that is larger than the buffer ===
+# Expect all 1296 rows (6 to the power of 4), in few packets.
+  sent:     Query 'SELECT a.id, b.id, c.id, d.id FROM names a, names b, names c, names d'
+  received: RowDescription 1296*DataRow CommandComplete ReadyForQuery
+            in fewer than 20 packets: true
+  PostgreSQL: the same replies

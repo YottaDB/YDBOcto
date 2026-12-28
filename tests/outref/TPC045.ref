@@ -1,0 +1,30 @@
+# TPC045 : OCTO1238 : Results that are larger than the send buffer of rocto arrive complete over TLS
+# Source data: SELECT id FROM names;
+id
+0
+1
+2
+3
+4
+5
+(6 rows)
+
+# Rocto collects its replies in a buffer of 8 KiB. psql runs with sslmode=require, so it fails if TLS is not used.
+# Expect each result to be the same as that of octo, which has no such buffer.
+# Wrong: rows are missing, or psql reports a lost connection.
+
+# === One small reply, which fits in the buffer ===
+SELECT id FROM names;
+  lines: 8, larger than 8 KiB: false
+  psql over TLS and octo: the same result
+
+# === Many rows, which fill the buffer several times ===
+# Expect 1296 rows (6 to the power of 4), so 1298 lines with the header and the row count.
+SELECT a.id, b.id, c.id, d.id FROM names a, names b, names c, names d;
+  lines: 1298, larger than 8 KiB: true
+  psql over TLS and octo: the same result
+
+# === One row that is larger than the buffer, and than the 16 KiB that fit in one TLS record ===
+SELECT LPAD('end', 50000, '.') FROM names WHERE id = 0;
+  lines: 3, larger than 8 KiB: true
+  psql over TLS and octo: the same result

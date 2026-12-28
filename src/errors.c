@@ -307,7 +307,9 @@ void octo_log(int line, char *file, enum VERBOSITY_LEVEL level, enum SEVERITY_LE
 	va_end(args);
 	if (FATAL_Severity == severity) {
 #ifdef IS_ROCTO
-		send_held_messages(); /* The fatal error itself may be held, as may errors before it */
+		/* This process exits, so send the fatal error and any messages before it, even if they are held */
+		stop_holding_messages();
+		send_buffered_messages(&rocto_session);
 		shutdown(rocto_session.connection_fd, SHUT_RDWR);
 		close(rocto_session.connection_fd);
 #endif

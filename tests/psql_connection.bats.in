@@ -834,3 +834,42 @@ run_psql_echo_fixture() {
 	log run_psql_echo_fixture TPC044.sql
 	verify_output TPC044 output.txt noinfo nodebug
 }
+
+# Runs the query "$1" with psql over TLS, and with octo. Prints the query, the size of the result, and whether both are the same.
+compare_psql_tls_and_octo() {
+	echo "$1"
+	PGPASSWORD=ydbrocks psql --no-align -U ydb "sslmode=require host=localhost port=$test_port" -c "$1" > psql.out 2> psql.err
+	# rocto runs with -vv, so psql also shows the INFO notices. Errors must not be there.
+	grep -E "ERROR|FATAL|SSL" psql.err || true
+	octo <<< "$1" > octo.out 2>&1
+	echo "  lines: $(wc -l < psql.out), larger than 8 KiB: $([[ $(stat -c %s psql.out) -gt 8192 ]] && echo true || echo false)"
+	if diff psql.out octo.out > psql_octo.diff; then
+		echo "  psql over TLS and octo: the same result"
+	else
+		echo "  psql over TLS and octo: different results (< psql, > octo)"
+		cat psql_octo.diff
+	fi
+}
+
+@test "TPC045 : OCTO1238 : Results that are larger than the send buffer of rocto arrive complete over TLS" {
+	if [[ @YDB_TLS_AVAILABLE@ -ne 1 ]]; then
+		skip "YDB_TLS_AVAILABLE is not set"
+	fi
+	log_source_data "SELECT id FROM names;"
+
+	#: Rocto collects its replies in a buffer of 8 KiB. psql runs with sslmode=require, so it fails if TLS is not used.
+	#: Expect each result to be the same as that of octo, which has no such buffer.
+	#: Wrong: rows are missing, or psql reports a lost connection.
+
+	#: === One small reply, which fits in the buffer ===
+	log compare_psql_tls_and_octo "SELECT id FROM names;"
+
+	#: === Many rows, which fill the buffer several times ===
+	#: Expect 1296 rows (6 to the power of 4), so 1298 lines with the header and the row count.
+	log compare_psql_tls_and_octo "SELECT a.id, b.id, c.id, d.id FROM names a, names b, names c, names d;"
+
+	#: === One row that is larger than the buffer, and than the 16 KiB that fit in one TLS record ===
+	log compare_psql_tls_and_octo "SELECT LPAD('end', 50000, '.') FROM names WHERE id = 0;"
+
+	verify_output TPC045 output.txt noinfo nodebug
+}

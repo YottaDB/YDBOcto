@@ -174,6 +174,27 @@ static void test_valid_input_with_SSL(void **state) {
 	assert_int_equal(rt, SOCK_OP_OK);
 }
 
+static void test_send_interrupted_with_SSL(void **state) {
+	int32_t	     rt = 1;
+	BaseMessage  message;
+	uint32_t     length = sizeof(BaseMessage);
+	RoctoSession session;
+	session.ssl_active = TRUE;
+
+	session.connection_fd = 0;
+
+	// Each of these must send the message again, and issue no error
+	will_return(__wrap_gtm_tls_send, GTMTLS_WANT_WRITE); // A signal interrupted the call while the client did not read
+	will_return(__wrap_gtm_tls_send, GTMTLS_WANT_READ);
+	will_return(__wrap_gtm_tls_send, -1);
+	will_return(__wrap_gtm_tls_errno, EINTR);
+	will_return(__wrap_gtm_tls_send, length); // Successful result
+
+	rt = send_bytes(&session, (char *)&message, length);
+
+	assert_int_equal(rt, SOCK_OP_OK);
+}
+
 static void test_connection_reset_with_SSL(void **state) {
 	int32_t	     rt = 1;
 	uint32_t     length = sizeof(BaseMessage);
@@ -283,14 +304,20 @@ static void test_send_socket_closed_with_SSL(void **state) {
 
 int main(void) {
 	octo_init(0, NULL);
-	const struct CMUnitTest tests[] = {
-	    cmocka_unit_test(test_valid_input_no_SSL),	  cmocka_unit_test(test_send_connection_reset),
-	    cmocka_unit_test(test_send_broken_pipe),	  cmocka_unit_test(test_send_timed_out),
+	const struct CMUnitTest tests[]
+	    = { cmocka_unit_test(test_valid_input_no_SSL),
+		cmocka_unit_test(test_send_connection_reset),
+		cmocka_unit_test(test_send_broken_pipe),
+		cmocka_unit_test(test_send_timed_out),
 #if YDB_TLS_AVAILABLE
-	    cmocka_unit_test(test_valid_input_with_SSL),	   cmocka_unit_test(test_connection_reset_with_SSL),
-	    cmocka_unit_test(test_broken_pipe_with_SSL),	   cmocka_unit_test(test_SSL_fatal_error),
-	    cmocka_unit_test(test_SSL_ERROR_SYSCALL),		   cmocka_unit_test(test_send_socket_closed_with_SSL),
+		cmocka_unit_test(test_valid_input_with_SSL),
+		cmocka_unit_test(test_connection_reset_with_SSL),
+		cmocka_unit_test(test_broken_pipe_with_SSL),
+		cmocka_unit_test(test_SSL_fatal_error),
+		cmocka_unit_test(test_send_interrupted_with_SSL),
+		cmocka_unit_test(test_SSL_ERROR_SYSCALL),
+		cmocka_unit_test(test_send_socket_closed_with_SSL),
 #endif
-	};
+	      };
 	return cmocka_run_group_tests(tests, NULL, NULL);
 }

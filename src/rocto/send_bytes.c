@@ -31,10 +31,23 @@ int send_bytes(RoctoSession *session, char *message, size_t length) {
 
 	if (session->ssl_active) {
 #if YDB_TLS_AVAILABLE
-		result = gtm_tls_send(session->tls_socket, message, length);
+		do {
+			result = gtm_tls_send(session->tls_socket, message, length);
+			if (-1 == result)
+				tls_errno = gtm_tls_errno();
+			if ((GTMTLS_WANT_WRITE != result) && (GTMTLS_WANT_READ != result)
+			    && ((-1 != result) || (EINTR != tls_errno)))
+				break; // The message is sent, or there is an error
+
+			/* A signal interrupted the call, e.g. that of a CancelRequest while the client reads slowly. OpenSSL can
+			 * have sent a part of the message already, and needs the same message again to send the rest.
+			 */
+			ydb_eintr_handler(); /* Needed to invoke YDB signal handler (for signal that caused
+					      * EINTR) in a deferred but timely fashion.
+					      */
+		} while (TRUE);
 		if (result <= 0) {
 			if (-1 == result) {
-				tls_errno = gtm_tls_errno();
 				if (-1 == tls_errno) {
 					// A -1 value signals that SSL_ERROR_SSL occurred. According to the OpenSSL docs
 					// at https://docs.openssl.org/3.0/man3/SSL_get_error/#return-values:

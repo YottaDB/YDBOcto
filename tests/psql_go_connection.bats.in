@@ -139,11 +139,13 @@ teardown() {
 	verify_output TPGC011 output.txt nodebug noinfo
 }
 
-# Runs the case "$1" of the Go program TPGC012 against rocto, then against PostgreSQL. Prints the messages sent to rocto and
+# Runs the case "$2" of the Go program "$1" against rocto, then against PostgreSQL. Prints the messages sent to rocto and
 # its replies, and whether PostgreSQL sent the same replies, or else the difference.
 show_replies() {
-	$GOPATH/bin/TPGC012 $test_port ydb hello $1 > octo.$1.out 2>&1
-	$GOPATH/bin/TPGC012 5432 $USER names $1 > psql.$1.out 2>&1
+	local program=$GOPATH/bin/$1
+	shift
+	$program $test_port ydb hello $1 > octo.$1.out 2>&1
+	$program 5432 $USER names $1 > psql.$1.out 2>&1
 	cat octo.$1.out
 	if diff psql.$1.out octo.$1.out > $1.diff; then
 		echo "  PostgreSQL: the same replies"
@@ -164,27 +166,27 @@ show_replies() {
 	#: === Three simple queries, sent together ===
 	#: Expect a row and one ReadyForQuery for each query, so three lines that end in ReadyForQuery.
 	#: Wrong: only the last query gets a ReadyForQuery, because the next query had already arrived.
-	log show_replies queries
+	log show_replies TPGC012 queries
 
 	#: === Three extended queries, each with its own Sync, sent together ===
 	#: Expect one ReadyForQuery for each Sync, so three lines that end in ReadyForQuery.
 	#: Wrong: only the last Sync gets one.
-	log show_replies extended
+	log show_replies TPGC012 extended
 
 	#: === A prepared statement that is used again, with a pause after each message ===
 	#: Expect two ReadyForQuery messages: one for the Sync after the Parse, and one for the last Sync.
 	#: Wrong: also one after BindComplete and one after CommandComplete, as no Sync was sent there.
-	log show_replies prepared
+	log show_replies TPGC012 prepared
 
 	#: === Two Sync messages, sent together ===
 	#: Expect two ReadyForQuery messages, even though there is no query.
 	#: Wrong: only one.
-	log show_replies syncs
+	log show_replies TPGC012 syncs
 
 	#: === A malformed query, and then a valid one, sent together ===
 	#: Expect an ErrorResponse and one ReadyForQuery for the first, then a row and one ReadyForQuery for the second.
 	#: Wrong: no ReadyForQuery after the ErrorResponse.
-	log show_replies malformed
+	log show_replies TPGC012 malformed
 
 	#: === A FunctionCall message, which rocto does not support ===
 	#: Expect an ErrorResponse, and one ReadyForQuery, which ends this request too.
@@ -203,8 +205,61 @@ show_replies() {
 	#: === The pipeline mode of the Go driver pgx ===
 	#: Expect each query to return its value, and then the end of its Sync.
 	#: Wrong: "received unexpected message type *pgproto3.ParseComplete" at the first Sync.
-	log show_replies pipeline
+	log show_replies TPGC012 pipeline
 
 	rm -f $GOPATH/bin/TPGC012
 	verify_output TPGC012 output.txt nodebug noinfo
+}
+
+@test "TPGC013 : OCTO1238 : Rocto sends its replies together, and supports the Flush message" {
+	build_go TPGC013
+	chmod -R +w go/pkg
+	log_source_data "SELECT id FROM names;"
+
+	# start_rocto() always runs rocto with INFO messages, which rocto sends to the client at once, in packets of their own.
+	# So start it here with its default verbosity instead. It then does not log that it has started, so wait for its port.
+	stop_rocto
+	test_port=$(find_open_port 1337)
+	rocto -p $test_port > rocto.stdout 2> rocto.log 3>&- &
+	echo $! > rocto.pid
+	echo $test_port > rocto.port
+	while ! (exec 4<> /dev/tcp/127.0.0.1/$test_port) 2> /dev/null; do
+		kill -0 $(cat rocto.pid)	# Fails the test if rocto has ended
+		sleep .1
+	done
+
+	#: Rocto runs with its default verbosity, so it sends no INFO messages.
+	#: Each case below shows the messages that a client sends together, then the types of the replies that arrive, and in
+	#: how many TCP packets. PostgreSQL gets the same messages, and must send the same replies in as many packets.
+
+	#: === A simple query of 6 rows ===
+	#: Expect all 9 replies in one packet.
+	#: Wrong: one packet for each reply.
+	log show_replies TPGC013 simple
+
+	#: === The same query as an extended query ===
+	#: Expect all 11 replies in one packet, after the Sync.
+	log show_replies TPGC013 extended
+
+	#: === An extended query with Flush messages ===
+	#: Expect each Flush to deliver the replies so far, in one packet, and the Sync to deliver only its ReadyForQuery.
+	#: Wrong: nothing arrives after a Flush. A client that waits for the replies would then hang.
+	log show_replies TPGC013 flush
+
+	#: === An extended query without a Flush ===
+	#: Expect nothing after the Bind, and then all replies in one packet after the Sync.
+	log show_replies TPGC013 noflush
+
+	#: === An error in an extended query, before any Sync or Flush ===
+	#: Expect the error at once, with the ParseComplete before it. Then expect nothing for the messages up to the Sync,
+	#: as they are skipped after an error.
+	#: Wrong: the error only arrives after the Sync. A client that waits for it before it sends the Sync would then hang.
+	log show_replies TPGC013 error
+
+	#: === A result that is larger than the buffer ===
+	#: Expect all 1296 rows (6 to the power of 4), in few packets.
+	log show_replies TPGC013 large
+
+	rm -f $GOPATH/bin/TPGC013
+	verify_output TPGC013 output.txt nodebug noinfo
 }

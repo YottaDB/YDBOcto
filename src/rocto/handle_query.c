@@ -55,7 +55,7 @@ int handle_query(Query *query, RoctoSession *session) {
 		/* Do not let a slow client block this process while "run_query()" holds a DDL lock (see "hold_messages()") */
 		hold_messages();
 		run_query_result = run_query(&handle_query_response, (void *)&parms, PSQL_Query, &parse_context);
-		send_held_messages();
+		stop_holding_messages();
 		if (QUERY_CANCELED == run_query_result) {
 			// Exit loop if query was interrupted
 			eof_hit = EOF_CTRLD;

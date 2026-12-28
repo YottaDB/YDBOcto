@@ -61,10 +61,18 @@ int rocto_main_loop(RoctoSession *session) {
 										  : PSQL_TransactionStatus_IDLE);
 			result = send_message(session, (BaseMessage *)(&ready_for_query->type));
 			free(ready_for_query);
-			if ((SOCK_OP_SHUTDOWN == result) || (GENERIC_ERROR == result)) {
-				break;
-			} // Ignore SOCK_OP_FAIL (transient network failures)
+			if (SOCK_OP_OK == result) {
+				result = send_buffered_messages(session); // All replies to the request, as the client now waits
+			}
+		} else {
+			/* The request is not done, so keep the replies, unless there is an error. The client gets the others
+			 * after its next Sync or Flush.
+			 */
+			result = send_buffered_errors(session);
 		}
+		if ((SOCK_OP_SHUTDOWN == result) || (GENERIC_ERROR == result)) {
+			break;
+		} // Ignore SOCK_OP_FAIL (transient network failures)
 		int32_t rocto_err = 0;
 		// Note that read_message will automatically resize the buffer as needed and update buffer_size accordingly
 		message = read_message(session, &buffer, &buffer_size, &rocto_err);
@@ -179,9 +187,12 @@ int rocto_main_loop(RoctoSession *session) {
 			break;
 		// End Extended Query message types
 		case PSQL_Flush:
-			// Do nothing for now, until extended query functionality added, see issue #375
-			// TODO: Add error handling when this feature is supported
-			// flush = read_flush(message);
+			// The client wants the replies so far, without ending its extended query exchange (YDBOcto#375).
+			// No read is necessary, as Flush messages only contain a type field, which has already been read.
+			result = send_buffered_messages(session);
+			if (SOCK_OP_SHUTDOWN == result) {
+				terminated = TRUE;
+			} // Ignore SOCK_OP_FAIL (transient network failures)
 			break;
 		case PSQL_FunctionCall:
 			// Rocto does not support this request. But the client still waits for the ReadyForQuery that ends it.
@@ -204,7 +215,8 @@ int rocto_main_loop(RoctoSession *session) {
 			break;
 		};
 	}
-	// Gracefully terminate the connection
+	// Gracefully terminate the connection, after sending what is left, e.g. an error of "read_message()"
+	send_buffered_messages(session);
 	if (session->ssl_active) {
 #if YDB_TLS_AVAILABLE
 		gtm_tls_session_close(&session->tls_socket);

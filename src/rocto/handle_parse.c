@@ -133,7 +133,7 @@ int handle_parse(Parse *parse, RoctoSession *session) {
 	/* Do not let a slow client block this process while "run_query()" holds a DDL lock (see "hold_messages()") */
 	hold_messages();
 	status = run_query(&handle_query_response, (void *)&response_parms, PSQL_Parse, &parse_context);
-	send_held_messages();
+	stop_holding_messages();
 	if (0 == status) {
 		/* Store what "handle_bind()" needs to parse the query again: to pick the plan for the bound values if the plan
 		 * depends on them (e.g. "col LIKE $1", YDBOcto#1158), or to replace a plan that DDL discarded meanwhile.

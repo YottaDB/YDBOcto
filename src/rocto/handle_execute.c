@@ -392,6 +392,6 @@ int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *curs
 	 */
 	lock_status = ydb_lock_decr_s(&query_lock[0], 2, &query_lock[1]);
 	YDB_ERROR_CHECK(lock_status);
-	send_held_messages();
+	stop_holding_messages();
 	return status;
 }

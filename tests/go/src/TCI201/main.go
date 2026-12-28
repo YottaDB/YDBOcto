@@ -99,6 +99,7 @@ func main() {
 			sent.Add(1) // Before the write, so that it is never less than the number of replies
 			write(conn, repeated)
 		}
+		write(conn, encode(&pgproto3.Flush{})) // The cases "complete" and "show" send no Sync, so ask for the last replies
 	}()
 
 	// rocto reads no more messages while it blocks. Linux then still takes about 2 KB per second from this client, for the

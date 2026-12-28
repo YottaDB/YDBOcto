@@ -1,0 +1,178 @@
+# TPGC014 : OCTO1238 : One ErrorResponse for each error, with its position in the query
+# Source data: SELECT id FROM names;
+id
+0
+1
+2
+3
+4
+5
+(6 rows)
+
+# Each case below shows a query that fails, how many ErrorResponse messages arrive, and the place in the query that
+# their Position field marks. PostgreSQL gets the same messages, and must mark the same place.
+# Wrong in all cases: three ErrorResponses, of which the last two show the query and a line of ^ characters as text.
+
+# === An unknown column ===
+# Expect one ErrorResponse, which marks the start of nosuch.
+  query:
+    SELECT nosuch FROM names
+  ErrorResponse 1
+    position 8: SELECT nosuch FROM names
+                       ^
+  PostgreSQL: the same replies
+
+# === A syntax error ===
+# Expect the second = to be marked.
+  query:
+    SELECT id FROM names WHERE id = = 1
+  ErrorResponse 1
+    position 33: SELECT id FROM names WHERE id = = 1
+                                                 ^
+  PostgreSQL: the same replies
+
+# === An error on the last of four lines ===
+# Expect nosuch to be marked. The position counts from the start of the query, not of the line.
+  query:
+    SELECT id
+    FROM names
+    WHERE id = 1
+      AND nosuch = 2
+  ErrorResponse 1
+    position 41:   AND nosuch = 2
+                       ^
+  PostgreSQL: the same replies
+
+# === Empty lines, a comment and spaces before the query ===
+# Expect nosuch to be marked. The position includes what is before the query.
+  query:
+
+
+      -- a comment
+      SELECT id, nosuch FROM names
+  ErrorResponse 1
+    position 31:   SELECT id, nosuch FROM names
+                              ^
+  PostgreSQL: the same replies
+
+# === An error in the second of two queries in one message ===
+# Expect nosuch to be marked. The position includes the first query.
+  query:
+    SELECT 1;  SELECT nosuch FROM names
+  ErrorResponse 1
+    position 19: SELECT 1;  SELECT nosuch FROM names
+                                   ^
+  PostgreSQL: the same replies
+
+# === The same without spaces between the two queries ===
+  query:
+    SELECT 1;SELECT nosuch FROM names
+  ErrorResponse 1
+    position 17: SELECT 1;SELECT nosuch FROM names
+                                 ^
+  PostgreSQL: the same replies
+
+# === An error in the third query, which follows the second one on its line ===
+  query:
+    SELECT 1;
+    SELECT 2; SELECT nosuch FROM names
+  ErrorResponse 1
+    position 28: SELECT 2; SELECT nosuch FROM names
+                                  ^
+  PostgreSQL: the same replies
+
+# === An error on the last line of the second query, which starts on the line of the first one ===
+  query:
+    SELECT 1; SELECT id
+    FROM names
+    WHERE nosuch = 1
+  ErrorResponse 1
+    position 38: WHERE nosuch = 1
+                       ^
+  PostgreSQL: the same replies
+
+# === An error in the second query, with spaces and empty lines between the queries ===
+  query:
+    SELECT 1;
+
+       SELECT nosuch FROM names
+  ErrorResponse 1
+    position 22:    SELECT nosuch FROM names
+                           ^
+  PostgreSQL: the same replies
+
+# === A line of which the rocto log only shows an excerpt, as it is longer than 64 characters ===
+# Expect nosuch to be marked in the whole line.
+  query:
+    SELECT id, firstname, lastname, id, firstname, lastname, id, firstname, lastname, nosuch FROM names
+  ErrorResponse 1
+    position 83: SELECT id, firstname, lastname, id, firstname, lastname, id, firstname, lastname, nosuch FROM names
+                                                                                                   ^
+  PostgreSQL: the same replies
+
+# === The query ends too early ===
+# Expect the place after its last character to be marked.
+  query:
+    SELECT id FROM
+  ErrorResponse 1
+    position 15: SELECT id FROM
+                               ^
+  PostgreSQL: the same replies
+
+# === The query ends too early, after a string that has a newline ===
+# Expect the place after the string to be marked.
+# Wrong: the start of the string.
+  query:
+    SELECT id FROM names WHERE (firstname = 'a
+    b'
+  ErrorResponse 1
+    position 46: b'
+                   ^
+  PostgreSQL: the same replies
+
+# === A syntax error at a string, after a string that has two quotes and a newline ===
+# Expect the second string to be marked.
+  query:
+    SELECT id FROM names WHERE id = 'it''s
+    a' 'b'
+  ErrorResponse 1
+    position 43: a' 'b'
+                    ^
+  PostgreSQL: the same replies
+
+# The next two cases use a PostgreSQL database with the encoding UTF8. With SQL_ASCII, PostgreSQL would count bytes.
+
+# === Letters of 2 bytes before the error, and the client uses UTF-8 ===
+# Expect position 16, as the position counts characters.
+# Wrong: position 20, which counts bytes.
+  query:
+    SELECT 'żółć', nosuch
+  ErrorResponse 1
+    position 16: SELECT 'żółć', nosuch
+                                ^
+  PostgreSQL: the same replies
+
+# === The same query, and the client uses SQL_ASCII ===
+# Expect position 16 again, as PostgreSQL does not use the encoding of the client for this.
+  query:
+    SELECT 'żółć', nosuch
+  ErrorResponse 1
+    position 16: SELECT 'żółć', nosuch
+                                ^
+  PostgreSQL: the same replies
+
+# === An error in a Parse message ===
+# Expect one ErrorResponse, which marks nosuch.
+  query:
+    SELECT id FROM names WHERE nosuch = $1
+  ErrorResponse 1
+    position 28: SELECT id FROM names WHERE nosuch = $1
+                                            ^
+  PostgreSQL: the same replies
+
+# === A Bind message for a prepared statement that does not exist ===
+# Expect one ErrorResponse, without a position, as there is no query.
+# Wrong: two ErrorResponses, the first with the YottaDB error LVUNDEF.
+  ErrorResponse 1
+    no position
+  PostgreSQL: the same replies

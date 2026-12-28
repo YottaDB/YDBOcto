@@ -3,3 +3,4 @@
 -------------------------------------------------------------------------
 SQL State: 42601
 ERROR: Prepared statement expressions not accepted within CHECK constraints
+  Position: 143

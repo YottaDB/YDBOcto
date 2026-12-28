@@ -8,6 +8,7 @@ ERROR: "1" is invalid for type "DATE", format "TEXT" and datestyle "ISO, YMD"
 -------------------------------------------------------------------------
 SQL State: 42846
 ERROR: Cannot cast type INTEGER to type DATE
+  Position: 8
 -------------------------------------------------------------------------
  --> Running query (row limit: 0): select ?::int; <--
 -------------------------------------------------------------------------

@@ -132,6 +132,35 @@ void populate_and_print_full_err_str(enum ERROR error, char **full_err_str, int 
 	}
 }
 
+/* Tell the client of rocto where in its query the last error is
+ *
+ * "offset" is that place in "input_buffer_combined". The client gets it as the Position field of the ErrorResponse, and
+ * e.g. psql then marks it in the query. Does nothing in a process other than rocto.
+ */
+void add_error_position(int offset) {
+#ifdef IS_ROCTO
+	int i, position;
+
+	if ((0 > offset) || (NULL == rocto_session.query_text) || (strlen(rocto_session.query_text) < (size_t)offset)
+	    || (0 != strncmp(rocto_session.query_text, input_buffer_combined, offset))) {
+		/* The parsed text is not the query of the client, but e.g. the stored definition of a view. A position in that
+		 * would mark a wrong place in the query.
+		 */
+		return;
+	}
+
+	/* The position counts UTF-8 characters, whatever "client_encoding" is, as PostgreSQL does for a UTF-8 database */
+	position = 1; // Of the first character
+	for (i = 0; i < offset; i++) {
+		if (0x80 != (input_buffer_combined[i] & 0xC0))
+			position++; // The first byte of a character
+	}
+	add_position_to_last_error(position);
+#else
+	UNUSED(offset);
+#endif
+}
+
 /**
  * Logs error at verbosity level, formatting output and sending to the correct location.
  *
@@ -253,7 +282,10 @@ void octo_log(int line, char *file, enum VERBOSITY_LEVEL level, enum SEVERITY_LE
 		SAFE_PRINTF(fprintf, stderr, FALSE, FALSE, "%s", buffer);
 		free(buffer);
 	}
-	if (!rocto_session.sending_message && rocto_session.connection_fd != 0) {
+	/* A CUSTOM_ERROR in rocto only shows the place of the previous error in the query (see "print_yyloc()"). It is for the
+	 * log only, as the client gets the place from "add_error_position()".
+	 */
+	if (!rocto_session.sending_message && (rocto_session.connection_fd != 0) && (CUSTOM_ERROR != error)) {
 		rocto_session.sending_message = TRUE;
 		if (TRACE < level) {
 			switch (severity) {

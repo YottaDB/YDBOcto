@@ -22,9 +22,8 @@
 #define QUERY_EXCERPT_MAX      (QUERY_EXCERPT_BASE_LEN + sizeof("...") + sizeof("...") + 1) // Null terminator
 #define LINE_LIT	       "LINE: "
 
-/* When running rocto the error must be printed via octo_log,
- * which will log the error locally as well as propagate it
- * to the client. Otherwise print via stderr.
+/* When running rocto the location must be printed via octo_log, which writes it to the log only. The client gets the
+ * location from "add_error_position()" instead. Otherwise print via stderr.
  */
 #define PRINT_YYERROR(...)                                                \
 	if (config->is_rocto) {                                           \
@@ -115,6 +114,7 @@ void yyerror(YYLTYPE *llocp, yyscan_t scan, SqlStatement **out, int *plan_id, Pa
 			// This will log locally as well as propagate it to the client
 			ERROR(ERR_PARSE_FAILED, s);
 		}
+		add_error_position(get_error_offset(llocp));
 		print_yyloc(llocp);
 	} else {
 		assert(NULL == s);

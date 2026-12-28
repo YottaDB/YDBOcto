@@ -40,6 +40,8 @@ static size_t sent_length = 0, buffered_length = 0, buffer_alloc = 0;
 
 static boolean_t holding_messages = FALSE; // TRUE while "hold_messages()" is in effect
 static boolean_t error_is_buffered = FALSE;
+static boolean_t last_can_get_position = FALSE; // TRUE if the last buffered message is an ErrorResponse without a position
+static size_t	 last_message_start = 0;	// Where the last buffered message starts in "send_buffer"
 
 /* Send "length" bytes to the client
  *
@@ -72,6 +74,7 @@ static void empty_buffer(void) {
 	}
 	sent_length = buffered_length = 0;
 	error_is_buffered = FALSE;
+	last_can_get_position = FALSE;
 }
 
 /* Send as much of the buffered messages as the client takes now, without blocking
@@ -152,6 +155,48 @@ void hold_messages(void) { holding_messages = TRUE; }
  */
 void stop_holding_messages(void) { holding_messages = FALSE; }
 
+/* Make the buffer large enough for "length" more bytes */
+static void reserve_buffer(size_t length) {
+	size_t needed;
+
+	needed = buffered_length + length;
+	if (needed <= buffer_alloc)
+		return; // Already large enough
+
+	/* Only messages that are held, or a large error, can need more than SEND_BUFFER_LENGTH */
+	buffer_alloc = (needed > SEND_BUFFER_LENGTH) ? 2 * needed : SEND_BUFFER_LENGTH;
+	send_buffer = (char *)realloc(send_buffer, buffer_alloc);
+}
+
+/* Add the position of the error in the query to the last ErrorResponse, if that is still in the buffer
+ *
+ * "position" starts at 1. The error is only known to have a position after it was issued (see "yyerror()"). If several
+ * positions are given for one error, the first one counts.
+ */
+void add_position_to_last_error(size_t position) {
+	char	 field[INT64_TO_STRING_MAX + 1]; // +1 for the type of the field
+	size_t	 field_length;
+	uint32_t message_length;
+
+	if (!last_can_get_position)
+		return; // The error is sent already, or has a position
+
+	field_length = snprintf(field, sizeof(field), "%c%zu", PSQL_Error_Position, position) + 1; // +1 for null terminator
+	assert(field_length <= sizeof(field));
+	reserve_buffer(field_length);
+
+	/* The last byte of an ErrorResponse is a null that ends its fields. Put the new field before that. */
+	memcpy(send_buffer + buffered_length - 1, field, field_length);
+	buffered_length += field_length;
+	send_buffer[buffered_length - 1] = '\0';
+
+	/* The length field follows the message type */
+	memcpy(&message_length, send_buffer + last_message_start + 1, sizeof(message_length));
+	message_length = htonl(ntohl(message_length) + field_length);
+	memcpy(send_buffer + last_message_start + 1, &message_length, sizeof(message_length));
+	last_can_get_position = FALSE;
+}
+
 /* Add a message to those that the client is to be sent
  *
  * The message is copied to a buffer, so that many messages need only one network packet. If the buffer is full, this first
@@ -159,6 +204,8 @@ void stop_holding_messages(void) { holding_messages = FALSE; }
  *
  * A notice is sent at once, with the messages before it, as PostgreSQL does. It can tell the user about a query that still
  * runs for a long time, e.g. that it builds a cross reference.
+ *
+ * An error always stays in the buffer, however large it is, so that "add_position_to_last_error()" can still add to it.
  *
  * Returns a "send_bytes()" status. SOCK_OP_OK does not mean that the message was sent, as it may only be in the buffer.
  */
@@ -174,19 +221,16 @@ int send_message(RoctoSession *session, BaseMessage *message) {
 		result = send_buffered_messages(session);
 		if (SOCK_OP_OK != result)
 			return result; // The earlier messages could not be sent, so this one cannot be either
-		if (length > SEND_BUFFER_LENGTH)
+		if ((length > SEND_BUFFER_LENGTH) && (PSQL_ErrorResponse != message->type))
 			return send_now(session, (char *)message, length); // Does not fit in the buffer, so do not copy it
 	}
 
-	if (buffered_length + length > buffer_alloc) {
-		/* Only messages that are held can need more than SEND_BUFFER_LENGTH */
-		buffer_alloc
-		    = (buffered_length + length > SEND_BUFFER_LENGTH) ? 2 * (buffered_length + length) : SEND_BUFFER_LENGTH;
-		send_buffer = (char *)realloc(send_buffer, buffer_alloc);
-	}
+	reserve_buffer(length);
 	memcpy(send_buffer + buffered_length, message, length);
+	last_message_start = buffered_length;
 	buffered_length += length;
-	if (PSQL_ErrorResponse == message->type)
+	last_can_get_position = (PSQL_ErrorResponse == message->type);
+	if (last_can_get_position)
 		error_is_buffered = TRUE;
 	if (PSQL_NoticeResponse == message->type)
 		return holding_messages ? send_without_blocking(session) : send_buffered_messages(session);

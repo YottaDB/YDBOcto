@@ -3,6 +3,7 @@ SELECT nspname AS TABLE_SCHEM, NULL AS TABLE_CATALOG FROM pg_catalog.pg_namespac
 ----- ROCTO/JDBC -----
 SQL State: 42601
 ERROR: syntax error, unexpected RIGHT_BRACKET, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
+  Position: 340
 
 ----- OCTO -----
 [ WARN]: WARN_FEATURE_NOT_IMPLEMENTED: Feature not implemented but some of its usages are allowed: arrays

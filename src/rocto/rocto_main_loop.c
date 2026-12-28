@@ -97,7 +97,9 @@ int rocto_main_loop(RoctoSession *session) {
 			query = read_query(message);
 			if (NULL == query)
 				break;
+			session->query_text = query->query;
 			result = handle_query(query, session);
+			session->query_text = NULL;
 			free(query);
 			if (SOCK_OP_SHUTDOWN == result) {
 				terminated = TRUE;
@@ -111,7 +113,9 @@ int rocto_main_loop(RoctoSession *session) {
 				extended_query_error = TRUE;
 				break;
 			}
+			session->query_text = parse->query;
 			result = handle_parse(parse, session);
+			session->query_text = NULL;
 			if (NULL != parse->parm_data_types) {
 				free(parse->parm_data_types);
 			}

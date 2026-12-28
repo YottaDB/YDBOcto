@@ -136,9 +136,13 @@ int handle_bind(Bind *bind, RoctoSession *session) {
 	// Copy routine name to portal for later execution in handle_execute
 	OCTO_SET_BUFFER(routine_buf, routine_str);
 	status = ydb_get_s(&statement_subs[0], 4, &statement_subs[1], &routine_buf);
+	if (YDB_ERR_LVUNDEF == status) {
+		/* The client named a prepared statement that does not exist */
+		ERROR(ERR_ROCTO_DB_LOOKUP, "handle_bind", "routine name of prepared statement");
+		return GENERIC_ERROR;
+	}
 	YDB_ERROR_CHECK(status);
 	if (YDB_OK != status) {
-		ERROR(ERR_ROCTO_DB_LOOKUP, "handle_bind", "routine name of prepared statement");
 		return GENERIC_ERROR;
 	}
 	routine_buf.buf_addr[routine_buf.len_used] = '\0';
@@ -154,7 +158,6 @@ int handle_bind(Bind *bind, RoctoSession *session) {
 	status = ydb_get_s(&statement_subs[0], 4, &statement_subs[1], &tag_buf);
 	YDB_ERROR_CHECK(status);
 	if (YDB_OK != status) {
-		ERROR(ERR_ROCTO_DB_LOOKUP, "handle_bind", "routine name of prepared statement");
 		return GENERIC_ERROR;
 	}
 	YDB_STRING_TO_BUFFER(OCTOLIT_TAG, &portal_subs[4]);

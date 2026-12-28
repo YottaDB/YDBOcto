@@ -9,11 +9,13 @@
 -------------------------------------------------------------------------
 SQL State: 42804
 ERROR: Type mismatch: left VARCHAR, right INTEGER
+  Position: 38
 -------------------------------------------------------------------------
  --> Running query : select * from names where id = 'Acid' OR firstname = 1 <--
 -------------------------------------------------------------------------
 SQL State: 42804
 ERROR: Type mismatch: left INTEGER, right VARCHAR
+  Position: 27
 -------------------------------------------------------------------------
  --> Running query : select * from names where id = 2 OR firstname = 'Joey' <--
 -------------------------------------------------------------------------

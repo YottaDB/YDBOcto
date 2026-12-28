@@ -30,7 +30,7 @@ Probing other JDBC setter / data-type combinations (each in its own connection):
   setString(unspec) -> TIMESTAMP OK     : INSERT 1, read back 2026-06-02 13:45:30
 
 Unresolvable unspecified-type parameters (clean error expected; connection must survive):
-  INSERT..SELECT setTimestamp()    clean error : 42804 ERROR: Column "val" is of type TIMESTAMP but expression is of type PARAMETER
+  INSERT..SELECT setTimestamp()    clean error : 42804 ERROR: Column "val" is of type TIMESTAMP but expression is of type PARAMETER   Position: 31
   INSERT..SELECT setTimestamp()    still alive : select 1 -> 1
-  SELECT ? UNION SELECT 1 (unspec) clean error : 42601 ERROR: UNION types PARAMETER and INTEGER cannot be matched
+  SELECT ? UNION SELECT 1 (unspec) clean error : 42601 ERROR: UNION types PARAMETER and INTEGER cannot be matched   Position: 8
   SELECT ? UNION SELECT 1 (unspec) still alive : select 1 -> 1

@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2021-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2021-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -21,6 +21,7 @@
 typedef struct {
 	int32_t	      connection_fd;
 	int32_t	      sending_message;
+	char	     *query_text; // The query of the message being handled, or NULL if it has none
 	char	     *ip;
 	char	     *port;
 	ydb_buffer_t *session_id;

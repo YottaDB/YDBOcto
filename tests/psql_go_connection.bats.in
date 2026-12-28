@@ -145,7 +145,7 @@ show_replies() {
 	local program=$GOPATH/bin/$1
 	shift
 	$program $test_port ydb hello $1 > octo.$1.out 2>&1
-	$program 5432 $USER names $1 > psql.$1.out 2>&1
+	$program 5432 $USER ${postgres_database:-names} $1 > psql.$1.out 2>&1
 	cat octo.$1.out
 	if diff psql.$1.out octo.$1.out > $1.diff; then
 		echo "  PostgreSQL: the same replies"
@@ -262,4 +262,90 @@ show_replies() {
 
 	rm -f $GOPATH/bin/TPGC013
 	verify_output TPGC013 output.txt nodebug noinfo
+}
+
+@test "TPGC014 : OCTO1238 : One ErrorResponse for each error, with its position in the query" {
+	build_go TPGC014
+	chmod -R +w go/pkg
+	log_source_data "SELECT id FROM names;"
+
+	#: Each case below shows a query that fails, how many ErrorResponse messages arrive, and the place in the query that
+	#: their Position field marks. PostgreSQL gets the same messages, and must mark the same place.
+	#: Wrong in all cases: three ErrorResponses, of which the last two show the query and a line of ^ characters as text.
+
+	#: === An unknown column ===
+	#: Expect one ErrorResponse, which marks the start of nosuch.
+	log show_replies TPGC014 column
+
+	#: === A syntax error ===
+	#: Expect the second = to be marked.
+	log show_replies TPGC014 syntax
+
+	#: === An error on the last of four lines ===
+	#: Expect nosuch to be marked. The position counts from the start of the query, not of the line.
+	log show_replies TPGC014 lines
+
+	#: === Empty lines, a comment and spaces before the query ===
+	#: Expect nosuch to be marked. The position includes what is before the query.
+	log show_replies TPGC014 spaces
+
+	#: === An error in the second of two queries in one message ===
+	#: Expect nosuch to be marked. The position includes the first query.
+	log show_replies TPGC014 second
+
+	#: === The same without spaces between the two queries ===
+	log show_replies TPGC014 nospace
+
+	#: === An error in the third query, which follows the second one on its line ===
+	log show_replies TPGC014 third
+
+	#: === An error on the last line of the second query, which starts on the line of the first one ===
+	log show_replies TPGC014 multiline
+
+	#: === An error in the second query, with spaces and empty lines between the queries ===
+	log show_replies TPGC014 newline
+
+	#: === A line of which the rocto log only shows an excerpt, as it is longer than 64 characters ===
+	#: Expect nosuch to be marked in the whole line.
+	log show_replies TPGC014 long
+
+	#: === The query ends too early ===
+	#: Expect the place after its last character to be marked.
+	log show_replies TPGC014 end
+
+	#: === The query ends too early, after a string that has a newline ===
+	#: Expect the place after the string to be marked.
+	#: Wrong: the start of the string.
+	log show_replies TPGC014 endstring
+
+	#: === A syntax error at a string, after a string that has two quotes and a newline ===
+	#: Expect the second string to be marked.
+	log show_replies TPGC014 string
+
+	#: The next two cases use a PostgreSQL database with the encoding UTF8. With SQL_ASCII, PostgreSQL would count bytes.
+	postgres_database=tpgc014_$$
+	psql -d names -qc "CREATE DATABASE $postgres_database ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0;"
+
+	#: === Letters of 2 bytes before the error, and the client uses UTF-8 ===
+	#: Expect position 16, as the position counts characters.
+	#: Wrong: position 20, which counts bytes.
+	log show_replies TPGC014 utf8
+
+	#: === The same query, and the client uses SQL_ASCII ===
+	#: Expect position 16 again, as PostgreSQL does not use the encoding of the client for this.
+	log show_replies TPGC014 ascii
+	psql -d names -qc "DROP DATABASE $postgres_database;"
+	unset postgres_database
+
+	#: === An error in a Parse message ===
+	#: Expect one ErrorResponse, which marks nosuch.
+	log show_replies TPGC014 parse
+
+	#: === A Bind message for a prepared statement that does not exist ===
+	#: Expect one ErrorResponse, without a position, as there is no query.
+	#: Wrong: two ErrorResponses, the first with the YottaDB error LVUNDEF.
+	log show_replies TPGC014 statement
+
+	rm -f $GOPATH/bin/TPGC014
+	verify_output TPGC014 output.txt nodebug noinfo
 }

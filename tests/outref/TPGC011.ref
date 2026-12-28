@@ -32,7 +32,7 @@ id > $2 AND v = $1 bound to ('ZX', 2)
 v = $2 (no $1) bound to ('ignored', 'PAT')
   -> ERROR: pq: Could not determine data type of parameter $1 (42P18)
 id = $1 OR v = $1 bound to (1)
-  -> ERROR: pq: Type mismatch: left VARCHAR, right INTEGER (42804)
+  -> ERROR: pq: Type mismatch: left VARCHAR, right INTEGER at column 41 (42804)
 v = $0 OR v = $1 bound to ('PAT')
   -> ERROR: pq: There is no parameter $0 (42P02)
 # Compare with PostgreSQL (rows, parameter types, and which statements fail):

@@ -174,6 +174,42 @@ static void test_only_errors_are_sent_early(void **state) {
 	assert_int_equal(send_buffered_messages(&rocto_session), SOCK_OP_OK);
 }
 
+/* Return the length field of the message at "message" */
+static uint32_t length_of(char *message) {
+	uint32_t length;
+
+	memcpy(&length, message + 1, sizeof(length));
+	return ntohl(length);
+}
+
+static void test_position_is_added_to_the_last_error(void **state) {
+	UNUSED(state);
+	start_test();
+	assert_int_equal(send_test_message(PSQL_ParseComplete, 5), SOCK_OP_OK);
+	add_position_to_last_error(7); // Not an error, so this must do nothing
+	assert_int_equal(send_test_message(PSQL_ErrorResponse, 20), SOCK_OP_OK);
+	add_position_to_last_error(1234);
+	add_position_to_last_error(5); // The error already has a position
+	assert_int_equal(send_buffered_messages(&rocto_session), SOCK_OP_OK);
+	assert_int_equal(sent_length, 5 + 20 + sizeof("P1234"));
+	assert_int_equal(length_of(sent), 4);
+	assert_int_equal(length_of(sent + 5), 19 + sizeof("P1234"));
+	assert_memory_equal(sent + 5 + 19, "P1234\0", sizeof("P1234") + 1); // The added null ends the fields
+
+	// The error is sent already, so this must do nothing
+	add_position_to_last_error(8);
+	assert_int_equal(send_buffered_messages(&rocto_session), SOCK_OP_OK);
+	assert_int_equal(num_sends, 1);
+
+	// A large error must also wait for its position
+	start_test();
+	assert_int_equal(send_test_message(PSQL_ErrorResponse, 20000), SOCK_OP_OK);
+	assert_int_equal(num_sends, 0);
+	add_position_to_last_error(9);
+	assert_int_equal(send_buffered_messages(&rocto_session), SOCK_OP_OK);
+	assert_int_equal(sent_length, 20000 + sizeof("P9"));
+}
+
 static void test_failure_discards_messages(void **state) {
 	UNUSED(state);
 	start_test();
@@ -208,6 +244,7 @@ int main(void) {
 	    cmocka_unit_test(test_notice_is_sent_at_once),
 	    cmocka_unit_test(test_held_messages_do_not_block),
 	    cmocka_unit_test(test_only_errors_are_sent_early),
+	    cmocka_unit_test(test_position_is_added_to_the_last_error),
 	    cmocka_unit_test(test_failure_discards_messages),
 	};
 	return cmocka_run_group_tests(tests, NULL, NULL);

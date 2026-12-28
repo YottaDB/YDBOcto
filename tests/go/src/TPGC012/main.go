@@ -1,0 +1,171 @@
+//////////////////////////////////////////////////////////////////
+//								//
+// Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	//
+// All rights reserved.						//
+//								//
+//	This source code contains the intellectual property	//
+//	of its copyright holder(s), and is made available	//
+//	under a license.  If you do not know the terms of	//
+//	the license, please stop and do not read further.	//
+//								//
+//////////////////////////////////////////////////////////////////
+
+// YDBOcto#1227 : Send protocol messages to a server, and print what was sent and the types of all replies. The subtest
+// TPGC012 has the cases and what to expect of each. Arguments: port, user and database to connect to, and the case.
+package main
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgproto3"
+)
+
+// Long enough for the server to handle what it got so far, and to look for more input
+const pause = 200 * time.Millisecond
+
+// A protocol message, and how to show it in the output
+type message struct {
+	text  string
+	bytes string
+}
+
+func newMessage(text string, kind string, body string) message {
+	length := make([]byte, 4)
+	binary.BigEndian.PutUint32(length, uint32(len(body)+4))
+	return message{text, kind + string(length) + body}
+}
+
+func query(sql string) message { return newMessage("Query '"+sql+"'", "Q", sql+"\x00") }
+
+func parse(name string, sql string) message {
+	return newMessage("Parse '"+sql+"' as statement '"+name+"'", "P", name+"\x00"+sql+"\x00"+"\x00\x00")
+}
+
+// Bind the prepared statement "name" to the unnamed portal, without parameters
+func bind(name string) message {
+	return newMessage("Bind statement '"+name+"'", "B", "\x00"+name+"\x00"+"\x00\x00"+"\x00\x00"+"\x00\x00")
+}
+
+var execute = newMessage("Execute", "E", "\x00"+"\x00\x00\x00\x00")
+var sync = newMessage("Sync", "S", "")
+
+// Call the function with the OID 0, without arguments. No such function exists.
+var functionCall = newMessage("FunctionCall of a function that does not exist", "F", "\x00\x00\x00\x00"+"\x00\x00"+"\x00\x00"+"\x00\x00")
+
+// The messages of each inner list are sent together, and there is a pause after each list
+var cases = map[string][][]message{
+	"queries": {{query("SELECT 1"), query("SELECT 2"), query("SELECT 3")}},
+	"extended": {{parse("", "SELECT 1"), bind(""), execute, sync, parse("", "SELECT 2"), bind(""), execute, sync,
+		parse("", "SELECT 3"), bind(""), execute, sync}},
+	"prepared": {{parse("s", "SELECT 1"), sync}, {bind("s")}, {execute}, {sync}},
+	"syncs":    {{sync, sync}},
+	"malformed": {{newMessage("Query 'SELECT 1' without the null terminator at its end", "Q", "SELECT 1"),
+		query("SELECT 2")}},
+	"function": {{functionCall}},
+	"copy":     {{newMessage("CopyDone, without a COPY", "c", ""), query("SELECT 1")}},
+	"unknown":  {{newMessage("a message of the unknown type 'z'", "z", ""), query("SELECT 1")}},
+}
+
+// Send the messages of a case, and print them, and then the types of the replies, with a new line after each ReadyForQuery
+func run(conn *pgconn.HijackedConn, writes [][]message) error {
+	conn.Conn.SetDeadline(time.Now().Add(60 * time.Second))
+	for i, messages := range writes {
+		texts, bytes := []string{}, ""
+		for _, message := range messages {
+			texts = append(texts, message.text)
+			bytes += message.bytes
+		}
+		if i > 0 {
+			fmt.Println("  (pause)")
+		}
+		fmt.Printf("  sent:     %s\n", strings.Join(texts, "\n            "))
+		if _, err := conn.Conn.Write([]byte(bytes)); err != nil {
+			return err
+		}
+		time.Sleep(pause)
+	}
+
+	// The reply to one more query marks the end of the replies to print. So this shows missing and extra replies too.
+	// This can fail if the server ended the connection. The loop below then shows that.
+	conn.Conn.Write([]byte(query("SELECT 'end'").bytes))
+	replies := []string{}
+	for {
+		reply, err := conn.Frontend.Receive()
+		if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) {
+			replies = append(replies, "(end of the connection)", "")
+			break
+		} else if err != nil {
+			return err
+		}
+		if _, ok := reply.(*pgproto3.NoticeResponse); ok {
+			continue // Rocto sends its log messages as notices, depending on its verbosity
+		}
+		if row, ok := reply.(*pgproto3.DataRow); ok && string(row.Values[0]) == "end" {
+			break
+		}
+		replies = append(replies, strings.TrimPrefix(fmt.Sprintf("%T", reply), "*pgproto3."))
+	}
+	replies = replies[:len(replies)-1] // The RowDescription of the last query, or the empty string from above
+	text := strings.Join(replies, " ")
+	fmt.Printf("  received: %s\n", strings.ReplaceAll(text, "ReadyForQuery ", "ReadyForQuery\n            "))
+	return nil
+}
+
+// Use the pipeline mode of pgx: send three queries, each with its own Sync, before reading any reply
+func runPipeline(conn *pgconn.PgConn) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	pipeline := conn.StartPipeline(ctx)
+	for _, sql := range []string{"SELECT 1", "SELECT 2", "SELECT 3"} {
+		fmt.Printf("  sent:     '%s' and a Sync\n", sql)
+		pipeline.SendQueryParams(sql, nil, nil, nil, nil)
+		pipeline.SendPipelineSync()
+	}
+	if err := pipeline.Flush(); err != nil {
+		return err
+	}
+	for syncs := 0; syncs < 3; {
+		results, err := pipeline.GetResults()
+		if err != nil {
+			return err
+		}
+		switch result := results.(type) {
+		case *pgconn.ResultReader:
+			fmt.Printf("  received: value %s\n", result.Read().Rows[0][0])
+		case *pgconn.PipelineSync:
+			fmt.Println("  received: end of the Sync")
+			syncs++
+		default:
+			return fmt.Errorf("unexpected %T", results)
+		}
+	}
+	return pipeline.Close()
+}
+
+func main() {
+	conn, err := pgconn.Connect(context.Background(), "host=127.0.0.1 port="+os.Args[1]+" user="+os.Args[2]+
+		" password=ydbrocks dbname="+os.Args[3]+" sslmode=disable")
+	if err != nil {
+		panic(err)
+	}
+	if os.Args[4] == "pipeline" {
+		err = runPipeline(conn)
+	} else {
+		var hijacked *pgconn.HijackedConn
+		if hijacked, err = conn.Hijack(); err == nil {
+			err = run(hijacked, cases[os.Args[4]])
+		}
+	}
+	if err != nil {
+		fmt.Printf("  ERROR: %v\n", err)
+	}
+}

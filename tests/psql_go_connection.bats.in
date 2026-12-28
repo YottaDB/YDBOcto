@@ -138,3 +138,73 @@ teardown() {
 	psql names -c 'DROP TABLE IF EXISTS TPGC011;' >& postgres.drop_table_TPGC011.out
 	verify_output TPGC011 output.txt nodebug noinfo
 }
+
+# Runs the case "$1" of the Go program TPGC012 against rocto, then against PostgreSQL. Prints the messages sent to rocto and
+# its replies, and whether PostgreSQL sent the same replies, or else the difference.
+show_replies() {
+	$GOPATH/bin/TPGC012 $test_port ydb hello $1 > octo.$1.out 2>&1
+	$GOPATH/bin/TPGC012 5432 $USER names $1 > psql.$1.out 2>&1
+	cat octo.$1.out
+	if diff psql.$1.out octo.$1.out > $1.diff; then
+		echo "  PostgreSQL: the same replies"
+	else
+		echo "  PostgreSQL: different replies (< PostgreSQL, > rocto)"
+		cat $1.diff
+	fi
+}
+
+@test "TPGC012 : OCTO1227 : Exactly one ReadyForQuery after each simple query and each Sync" {
+	build_go TPGC012
+	chmod -R +w go/pkg
+
+	#: A client counts the ReadyForQuery messages to know which of its requests are done. So each case below shows the
+	#: messages that a client sends, and the types of all replies of rocto, one line for each ReadyForQuery.
+	#: The queries read no table. PostgreSQL gets the same messages, and must send the same replies.
+
+	#: === Three simple queries, sent together ===
+	#: Expect a row and one ReadyForQuery for each query, so three lines that end in ReadyForQuery.
+	#: Wrong: only the last query gets a ReadyForQuery, because the next query had already arrived.
+	log show_replies queries
+
+	#: === Three extended queries, each with its own Sync, sent together ===
+	#: Expect one ReadyForQuery for each Sync, so three lines that end in ReadyForQuery.
+	#: Wrong: only the last Sync gets one.
+	log show_replies extended
+
+	#: === A prepared statement that is used again, with a pause after each message ===
+	#: Expect two ReadyForQuery messages: one for the Sync after the Parse, and one for the last Sync.
+	#: Wrong: also one after BindComplete and one after CommandComplete, as no Sync was sent there.
+	log show_replies prepared
+
+	#: === Two Sync messages, sent together ===
+	#: Expect two ReadyForQuery messages, even though there is no query.
+	#: Wrong: only one.
+	log show_replies syncs
+
+	#: === A malformed query, and then a valid one, sent together ===
+	#: Expect an ErrorResponse and one ReadyForQuery for the first, then a row and one ReadyForQuery for the second.
+	#: Wrong: no ReadyForQuery after the ErrorResponse.
+	log show_replies malformed
+
+	#: === A FunctionCall message, which rocto does not support ===
+	#: Expect an ErrorResponse, and one ReadyForQuery, which ends this request too.
+	#: Wrong: no reply at all. A client that waits for the ReadyForQuery would then hang.
+	log show_replies TPGC012 function
+
+	#: === A CopyDone message without a COPY, and then a query, sent together ===
+	#: Expect rocto to ignore the first, as the protocol requires, and to answer the query.
+	log show_replies TPGC012 copy
+
+	#: === A message of an unknown type, and then a query, sent together ===
+	#: Expect an ErrorResponse, and then the end of the connection, as the next message may start at a wrong place.
+	#: Wrong: no ErrorResponse, and the query gets its reply.
+	log show_replies TPGC012 unknown
+
+	#: === The pipeline mode of the Go driver pgx ===
+	#: Expect each query to return its value, and then the end of its Sync.
+	#: Wrong: "received unexpected message type *pgproto3.ParseComplete" at the first Sync.
+	log show_replies pipeline
+
+	rm -f $GOPATH/bin/TPGC012
+	verify_output TPGC012 output.txt nodebug noinfo
+}

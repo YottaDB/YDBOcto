@@ -15,7 +15,6 @@
 #include <string.h>
 #include <assert.h>
 #include <errno.h>
-#include <sys/time.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -33,16 +32,15 @@ int rocto_main_loop(RoctoSession *session) {
 	Parse	      *parse;
 	Query	      *query;
 	ReadyForQuery *ready_for_query;
-	fd_set	       rfds;
-	struct timeval select_timeout;
 	char	      *buffer;
 	int32_t	       result;
 	int32_t	       buffer_size = OCTO_INIT_BUFFER_LEN; // Null terminator
 	ydb_long_t     cursorId = -1;			   // Initialize cursorId to -1 to signal there is no cursor in reuse
-	boolean_t      send_ready_for_query = TRUE;
 	boolean_t      extended_query_error = FALSE;
 	boolean_t      terminated = FALSE;
-	/* TRUE if the next message starts a new request (a Query, or the first message of an extended query exchange).
+	/* TRUE if the next message starts a new request (a Query, or the first message of an extended query exchange). The loop
+	 * below then first sends a ReadyForQuery.
+	 *
 	 * "cancel_signal_handler()" in "rocto.c" sets "ctrlc_pressed" whenever a CancelRequest arrives, and nothing else
 	 * clears it. So it must be cleared before each request, or a CancelRequest that arrived after the previous query was
 	 * done, or while this server waited for the next request, would cancel the next query. It cannot be cleared at every
@@ -53,36 +51,12 @@ int rocto_main_loop(RoctoSession *session) {
 	boolean_t request_done = TRUE;
 
 	TRACE(INFO_ENTERING_FUNCTION, "rocto_main_loop");
-	// Send an initial ready
-	// ready_for_query = make_ready_for_query(PSQL_TransactionStatus_IDLE);
-	// result = send_message(session, (BaseMessage*)(&ready_for_query->type));
-	// if(result)
-	//	return 0;
-	// free(ready_for_query);
-	memset(&select_timeout, 0, sizeof(struct timeval));
-	select_timeout.tv_usec = 1;
-
 	buffer = (char *)malloc(sizeof(char) * buffer_size);
 	while (!terminated) {
-		// Send ready if there is not a pending message
-		do {
-			FD_ZERO(&rfds);
-			FD_SET(session->connection_fd, &rfds);
-			result = select(session->connection_fd + 1, &rfds, NULL, NULL, &select_timeout);
-			if (-1 != result)
-				break;
-			if (EINTR != errno)
-				break;
-			ydb_eintr_handler(); /* Needed to invoke YDB signal handler (for signal that caused
-					      * EINTR) in a deferred but timely fashion.
-					      */
-		} while (TRUE);
-
-		if (-1 == result) {
-			ERROR(ERR_SYSCALL, "select", errno, strerror(errno));
-			break;
-		}
-		if ((0 == result) && send_ready_for_query) {
+		if (request_done) {
+			/* The client counts these messages to know which of its requests are done. So send exactly one after each
+			 * request, even if the next request has already arrived (YDBOcto#1227), and one before the first.
+			 */
 			ready_for_query = make_ready_for_query(in_sql_transaction ? PSQL_TransactionStatus_TRANSACTION
 										  : PSQL_TransactionStatus_IDLE);
 			result = send_message(session, (BaseMessage *)(&ready_for_query->type));
@@ -111,12 +85,12 @@ int rocto_main_loop(RoctoSession *session) {
 			continue;
 		switch (message->type) {
 		case PSQL_Query:
+			request_done = TRUE; // Even if the message is malformed, the client waits for a ReadyForQuery
 			query = read_query(message);
 			if (NULL == query)
 				break;
 			result = handle_query(query, session);
 			free(query);
-			request_done = TRUE;
 			if (SOCK_OP_SHUTDOWN == result) {
 				terminated = TRUE;
 				break;
@@ -124,7 +98,6 @@ int rocto_main_loop(RoctoSession *session) {
 			break;
 		// Begin Extended Query message types
 		case PSQL_Parse:
-			send_ready_for_query = FALSE;
 			parse = read_parse(message);
 			if (NULL == parse) {
 				extended_query_error = TRUE;
@@ -201,7 +174,6 @@ int rocto_main_loop(RoctoSession *session) {
 			// The cursor should also be reset now, as Sync concludes an Extended Query sequence.
 			// Any unsent rows on the cursor are thus discarded.
 			cursorId = -1;
-			send_ready_for_query = TRUE;
 			extended_query_error = FALSE;
 			request_done = TRUE;
 			break;
@@ -211,12 +183,24 @@ int rocto_main_loop(RoctoSession *session) {
 			// TODO: Add error handling when this feature is supported
 			// flush = read_flush(message);
 			break;
+		case PSQL_FunctionCall:
+			// Rocto does not support this request. But the client still waits for the ReadyForQuery that ends it.
+			ERROR(ERR_FEATURE_NOT_IMPLEMENTED, "FunctionCall message");
+			request_done = TRUE;
+			break;
 		case PSQL_Terminate:
 			LOG_LOCAL_ONLY(INFO, INFO_ROCTO_CLEAN_DISCONNECT, "");
 			terminated = TRUE;
 			break;
+		case PSQL_CopyData:
+		case PSQL_CopyDone:
+		case PSQL_CopyFail:
+			// Ignore these, as the protocol requires if there is no COPY. Rocto does not support COPY.
+			break;
 		default:
-			TRACE(ERR_UNKNOWN_MESSAGE_TYPE, message->type);
+			// The next message may start at a wrong place. So end the connection, as PostgreSQL does.
+			ERROR(ERR_UNKNOWN_MESSAGE_TYPE, message->type);
+			terminated = TRUE;
 			break;
 		};
 	}

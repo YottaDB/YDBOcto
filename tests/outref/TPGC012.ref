@@ -1,0 +1,105 @@
+# TPGC012 : OCTO1227 : Exactly one ReadyForQuery after each simple query and each Sync
+
+# A client counts the ReadyForQuery messages to know which of its requests are done. So each case below shows the
+# messages that a client sends, and the types of all replies of rocto, one line for each ReadyForQuery.
+# The queries read no table. PostgreSQL gets the same messages, and must send the same replies.
+
+# === Three simple queries, sent together ===
+# Expect a row and one ReadyForQuery for each query, so three lines that end in ReadyForQuery.
+# Wrong: only the last query gets a ReadyForQuery, because the next query had already arrived.
+  sent:     Query 'SELECT 1'
+            Query 'SELECT 2'
+            Query 'SELECT 3'
+  received: RowDescription DataRow CommandComplete ReadyForQuery
+            RowDescription DataRow CommandComplete ReadyForQuery
+            RowDescription DataRow CommandComplete ReadyForQuery
+  PostgreSQL: the same replies
+
+# === Three extended queries, each with its own Sync, sent together ===
+# Expect one ReadyForQuery for each Sync, so three lines that end in ReadyForQuery.
+# Wrong: only the last Sync gets one.
+  sent:     Parse 'SELECT 1' as statement ''
+            Bind statement ''
+            Execute
+            Sync
+            Parse 'SELECT 2' as statement ''
+            Bind statement ''
+            Execute
+            Sync
+            Parse 'SELECT 3' as statement ''
+            Bind statement ''
+            Execute
+            Sync
+  received: ParseComplete BindComplete DataRow CommandComplete ReadyForQuery
+            ParseComplete BindComplete DataRow CommandComplete ReadyForQuery
+            ParseComplete BindComplete DataRow CommandComplete ReadyForQuery
+  PostgreSQL: the same replies
+
+# === A prepared statement that is used again, with a pause after each message ===
+# Expect two ReadyForQuery messages: one for the Sync after the Parse, and one for the last Sync.
+# Wrong: also one after BindComplete and one after CommandComplete, as no Sync was sent there.
+  sent:     Parse 'SELECT 1' as statement 's'
+            Sync
+  (pause)
+  sent:     Bind statement 's'
+  (pause)
+  sent:     Execute
+  (pause)
+  sent:     Sync
+  received: ParseComplete ReadyForQuery
+            BindComplete DataRow CommandComplete ReadyForQuery
+  PostgreSQL: the same replies
+
+# === Two Sync messages, sent together ===
+# Expect two ReadyForQuery messages, even though there is no query.
+# Wrong: only one.
+  sent:     Sync
+            Sync
+  received: ReadyForQuery
+            ReadyForQuery
+  PostgreSQL: the same replies
+
+# === A malformed query, and then a valid one, sent together ===
+# Expect an ErrorResponse and one ReadyForQuery for the first, then a row and one ReadyForQuery for the second.
+# Wrong: no ReadyForQuery after the ErrorResponse.
+  sent:     Query 'SELECT 1' without the null terminator at its end
+            Query 'SELECT 2'
+  received: ErrorResponse ReadyForQuery
+            RowDescription DataRow CommandComplete ReadyForQuery
+  PostgreSQL: the same replies
+
+# === A FunctionCall message, which rocto does not support ===
+# Expect an ErrorResponse, and one ReadyForQuery, which ends this request too.
+# Wrong: no reply at all. A client that waits for the ReadyForQuery would then hang.
+  sent:     FunctionCall of a function that does not exist
+  received: ErrorResponse ReadyForQuery
+  PostgreSQL: the same replies
+
+# === A CopyDone message without a COPY, and then a query, sent together ===
+# Expect rocto to ignore the first, as the protocol requires, and to answer the query.
+  sent:     CopyDone, without a COPY
+            Query 'SELECT 1'
+  received: RowDescription DataRow CommandComplete ReadyForQuery
+  PostgreSQL: the same replies
+
+# === A message of an unknown type, and then a query, sent together ===
+# Expect an ErrorResponse, and then the end of the connection, as the next message may start at a wrong place.
+# Wrong: no ErrorResponse, and the query gets its reply.
+  sent:     a message of the unknown type 'z'
+            Query 'SELECT 1'
+  received: ErrorResponse (end of the connection)
+  PostgreSQL: the same replies
+
+# === The pipeline mode of the Go driver pgx ===
+# Expect each query to return its value, and then the end of its Sync.
+# Wrong: "received unexpected message type *pgproto3.ParseComplete" at the first Sync.
+  sent:     'SELECT 1' and a Sync
+  sent:     'SELECT 2' and a Sync
+  sent:     'SELECT 3' and a Sync
+  received: value 1
+  received: end of the Sync
+  received: value 2
+  received: end of the Sync
+  received: value 3
+  received: end of the Sync
+  PostgreSQL: the same replies

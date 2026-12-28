@@ -1914,7 +1914,7 @@ ERR_UNKNOWN_MESSAGE_TYPE
 
   Text: Unknown message type from frontend: xxx
 
-  Description/Action: This error is generated when an unknown message type was received from a remote client. Please contact your YottaDB support channel. PSQL Error Code: 08P01
+  Description/Action: This error is generated when an unknown message type was received from a remote client. Rocto then ends the connection. Please contact your YottaDB support channel. PSQL Error Code: 08P01
 
 +++++++++++++++++++++
 ERR_UNKNOWN_TABLE

@@ -20,6 +20,7 @@ setup() {
 }
 
 teardown() {
+  stop_rocto	# Only if the test started it (TWO29)
   corecheck
 }
 

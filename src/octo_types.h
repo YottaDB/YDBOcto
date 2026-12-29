@@ -598,11 +598,10 @@ typedef struct {
 	boolean_t      plan_depends_on_bind_values;
 	BindParmValue *bind_parm_values;
 	int16_t	       num_bind_parm_values;
-#ifndef NDEBUG
-	int execute_row_limit_parm_index; /* The index of the parameter lvn where the "rows_to_return" value
-					   * of the Execute message (of the Extended query protocol) can be set.
-					   */
-#endif
+	int	       execute_row_limit_parm_index; /* The index of the parameter lvn where the "rows_to_return" value
+						      * of the Execute message (of the Extended query protocol) can be set.
+						      * 0 if there is none, e.g. for a UNION.
+						      */
 	char routine[MAX_ROUTINE_LEN];
 } ParseContext;
 

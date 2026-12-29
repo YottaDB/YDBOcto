@@ -194,6 +194,26 @@ int handle_parse(Parse *parse, RoctoSession *session) {
 		return GENERIC_ERROR;
 	}
 
+	/* Store the number of the LIMIT parameter, if the query has one that an Execute message may lower */
+	if (parse_context.execute_row_limit_parm_index) {
+		OCTO_INT32_TO_BUFFER(parse_context.execute_row_limit_parm_index, &tag_buffer);
+		YDB_STRING_TO_BUFFER(OCTOLIT_LIMITPARM, &statement_subs[4]);
+		/* M: SET %ydboctosession(id,"prepared",<name>,"limitparm")=<number of the LIMIT parameter> */
+		status = ydb_set_s(&statement_subs[0], 4, &statement_subs[1], &tag_buffer);
+		YDB_ERROR_CHECK(status);
+		if (YDB_OK != status) {
+			status = ydb_delete_s(&statement_subs[0], 3, &statement_subs[1], YDB_DEL_TREE);
+			YDB_ERROR_CHECK(status);
+			status = ydb_delete_s(&cursor_subs[0], 1, &cursor_subs[1], YDB_DEL_TREE);
+			YDB_ERROR_CHECK(status);
+			free(parse_context.is_bind_parm);
+			free(parse_context.bind_parm_numbers);
+			free(parse_context.types);
+			free(parse_context_array);
+			return GENERIC_ERROR;
+		}
+	}
+
 	// Set the subscripts for all prepared statement parameters: session(id, OCTOLIT_PREPARED, <name>, OCTOLIT_PARAMETERS, ...)
 	YDB_STRING_TO_BUFFER(OCTOLIT_PARAMETERS, &statement_subs[4]);
 	/* YDBOcto#1165 : As in PostgreSQL, the prepared statement has as many parameters as the highest n of its bind parameters

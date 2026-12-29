@@ -36,7 +36,6 @@ int rocto_main_loop(RoctoSession *session) {
 	char	      *buffer;
 	int32_t	       result;
 	int32_t	       buffer_size = OCTO_INIT_BUFFER_LEN; // Null terminator
-	ydb_long_t     cursorId = -1;			   // Initialize cursorId to -1 to signal there is no cursor in reuse
 	boolean_t      extended_query_error = FALSE;
 	boolean_t      terminated = FALSE;
 	/* TRUE if the next message starts a new request (a Query, or the first message of an extended query exchange). The loop
@@ -57,6 +56,12 @@ int rocto_main_loop(RoctoSession *session) {
 	session->buffer_input = TRUE;
 	while (!terminated) {
 		if (request_done) {
+			/* A request outside of a transaction is a transaction of its own, which ends here. So as in PostgreSQL,
+			 * its portals end too. Else their rows would use memory until the client disconnects.
+			 */
+			if (!in_sql_transaction) {
+				drop_all_portals(session); // An error in it was issued in the call
+			}
 			/* The client counts these messages to know which of its requests are done. So send exactly one after each
 			 * request, even if the next request has already arrived (YDBOcto#1227), and one before the first.
 			 */
@@ -170,10 +175,7 @@ int rocto_main_loop(RoctoSession *session) {
 				extended_query_error = TRUE;
 				break;
 			}
-			// Pass cursorId as a pointer so we can reuse the same cursor for
-			// subsequent Execute requests in the PortalSuspended case, when
-			// result rows remain to be sent.
-			result = handle_execute(execute, session, &cursorId);
+			result = handle_execute(execute, session);
 			free(execute);
 			if (GENERIC_ERROR == result) {
 				extended_query_error = TRUE;
@@ -202,9 +204,7 @@ int rocto_main_loop(RoctoSession *session) {
 		case PSQL_Sync:
 			// After a Sync we can send ReadyForQuery again, as the extended query exchange is complete
 			// No read is necessary, as Sync messages only contain a type field, which has already been read
-			// The cursor should also be reset now, as Sync concludes an Extended Query sequence.
-			// Any unsent rows on the cursor are thus discarded.
-			cursorId = -1;
+			// In a transaction, a suspended portal stays. The client can execute it again after this, for more rows.
 			extended_query_error = FALSE;
 			request_done = TRUE;
 			break;

@@ -11,7 +11,7 @@
 //////////////////////////////////////////////////////////////////
 
 // YDBOcto#1227 : Send protocol messages to a server, and print what was sent and the types of all replies. The subtests
-// TPGC012 and TPGC017 have the cases and what to expect of each. Arguments: port, user and database to connect to, and
+// TPGC012, TPGC017 and TPGC018 have the cases and what to expect of each. Arguments: port, user and database to connect to, and
 // the case.
 package main
 
@@ -67,7 +67,33 @@ func closeStatement(name string) message {
 	return newMessage("Close statement '"+name+"'", "C", "S"+name+"\x00")
 }
 
+func closeNamed(portal string) message {
+	return newMessage("Close portal '"+portal+"'", "C", "P"+portal+"\x00")
+}
+
+// Returns 6 rows, with the ids 0 to 5
+const ids = "SELECT id FROM names ORDER BY id"
+
 var closePortal = newMessage("Close portal ''", "C", "P\x00")
+
+// Bind the prepared statement "s" to the portal "portal", without parameters
+func bindPortal(portal string) message {
+	return newMessage("Bind portal '"+portal+"'", "B", portal+"\x00"+"s\x00"+"\x00\x00"+"\x00\x00"+"\x00\x00")
+}
+
+// A portal name that is longer than the 1024 bytes that rocto first allocates for it
+var longName = strings.Repeat("n", 3000)
+
+// Show that name in a short form
+func shorten(long message) message {
+	return message{strings.ReplaceAll(long.text, longName, "<name of 3000 characters>"), long.bytes}
+}
+
+// Execute the portal "portal" with a limit of "limit" rows, or with no limit if it is 0
+func executePortal(portal string, limit uint32) message {
+	body := binary.BigEndian.AppendUint32([]byte(portal+"\x00"), limit)
+	return newMessage(fmt.Sprintf("Execute portal '%s', limit %d", portal, limit), "E", string(body))
+}
 
 // Call the function with the OID 0, without arguments. No such function exists.
 var functionCall = newMessage("FunctionCall of a function that does not exist", "F", "\x00\x00\x00\x00"+"\x00\x00"+"\x00\x00"+"\x00\x00")
@@ -91,10 +117,42 @@ var cases = map[string][][]message{
 	"closeparent":   {{parse("s", "SELECT 1"), bind("s"), closeStatement("s"), execute, sync}},
 	"closeunknown":  {{closeStatement("nosuch"), closePortal, sync}},
 	"closeskipped":  {{bind("nosuch"), closePortal, sync}},
+	"rowssync": {{query("BEGIN"), parse("s", ids), bindPortal("p"), executePortal("p", 4), sync}, {executePortal("p", 1), sync},
+		{executePortal("p", 4), sync}, {query("COMMIT")}},
+	"rowslimit": {{parse("s", ids+" LIMIT 3"), bindPortal("p"), executePortal("p", 2), executePortal("p", 2), sync}},
+	"rowsexact": {{parse("s", ids), bindPortal("p"), executePortal("p", 6), executePortal("p", 6), sync}},
+	"rowsrest":  {{parse("s", ids), bindPortal("p"), executePortal("p", 4), executePortal("p", 0), executePortal("p", 0), sync}},
+	"rowstwo": {{parse("s", ids), bindPortal("p"), bindPortal("q"), executePortal("p", 2), executePortal("q", 3),
+		executePortal("p", 2), executePortal("q", 3), executePortal("p", 0), sync}},
+	"rowsbind": {{parse("s", ids), bindPortal("p"), executePortal("p", 2), executePortal("p", 2), closeNamed("p"),
+		bindPortal("p"), executePortal("p", 3), sync}},
+	"rowscommit": {{query("BEGIN"), parse("s", ids), bindPortal("p"), executePortal("p", 2), executePortal("p", 2), sync},
+		{query("COMMIT")}, {query("BEGIN"), bindPortal(""), bindPortal("p"), executePortal("p", 2), executePortal("p", 2),
+			executePortal("", 1), executePortal("", 1), sync}, {parse("c", "COMMIT"), bind("c"), execute, sync}},
+	"rowsaftercommit": {{query("BEGIN"), parse("s", ids), bindPortal("p"), executePortal("p", 2), sync}, {query("COMMIT")},
+		{executePortal("p", 2), sync}},
+	"rowsnobegin": {{parse("s", ids), bindPortal("p"), executePortal("p", 2), sync}, {executePortal("p", 2), sync},
+		{bindPortal(""), executePortal("", 2), sync}, {executePortal("", 2), sync}},
+	"rowsquery": {{parse("s", ids), bindPortal("p"), executePortal("p", 2), query("SELECT 7")}, {executePortal("p", 2), sync}},
+	"rowsprepared": {{parse("b", "BEGIN"), parse("c", "COMMIT"), parse("s", ids), sync},
+		{bind("b"), executePortal("", 0), bindPortal("p"), executePortal("p", 2), sync}, {executePortal("p", 2), sync},
+		{bind("c"), executePortal("", 0), sync}, {executePortal("p", 2), sync},
+		{bind("b"), executePortal("", 0), bindPortal("p"), executePortal("p", 2), sync}, {executePortal("p", 2), sync},
+		{bind("c"), executePortal("", 0), sync}},
+	"rowsunion": {{parse("s", "SELECT id FROM names WHERE id > 100 UNION SELECT id FROM names WHERE id > 3 ORDER BY id"),
+		bindPortal(""), executePortal("", 1), executePortal("", 3), sync}},
+	"rowslongname": {{query("BEGIN"), parse("s", ids), bindPortal("a"), shorten(bindPortal(longName)), bindPortal("z"),
+		executePortal("a", 1), executePortal("a", 1), shorten(executePortal(longName, 2)), shorten(executePortal(longName, 2)),
+		executePortal("z", 3), executePortal("z", 1), sync}, {query("COMMIT")}},
+	"rowsdeleted": {{parse("s", ids), bindPortal("p"), bindPortal(""), executePortal("p", 4), executePortal("", 4),
+		parse("d", "DELETE FROM names WHERE id > 1"),
+		newMessage("Bind statement 'd' to portal 'd'", "B", "d\x00d\x00"+"\x00\x00"+"\x00\x00"+"\x00\x00"),
+		executePortal("d", 0), executePortal("p", 0), executePortal("", 0), sync}},
 }
 
 // Send the messages of a case, and print them, and then the types of the replies, with a new line after each ReadyForQuery
-func run(conn *pgconn.HijackedConn, writes [][]message) error {
+// If "values" is true, also print the value of each row, and the command tag.
+func run(conn *pgconn.HijackedConn, writes [][]message, values bool) error {
 	conn.Conn.SetDeadline(time.Now().Add(60 * time.Second))
 	for i, messages := range writes {
 		texts, bytes := []string{}, ""
@@ -130,7 +188,13 @@ func run(conn *pgconn.HijackedConn, writes [][]message) error {
 		if row, ok := reply.(*pgproto3.DataRow); ok && string(row.Values[0]) == "end" {
 			break
 		}
-		replies = append(replies, strings.TrimPrefix(fmt.Sprintf("%T", reply), "*pgproto3."))
+		text := strings.TrimPrefix(fmt.Sprintf("%T", reply), "*pgproto3.")
+		if row, ok := reply.(*pgproto3.DataRow); ok && values {
+			text += "(" + string(row.Values[0]) + ")"
+		} else if complete, ok := reply.(*pgproto3.CommandComplete); ok && values {
+			text += "(" + string(complete.CommandTag) + ")"
+		}
+		replies = append(replies, text)
 	}
 	replies = replies[:len(replies)-1] // The RowDescription of the last query, or the empty string from above
 	text := strings.Join(replies, " ")
@@ -180,7 +244,7 @@ func main() {
 	} else {
 		var hijacked *pgconn.HijackedConn
 		if hijacked, err = conn.Hijack(); err == nil {
-			err = run(hijacked, cases[os.Args[4]])
+			err = run(hijacked, cases[os.Args[4]], strings.HasPrefix(os.Args[4], "rows"))
 		}
 	}
 	if err != nil {

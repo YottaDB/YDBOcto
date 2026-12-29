@@ -361,9 +361,7 @@ sql_statement
       				MALLOC_KEYWORD_STMT(limit, OPTIONAL_LIMIT);
       				limit->v.keyword->v = value_stmt;
       				limit->v.keyword->is_added_by_parser = TRUE;
-				assert(!parse_context->execute_row_limit_parm_index);
       				INVOKE_PARSE_LITERAL_TO_PARAMETER(parse_context, value_stmt->v.value, FALSE);
-				assert(value_stmt->v.value->parameter_index);
       				if (NULL == select->optional_words) {
       					select->optional_words = limit;
       				} else {
@@ -379,16 +377,11 @@ sql_statement
       				 * number is in the Execute message and use the minimum of these two limits for
       				 * the actual query execution. This is taken care of later in "handle_execute.c".
       				 */
-      				DEBUG_ONLY(value_stmt = keyword->v);
+      				value_stmt = keyword->v;
       			}
-#			ifndef NDEBUG
-			/* Assert that LIMIT in outer most query is the LAST parameter. See similar comment in
-			 * "src/parser/parse_literal_to_parameter.c" for more details on why this is needed.
-			 */
+			/* "handle_execute.c" uses this to find the LIMIT among the parameters of the query */
 			assert(value_stmt->v.value->parameter_index);
-			assert(value_stmt->v.value->parameter_index == parse_context->total_parms);
 			parse_context->execute_row_limit_parm_index = value_stmt->v.value->parameter_index;
-#			endif
       		}
       	}
       }

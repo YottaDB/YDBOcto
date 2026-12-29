@@ -77,6 +77,11 @@ void release_shared_ddl_lock(void) {
  * If "row_description" is not NULL, this function sends that RowDescription message first, even if there are no rows.
  * The caller must free "row_description".
  *
+ * If "parms->parm_name" is not NULL, it is the portal of an Execute message, and "parms->max_data_to_send" its row limit, or 0.
+ * The rows then start after those that earlier Execute messages sent. If this sends as many rows as the limit, it returns
+ * PORTAL_SUSPENDED, and the cursor stays. As in PostgreSQL, there may be no more rows then: the next Execute message finds out.
+ * Else it deletes the cursor.
+ *
  * The caller holds the shared DDL lock. This function first reads the metadata of the plan, then releases the lock, and
  * only then sends messages. That is why it sends the RowDescription too: the caller could only do so under the lock.
  */
@@ -101,7 +106,9 @@ int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name, RowDesc
 	int32_t	    *col_data_types = NULL;
 	int16_t	     num_columns, cur_column, num_format_codes, global_column_format;
 	int32_t	     data_row_parms_alloc_len = 0;
-	int32_t	     total_rows, cur_row, last_row, rows_remaining;
+	int32_t	     total_rows, cur_row, last_row;
+	int64_t	     rows_sent;
+	boolean_t    suspended;
 	int64_t	     tmp_long;
 
 	OCTO_SET_BUFFER(value_buffer, value_str);
@@ -182,18 +189,12 @@ int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name, RowDesc
 			result = send_message(session, (BaseMessage *)(&row_description->type));
 		return (result == SOCK_OP_SHUTDOWN) ? SOCK_OP_SHUTDOWN : 0;
 	}
-	if (0 >= parms->max_data_to_send) {
-		// Send all rows if no limit is specified
-		parms->max_data_to_send = total_rows;
-	}
 
-	// Retrieve the number of rows remaining to be sent and, if this is an Execute request, the result row format code(s).
-	// If this LVN doesn't exist, this is the first Execute request for this query, so all rows are remaining.
+	// Find the rows to send and, if this is an Execute request, the result row format code(s).
 	if (NULL == parms->parm_name) {
 		// This is a Simple Query request, so no portal exists and all rows should be returned.
-		rows_remaining = total_rows;
-		last_row = rows_remaining;
 		cur_row = 1;
+		last_row = total_rows;
 		UNUSED(portal_subs);	  // Avoid unused variable compiler warning
 		global_column_format = 0; // Avoid uninitialized variable compiler warning
 	} else {
@@ -311,41 +312,22 @@ int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name, RowDesc
 			}
 		}
 
-		// Retrieve the number of rows remaining for this portal
-		YDB_STRING_TO_BUFFER("rows_remaining", &portal_subs[4]);
-		status = ydb_get_s(&portal_subs[0], 4, &portal_subs[1], &value_buffer);
-		assert(YDB_ERR_INVSTRLEN != status); // INT64_TO_STRING_MAX is enough to store any row number total
-		if (YDB_ERR_LVUNDEF == status) {
-			// This is the first Execute request, so all rows are remaining.
-			rows_remaining = total_rows;
-			cur_row = 1;
-		} else {
-			YDB_ERROR_CHECK(status);
-			if (YDB_OK != status) {
-				free(col_data_types);
-				free(col_format_codes);
-				return GENERIC_ERROR;
-			}
-			value_buffer.buf_addr[value_buffer.len_used] = '\0';
-			tmp_long = strtol(value_buffer.buf_addr, NULL, 10);
-			// PostgreSQL protocol specifies a 32-bit integer to store the maximum number of rows to return
-			// Details linked in message_formats.h
-			if (!STRTOL_VALUE_OUT_OF_RANGE(tmp_long) && (0 <= tmp_long) && (INT32_MAX >= tmp_long)) {
-				rows_remaining = (int32_t)tmp_long;
-			} else {
-				ERROR(ERR_LIBCALL, "strtol");
-				free(col_data_types);
-				free(col_format_codes);
-				return GENERIC_ERROR;
-			}
-			assert(total_rows >= rows_remaining);
-			cur_row = total_rows - rows_remaining + 1; // The row after those already sent. Rows are indexed from 1.
+		// Continue after the rows that earlier Execute messages of this portal sent. Rows are indexed from 1.
+		// M: $GET(%ydboctosession(id,"bound",<portal>,"rows_sent"),-1), read into the C variable "rows_sent"
+		if (0 != get_portal_value(session, parms->parm_name, OCTOLIT_ROWS_SENT, &rows_sent)) {
+			free(col_data_types);
+			free(col_format_codes);
+			return GENERIC_ERROR;
 		}
-		if (rows_remaining <= parms->max_data_to_send)
+		if (0 > rows_sent)
+			rows_sent = 0; // This is the first Execute message
+		if (rows_sent > total_rows)
+			rows_sent = total_rows; // The query ran again, and now has fewer rows than were sent. So send none.
+		cur_row = (int32_t)rows_sent + 1;
+		if ((0 >= parms->max_data_to_send) || (total_rows - rows_sent <= parms->max_data_to_send))
 			last_row = total_rows;
 		else
-			last_row = cur_row + parms->max_data_to_send - 1; // Offset the initial cur_row value of 1
-		assert(last_row <= total_rows);
+			last_row = (int32_t)rows_sent + parms->max_data_to_send;
 	}
 
 	/* All rows are in local variables, and the metadata of the plan was read above. So DDL can be unlocked from here on. */
@@ -448,29 +430,28 @@ int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name, RowDesc
 		cur_row++;
 		parms->row_count++;
 	}
-	rows_remaining -= parms->row_count;
+	suspended = ((NULL != parms->parm_name) && (0 < parms->max_data_to_send) && (parms->row_count == parms->max_data_to_send));
+	YDB_FREE_BUFFER(&row_value_buffer);
 	free(data_row_parms);
 	free(col_data_types);
 	free(col_format_codes);
 
-	// Cleanup tables
-	if ((SOCK_OP_SHUTDOWN == result) || (GENERIC_ERROR == result) || (0 == rows_remaining)) {
-		YDB_FREE_BUFFER(&row_value_buffer);
-		status = ydb_delete_s(&cursor_subs[0], 1, &cursor_subs[1], YDB_DEL_TREE);
-		YDB_ERROR_CHECK(status);
-		if (YDB_OK != status) {
-			// Prefer SOCK_OP_SHUTDOWN if it occurred, since in that case the server should shutdown. If there was
-			// an error in ydb_delete_s, then the client may still be connected and so no shutdown is needed.
-			return ((SOCK_OP_SHUTDOWN == result) ? SOCK_OP_SHUTDOWN : GENERIC_ERROR);
-		}
-	} else {
-		OCTO_INT32_TO_BUFFER(rows_remaining, &row_value_buffer);
-		status = ydb_set_s(&portal_subs[0], 4, &portal_subs[1], &row_value_buffer);
-		YDB_FREE_BUFFER(&row_value_buffer);
-		YDB_ERROR_CHECK(status);
-		if (YDB_OK != status)
+	if ((SOCK_OP_SHUTDOWN != result) && (GENERIC_ERROR != result) && suspended) {
+		// "cur_row" is the row after the last one sent
+		// M: SET %ydboctosession(id,"bound",<portal>,"rows_sent")=cur_row-1
+		if (0 != set_portal_value(session, parms->parm_name, OCTOLIT_ROWS_SENT, cur_row - 1))
 			return GENERIC_ERROR;
-		return PORTAL_SUSPENDED; // Signal there are rows remaining to be sent.
+		return PORTAL_SUSPENDED; // Signal that rows may remain to be sent.
+	}
+
+	// Cleanup tables
+	// M: KILL %ydboctocursor(cursorId)
+	status = ydb_delete_s(&cursor_subs[0], 1, &cursor_subs[1], YDB_DEL_TREE);
+	YDB_ERROR_CHECK(status);
+	if (YDB_OK != status) {
+		// Prefer SOCK_OP_SHUTDOWN if it occurred, since in that case the server should shutdown. If there was
+		// an error in ydb_delete_s, then the client may still be connected and so no shutdown is needed.
+		return ((SOCK_OP_SHUTDOWN == result) ? SOCK_OP_SHUTDOWN : GENERIC_ERROR);
 	}
 	return result;
 }

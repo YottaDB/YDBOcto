@@ -183,7 +183,7 @@ int32_t handle_bind(Bind *bind, RoctoSession *session);
 int32_t handle_cancel_request(CancelRequest *cancel_request);
 int32_t handle_query(Query *query, RoctoSession *session);
 int32_t handle_parse(Parse *parse, RoctoSession *session);
-int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *cursorId);
+int32_t handle_execute(Execute *execute, RoctoSession *session);
 int32_t handle_close(Close *close_request, RoctoSession *session);
 int32_t handle_describe(Describe *describe, RoctoSession *session);
 int32_t handle_password_message(PasswordMessage *password_message, StartupMessage *startup_message, char *salt);
@@ -192,6 +192,12 @@ int32_t handle_password_message(PasswordMessage *password_message, StartupMessag
 int handle_query_response(SqlStatement *stmt, ydb_long_t cursorId, void *_parms, char *plan_name, PSQL_MessageTypeT msg_type);
 // Returns result rows from plan_name stored on cursorId, after row_description if that is not NULL
 int send_result_rows(ydb_long_t cursorId, void *_parms, char *plan_name, RowDescription *row_description);
+// The state of a portal between its Execute messages
+int get_portal_value(RoctoSession *session, char *portal, char *node, int64_t *value);
+int set_portal_value(RoctoSession *session, char *portal, char *node, int64_t value);
+int drop_portal_cursor(RoctoSession *session, char *portal);
+int drop_portal(RoctoSession *session, char *portal);
+int drop_all_portals(RoctoSession *session);
 // Lets DDL in other processes run, and messages be sent again. Call this before sending replies, as that can block while the
 // client reads none.
 void release_shared_ddl_lock(void);

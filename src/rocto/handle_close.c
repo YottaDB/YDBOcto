@@ -31,21 +31,22 @@ int handle_close(Close *close_request, RoctoSession *session) {
 	ydb_buffer_t   close_subs[4];
 	int	       status, result;
 
-	/* A prepared statement is in session(id, OCTOLIT_PREPARED, <name>), and a portal in session(id, OCTOLIT_BOUND, <name>) */
-	YDB_STRING_TO_BUFFER(config->global_names.session, &close_subs[0]);
-	YDB_STRING_TO_BUFFER(session->session_id->buf_addr, &close_subs[1]);
-	if ('S' == close_request->item) {
-		YDB_STRING_TO_BUFFER(OCTOLIT_PREPARED, &close_subs[2]);
+	if ('P' == close_request->item) {
+		/* M: KILL %ydboctocursor(%ydboctosession(id,"bound",<portal>,"cursor")),%ydboctosession(id,"bound",<portal>) */
+		if (0 != drop_portal(session, close_request->data))
+			return GENERIC_ERROR; // The error was issued in the above call
 	} else {
-		assert('P' == close_request->item); // "read_close()" has checked this
-		YDB_STRING_TO_BUFFER(OCTOLIT_BOUND, &close_subs[2]);
+		assert('S' == close_request->item); // "read_close()" has checked this
+		YDB_STRING_TO_BUFFER(config->global_names.session, &close_subs[0]);
+		YDB_STRING_TO_BUFFER(session->session_id->buf_addr, &close_subs[1]);
+		YDB_STRING_TO_BUFFER(OCTOLIT_PREPARED, &close_subs[2]);
+		YDB_STRING_TO_BUFFER(close_request->data, &close_subs[3]);
+		/* M: KILL %ydboctosession(id,"prepared",<statement>) */
+		status = ydb_delete_s(&close_subs[0], 3, &close_subs[1], YDB_DEL_TREE); // Does nothing if it does not exist
+		YDB_ERROR_CHECK(status);
+		if (YDB_OK != status)
+			return GENERIC_ERROR; // The error was issued in the above call
 	}
-	YDB_STRING_TO_BUFFER(close_request->data, &close_subs[3]);
-
-	status = ydb_delete_s(&close_subs[0], 3, &close_subs[1], YDB_DEL_TREE); // Does nothing if it does not exist
-	YDB_ERROR_CHECK(status);
-	if (YDB_OK != status)
-		return GENERIC_ERROR; // The error was issued in the above call
 
 	response = make_close_complete();
 	result = send_message(session, (BaseMessage *)(&response->type));

@@ -1,0 +1,67 @@
+# TJC031 : OCTO1226 : A fetch size (JDBC setFetchSize) or a maximum number of rows returns the right rows
+
+# Create a table of 600 rows, and a function that counts its calls in ^count
+OCTO> CREATE TABLE tjc031 (id INTEGER PRIMARY KEY) GLOBAL "^tjc031" READONLY;
+CREATE TABLE
+OCTO> CREATE FUNCTION tjccount(INTEGER) RETURNS INTEGER AS $$^tjccount;
+CREATE FUNCTION
+OCTO> 
+
+# Run TJC031.java, which runs each query with several fetch sizes.
+# A fetch size only sets how many rows the driver gets from rocto at a time, e.g. 250, then 250, then 100. So
+# expect the program to get all rows of the query with each fetch size, and no line with WRONG.
+# Expect 2 rows, 599 and 600, for the last UNION. Its row limit of 3 must not replace the 598 in it.
+# Expect 600 rows in each transaction of the prepared query. Wrong: an error that the portal does not exist.
+SELECT id FROM tjc031
+  fetch size   0: got  600 rows, 1 to 600
+  fetch size 250: got  600 of 600 rows, 1 to 600
+  fetch size 200: got  600 of 600 rows, 1 to 600
+  fetch size 600: got  600 of 600 rows, 1 to 600
+  fetch size 601: got  600 of 600 rows, 1 to 600
+SELECT id FROM tjc031 ORDER BY id DESC
+  fetch size   0: got  600 rows, 600 to 1
+  fetch size 250: got  600 of 600 rows, 600 to 1
+  fetch size 200: got  600 of 600 rows, 600 to 1
+  fetch size 600: got  600 of 600 rows, 600 to 1
+  fetch size 601: got  600 of 600 rows, 600 to 1
+SELECT id FROM tjc031 LIMIT 300
+  fetch size   0: got  300 rows, 1 to 300
+  fetch size 250: got  300 of 300 rows, 1 to 300
+  fetch size 200: got  300 of 300 rows, 1 to 300
+  fetch size 600: got  300 of 300 rows, 1 to 300
+  fetch size 601: got  300 of 300 rows, 1 to 300
+SELECT id FROM tjc031  -- setMaxRows(300)
+  fetch size   0: got  300 rows, 1 to 300
+  fetch size 250: got  300 of 300 rows, 1 to 300
+  fetch size 200: got  300 of 300 rows, 1 to 300
+  fetch size 600: got  300 of 300 rows, 1 to 300
+  fetch size 601: got  300 of 300 rows, 1 to 300
+SELECT id FROM tjc031 UNION SELECT id FROM tjc031
+  fetch size   0: got  600 rows, 1 to 600
+  fetch size 250: got  600 of 600 rows, 1 to 600
+  fetch size 200: got  600 of 600 rows, 1 to 600
+  fetch size 600: got  600 of 600 rows, 1 to 600
+  fetch size 601: got  600 of 600 rows, 1 to 600
+SELECT id FROM tjc031 WHERE id > 700 UNION SELECT id FROM tjc031 WHERE id > 598  -- setMaxRows(3)
+  fetch size   0: got    2 rows, 599 to 600
+SELECT id FROM tjc031  -- prepared, with fetch size 250
+  transaction 1: got 600 rows
+  transaction 2: got 600 rows
+  transaction 3: got 600 rows
+  transaction 4: got 600 rows
+  transaction 5: got 600 rows
+  transaction 6: got 600 rows
+  transaction 7: got 600 rows
+  transaction 8: got 600 rows
+
+# Read at most 200 rows, with setMaxRows(200) and no fetch size, as DBeaver does to show the first rows of a table.
+# Expect rocto to compute only those 200 rows, so that the first rows of a huge table arrive quickly (YDBOcto#1014).
+SELECT tjccount(id) FROM tjc031  -- setMaxRows(200)
+  fetch size   0: got  200 rows, 1 to 200
+^count = 200
+
+# Read all 600 rows, with a fetch size of 200, as DBeaver does to export a table.
+# Expect rocto to compute each row once, so 600, although it sends them in batches.
+SELECT tjccount(id) FROM tjc031
+  fetch size 200: got  600 rows, 1 to 600
+^count = 600

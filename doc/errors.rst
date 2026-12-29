@@ -2296,7 +2296,7 @@ ERR_ROCTO_NO_SUCH_PORTAL
 
   Text: portal "xxx" does not exist
 
-  Description/Action: This error is issued for a Describe or Execute message (Extended Query Protocol) of a portal that does not exist. The client may have closed the portal. PSQL Error Code: 34000
+  Description/Action: This error is issued for a Describe or Execute message (Extended Query Protocol) of a portal that does not exist. The client may have closed the portal. A portal also ends with its transaction: at a COMMIT or ROLLBACK, or at the next Sync message if there was no BEGIN. To read the rows of a query in batches, with a Sync message after each batch, send a BEGIN first. PSQL Error Code: 34000
 
 +++++++++++++++++++++++++++++++
 ERR_ROCTO_PORTAL_PLAN_DISCARDED

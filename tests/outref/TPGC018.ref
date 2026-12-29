@@ -1,0 +1,276 @@
+# TPGC018 : OCTO1226 : A portal that is executed with a row limit can be executed again for its next rows
+# Source data: SELECT id FROM names;
+id
+0
+1
+2
+3
+4
+5
+(6 rows)
+
+# Each case below shows the messages that a client sends, and all replies of rocto, with the value of each row.
+# The table has the ids 0 to 5. PostgreSQL gets the same messages, and must send the same replies.
+
+# === Read the rows in three batches, each with its own Sync, in a transaction. JDBC does so with setFetchSize() ===
+# Expect rows 0 to 3, then row 4, each with a PortalSuspended. Then expect row 5 with a CommandComplete.
+# Wrong: a CommandComplete after row 3. The client then takes these 4 rows to be all.
+  sent:     Query 'BEGIN'
+            Parse 'SELECT id FROM names ORDER BY id' as statement 's'
+            Bind portal 'p'
+            Execute portal 'p', limit 4
+            Sync
+  (pause)
+  sent:     Execute portal 'p', limit 1
+            Sync
+  (pause)
+  sent:     Execute portal 'p', limit 4
+            Sync
+  (pause)
+  sent:     Query 'COMMIT'
+  received: CommandComplete(BEGIN) ReadyForQuery
+            ParseComplete BindComplete DataRow(0) DataRow(1) DataRow(2) DataRow(3) PortalSuspended ReadyForQuery
+            DataRow(4) PortalSuspended ReadyForQuery
+            DataRow(5) CommandComplete(SELECT 1) ReadyForQuery
+            CommandComplete(COMMIT) ReadyForQuery
+  PostgreSQL: the same replies
+
+# === A query with a LIMIT of its own ===
+# Expect rows 0 and 1, then row 2 and the end.
+  sent:     Parse 'SELECT id FROM names ORDER BY id LIMIT 3' as statement 's'
+            Bind portal 'p'
+            Execute portal 'p', limit 2
+            Execute portal 'p', limit 2
+            Sync
+  received: ParseComplete BindComplete DataRow(0) DataRow(1) PortalSuspended DataRow(2) CommandComplete(SELECT 1) ReadyForQuery
+  PostgreSQL: the same replies
+
+# === As many rows as the row limit ===
+# Expect a PortalSuspended after the 6 rows. The next Execute returns no rows and a CommandComplete.
+  sent:     Parse 'SELECT id FROM names ORDER BY id' as statement 's'
+            Bind portal 'p'
+            Execute portal 'p', limit 6
+            Execute portal 'p', limit 6
+            Sync
+  received: ParseComplete BindComplete DataRow(0) DataRow(1) DataRow(2) DataRow(3) DataRow(4) DataRow(5) PortalSuspended CommandComplete(SELECT 0) ReadyForQuery
+  PostgreSQL: the same replies
+
+# === Read the rest with no row limit, and execute the portal once more ===
+# Expect rows 0 to 3, then rows 4 and 5, then no rows.
+  sent:     Parse 'SELECT id FROM names ORDER BY id' as statement 's'
+            Bind portal 'p'
+            Execute portal 'p', limit 4
+            Execute portal 'p', limit 0
+            Execute portal 'p', limit 0
+            Sync
+  received: ParseComplete BindComplete DataRow(0) DataRow(1) DataRow(2) DataRow(3) PortalSuspended DataRow(4) DataRow(5) CommandComplete(SELECT 2) CommandComplete(SELECT 0) ReadyForQuery
+  PostgreSQL: the same replies
+
+# === Two portals, executed in turn ===
+# Expect each portal to continue after its own last row.
+  sent:     Parse 'SELECT id FROM names ORDER BY id' as statement 's'
+            Bind portal 'p'
+            Bind portal 'q'
+            Execute portal 'p', limit 2
+            Execute portal 'q', limit 3
+            Execute portal 'p', limit 2
+            Execute portal 'q', limit 3
+            Execute portal 'p', limit 0
+            Sync
+  received: ParseComplete BindComplete BindComplete DataRow(0) DataRow(1) PortalSuspended DataRow(0) DataRow(1) DataRow(2) PortalSuspended DataRow(2) DataRow(3) PortalSuspended DataRow(3) DataRow(4) DataRow(5) PortalSuspended DataRow(4) DataRow(5) CommandComplete(SELECT 2) ReadyForQuery
+  PostgreSQL: the same replies
+
+# === Close a suspended portal, and bind it again ===
+# Expect the new portal to start with row 0.
+  sent:     Parse 'SELECT id FROM names ORDER BY id' as statement 's'
+            Bind portal 'p'
+            Execute portal 'p', limit 2
+            Execute portal 'p', limit 2
+            Close portal 'p'
+            Bind portal 'p'
+            Execute portal 'p', limit 3
+            Sync
+  received: ParseComplete BindComplete DataRow(0) DataRow(1) PortalSuspended DataRow(2) DataRow(3) PortalSuspended CloseComplete BindComplete DataRow(0) DataRow(1) DataRow(2) PortalSuspended ReadyForQuery
+  PostgreSQL: the same replies
+
+# === End a transaction while portals are suspended, first with a simple query, then with an extended one ===
+# Expect no error.
+  sent:     Query 'BEGIN'
+            Parse 'SELECT id FROM names ORDER BY id' as statement 's'
+            Bind portal 'p'
+            Execute portal 'p', limit 2
+            Execute portal 'p', limit 2
+            Sync
+  (pause)
+  sent:     Query 'COMMIT'
+  (pause)
+  sent:     Query 'BEGIN'
+            Bind portal ''
+            Bind portal 'p'
+            Execute portal 'p', limit 2
+            Execute portal 'p', limit 2
+            Execute portal '', limit 1
+            Execute portal '', limit 1
+            Sync
+  (pause)
+  sent:     Parse 'COMMIT' as statement 'c'
+            Bind statement 'c'
+            Execute
+            Sync
+  received: CommandComplete(BEGIN) ReadyForQuery
+            ParseComplete BindComplete DataRow(0) DataRow(1) PortalSuspended DataRow(2) DataRow(3) PortalSuspended ReadyForQuery
+            CommandComplete(COMMIT) ReadyForQuery
+            CommandComplete(BEGIN) ReadyForQuery
+            BindComplete BindComplete DataRow(0) DataRow(1) PortalSuspended DataRow(2) DataRow(3) PortalSuspended DataRow(0) PortalSuspended DataRow(1) PortalSuspended ReadyForQuery
+            ParseComplete BindComplete CommandComplete(COMMIT) ReadyForQuery
+  PostgreSQL: the same replies
+
+# === Execute a suspended portal again after the transaction has ended ===
+# Expect rows 0 and 1, and then an ErrorResponse, as the portal ends with its transaction.
+# Wrong: rows 2 and 3. If they came from a second run of the query, a row could be lost, or come twice.
+  sent:     Query 'BEGIN'
+            Parse 'SELECT id FROM names ORDER BY id' as statement 's'
+            Bind portal 'p'
+            Execute portal 'p', limit 2
+            Sync
+  (pause)
+  sent:     Query 'COMMIT'
+  (pause)
+  sent:     Execute portal 'p', limit 2
+            Sync
+  received: CommandComplete(BEGIN) ReadyForQuery
+            ParseComplete BindComplete DataRow(0) DataRow(1) PortalSuspended ReadyForQuery
+            CommandComplete(COMMIT) ReadyForQuery
+            ErrorResponse ReadyForQuery
+  PostgreSQL: the same replies
+
+# === The same without a BEGIN, first for a portal with a name, and then for one without ===
+# Expect rows 0 and 1 each time, and then an ErrorResponse. Without a BEGIN, the Sync ends the transaction.
+# Wrong: rows 2 and 3. Rocto would then keep the rows of each such portal in memory until the client disconnects.
+  sent:     Parse 'SELECT id FROM names ORDER BY id' as statement 's'
+            Bind portal 'p'
+            Execute portal 'p', limit 2
+            Sync
+  (pause)
+  sent:     Execute portal 'p', limit 2
+            Sync
+  (pause)
+  sent:     Bind portal ''
+            Execute portal '', limit 2
+            Sync
+  (pause)
+  sent:     Execute portal '', limit 2
+            Sync
+  received: ParseComplete BindComplete DataRow(0) DataRow(1) PortalSuspended ReadyForQuery
+            ErrorResponse ReadyForQuery
+            BindComplete DataRow(0) DataRow(1) PortalSuspended ReadyForQuery
+            ErrorResponse ReadyForQuery
+  PostgreSQL: the same replies
+
+# === The same with a simple query instead of the Sync ===
+# Expect rows 0 and 1, then the 7, and then an ErrorResponse.
+  sent:     Parse 'SELECT id FROM names ORDER BY id' as statement 's'
+            Bind portal 'p'
+            Execute portal 'p', limit 2
+            Query 'SELECT 7'
+  (pause)
+  sent:     Execute portal 'p', limit 2
+            Sync
+  received: ParseComplete BindComplete DataRow(0) DataRow(1) PortalSuspended RowDescription DataRow(7) CommandComplete(SELECT 1) ReadyForQuery
+            ErrorResponse ReadyForQuery
+  PostgreSQL: the same replies
+
+# === Prepare BEGIN and COMMIT once, and execute them for each transaction. JDBC does so for prepared statements ===
+# Expect rows 0 and 1, and then rows 2 and 3, in both transactions. Expect an ErrorResponse between them.
+# Wrong: an ErrorResponse in place of rows 2 and 3. Rocto then has not started a transaction for the BEGIN.
+  sent:     Parse 'BEGIN' as statement 'b'
+            Parse 'COMMIT' as statement 'c'
+            Parse 'SELECT id FROM names ORDER BY id' as statement 's'
+            Sync
+  (pause)
+  sent:     Bind statement 'b'
+            Execute portal '', limit 0
+            Bind portal 'p'
+            Execute portal 'p', limit 2
+            Sync
+  (pause)
+  sent:     Execute portal 'p', limit 2
+            Sync
+  (pause)
+  sent:     Bind statement 'c'
+            Execute portal '', limit 0
+            Sync
+  (pause)
+  sent:     Execute portal 'p', limit 2
+            Sync
+  (pause)
+  sent:     Bind statement 'b'
+            Execute portal '', limit 0
+            Bind portal 'p'
+            Execute portal 'p', limit 2
+            Sync
+  (pause)
+  sent:     Execute portal 'p', limit 2
+            Sync
+  (pause)
+  sent:     Bind statement 'c'
+            Execute portal '', limit 0
+            Sync
+  received: ParseComplete ParseComplete ParseComplete ReadyForQuery
+            BindComplete CommandComplete(BEGIN) BindComplete DataRow(0) DataRow(1) PortalSuspended ReadyForQuery
+            DataRow(2) DataRow(3) PortalSuspended ReadyForQuery
+            BindComplete CommandComplete(COMMIT) ReadyForQuery
+            ErrorResponse ReadyForQuery
+            BindComplete CommandComplete(BEGIN) BindComplete DataRow(0) DataRow(1) PortalSuspended ReadyForQuery
+            DataRow(2) DataRow(3) PortalSuspended ReadyForQuery
+            BindComplete CommandComplete(COMMIT) ReadyForQuery
+  PostgreSQL: the same replies
+
+# === A UNION whose last parameter is not a LIMIT ===
+# Expect rows 4 and 5. Wrong: other rows, because the row limit replaced the 3 in the query.
+  sent:     Parse 'SELECT id FROM names WHERE id > 100 UNION SELECT id FROM names WHERE id > 3 ORDER BY id' as statement 's'
+            Bind portal ''
+            Execute portal '', limit 1
+            Execute portal '', limit 3
+            Sync
+  received: ParseComplete BindComplete DataRow(4) PortalSuspended DataRow(5) CommandComplete(SELECT 1) ReadyForQuery
+  PostgreSQL: the same replies
+
+# === End a transaction while three portals are suspended, one of them with a long name ===
+# Expect no error.
+  sent:     Query 'BEGIN'
+            Parse 'SELECT id FROM names ORDER BY id' as statement 's'
+            Bind portal 'a'
+            Bind portal '<name of 3000 characters>'
+            Bind portal 'z'
+            Execute portal 'a', limit 1
+            Execute portal 'a', limit 1
+            Execute portal '<name of 3000 characters>', limit 2
+            Execute portal '<name of 3000 characters>', limit 2
+            Execute portal 'z', limit 3
+            Execute portal 'z', limit 1
+            Sync
+  (pause)
+  sent:     Query 'COMMIT'
+  received: CommandComplete(BEGIN) ReadyForQuery
+            ParseComplete BindComplete BindComplete BindComplete DataRow(0) PortalSuspended DataRow(1) PortalSuspended DataRow(0) DataRow(1) PortalSuspended DataRow(2) DataRow(3) PortalSuspended DataRow(0) DataRow(1) DataRow(2) PortalSuspended DataRow(3) PortalSuspended ReadyForQuery
+            CommandComplete(COMMIT) ReadyForQuery
+  PostgreSQL: the same replies
+
+# === Rows are deleted while two portals are suspended, one with a name and one without ===
+# Expect rows 0 to 3 from each portal, and then rows 4 and 5 from the named portal, although they are deleted by then.
+# Expect no more rows from the unnamed portal. Rocto only computed the first 4 rows for it, so its query runs again.
+# PostgreSQL does not get these messages, as they would change its database. Both of its portals would send rows 4
+# and 5, as they do not see later changes.
+  sent:     Parse 'SELECT id FROM names ORDER BY id' as statement 's'
+            Bind portal 'p'
+            Bind portal ''
+            Execute portal 'p', limit 4
+            Execute portal '', limit 4
+            Parse 'DELETE FROM names WHERE id > 1' as statement 'd'
+            Bind statement 'd' to portal 'd'
+            Execute portal 'd', limit 0
+            Execute portal 'p', limit 0
+            Execute portal '', limit 0
+            Sync
+  received: ParseComplete BindComplete BindComplete DataRow(0) DataRow(1) DataRow(2) DataRow(3) PortalSuspended DataRow(0) DataRow(1) DataRow(2) DataRow(3) PortalSuspended ParseComplete BindComplete CommandComplete(DELETE 4) DataRow(4) DataRow(5) CommandComplete(SELECT 2) CommandComplete(SELECT 0) ReadyForQuery

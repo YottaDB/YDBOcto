@@ -119,18 +119,11 @@ int handle_bind(Bind *bind, RoctoSession *session) {
 	YDB_STRING_TO_BUFFER(bind->dest, &portal_subs[3]);
 	YDB_STRING_TO_BUFFER(OCTOLIT_ROUTINE, &portal_subs[4]);
 
-	// Check if a portal by the same name already exists and, if so, delete it before reusing the name for a new one
-	status = ydb_data_s(&portal_subs[0], 3, &portal_subs[1], &data_ret);
-	YDB_ERROR_CHECK(status);
-	if (YDB_OK != status) {
-		return GENERIC_ERROR;
-	}
-	if (0 < data_ret) {
-		status = ydb_delete_s(&portal_subs[0], 3, &portal_subs[1], YDB_DEL_TREE);
-		YDB_ERROR_CHECK(status);
-		if (YDB_OK != status) {
-			return GENERIC_ERROR;
-		}
+	/* If a portal with the same name exists, delete it. If it is suspended, it may still have a cursor with its rows.
+	 * M: KILL %ydboctocursor(%ydboctosession(id,"bound",<portal>,"cursor")),%ydboctosession(id,"bound",<portal>)
+	 */
+	if (0 != drop_portal(session, bind->dest)) {
+		return GENERIC_ERROR; // The error was issued in the above call
 	}
 
 	// Copy routine name to portal for later execution in handle_execute
@@ -167,6 +160,26 @@ int handle_bind(Bind *bind, RoctoSession *session) {
 		status = ydb_delete_s(&portal_subs[0], 3, &portal_subs[1], YDB_DEL_TREE);
 		YDB_ERROR_CHECK(status);
 		return GENERIC_ERROR;
+	}
+
+	/* Copy the number of the LIMIT parameter, if any, to the portal for "handle_execute()". The buffer is large enough.
+	 * M: IF $DATA(%ydboctosession(id,"prepared",<name>,"limitparm")) DO
+	 *    . SET %ydboctosession(id,"bound",<portal>,"limitparm")=%ydboctosession(id,"prepared",<name>,"limitparm")
+	 */
+	YDB_STRING_TO_BUFFER(OCTOLIT_LIMITPARM, &statement_subs[4]);
+	OCTO_SET_BUFFER(value_buffer, value_str);
+	status = ydb_get_s(&statement_subs[0], 4, &statement_subs[1], &value_buffer);
+	if (YDB_ERR_LVUNDEF != status) {
+		if (YDB_OK == status) {
+			YDB_STRING_TO_BUFFER(OCTOLIT_LIMITPARM, &portal_subs[4]);
+			status = ydb_set_s(&portal_subs[0], 4, &portal_subs[1], &value_buffer);
+		}
+		YDB_ERROR_CHECK(status);
+		if (YDB_OK != status) {
+			status = ydb_delete_s(&portal_subs[0], 3, &portal_subs[1], YDB_DEL_TREE);
+			YDB_ERROR_CHECK(status);
+			return GENERIC_ERROR;
+		}
 	}
 
 	/* Check if the tag corresponds to a SHOW or SET command. If so, copy over a few more lvns from PREPARED to BOUND lvns */

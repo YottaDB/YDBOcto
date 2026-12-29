@@ -166,6 +166,7 @@ add_library(libocto OBJECT
   binary_operation_data_type_check.c
   build_index_via_aim.c
   build_index_column_expression_routine.c
+  change_transaction_state.c
   check_column_lists_for_type_match.c
   check_relation_name_in_use.c
   cleanup_tables.c
@@ -467,6 +468,7 @@ add_library(librocto OBJECT
   rocto/handle_parse.c
   rocto/handle_execute.c
   rocto/handle_close.c
+  rocto/portal_state.c
   rocto/handle_describe.c
   rocto/handle_password_message.c
   rocto/make_error_response.c

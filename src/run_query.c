@@ -2670,29 +2670,19 @@ int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type
 		release_query_lock = FALSE; /* Set variable to FALSE so we do not try releasing same lock later */
 		break;
 	case begin_STATEMENT:
-		if (in_sql_transaction) {
-			WARNING(ERR_TRANSACTION_IN_PROGRESS, "");
-		} else {
-			in_sql_transaction = TRUE;
-		}
-		PRINT_COMMAND_TAG(BEGIN_COMMAND_TAG);
-		break;
 	case commit_STATEMENT:
-		if (!in_sql_transaction) {
-			WARNING(ERR_NO_TRANSACTION_IN_PROGRESS, "");
-		} else {
-			in_sql_transaction = FALSE;
-		}
-		PRINT_COMMAND_TAG(COMMIT_COMMAND_TAG);
-		in_sql_transaction = FALSE;
-		break;
 	case rollback_STATEMENT:
-		if (!in_sql_transaction) {
-			WARNING(ERR_NO_TRANSACTION_IN_PROGRESS, "");
-		} else {
-			in_sql_transaction = FALSE;
+		/* A Parse message only prepares the statement. "handle_execute()" then starts or ends the transaction. */
+		if (PSQL_Parse != msg_type) {
+			change_transaction_state(result_type);
 		}
-		PRINT_COMMAND_TAG(ROLLBACK_COMMAND_TAG);
+		if (begin_STATEMENT == result_type) {
+			PRINT_COMMAND_TAG(BEGIN_COMMAND_TAG);
+		} else if (commit_STATEMENT == result_type) {
+			PRINT_COMMAND_TAG(COMMIT_COMMAND_TAG);
+		} else {
+			PRINT_COMMAND_TAG(ROLLBACK_COMMAND_TAG);
+		}
 		break;
 	case dynamic_sql_STATEMENT:
 		/* Do not issue a ERR_FEATURE_NOT_IMPLEMENTED warning. Just silently do nothing. (YDBOcto#958) */

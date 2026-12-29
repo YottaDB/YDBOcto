@@ -214,6 +214,16 @@
 #define OCTOLIT_PARSETYPES    "parsetypes"
 #define OCTOLIT_BINDVALUEPLAN "bindvalueplan"
 
+/* Prepared statement and portal node with the number of the parameter that is the LIMIT of the query. It only exists if an
+ * Execute message may lower that LIMIT to its row limit (YDBOcto#1226). See "handle_execute()".
+ */
+#define OCTOLIT_LIMITPARM "limitparm"
+
+/* Portal nodes that say how far the client has read the rows of the portal (YDBOcto#1226). See "portal_state.c". */
+#define OCTOLIT_COMPLETE  "complete"
+#define OCTOLIT_CURSOR	  "cursor"
+#define OCTOLIT_ROWS_SENT "rows_sent"
+
 #define OCTOLIT_0			    "0"
 #define OCTOLIT_ALL			    "all"
 #define OCTOLIT_AN_INDEX		    "an INDEX"	      /* ERR_WRONG_TYPE 2nd parameter */
@@ -1720,6 +1730,7 @@ int		    truncate_tables(SqlStatement *truncate_stmt);
  * @returns TRUE on success, FALSE on failure
  */
 int run_query(callback_fnptr_t callback, void *parms, PSQL_MessageTypeT msg_type, ParseContext *parse_context);
+void change_transaction_state(SqlStatementType type);
 
 /* Releases the build lock of an automatic index build that an M error in a plan cut off (see "run_query.c") */
 void end_auto_build(void);

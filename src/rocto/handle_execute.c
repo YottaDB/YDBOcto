@@ -27,7 +27,7 @@
  *
  * The caller, "handle_execute()", holds the shared DDL lock. Returns as "handle_execute()" does.
  */
-static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_t *cursorId) {
+static int32_t execute_portal(Execute *execute, RoctoSession *session) {
 	CommandComplete	   *command_complete;
 	PortalSuspended	   *portal_suspended;
 	QueryResponseParms  parms;
@@ -39,7 +39,9 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 	ydb_buffer_t	    cursor_buffer;
 	ydb_string_t	    ci_routine;
 	ydb_long_t	    result;
-	boolean_t	    canceled = FALSE;
+	boolean_t	    canceled = FALSE, limit_lowered = FALSE;
+	int64_t		    portal_cursor, portal_complete, rows_sent, limit_parm;
+	ydb_long_t	    cursorId;
 	long int	    temp_long;
 	int32_t		    status, tmp_status, ret = 0;
 	int16_t		    num_parms, cur_parm, cur_parm_temp;
@@ -68,7 +70,7 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 	/* M: %ydboctosession(id,"bound",<portal>,"routine"), read into the C variable "routine_buffer" */
 	status = ydb_get_s(&portal_subs[0], 4, &portal_subs[1], &routine_buffer);
 	if (YDB_ERR_LVUNDEF == status) {
-		/* The client closed the portal, or it never existed */
+		/* The client closed the portal, or its transaction ended, or it never existed */
 		ERROR(ERR_ROCTO_NO_SUCH_PORTAL, execute->source);
 		return GENERIC_ERROR;
 	}
@@ -116,11 +118,26 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 		return GENERIC_ERROR;
 	}
 
+	/* See how far earlier Execute messages have read the rows of this portal (see "portal_state.c").
+	 * M: $GET(%ydboctosession(id,"bound",<portal>,"cursor"),-1), read into the C variable "portal_cursor"
+	 *    $GET(%ydboctosession(id,"bound",<portal>,"complete"),-1), read into the C variable "portal_complete"
+	 *    $GET(%ydboctosession(id,"bound",<portal>,"rows_sent"),-1), read into the C variable "rows_sent"
+	 */
+	if ((0 != get_portal_value(session, execute->source, OCTOLIT_CURSOR, &portal_cursor))
+	    || (0 != get_portal_value(session, execute->source, OCTOLIT_COMPLETE, &portal_complete))
+	    || (0 != get_portal_value(session, execute->source, OCTOLIT_ROWS_SENT, &rows_sent))) {
+		return GENERIC_ERROR; /* The error was issued in the above call */
+	}
+
 	/* Skip plan execution
 	 * a) for query types that don't have any plans (e.g. SET, SHOW, CREATE) OR
-	 * b) when the portal is suspended (rows remain to return on an existing cursor).
+	 * b) when the portal is suspended, and has a cursor with the rows that remain OR
+	 * c) when the client already got all rows of the portal.
 	 */
-	if ((0 != strncmp(routine_buffer.buf_addr, OCTOLIT_NONE, MAX_ROUTINE_LEN)) && (0 > *cursorId)) {
+	if (0 < portal_complete) {
+		assert(select_STATEMENT == command_tag);
+		parms.data_sent = TRUE; /* As in PostgreSQL, send a CommandComplete with no rows, and no EmptyQueryResponse */
+	} else if ((0 != strncmp(routine_buffer.buf_addr, OCTOLIT_NONE, MAX_ROUTINE_LEN)) && (0 > portal_cursor)) {
 		boolean_t wrapInTp;
 
 		assert((select_STATEMENT == command_tag) || (insert_STATEMENT == command_tag)
@@ -146,7 +163,7 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 
 		// Create a new cursor
 		OCTO_SET_BUFFER(cursor_buffer, cursor_str);
-		*cursorId = create_cursor(&cursor_buffer);
+		cursorId = create_cursor(&cursor_buffer);
 
 		YDB_STRING_TO_BUFFER(config->global_names.cursor, &cursor_subs[0]);
 		YDB_STRING_TO_BUFFER(cursor_buffer.buf_addr, &cursor_subs[1]);
@@ -167,6 +184,13 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 		memcpy(null_cursor_subs, cursor_subs, sizeof(ydb_buffer_t) * 2);
 		YDB_STRING_TO_BUFFER(OCTOLIT_NULLPARAMETERS, &null_cursor_subs[2]);
 		null_cursor_subs[3] = cursor_subs[3];
+		/* Get the number of the parameter that is the LIMIT of the query. There is none for e.g. a UNION (YDBOcto#1226).
+		 * M: $GET(%ydboctosession(id,"bound",<portal>,"limitparm"),-1), read into the C variable "limit_parm"
+		 */
+		if (0 != get_portal_value(session, execute->source, OCTOLIT_LIMITPARM, &limit_parm)) {
+			YDB_FREE_BUFFER(&parm_buf);
+			return GENERIC_ERROR; /* The error was issued in the above call */
+		}
 		for (cur_parm = 0; cur_parm < num_parms; cur_parm++) {
 			// Get parameter value
 			cur_parm_temp = cur_parm + 1;
@@ -189,7 +213,32 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 				return GENERIC_ERROR;
 			}
 			parm_buf.buf_addr[parm_buf.len_used] = '\0';
+			/* If the Execute message has a row limit (max_data_to_send), lower the LIMIT of the query to it, unless the
+			 * query has a lower one. That way, a client that only shows the first rows of a huge table does not wait
+			 * until all of them are computed (YDBOcto#1014). "src/parser.y" added a LIMIT to a query without one.
+			 *
+			 * Only do so for the unnamed portal. A client that names a portal does so to read all of its rows in
+			 * batches, e.g. the JDBC driver if a fetch size is set. In that case, compute all rows now. As in
+			 * PostgreSQL, the later batches are then from the same run of the query, and do not see later changes.
+			 *
+			 * A client can also ask for more rows of the unnamed portal, although e.g. the JDBC driver never does. The
+			 * query then runs once more, without a lowered LIMIT, and the portal keeps the cursor with all rows. The
+			 * client can miss a row, or get one twice, if the two runs do not return the same rows in the same order.
+			 * This can happen if the data changes between them, or if the query calls a function that does not always
+			 * return the same value, e.g. a random number or the current time.
+			 */
+			if ((cur_parm_temp == limit_parm) && (0 < parms.max_data_to_send) && (0 > rows_sent)
+			    && ('\0' == execute->source[0])) {
+				temp_long = strtol(parm_buf.buf_addr, NULL, 10);
+				if (temp_long > parms.max_data_to_send) {
+					parm_buf.len_used
+					    = snprintf(parm_buf.buf_addr, parm_buf.len_alloc, "%d", parms.max_data_to_send);
+					assert(parm_buf.len_used <= parm_buf.len_alloc);
+					limit_lowered = TRUE;
+				}
+			}
 			// Store parameter value on cursor
+			// M: SET %ydboctocursor(cursorId,"parameters",cur_parm_temp)=<value in parm_buf>
 			OCTO_INT16_TO_BUFFER(cur_parm_temp, &cursor_subs[3]); // Convert from 0-indexed to 1-indexed
 			status = ydb_set_s(&cursor_subs[0], 3, &cursor_subs[1], &parm_buf);
 			YDB_ERROR_CHECK(status);
@@ -220,26 +269,6 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 				return GENERIC_ERROR;
 			}
 		}
-		/* Check if Execute message has specified a non-zero max_data_to_send. If so, transfer this to the LIMIT
-		 * keyword that was added to the SELECT query at Parse message time (in "src/parser.y") in case the LIMIT
-		 * parameter is GREATER than the max_data_to_send value. That way, we only return the number of rows
-		 * requested and not waste time computing rows that the user does not anyways want.
-		 * Note that the LIMIT keyword addition would have happened only for SELECT queries and not for other
-		 * commands like INSERT/DELETE/UPDATE hence the "select_STATEMENT == command_tag" check below.
-		 */
-		if ((select_STATEMENT == command_tag) && (parms.max_data_to_send)) {
-			temp_long = strtol(parm_buf.buf_addr, NULL, 10);
-			if (temp_long > parms.max_data_to_send) {
-				parm_buf.len_used = snprintf(parm_buf.buf_addr, parm_buf.len_alloc, "%d", parms.max_data_to_send);
-				assert(parm_buf.len_used <= parm_buf.len_alloc);
-				status = ydb_set_s(&cursor_subs[0], 3, &cursor_subs[1], &parm_buf);
-				YDB_ERROR_CHECK(status);
-				if (YDB_OK != status) {
-					YDB_FREE_BUFFER(&parm_buf);
-					return GENERIC_ERROR;
-				}
-			}
-		}
 		YDB_FREE_BUFFER(&parm_buf);
 		// Prepare call-in interface to execute query
 		ci_routine.address = routine_buffer.buf_addr;
@@ -267,7 +296,7 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 			 */
 			plan_file.address = filename;
 			plan_file.length = strlen(filename);
-			status = ydb_ci("_ydboctoselect", *cursorId, &ci_routine, (ydb_int_t)wrapInTp,
+			status = ydb_ci("_ydboctoselect", cursorId, &ci_routine, (ydb_int_t)wrapInTp,
 					(ydb_int_t)(TIMEOUT_DDL_EXCLUSIVELOCK / TIMEOUT_1_SEC), &plan_file);
 		}
 		YDB_ERROR_CHECK(status);
@@ -292,10 +321,16 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 			}
 		}
 		stmt.type = command_tag; /* needed by "handle_query_response" to know which message to handle */
-		status = handle_query_response(&stmt, *cursorId, (void *)&parms, filename, PSQL_Execute);
+		status = handle_query_response(&stmt, cursorId, (void *)&parms, filename, PSQL_Execute);
 		tmp_status = status; // Store status so it doesn't get overwritten by result of ydb_delete_s
-		/* Don't need to retain the cursor for later Execute messages if it is not the PortalSuspended case */
-		if (PORTAL_SUSPENDED != status) {
+		if ((PORTAL_SUSPENDED == status) && !limit_lowered) {
+			/* Keep the cursor, with all rows of the query, for later Execute messages of this portal.
+			 * M: SET %ydboctosession(id,"bound",<portal>,"cursor")=cursorId
+			 */
+			if (0 != set_portal_value(session, execute->source, OCTOLIT_CURSOR, cursorId)) {
+				return GENERIC_ERROR;
+			}
+		} else {
 			// Cleanup cursor parameters
 			status = ydb_delete_s(&cursor_subs[0], 1, &cursor_subs[1], YDB_DEL_TREE);
 			YDB_ERROR_CHECK(status);
@@ -304,21 +339,32 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 			else
 				status = tmp_status;
 		}
-	} else if (0 <= *cursorId) {
-		// There is an active cursor and a PortalSuspended message was previously issued,
-		// So rows remain to be sent
-		status = send_result_rows(*cursorId, &parms, filename, NULL);
+	} else if (0 <= portal_cursor) {
+		// A PortalSuspended message was previously issued, and the portal still has its cursor. So send the next rows.
+		status = send_result_rows(portal_cursor, &parms, filename, NULL);
+		/* M: KILL %ydboctocursor(portal_cursor),%ydboctosession(id,"bound",<portal>,"cursor") */
+		if ((0 == status) && (0 != drop_portal_cursor(session, execute->source))) {
+			return GENERIC_ERROR;
+		}
 	} else {
 		switch (command_tag) {
 		case show_STATEMENT:
 		case set_STATEMENT:
 			stmt.type = command_tag;
-			status = handle_query_response(&stmt, *cursorId, (void *)&parms, filename, PSQL_Execute);
+			status = handle_query_response(&stmt, -1, (void *)&parms, filename, PSQL_Execute); /* There is no cursor */
+			parms.data_sent = TRUE; /* to avoid sending EmptyQueryResponse message */
+			break;
+		case commit_STATEMENT:
+		case rollback_STATEMENT:
+			change_transaction_state(command_tag);
+			/* Delete %ydboctocursor(...) of each %ydboctosession(id,"bound",<portal>,"cursor"), and all portals */
+			if (0 != drop_all_portals(session)) {
+				return GENERIC_ERROR; /* The error was issued in the above call */
+			}
 			parms.data_sent = TRUE; /* to avoid sending EmptyQueryResponse message */
 			break;
 		case begin_STATEMENT:
-		case commit_STATEMENT:
-		case rollback_STATEMENT:
+			change_transaction_state(command_tag);
 			parms.data_sent = TRUE; /* to avoid sending EmptyQueryResponse message */
 			break;
 		default:
@@ -335,6 +381,11 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 		 * Describe and Execute messages) and so we did not log the INFO_EXECUTION_DONE message so do that now.
 		 */
 		LOG_LOCAL_ONLY(INFO, INFO_EXECUTION_DONE, "");
+		/* M: SET:command_tag=select_STATEMENT %ydboctosession(id,"bound",<portal>,"complete")=1 */
+		if ((select_STATEMENT == command_tag)
+		    && (0 != set_portal_value(session, execute->source, OCTOLIT_COMPLETE, TRUE))) {
+			return GENERIC_ERROR;
+		}
 		command_complete = make_command_complete(command_tag, parms.row_count);
 		if (NULL != command_complete) {
 			ret = send_message(session, (BaseMessage *)(&command_complete->type));
@@ -343,8 +394,7 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 		if (SOCK_OP_SHUTDOWN == ret) {
 			return ret;
 		}
-		*cursorId = -1;			 // Reset the cursor
-	} else if (PORTAL_SUSPENDED == status) { // Not all rows sent, save cursor and issue PortalSuspended
+	} else if (PORTAL_SUSPENDED == status) { // As many rows sent as the row limit allows, so more may remain
 		portal_suspended = make_portal_suspended();
 		assert(NULL != portal_suspended);
 		ret = send_message(session, (BaseMessage *)(&portal_suspended->type));
@@ -352,8 +402,7 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
 		if (SOCK_OP_SHUTDOWN == ret) {
 			return ret;
 		}
-	} else {		// Error occurred
-		*cursorId = -1; // Reset the cursor
+	} else { // Error occurred
 		return status;
 	}
 	if (!parms.data_sent) {
@@ -374,7 +423,7 @@ static int32_t execute_portal(Execute *execute, RoctoSession *session, ydb_long_
  * CommandComplete message are sent, so a client that reads slowly does not block DDL. After an error, it is released here.
  * Returns 0 on success, GENERIC_ERROR, QUERY_CANCELED, or a "send_message()" status.
  */
-int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *cursorId) {
+int32_t handle_execute(Execute *execute, RoctoSession *session) {
 	ydb_buffer_t query_lock[3];
 	char	     pid_buffer[INT64_TO_STRING_MAX];
 	int32_t	     status, lock_status;
@@ -391,7 +440,13 @@ int32_t handle_execute(Execute *execute, RoctoSession *session, ydb_long_t *curs
 
 	/* Do not let a slow client block this process while it holds the shared DDL lock (see "hold_messages()") */
 	hold_messages();
-	status = execute_portal(execute, session, cursorId);
+	status = execute_portal(execute, session);
+	if ((GENERIC_ERROR == status) || (QUERY_CANCELED == status)) {
+		/* M: KILL %ydboctocursor(%ydboctosession(id,"bound",<portal>,"cursor"))
+		 *    KILL %ydboctosession(id,"bound",<portal>,"cursor")
+		 */
+		drop_portal_cursor(session, execute->source); // An error in it was issued in the call
+	}
 
 	/* Release the lock even if the Execute failed. If "execute_portal()" released it, or an automatic index build could
 	 * not retake it, this process holds none. Releasing a lock that is not held does nothing.

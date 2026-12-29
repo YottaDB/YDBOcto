@@ -380,6 +380,40 @@ teardown() {
 	verify_output TJC030 output.txt nodebug noinfo
 }
 
+@test "TJC031 : OCTO1226 : A fetch size (JDBC setFetchSize) or a maximum number of rows returns the right rows" {
+	# ^tjccount counts its calls in ^count
+	cat > tjccount.m <<-'M'
+		tjccount(id)
+		 if $increment(^count)
+		 quit id
+	M
+
+	#: Create a table of 600 rows, and a function that counts its calls in ^count
+	log octo -p <<-OCTO
+		CREATE TABLE tjc031 (id INTEGER PRIMARY KEY) GLOBAL "^tjc031" READONLY;
+		CREATE FUNCTION tjccount(INTEGER) RETURNS INTEGER AS \$\$^tjccount;
+	OCTO
+	log yottadb -run %XCMD 'for i=1:1:600 set ^tjc031(i)=""'
+
+	#: Run TJC031.java, which runs each query with several fetch sizes.
+	#: A fetch size only sets how many rows the driver gets from rocto at a time, e.g. 250, then 250, then 100. So
+	#: expect the program to get all rows of the query with each fetch size, and no line with WRONG.
+	#: Expect 2 rows, 599 and 600, for the last UNION. Its row limit of 3 must not replace the 598 in it.
+	#: Expect 600 rows in each transaction of the prepared query. Wrong: an error that the portal does not exist.
+	log run_java TJC031 $test_port "" all
+
+	#: Read at most 200 rows, with setMaxRows(200) and no fetch size, as DBeaver does to show the first rows of a table.
+	#: Expect rocto to compute only those 200 rows, so that the first rows of a huge table arrive quickly (YDBOcto#1014).
+	log run_java TJC031 $test_port "" count 200 0
+	log yottadb -run %XCMD 'write "^count = ",^count,! kill ^count'
+
+	#: Read all 600 rows, with a fetch size of 200, as DBeaver does to export a table.
+	#: Expect rocto to compute each row once, so 600, although it sends them in batches.
+	log run_java TJC031 $test_port "" count 0 200
+	log yottadb -run %XCMD 'write "^count = ",^count,!'
+	verify_output TJC031 output.txt nodebug noinfo
+}
+
 @test "TJC024 : OCTO1081 : Rocto exits and closes the connection when it has a send error using the extended query protocol" {
 	stop_rocto
 	# Fixture uses Northwind database to help construct long running query with lots of return data

@@ -66,7 +66,7 @@ int handle_describe(Describe *describe, RoctoSession *session) {
 		return GENERIC_ERROR;
 	}
 	if (0 == found) {
-		/* The client closed the portal, or it never existed */
+		/* The client closed the portal, or its transaction ended, or it never existed */
 		assert('P' == describe->item); /* "make_parameter_description()" already failed if there is no such statement */
 		ERROR(ERR_ROCTO_NO_SUCH_PORTAL, describe->name);
 		return GENERIC_ERROR;

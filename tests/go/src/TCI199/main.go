@@ -15,7 +15,7 @@
 // waits for the file "indexed": meanwhile a CREATE INDEX discards the plan of the portal. Then it executes the portal
 // again, which must fail, and sends a Sync message. Then it binds the statement again, and executes it with no limit.
 // Last, it binds the statement again, and executes it twice with a limit of 4 rows, which must return all 6 rows.
-// Only a query that is not a plain SELECT, e.g. a UNION, can suspend. rocto adds a LIMIT to a plain SELECT instead.
+// The query is a UNION, so the first Execute message computes all rows. The others only send rows of its result.
 
 package main
 

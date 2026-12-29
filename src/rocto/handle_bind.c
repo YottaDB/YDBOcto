@@ -97,7 +97,8 @@ int handle_bind(Bind *bind, RoctoSession *session) {
 	uint32_t	 data_ret;
 	int32_t		 status, result;
 	int16_t		 num_parms, num_bind_parms, cur_parm, cur_parm_temp;
-	int16_t		 num_col_format_codes, cur_format_code;
+	int16_t		 num_col_format_codes;
+	int32_t		 cur_format_code; // Not int16_t, as it has to go past INT16_MAX to end a loop over that many codes
 	long int	 num_parms_long;
 	BindComplete	*response;
 	SqlStatementType command_tag;
@@ -387,7 +388,7 @@ int handle_bind(Bind *bind, RoctoSession *session) {
 		// Store each specified format code under its matching column.
 		// Columns are indexed from 1, so start there instead of 0.
 		for (cur_format_code = 1; cur_format_code <= num_col_format_codes; cur_format_code++) {
-			OCTO_INT16_TO_BUFFER(cur_format_code, &portal_subs[5]);
+			OCTO_INT16_TO_BUFFER((int16_t)cur_format_code, &portal_subs[5]);
 			OCTO_INT16_TO_BUFFER(bind->result_col_format_codes[cur_format_code - 1], &value_buffer); // 0-indexing here
 			status = ydb_set_s(&portal_subs[0], 5, &portal_subs[1], &value_buffer);
 			YDB_ERROR_CHECK(status);

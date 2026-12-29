@@ -2905,6 +2905,15 @@ literal_value
 					ERROR(ERR_ROCTO_NO_SUCH_PARAMETER, ret->v.value->v.string_literal);
 					YYABORT;
 				}
+				/* Check the limit here already, before the arrays below are used. They have at most INT16_MAX
+				 * entries. Each bind parameter counts in "total_parms" too, so this also limits "num_bind_parms".
+				 */
+				assert(parse_context->num_bind_parms <= parse_context->total_parms);
+				if (INT16_MAX <= parse_context->total_parms) {
+					ERROR(ERR_INVALID_NUMBER, "Parse", "prepared statement parameters",
+						parse_context->total_parms + 1, 0, INT16_MAX);
+					YYABORT;
+				}
 				if (parse_context->num_bind_parms >= parse_context->bind_parm_numbers_size) {
 					if (NULL == parse_context->bind_parm_numbers) {
 						parse_context->bind_parm_numbers = (int16_t *)calloc(8, sizeof(int16_t));

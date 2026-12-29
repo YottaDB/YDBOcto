@@ -41,13 +41,13 @@ int parse_literal_to_parameter(ParseContext *parse_context, SqlValue *value, boo
 		// ROCTO ONLY: Track total number of parameters, both literals and PARAMETER_VALUES
 		if (config->is_rocto) {
 			assert(0 <= parse_context->total_parms);
-			parse_context->total_parms++;
-			if (0 > parse_context->total_parms) {
+			if (INT16_MAX <= parse_context->total_parms) {
 				ERROR(ERR_INVALID_NUMBER, "parse_literal_to_parameter", "prepared statement parameters",
-				      parse_context->total_parms, 0, INT16_MAX);
+				      parse_context->total_parms + 1, 0, INT16_MAX);
 				OCTO_CFREE(memory_chunks);
 				return 1;
 			}
+			parse_context->total_parms++;
 		}
 		status = ydb_incr_s(&parm_count_subs[0], 2, &parm_count_subs[1], NULL, &parm_count);
 		YDB_ERROR_CHECK(status);

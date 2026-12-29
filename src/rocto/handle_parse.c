@@ -48,7 +48,8 @@ int handle_parse(Parse *parse, RoctoSession *session) {
 	uint32_t	   data_ret;
 	int32_t		   status, cur_type, result;
 	int32_t		  *parse_context_array;
-	int16_t		   cur_parm, cur_parm_temp, cur_bind_parm;
+	int16_t		   cur_parm, cur_parm_temp;
+	int32_t		   cur_bind_parm; // Not int16_t, as it has to go past INT16_MAX to end a loop over that many parameters
 	char		   cursor_str[INT64_TO_STRING_MAX], cur_parm_str[INT16_TO_STRING_MAX];
 	char		   parm_type_str[INT32_TO_STRING_MAX], parm_attr_str[INT32_TO_STRING_MAX];
 	char		   tag_str[INT32_TO_STRING_MAX], routine_str[MAX_ROUTINE_LEN];
@@ -334,7 +335,7 @@ int handle_parse(Parse *parse, RoctoSession *session) {
 	YDB_STRING_TO_BUFFER("type", &statement_subs[6]);
 	for (cur_bind_parm = 1; cur_bind_parm <= parse_context.max_bind_parm_number; cur_bind_parm++) {
 		OCTO_INT32_TO_BUFFER(BIND_PARM_TYPE(parse_context, cur_bind_parm), &parm_type_buffer);
-		OCTO_INT16_TO_BUFFER(cur_bind_parm, &statement_subs[5]);
+		OCTO_INT16_TO_BUFFER((int16_t)cur_bind_parm, &statement_subs[5]);
 		status = ydb_set_s(&statement_subs[0], 6, &statement_subs[1], &parm_type_buffer);
 		YDB_ERROR_CHECK(status);
 		if (YDB_OK != status) {

@@ -1,0 +1,83 @@
+# TDTT115: OCTO1241 : A string inserted into a date/time column is read in the format of the column, and an error names that format
+
+# One table for each format. A column without a format has the format TEXT.
+OCTO> CREATE TABLE tdtt115text (id INTEGER PRIMARY KEY, ts TIMESTAMP WITH TIME ZONE);
+CREATE TABLE
+OCTO> CREATE TABLE tdtt115horolog (id INTEGER PRIMARY KEY, ts TIMESTAMP(HOROLOG) WITH TIME ZONE);
+CREATE TABLE
+OCTO> CREATE TABLE tdtt115zhorolog (id INTEGER PRIMARY KEY, ts TIMESTAMP(ZHOROLOG) WITH TIME ZONE);
+CREATE TABLE
+OCTO> CREATE TABLE tdtt115fileman (id INTEGER PRIMARY KEY, ts TIMESTAMP(FILEMAN) WITH TIME ZONE);
+CREATE TABLE
+OCTO> CREATE TABLE tdtt115zut (id INTEGER PRIMARY KEY, ts TIMESTAMP(ZUT));
+CREATE TABLE
+OCTO> 
+
+# Insert a string without a type, in the format of the column. Expect no error.
+OCTO> INSERT INTO tdtt115text VALUES (1, '2026-12-29 12:43:24+00');
+INSERT 0 1
+OCTO> INSERT INTO tdtt115horolog VALUES (1, '67933,45804');
+INSERT 0 1
+OCTO> INSERT INTO tdtt115zhorolog VALUES (1, '67933,45804,0,0');
+INSERT 0 1
+OCTO> INSERT INTO tdtt115fileman VALUES (1, '3261229.124324');
+INSERT 0 1
+OCTO> INSERT INTO tdtt115zut VALUES (1, '1798548204000000');
+INSERT 0 1
+OCTO> 
+
+# Insert a string without a type, in another format than that of the column.
+# Expect an error that names the format of the column: TEXT, HOROLOG, ZHOROLOG, FILEMAN, then ZUT.
+# Before YDBOcto#1241, each of them named TEXT.
+OCTO> INSERT INTO tdtt115text VALUES (2, '67933,45804');
+[ERROR]: ERR_INVALID_DATE_TIME_VALUE: "67933,45804" is invalid for type "TIMESTAMP WITH TIME ZONE", format "TEXT" and datestyle "ISO, YMD"
+OCTO> INSERT INTO tdtt115horolog VALUES (2, '2026-12-29 12:43:24+00');
+[ERROR]: ERR_INVALID_DATE_TIME_VALUE: "2026-12-29 12:43:24+00" is invalid for type "TIMESTAMP WITH TIME ZONE", format "HOROLOG" and datestyle "ISO, YMD"
+OCTO> INSERT INTO tdtt115zhorolog VALUES (2, '2026-12-29 12:43:24+00');
+[ERROR]: ERR_INVALID_DATE_TIME_VALUE: "2026-12-29 12:43:24+00" is invalid for type "TIMESTAMP WITH TIME ZONE", format "ZHOROLOG" and datestyle "ISO, YMD"
+OCTO> INSERT INTO tdtt115fileman VALUES (2, '2026-12-29 12:43:24+00');
+[ERROR]: ERR_INVALID_DATE_TIME_VALUE: "2026-12-29 12:43:24+00" is invalid for type "TIMESTAMP WITH TIME ZONE", format "FILEMAN" and datestyle "ISO, YMD"
+OCTO> INSERT INTO tdtt115zut VALUES (2, '2026-12-29 12:43:24+00');
+[ERROR]: ERR_INVALID_DATE_TIME_VALUE: "2026-12-29 12:43:24+00" is invalid for type "TIMESTAMP", format "ZUT" and datestyle "ISO, YMD"
+OCTO> 
+
+# Insert a literal with a type, in another format than that of the column. Expect no error.
+OCTO> INSERT INTO tdtt115text VALUES (3, TIMESTAMP(HOROLOG) WITH TIME ZONE '67933,45804');
+INSERT 0 1
+OCTO> INSERT INTO tdtt115horolog VALUES (3, TIMESTAMP WITH TIME ZONE '2026-12-29 12:43:24+00');
+INSERT 0 1
+OCTO> INSERT INTO tdtt115zhorolog VALUES (3, TIMESTAMP WITH TIME ZONE '2026-12-29 12:43:24+00');
+INSERT 0 1
+OCTO> INSERT INTO tdtt115fileman VALUES (3, TIMESTAMP WITH TIME ZONE '2026-12-29 12:43:24+00');
+INSERT 0 1
+OCTO> INSERT INTO tdtt115zut VALUES (3, TIMESTAMP '2026-12-29 12:43:24');
+INSERT 0 1
+OCTO> 
+
+# Expect rows 1 and 3 in each table, all with the same time, whatever the format of the column
+OCTO> SELECT * FROM tdtt115text;
+id|ts
+1|2026-12-29 12:43:24+00
+3|2026-12-29 12:43:24+00
+(2 rows)
+OCTO> SELECT * FROM tdtt115horolog;
+id|ts
+1|2026-12-29 12:43:24+00
+3|2026-12-29 12:43:24+00
+(2 rows)
+OCTO> SELECT * FROM tdtt115zhorolog;
+id|ts
+1|2026-12-29 12:43:24+00
+3|2026-12-29 12:43:24+00
+(2 rows)
+OCTO> SELECT * FROM tdtt115fileman;
+id|ts
+1|2026-12-29 12:43:24+00
+3|2026-12-29 12:43:24+00
+(2 rows)
+OCTO> SELECT * FROM tdtt115zut;
+id|ts
+1|2026-12-29 12:43:24
+3|2026-12-29 12:43:24
+(2 rows)
+OCTO> 

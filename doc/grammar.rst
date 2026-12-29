@@ -249,6 +249,23 @@ Columns and Function definition
        create table test (id integer, tos timestamp(fileman));
        create table test (id integer, tos timestamp(zhorolog) with time zone);
 
+  The ``format`` of a column is the format of:
+
+  * The values in the global of a ``readonly`` table. This is the main use of a format other than ``text``: to map a global that already has values in that format.
+  * A string literal without a type that is inserted into the column. A string in any other format is an error. A literal with a type is read in its own format instead, whatever the ``format`` of the column.
+
+    Examples:
+
+    .. code-block:: SQL
+
+       create table test (id integer primary key, tos timestamp(zhorolog) with time zone);
+       insert into test values (1, '66885,44246,905676,18000');
+       insert into test values (2, timestamp with time zone '2024-02-15 12:17:26-05:00');
+       -- The following is an error, as the string is not in ZHOROLOG format
+       insert into test values (3, '2024-02-15 12:17:26-05:00');
+
+  The ``format`` does not change how a ``readwrite`` table stores a value, which is always in Octo's internal date/time format, nor how a query displays it (see `Output format`_).
+
   Date and time type specification in CREATE FUNCTION is similar.
 
     Examples:

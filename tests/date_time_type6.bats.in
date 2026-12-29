@@ -56,3 +56,50 @@ teardown() {
 	load_fixture TDTT113.sql subtest novv
 	verify_output TDTT113 output.txt nodatetimefilter
 }
+
+@test "TDTT115: OCTO1241 : A string inserted into a date/time column is read in the format of the column, and an error names that format" {
+	export TZ="UTC"
+	#: One table for each format. A column without a format has the format TEXT.
+	log octo -p <<OCTO
+CREATE TABLE tdtt115text (id INTEGER PRIMARY KEY, ts TIMESTAMP WITH TIME ZONE);
+CREATE TABLE tdtt115horolog (id INTEGER PRIMARY KEY, ts TIMESTAMP(HOROLOG) WITH TIME ZONE);
+CREATE TABLE tdtt115zhorolog (id INTEGER PRIMARY KEY, ts TIMESTAMP(ZHOROLOG) WITH TIME ZONE);
+CREATE TABLE tdtt115fileman (id INTEGER PRIMARY KEY, ts TIMESTAMP(FILEMAN) WITH TIME ZONE);
+CREATE TABLE tdtt115zut (id INTEGER PRIMARY KEY, ts TIMESTAMP(ZUT));
+OCTO
+	#: Insert a string without a type, in the format of the column. Expect no error.
+	log octo -p <<OCTO
+INSERT INTO tdtt115text VALUES (1, '2026-12-29 12:43:24+00');
+INSERT INTO tdtt115horolog VALUES (1, '67933,45804');
+INSERT INTO tdtt115zhorolog VALUES (1, '67933,45804,0,0');
+INSERT INTO tdtt115fileman VALUES (1, '3261229.124324');
+INSERT INTO tdtt115zut VALUES (1, '1798548204000000');
+OCTO
+	#: Insert a string without a type, in another format than that of the column.
+	#: Expect an error that names the format of the column: TEXT, HOROLOG, ZHOROLOG, FILEMAN, then ZUT.
+	#: Before YDBOcto#1241, each of them named TEXT.
+	log octo -p <<OCTO
+INSERT INTO tdtt115text VALUES (2, '67933,45804');
+INSERT INTO tdtt115horolog VALUES (2, '2026-12-29 12:43:24+00');
+INSERT INTO tdtt115zhorolog VALUES (2, '2026-12-29 12:43:24+00');
+INSERT INTO tdtt115fileman VALUES (2, '2026-12-29 12:43:24+00');
+INSERT INTO tdtt115zut VALUES (2, '2026-12-29 12:43:24+00');
+OCTO
+	#: Insert a literal with a type, in another format than that of the column. Expect no error.
+	log octo -p <<OCTO
+INSERT INTO tdtt115text VALUES (3, TIMESTAMP(HOROLOG) WITH TIME ZONE '67933,45804');
+INSERT INTO tdtt115horolog VALUES (3, TIMESTAMP WITH TIME ZONE '2026-12-29 12:43:24+00');
+INSERT INTO tdtt115zhorolog VALUES (3, TIMESTAMP WITH TIME ZONE '2026-12-29 12:43:24+00');
+INSERT INTO tdtt115fileman VALUES (3, TIMESTAMP WITH TIME ZONE '2026-12-29 12:43:24+00');
+INSERT INTO tdtt115zut VALUES (3, TIMESTAMP '2026-12-29 12:43:24');
+OCTO
+	#: Expect rows 1 and 3 in each table, all with the same time, whatever the format of the column
+	log octo -p <<OCTO
+SELECT * FROM tdtt115text;
+SELECT * FROM tdtt115horolog;
+SELECT * FROM tdtt115zhorolog;
+SELECT * FROM tdtt115fileman;
+SELECT * FROM tdtt115zut;
+OCTO
+	verify_output TDTT115 output.txt nodatetimefilter
+}

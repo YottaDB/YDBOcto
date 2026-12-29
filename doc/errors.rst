@@ -848,7 +848,7 @@ ERR_INVALID_DATE_TIME_VALUE
 
   Text: "xxx" is invalid for type "xxx", format "xxx" and datestyle "xxx"
 
-  Description/Action: This error is issued when a date/time value is outside the range of valid values(`RANGE <https://docs.yottadb.com/Octo/grammar.html#range>`) or is syntactically incorrect for the given date/time type and format, or if value doesn't match the format specified in datestyle(`INPUT AND OUTPUT TEXT FORMAT VALUE <https://docs.yottadb.com/Octo/grammar.html#input-and-output-text-format-value>`), or when an in-exact fileman date is having either year as zero or when month is zero and day is non zero(`NOTE <https://docs.yottadb.com/Octo/grammar.html#note>`). PSQL Error Code: 22007
+  Description/Action: This error is issued when a date/time value is outside the range of valid values(`RANGE <https://docs.yottadb.com/Octo/grammar.html#range>`) or is syntactically incorrect for the given date/time type and format (a string literal without a type that is inserted into a column has to be in the format of that column, see `COLUMNS AND FUNCTION DEFINITION <https://docs.yottadb.com/Octo/grammar.html#columns-and-function-definition>`), or if value doesn't match the format specified in datestyle(`INPUT AND OUTPUT TEXT FORMAT VALUE <https://docs.yottadb.com/Octo/grammar.html#input-and-output-text-format-value>`), or when an in-exact fileman date is having either year as zero or when month is zero and day is non zero(`NOTE <https://docs.yottadb.com/Octo/grammar.html#note>`). PSQL Error Code: 22007
 
 +++++++++++++++++++++++++++++++++++
 ERR_INVALID_DATE_TIME_TYPE_FORMAT

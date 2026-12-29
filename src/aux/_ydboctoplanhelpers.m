@@ -400,7 +400,7 @@ Transform2UnixTime(inputStr,type,dtformat,textFormatSpecifier,isReadWrite)
 	IF ((""=result)&(1=$GET(isReadWrite,0))) DO
 	. SET %ydboctoerror("INVALIDDATETIMEVALUE",1)=inputStr  ; pass parameter to `src/ydb_error_check.c`
 	. SET %ydboctoerror("INVALIDDATETIMEVALUE",2)=type
-	. SET %ydboctoerror("INVALIDDATETIMEVALUE",3)=textFormat
+	. SET %ydboctoerror("INVALIDDATETIMEVALUE",3)=dtformat	; the format that inputStr was read in, e.g. ZHOROLOG
 	. ZMESSAGE %ydboctoerror("INVALIDDATETIMEVALUE")
 	; Handling error return without throwing an error
 	;  If result is invalid and above code did not process it, return result which is "", Octo will treat this as ZYSQLNULL.

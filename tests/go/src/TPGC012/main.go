@@ -11,7 +11,7 @@
 //////////////////////////////////////////////////////////////////
 
 // YDBOcto#1227 : Send protocol messages to a server, and print what was sent and the types of all replies. The subtests
-// TPGC012, TPGC017 and TPGC018 have the cases and what to expect of each. Arguments: port, user and database to connect to, and
+// TPGC012 and TPGC017 to TPGC020 have the cases and what to expect of each. Arguments: port, user and database to connect to, and
 // the case.
 package main
 
@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"strings"
 	"syscall"
@@ -89,6 +90,16 @@ func shorten(long message) message {
 	return message{strings.ReplaceAll(long.text, longName, "<name of 3000 characters>"), long.bytes}
 }
 
+// Send the messages "count" times
+func repeat(count int, messages ...message) []message {
+	texts, bytes := []string{}, ""
+	for _, message := range messages {
+		texts = append(texts, message.text)
+		bytes += message.bytes
+	}
+	return []message{{fmt.Sprintf("%d times: %s", count, strings.Join(texts, ", ")), strings.Repeat(bytes, count)}}
+}
+
 // Execute the portal "portal" with a limit of "limit" rows, or with no limit if it is 0
 func executePortal(portal string, limit uint32) message {
 	body := binary.BigEndian.AppendUint32([]byte(portal+"\x00"), limit)
@@ -97,6 +108,12 @@ func executePortal(portal string, limit uint32) message {
 
 // Call the function with the OID 0, without arguments. No such function exists.
 var functionCall = newMessage("FunctionCall of a function that does not exist", "F", "\x00\x00\x00\x00"+"\x00\x00"+"\x00\x00"+"\x00\x00")
+
+// The start of a message that claims to have "length" bytes. The rest is never sent.
+func start(kind string, length uint32) message {
+	bytes := binary.BigEndian.AppendUint32([]byte(kind), length)
+	return message{fmt.Sprintf("the start of a message of type '%s' with the length %d", kind, length), string(bytes)}
+}
 
 // The messages of each inner list are sent together, and there is a pause after each list
 var cases = map[string][][]message{
@@ -148,11 +165,18 @@ var cases = map[string][][]message{
 		parse("d", "DELETE FROM names WHERE id > 1"),
 		newMessage("Bind statement 'd' to portal 'd'", "B", "d\x00d\x00"+"\x00\x00"+"\x00\x00"+"\x00\x00"),
 		executePortal("d", 0), executePortal("p", 0), executePortal("", 0), sync}},
+	"goneclose":     {repeat(10000, closePortal)},
+	"goneflush":     {repeat(1000, closePortal, newMessage("Flush", "H", ""))},
+	"closeempty":    {{newMessage("Close without a body", "C", ""), sync}},
+	"describeempty": {{newMessage("Describe without a body", "D", ""), sync}},
+	"toolong":       {{start("Q", 0x7fffffff)}},
+	"tooshort":      {{start("Q", 3)}},
 }
 
 // Send the messages of a case, and print them, and then the types of the replies, with a new line after each ReadyForQuery
 // If "values" is true, also print the value of each row, and the command tag.
-func run(conn *pgconn.HijackedConn, writes [][]message, values bool) error {
+// If "disconnect" is true, end the connection after the first list instead, without reading any reply.
+func run(conn *pgconn.HijackedConn, writes [][]message, values bool, disconnect bool) error {
 	conn.Conn.SetDeadline(time.Now().Add(60 * time.Second))
 	for i, messages := range writes {
 		texts, bytes := []string{}, ""
@@ -166,6 +190,10 @@ func run(conn *pgconn.HijackedConn, writes [][]message, values bool) error {
 		fmt.Printf("  sent:     %s\n", strings.Join(texts, "\n            "))
 		if _, err := conn.Conn.Write([]byte(bytes)); err != nil {
 			return err
+		}
+		if disconnect {
+			fmt.Println("  Then the client disconnects, without reading any reply")
+			return conn.Conn.Close()
 		}
 		time.Sleep(pause)
 	}
@@ -233,7 +261,58 @@ func runPipeline(conn *pgconn.PgConn) error {
 	return pipeline.Close()
 }
 
+// Send an invalid length before the login is done. "inPassword" says where: in the password message, or in the startup message.
+func runLogin(address string, inPassword bool, length uint32) error {
+	conn, err := net.Dial("tcp", address)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(10 * time.Second))
+
+	const version = "\x00\x03\x00\x00"
+	if inPassword {
+		startup := newMessage("", "", version+"user\x00ydb\x00\x00")
+		if _, err = conn.Write([]byte(startup.bytes)); err != nil {
+			return err
+		}
+		// Wait for the request for an MD5 password: type, length, kind and salt
+		if _, err = io.ReadFull(conn, make([]byte, 13)); err != nil {
+			return err
+		}
+		fmt.Printf("  sent:     a valid startup message, and then %s\n", start("p", length).text)
+		_, err = conn.Write([]byte(start("p", length).bytes))
+	} else {
+		fmt.Printf("  sent:     the start of a startup message with the length %d\n", length)
+		_, err = conn.Write([]byte(start("", length).bytes + version))
+	}
+	if err != nil {
+		return err
+	}
+
+	replies, err := io.ReadAll(conn)
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		fmt.Println("  received: nothing, and rocto still waits for the rest of the message")
+	} else if (err == nil || errors.Is(err, syscall.ECONNRESET)) && len(replies) == 0 {
+		fmt.Println("  received: (end of the connection)")
+	} else {
+		return fmt.Errorf("unexpected reply %q, %v", replies, err)
+	}
+	return nil
+}
+
 func main() {
+	if strings.HasPrefix(os.Args[4], "login") {
+		logins := map[string]struct {
+			inPassword bool
+			length     uint32
+		}{"loginpassword": {true, 0x7fffffff}, "loginstartup": {false, 0x7fffffff}, "loginnegative": {false, 0x80000000}}
+		login := logins[os.Args[4]]
+		if err := runLogin("127.0.0.1:"+os.Args[1], login.inPassword, login.length); err != nil {
+			fmt.Printf("  ERROR: %v\n", err)
+		}
+		return
+	}
 	conn, err := pgconn.Connect(context.Background(), "host=127.0.0.1 port="+os.Args[1]+" user="+os.Args[2]+
 		" password=ydbrocks dbname="+os.Args[3]+" sslmode=disable")
 	if err != nil {
@@ -244,7 +323,8 @@ func main() {
 	} else {
 		var hijacked *pgconn.HijackedConn
 		if hijacked, err = conn.Hijack(); err == nil {
-			err = run(hijacked, cases[os.Args[4]], strings.HasPrefix(os.Args[4], "rows"))
+			err = run(hijacked, cases[os.Args[4]], strings.HasPrefix(os.Args[4], "rows"),
+				strings.HasPrefix(os.Args[4], "gone"))
 		}
 	}
 	if err != nil {

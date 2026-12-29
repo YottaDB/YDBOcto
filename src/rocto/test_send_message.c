@@ -20,6 +20,7 @@
 #include <string.h>
 #include <errno.h>
 #include <poll.h>
+#include <sys/socket.h>
 
 // Used to convert between network and host endian
 #include <arpa/inet.h>
@@ -220,10 +221,6 @@ static void test_failure_discards_messages(void **state) {
 	assert_int_equal(send_buffered_messages(&rocto_session), SOCK_OP_OK); // Nothing is left to send
 	assert_int_equal(num_sends, 1);
 
-	assert_int_equal(send_test_message(PSQL_DataRow, 10), SOCK_OP_OK);
-	send_bytes_result = SOCK_OP_FAIL;
-	assert_int_equal(send_buffered_messages(&rocto_session), SOCK_OP_FAIL);
-
 	// Also while messages are held, where a notice is sent in parts. The first part fails, so there must be no second.
 	start_test();
 	hold_messages();
@@ -233,6 +230,27 @@ static void test_failure_discards_messages(void **state) {
 	stop_holding_messages();
 	assert_int_equal(send_buffered_messages(&rocto_session), SOCK_OP_OK); // Nothing is left to send
 	assert_int_equal(num_sends, 1);
+}
+
+static void test_failure_ends_the_connection(void **state) {
+	int  sockets[2];
+	char byte;
+
+	UNUSED(state);
+	start_test();
+	assert_int_equal(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets), 0);
+	rocto_session.connection_fd = sockets[0];
+	assert_int_equal(send_test_message(PSQL_ReadyForQuery, 6), SOCK_OP_OK);
+	assert_int_equal(recv(sockets[1], &byte, 1, MSG_DONTWAIT), -1); // The connection is still open
+	assert_int_equal(errno, EAGAIN);
+
+	send_bytes_result = SOCK_OP_FAIL;
+	assert_int_equal(send_buffered_messages(&rocto_session), SOCK_OP_SHUTDOWN);
+	assert_int_equal(recv(sockets[1], &byte, 1, MSG_DONTWAIT), 0); // The client sees the end of the connection
+	assert_int_equal(recv(sockets[0], &byte, 1, MSG_DONTWAIT), 0); // So does rocto, if a caller ignores the status
+
+	close(sockets[0]);
+	close(sockets[1]);
 }
 
 int main(void) {
@@ -246,6 +264,7 @@ int main(void) {
 	    cmocka_unit_test(test_only_errors_are_sent_early),
 	    cmocka_unit_test(test_position_is_added_to_the_last_error),
 	    cmocka_unit_test(test_failure_discards_messages),
+	    cmocka_unit_test(test_failure_ends_the_connection),
 	};
 	return cmocka_run_group_tests(tests, NULL, NULL);
 }

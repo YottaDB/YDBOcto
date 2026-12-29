@@ -78,6 +78,12 @@
  * this return code protocol and cannot include this rocto-specific header.
  */
 
+/* The highest length of a message from a client, before and after it has logged in. These are the limits of PostgreSQL
+ * (MAX_STARTUP_PACKET_LENGTH and PQ_LARGE_MESSAGE_LIMIT).
+ */
+#define MAX_LOGIN_MESSAGE_LENGTH 10000
+#define MAX_MESSAGE_LENGTH	 0x3ffffffe
+
 // Define column format codes for use when returning row data.
 // For the derivation of these values, see the `Bind` entry at https://www.postgresql.org/docs/11/protocol-message-formats.html
 #define TEXT_FORMAT   0
@@ -132,7 +138,7 @@ int32_t	     send_buffered_messages(RoctoSession *session);
 int32_t	     send_buffered_errors(RoctoSession *session);
 void	     add_position_to_last_error(size_t position);
 int32_t	     send_bytes(RoctoSession *session, char *message, size_t length);
-BaseMessage *read_message(RoctoSession *session, char **buffer, int32_t *buffer_size, int32_t *rocto_err);
+BaseMessage *read_message(RoctoSession *session, char **buffer, int32_t *buffer_size, uint32_t max_length, int32_t *rocto_err);
 int32_t	     read_bytes(RoctoSession *session, char **buffer, int32_t *buffer_size, int32_t bytes_to_read);
 int32_t	     rocto_main_loop(RoctoSession *session);
 void	     free_error_response(ErrorResponse *err);

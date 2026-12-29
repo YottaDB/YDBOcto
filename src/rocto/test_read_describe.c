@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2020 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -171,6 +171,18 @@ static void test_unexpectedly_terminated_input(void **state) {
 	free(test_data);
 }
 
+static void test_missing_item(void **state) {
+	BaseMessage *test_data;
+
+	UNUSED(state);
+	// Exactly as large as the message, so that ASAN sees a read past its end
+	test_data = (BaseMessage *)malloc(sizeof(char) + sizeof(uint32_t));
+	test_data->type = PSQL_Describe;
+	test_data->length = htonl(sizeof(uint32_t)); // Only the length field itself
+	assert_null(read_describe(test_data));
+	free(test_data);
+}
+
 int main(void) {
 	octo_init(0, NULL);
 	const struct CMUnitTest tests[] = {
@@ -179,6 +191,7 @@ int main(void) {
 	    cmocka_unit_test(test_invalid_type),
 	    cmocka_unit_test(test_invalid_item),
 	    cmocka_unit_test(test_unexpectedly_terminated_input),
+	    cmocka_unit_test(test_missing_item),
 	};
 	return cmocka_run_group_tests(tests, NULL, NULL);
 }

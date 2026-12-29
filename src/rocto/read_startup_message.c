@@ -42,6 +42,14 @@ StartupMessage *read_startup_message(RoctoSession *session, char **data, int32_t
 		return NULL;
 	}
 
+	// The length comes from the client, who has yet to log in, so check it before using it
+	if ((hard_coded_ints > ret->length) || (MAX_LOGIN_MESSAGE_LENGTH < ret->length)) {
+		LOG_LOCAL_ONLY(ERROR, ERR_ROCTO_INVALID_MESSAGE_LENGTH, "StartupMessage", ret->length, hard_coded_ints,
+			       MAX_LOGIN_MESSAGE_LENGTH);
+		free(ret);
+		return NULL;
+	}
+
 	// No parameters send
 	if (hard_coded_ints == ret->length) {
 		ERROR(ERR_ROCTO_MISSING_NULL, "StartupMessage", "parameter list");

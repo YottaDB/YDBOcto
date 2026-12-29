@@ -569,3 +569,79 @@ show_replies() {
 	rm -f $GOPATH/bin/TPGC012
 	verify_output TPGC018 output.txt nodebug noinfo
 }
+
+@test "TPGC019 : OCTO1238 : Rocto checks the length of a message before it uses it" {
+	build_go TPGC012
+	chmod -R +w go/pkg
+
+	# Show the errors in the log of rocto since the last call
+	# Leave out that the client disconnected. Whether rocto logs that as an error depends on the timing.
+	show_log() {
+		sleep .5	# The process may still be writing its last lines
+		tail -n +$((log_lines + 1)) rocto.log > new.log
+		log_lines=$(wc -l < rocto.log)
+		grep -aoE "ERR_[A-Z_]+: .*|KILLBYSIG[A-Z0-9]*" new.log | grep -v CLIENT_DISCONNECT | sed 's/^/  rocto log: /'
+	}
+	log_lines=$(wc -l < rocto.log)
+
+	#: Each case below shows what a client sends, the replies of rocto, and the errors in the log of rocto.
+
+	#: === Close and Describe messages that end before they say what to close or describe ===
+	#: Expect an ErrorResponse, and in the log that the item is missing.
+	#: Wrong: an invalid item value in the log.
+	log show_replies TPGC012 closeempty
+	show_log >> output.txt
+	log show_replies TPGC012 describeempty
+	show_log >> output.txt
+
+	#: === Lengths that no message can have ===
+	#: Expect the end of the connection, and the invalid length in the log.
+	#: Wrong: no invalid length in the log.
+	log show_replies TPGC012 toolong
+	show_log >> output.txt
+	log show_replies TPGC012 tooshort
+	show_log >> output.txt
+
+	#: === The same before the client has logged in ===
+	#: Expect the same, with a lower limit, as in PostgreSQL.
+	#: Wrong: no invalid length in the log.
+	for case in loginpassword loginstartup loginnegative; do
+		log $GOPATH/bin/TPGC012 $test_port ydb hello $case
+		show_log >> output.txt
+	done
+
+	rm -f $GOPATH/bin/TPGC012
+	verify_output TPGC019 output.txt nodebug noinfo
+}
+
+@test "TPGC020 : OCTO1238 : A rocto process ends if its client disconnects without reading the replies" {
+	build_go TPGC012
+	chmod -R +w go/pkg
+
+	# Show the errors in the log of rocto since the last call, once the process that served the client has ended
+	show_log() {
+		# Wait up to 30 seconds
+		for ((i = 0; i < 300; i++)); do
+			pgrep -P $(cat rocto.pid) > /dev/null || break
+			sleep .1
+		done
+		tail -n +$((log_lines + 1)) rocto.log | grep -aoE "ERR_[A-Z_]+: .*|KILLBYSIG[A-Z0-9]*" | sed 's/^/  rocto log: /'
+		log_lines=$(wc -l < rocto.log)
+		echo "  rocto processes left: $(pgrep -cP $(cat rocto.pid))"
+	}
+	log_lines=$(wc -l < rocto.log)
+
+	#: Rocto finds out that the client is gone when it sends the replies.
+	#: In both cases, expect the log of rocto to say so once, and then no rocto process that is left over.
+
+	#: === So many Close messages that their replies do not fit in the buffer of rocto ===
+	log $GOPATH/bin/TPGC012 $test_port ydb hello goneclose
+	show_log >> output.txt
+
+	#: === Many Close messages, each with a Flush ===
+	log $GOPATH/bin/TPGC012 $test_port ydb hello goneflush
+	show_log >> output.txt
+
+	rm -f $GOPATH/bin/TPGC012
+	verify_output TPGC020 output.txt nodebug noinfo
+}

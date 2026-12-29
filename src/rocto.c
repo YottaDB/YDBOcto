@@ -489,7 +489,7 @@ int main(int argc, char **argv) {
 
 		// This next message is the user sending the password
 		int rocto_err = 0;
-		base_message = read_message(&rocto_session, &buffer, &buffer_size, &rocto_err);
+		base_message = read_message(&rocto_session, &buffer, &buffer_size, MAX_LOGIN_MESSAGE_LENGTH, &rocto_err);
 		if (NULL == base_message) {
 			if (SOCK_OP_SHUTDOWN != rocto_err) {
 				ERROR(ERR_ROCTO_READ_FAILED, "failed to read MD5 password");

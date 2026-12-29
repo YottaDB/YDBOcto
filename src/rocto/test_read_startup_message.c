@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2022 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -708,6 +708,24 @@ static void test_buffer_resize(void **state) {
 	free(startup);
 }
 
+static void test_invalid_length(void **state) {
+	uint32_t       lengths[] = {0, 7, MAX_LOGIN_MESSAGE_LENGTH + 1, 0x7fffffff, 0x80000000, 0xffffffff};
+	StartupMessage test_data;
+	char	      *data;
+	int32_t	       data_length;
+	size_t	       i;
+
+	UNUSED(state);
+	test_data.protocol_version = htonl(0x00030000); // version 3.0
+	for (i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+		test_data.length = htonl(lengths[i]);
+		data = (char *)(&test_data.length);
+		data_length = 2 * sizeof(int32_t);
+		// Must fail before it calls "read_bytes()", which would fail the test, as there is no "will_return()"
+		assert_null(read_startup_message(NULL, &data, &data_length));
+	}
+}
+
 int main(void) {
 	octo_init(0, NULL);
 	const struct CMUnitTest tests[] = {
@@ -727,6 +745,7 @@ int main(void) {
 	    cmocka_unit_test(test_missing_parm_value),
 	    cmocka_unit_test(test_message_has_trailing_chars),
 	    cmocka_unit_test(test_buffer_resize),
+	    cmocka_unit_test(test_invalid_length),
 	};
 	return cmocka_run_group_tests(tests, NULL, NULL);
 }

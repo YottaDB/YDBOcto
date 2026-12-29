@@ -80,10 +80,10 @@ int rocto_main_loop(RoctoSession *session) {
 		}
 		if ((SOCK_OP_SHUTDOWN == result) || (GENERIC_ERROR == result)) {
 			break;
-		} // Ignore SOCK_OP_FAIL (transient network failures)
+		}
 		int32_t rocto_err = 0;
 		// Note that read_message will automatically resize the buffer as needed and update buffer_size accordingly
-		message = read_message(session, &buffer, &buffer_size, &rocto_err);
+		message = read_message(session, &buffer, &buffer_size, MAX_MESSAGE_LENGTH, &rocto_err);
 		if (NULL == message) {
 			break;
 		}
@@ -112,7 +112,7 @@ int rocto_main_loop(RoctoSession *session) {
 			if (SOCK_OP_SHUTDOWN == result) {
 				terminated = TRUE;
 				break;
-			} // Ignore SOCK_OP_FAIL (transient network failures)
+			}
 			break;
 		// Begin Extended Query message types
 		case PSQL_Parse:
@@ -134,7 +134,7 @@ int rocto_main_loop(RoctoSession *session) {
 			} else if (SOCK_OP_SHUTDOWN == result) {
 				terminated = TRUE;
 				break;
-			} // Ignore SOCK_OP_FAIL (transient network failures)
+			}
 			break;
 		case PSQL_Bind:
 			bind = read_bind(message);
@@ -151,7 +151,7 @@ int rocto_main_loop(RoctoSession *session) {
 			} else if (SOCK_OP_SHUTDOWN == result) {
 				terminated = TRUE;
 				break;
-			} // Ignore SOCK_OP_FAIL (transient network failures)
+			}
 			break;
 		case PSQL_Describe:
 			describe = read_describe(message);
@@ -167,7 +167,7 @@ int rocto_main_loop(RoctoSession *session) {
 			} else if (SOCK_OP_SHUTDOWN == result) {
 				terminated = TRUE;
 				break;
-			} // Ignore SOCK_OP_FAIL (transient network failures)
+			}
 			break;
 		case PSQL_Execute:
 			execute = read_execute(message);
@@ -183,7 +183,7 @@ int rocto_main_loop(RoctoSession *session) {
 			} else if (SOCK_OP_SHUTDOWN == result) {
 				terminated = TRUE;
 				break;
-			} // Ignore SOCK_OP_FAIL (transient network failures)
+			}
 			break;
 		case PSQL_Close:
 			close_request = read_close(message);
@@ -199,7 +199,7 @@ int rocto_main_loop(RoctoSession *session) {
 			} else if (SOCK_OP_SHUTDOWN == result) {
 				terminated = TRUE;
 				break;
-			} // Ignore SOCK_OP_FAIL (transient network failures)
+			}
 			break;
 		case PSQL_Sync:
 			// After a Sync we can send ReadyForQuery again, as the extended query exchange is complete
@@ -215,7 +215,7 @@ int rocto_main_loop(RoctoSession *session) {
 			result = send_buffered_messages(session);
 			if (SOCK_OP_SHUTDOWN == result) {
 				terminated = TRUE;
-			} // Ignore SOCK_OP_FAIL (transient network failures)
+			}
 			break;
 		case PSQL_FunctionCall:
 			// Rocto does not support this request. But the client still waits for the ReadyForQuery that ends it.

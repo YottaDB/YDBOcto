@@ -1,0 +1,16 @@
+# TPGC020 : OCTO1238 : A rocto process ends if its client disconnects without reading the replies
+
+# Rocto finds out that the client is gone when it sends the replies.
+# In both cases, expect the log of rocto to say so once, and then no rocto process that is left over.
+
+# === So many Close messages that their replies do not fit in the buffer of rocto ===
+  sent:     10000 times: Close portal ''
+  Then the client disconnects, without reading any reply
+  rocto log: ERR_ROCTO_UNEXPECTED_CLIENT_DISCONNECT: Client disconnected unexpectedly
+  rocto processes left: 0
+
+# === Many Close messages, each with a Flush ===
+  sent:     1000 times: Close portal '', Flush
+  Then the client disconnects, without reading any reply
+  rocto log: ERR_ROCTO_UNEXPECTED_CLIENT_DISCONNECT: Client disconnected unexpectedly
+  rocto processes left: 0

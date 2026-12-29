@@ -1,7 +1,7 @@
 #!/bin/bash
 #################################################################
 #								#
-# Copyright (c) 2020-2024 YottaDB LLC and/or its subsidiaries.	#
+# Copyright (c) 2020-2026 YottaDB LLC and/or its subsidiaries.	#
 # All rights reserved.						#
 #								#
 #	This source code contains the intellectual property	#
@@ -42,7 +42,7 @@ while read -r line; do
 	if [[ $(grep -cn "^$mnemonic$" doc/errors.rst || true) -eq 0 ]]; then
 		missing_mnemonics="$mnemonic\n$missing_mnemonics"
 	else
-		format_string=$(echo "$line" | sed 's/.*, "\(.*\)", PSQL.*)/\1/' | sed 's/%s\|%d\|%c\|%x\|%ld\|%\.\*s/xxx/g;s/\\"/"/g;')
+		format_string=$(echo "$line" | sed 's/.*, "\(.*\)", PSQL.*)/\1/' | sed 's/%s\|%d\|%u\|%c\|%x\|%ld\|%\.\*s/xxx/g;s/\\"/"/g;')
 		if [[ $1 == "check" ]]; then
 			if [[ $(grep -c "$format_string" doc/errors.rst || true) -eq 0 ]]; then
 				missing_messages="$mnemonic\n$missing_messages"

@@ -45,7 +45,12 @@ static size_t	 last_message_start = 0;	// Where the last buffered message starts
 
 /* Send "length" bytes to the client
  *
- * Can block, unless the caller has checked that the socket takes that many bytes. Returns a "send_bytes()" status.
+ * Can block, unless the caller has checked that the socket takes that many bytes.
+ *
+ * If sending fails, this ends the connection. A part of the messages may be sent already, and the caller discards the rest,
+ * so the client could no longer tell where the next message starts, or would wait forever for a lost ReadyForQuery.
+ *
+ * Returns SOCK_OP_OK, or SOCK_OP_SHUTDOWN if the connection has ended.
  */
 static int send_now(RoctoSession *session, char *messages, size_t length) {
 	int32_t save_sending_message;
@@ -56,8 +61,12 @@ static int send_now(RoctoSession *session, char *messages, size_t length) {
 	rocto_session.sending_message = TRUE;
 	result = send_bytes(session, messages, length);
 	// If SOCK_OP_SHUTDOWN was returned, then the disconnect will have already been reported by send_bytes()
-	if (SOCK_OP_FAIL == result)
+	if (SOCK_OP_FAIL == result) {
 		ERROR(ERR_ROCTO_SEND_FAILED, messages[0]);
+		/* Some callers ignore the status, e.g. "octo_log()". This makes sure that nothing more is sent after them. */
+		shutdown(session->connection_fd, SHUT_RDWR);
+		result = SOCK_OP_SHUTDOWN;
+	}
 	rocto_session.sending_message = save_sending_message;
 	return result;
 }
@@ -79,7 +88,7 @@ static void empty_buffer(void) {
 
 /* Send as much of the buffered messages as the client takes now, without blocking
  *
- * The rest stays in the buffer. Returns a "send_bytes()" status. If that is an error, discards the messages.
+ * The rest stays in the buffer. Returns a "send_now()" status. If that is an error, discards the messages.
  */
 static int send_without_blocking(RoctoSession *session) {
 	struct pollfd poll_fd;
@@ -113,7 +122,7 @@ static int send_without_blocking(RoctoSession *session) {
  * Call this when the client may wait for the messages before it sends more: after a ReadyForQuery, for a Flush message,
  * and at some points of the login. Also call it before closing the connection.
  *
- * Returns a "send_bytes()" status. If that is an error, discards the messages, as the client cannot get them.
+ * Returns a "send_now()" status. If that is an error, discards the messages, as the client cannot get them.
  */
 int send_buffered_messages(RoctoSession *session) {
 	int result;
@@ -130,7 +139,7 @@ int send_buffered_messages(RoctoSession *session) {
  *
  * A client that sends an extended query without a Sync or Flush so far, then sees at once that it failed.
  *
- * Returns a "send_bytes()" status.
+ * Returns a "send_now()" status.
  */
 int send_buffered_errors(RoctoSession *session) { return error_is_buffered ? send_buffered_messages(session) : SOCK_OP_OK; }
 
@@ -207,7 +216,7 @@ void add_position_to_last_error(size_t position) {
  *
  * An error always stays in the buffer, however large it is, so that "add_position_to_last_error()" can still add to it.
  *
- * Returns a "send_bytes()" status. SOCK_OP_OK does not mean that the message was sent, as it may only be in the buffer.
+ * Returns a "send_now()" status. SOCK_OP_OK does not mean that the message was sent, as it may only be in the buffer.
  */
 int send_message(RoctoSession *session, BaseMessage *message) {
 	int32_t result;

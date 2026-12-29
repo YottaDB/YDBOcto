@@ -2154,6 +2154,14 @@ ERR_ROCTO_INVALID_ITEM_VALUE
 
   Description/Action: This error indicates that Rocto received an invalid value for the 'item' field of a message of the specified PostgreSQL wire protocol message type. PSQL Error Code: 22000
 
+++++++++++++++++++++++++++++++++
+ERR_ROCTO_INVALID_MESSAGE_LENGTH
+++++++++++++++++++++++++++++++++
+
+  Text: xxx: invalid length xxx: must be from xxx to xxx
+
+  Description/Action: This error indicates that Rocto received a message whose length is not valid in the PostgreSQL wire protocol, or is above the limit: 10,000 bytes before the client has logged in, and about 1 GiB after that. Rocto writes this error to its log and closes the connection. Check that the client uses the PostgreSQL wire protocol. PSQL Error Code: 08P01
+
 ++++++++++++++++++++++++++++++
 ERR_ROCTO_INVALID_MESSAGE_TYPE
 ++++++++++++++++++++++++++++++
@@ -2400,7 +2408,7 @@ ERR_ROCTO_SEND_FAILED
 
   Text: failed to send message of type 'xxx'
 
-  Description/Action: This error indicates that Rocto failed to send a message of a specific type to a remote client. PSQL Error Code: 08000
+  Description/Action: This error indicates that Rocto failed to send a message of a specific type to a remote client. Rocto then closes the connection. PSQL Error Code: 08000
 
 +++++++++++++++++++++++++
 ERR_ROCTO_SESSION_LOOKUP

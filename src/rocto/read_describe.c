@@ -1,6 +1,6 @@
 /****************************************************************
  *								*
- * Copyright (c) 2019-2024 YottaDB LLC and/or its subsidiaries.	*
+ * Copyright (c) 2019-2026 YottaDB LLC and/or its subsidiaries.	*
  * All rights reserved.						*
  *								*
  *	This source code contains the intellectual property	*
@@ -25,8 +25,14 @@ Describe *read_describe(BaseMessage *message) {
 	char	 *cur_pointer, *last_byte;
 	uint32_t  remaining_length;
 
-	// Create Describe struct and initialize ALL bytes to prevent leaks
 	remaining_length = ntohl(message->length);
+	// Ensure the item field is included. Else the below would read past the end of the message.
+	if (sizeof(uint32_t) + sizeof(char) > remaining_length) {
+		ERROR(ERR_ROCTO_MISSING_DATA, "Describe", "item");
+		return NULL;
+	}
+
+	// Create Describe struct and initialize ALL bytes to prevent leaks
 	ret = (Describe *)malloc(remaining_length + sizeof(Describe));
 	memset(ret, 0, remaining_length + sizeof(Describe));
 

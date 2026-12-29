@@ -300,6 +300,7 @@ ERROR_DEF(ERR_UNKNOWN_MESSAGE_TYPE, "Unknown message type from frontend: %c", PS
 ERROR_DEF(ERR_ROCTO_UNEXPECTED_CLIENT_DISCONNECT, "Client disconnected unexpectedly", PSQL_Code_Connection_Exception)
 ERROR_DEF(ERR_ROCTO_TLS_REQUIRED, "Server requires all connections to be TLS encrypted. Please re-connect using a client with TLS/SSL enabled.", PSQL_Code_Protocol_Violation)
 ERROR_DEF(ERR_ROCTO_INVALID_MESSAGE_TYPE, "%s: invalid type '%c': must be '%c'", PSQL_Code_Protocol_Violation)
+ERROR_DEF(ERR_ROCTO_INVALID_MESSAGE_LENGTH, "%s: invalid length %u: must be from %u to %u", PSQL_Code_Protocol_Violation)
 ERROR_DEF(ERR_ROCTO_INVALID_VERSION, "%s: invalid version %x: must be %x", PSQL_Code_Protocol_Violation)
 ERROR_DEF(ERR_ROCTO_READ_FAILED, "read failure: %s", PSQL_Code_Connection_Exception)
 ERROR_DEF(ERR_ROCTO_SEND_FAILED, "failed to send message of type '%c'", PSQL_Code_Connection_Exception)

@@ -1,0 +1,43 @@
+# TPGC019 : OCTO1238 : Rocto checks the length of a message before it uses it
+
+# Each case below shows what a client sends, the replies of rocto, and the errors in the log of rocto.
+
+# === Close and Describe messages that end before they say what to close or describe ===
+# Expect an ErrorResponse, and in the log that the item is missing.
+# Wrong: an invalid item value in the log.
+  sent:     Close without a body
+            Sync
+  received: ErrorResponse ReadyForQuery
+  PostgreSQL: the same replies
+  rocto log: ERR_ROCTO_MISSING_DATA: Close: missing item
+  sent:     Describe without a body
+            Sync
+  received: ErrorResponse ReadyForQuery
+  PostgreSQL: the same replies
+  rocto log: ERR_ROCTO_MISSING_DATA: Describe: missing item
+
+# === Lengths that no message can have ===
+# Expect the end of the connection, and the invalid length in the log.
+# Wrong: no invalid length in the log.
+  sent:     the start of a message of type 'Q' with the length 2147483647
+  received: (end of the connection)
+  PostgreSQL: the same replies
+  rocto log: ERR_ROCTO_INVALID_MESSAGE_LENGTH: Message: invalid length 2147483647: must be from 4 to 1073741822
+  sent:     the start of a message of type 'Q' with the length 3
+  received: (end of the connection)
+  PostgreSQL: the same replies
+  rocto log: ERR_ROCTO_INVALID_MESSAGE_LENGTH: Message: invalid length 3: must be from 4 to 1073741822
+
+# === The same before the client has logged in ===
+# Expect the same, with a lower limit, as in PostgreSQL.
+# Wrong: no invalid length in the log.
+  sent:     a valid startup message, and then the start of a message of type 'p' with the length 2147483647
+  received: (end of the connection)
+  rocto log: ERR_ROCTO_INVALID_MESSAGE_LENGTH: Message: invalid length 2147483647: must be from 4 to 10000
+  rocto log: ERR_ROCTO_READ_FAILED: read failure: failed to read MD5 password
+  sent:     the start of a startup message with the length 2147483647
+  received: (end of the connection)
+  rocto log: ERR_ROCTO_INVALID_MESSAGE_LENGTH: StartupMessage: invalid length 2147483647: must be from 8 to 10000
+  sent:     the start of a startup message with the length 2147483648
+  received: (end of the connection)
+  rocto log: ERR_ROCTO_INVALID_MESSAGE_LENGTH: StartupMessage: invalid length 2147483648: must be from 8 to 10000

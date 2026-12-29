@@ -21,10 +21,20 @@
 #include "rocto.h"
 #include "message_formats.h"
 
-BaseMessage *read_message(RoctoSession *session, char **buffer, int32_t *buffer_size, int32_t *rocto_err) {
+/* Read the next message from the client into "*buffer"
+ *
+ * If the message does not fit, this replaces "*buffer" with a larger one, and updates "*buffer_size".
+ * "max_length" is the highest length that the message may have. Without a limit, a client could make this process allocate a
+ * lot of memory, even before it logs in.
+ *
+ * Returns the message, which is in "*buffer". Returns NULL after an error, with its status in "*rocto_err". The connection
+ * must then end, as it is not known where the next message starts.
+ */
+BaseMessage *read_message(RoctoSession *session, char **buffer, int32_t *buffer_size, uint32_t max_length, int32_t *rocto_err) {
 	BaseMessage *message;
 	char	    *tmp;
 	int32_t	     bytes_to_read, tmp_len;
+	uint32_t     length;
 
 	// Read BaseMessage fields (type, length)
 	message = (void *)*buffer;
@@ -32,14 +42,30 @@ BaseMessage *read_message(RoctoSession *session, char **buffer, int32_t *buffer_
 	if (0 != *rocto_err)
 		return NULL;
 
+	/* The length comes from the client, so check it before using it. It includes the length field itself.
+	 * As in PostgreSQL, the error only goes to the log, and the connection ends.
+	 */
+	length = ntohl(message->length);
+	if ((sizeof(uint32_t) > length) || (max_length < length)) {
+		LOG_LOCAL_ONLY(ERROR, ERR_ROCTO_INVALID_MESSAGE_LENGTH, "Message", length, (uint32_t)sizeof(uint32_t), max_length);
+		*rocto_err = GENERIC_ERROR;
+		return NULL;
+	}
+
 	// Ensure there is enough space to read the rest of the message by resizing the buffer if necessary
-	bytes_to_read = ntohl(message->length) - sizeof(uint32_t);
+	bytes_to_read = length - sizeof(uint32_t);
 	/* Include sizeof(char) for the type, since this is read in the above read_bytes call even though it doesn't count toward
 	 * the message length.
 	 */
 	if (bytes_to_read > (*buffer_size - (int32_t)(sizeof(char) + sizeof(uint32_t)))) { // Cast to avoid signedness warning
-		*buffer_size = ntohl(message->length) + sizeof(char) + 1;		   // Message type char and null terminator
-		tmp = malloc(*buffer_size);
+		tmp_len = length + sizeof(char) + 1;					   // Message type char and null terminator
+		tmp = malloc(tmp_len);
+		if (NULL == tmp) {
+			ERROR(ERR_SYSCALL, "malloc()", errno, strerror(errno));
+			*rocto_err = GENERIC_ERROR;
+			return NULL; // Not enough memory for the message. The caller still has the old buffer.
+		}
+		*buffer_size = tmp_len;
 		memcpy(tmp, *buffer, sizeof(char) + sizeof(uint32_t)); // Copy portion of message read above
 		free(*buffer);
 		*buffer = tmp;

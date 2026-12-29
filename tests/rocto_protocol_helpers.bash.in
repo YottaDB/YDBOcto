@@ -1,0 +1,46 @@
+#################################################################
+#								#
+# Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	#
+# All rights reserved.						#
+#								#
+#	This source code contains the intellectual property	#
+#	of its copyright holder(s), and is made available	#
+#	under a license.  If you do not know the terms of	#
+#	the license, please stop and do not read further.	#
+#								#
+#################################################################
+
+# The functions that the rocto_messages.bats and rocto_replies.bats files share. Their subtests send messages of the
+# PostgreSQL protocol to rocto and to PostgreSQL, with the Go programs in tests/go/src, and compare the replies.
+
+setup() {
+	init_test
+	createdb
+	load_fixture names.sql
+	load_fixture names.zwr
+	create_default_user
+	test_port=$(start_rocto 1337 --readwrite)
+	setup_go
+}
+
+teardown() {
+	stop_rocto
+	corecheck
+}
+
+# Runs the case "$2" of the Go program "$1" against rocto, then against PostgreSQL. Prints the messages sent to rocto and
+# its replies, and whether PostgreSQL sent the same replies, or else the difference. "$3" is an optional "sslmode".
+# PostgreSQL must listen on port 5432, or on the port that the environment variable PGPORT names.
+show_replies() {
+	local program=$GOPATH/bin/$1
+	shift
+	$program $test_port ydb hello "$@" > octo.$1.out 2>&1
+	$program ${PGPORT:-5432} $USER ${postgres_database:-names} "$@" > psql.$1.out 2>&1
+	cat octo.$1.out
+	if diff psql.$1.out octo.$1.out > $1.diff; then
+		echo "  PostgreSQL: the same replies"
+	else
+		echo "  PostgreSQL: different replies (< PostgreSQL, > rocto)"
+		cat $1.diff
+	fi
+}

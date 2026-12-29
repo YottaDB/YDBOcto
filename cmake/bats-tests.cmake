@@ -61,6 +61,13 @@ configure_file(
   @ONLY
 )
 
+# Copy over the helper functions that the rocto_messages.bats and rocto_replies.bats files share
+configure_file(
+  "${PROJECT_SOURCE_DIR}/tests/rocto_protocol_helpers.bash.in"
+  "${PROJECT_BINARY_DIR}/bats_tests/rocto_protocol_helpers.bash"
+  @ONLY
+)
+
 # Which octo the tests run, shown in the ctest output: the installed copy if it is this build, the build tree's otherwise
 # (see "set_octo_test_installed" in tests/test_helpers.bash.in). Of these two tests, the one that describes this run
 # passes and the other is skipped.
@@ -279,6 +286,8 @@ if("${FULL_TEST_SUITE}")
 	find_program(go NAMES go)
 	if(go)
 		ADD_BATS_TEST_DML(psql_go_connection)
+		ADD_BATS_TEST_DML(rocto_messages)
+		ADD_BATS_TEST_DML(rocto_replies)
 	endif()
 
 	find_program(isql NAMES isql)

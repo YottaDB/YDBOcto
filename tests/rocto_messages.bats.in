@@ -1,0 +1,279 @@
+#################################################################
+#								#
+# Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	#
+# All rights reserved.						#
+#								#
+#	This source code contains the intellectual property	#
+#	of its copyright holder(s), and is made available	#
+#	under a license.  If you do not know the terms of	#
+#	the license, please stop and do not read further.	#
+#								#
+#################################################################
+
+load test_helpers
+load rocto_protocol_helpers
+
+# How rocto finds each message that a client sends, checks it, and handles Close and Execute messages
+
+@test "TPGC015 : OCTO1238 : Rocto finds each message, no matter how the messages are split into packets" {
+	build_go TPGC015
+	chmod -R +w go/pkg
+
+	#: Rocto reads all that has arrived, up to 8 KiB at once, and keeps what belongs to later messages.
+	#: Each case below shows the values that the queries of a client return. PostgreSQL gets the same messages.
+
+	#: === 50 queries in one packet: SELECT 1 up to SELECT 50 ===
+	#: Expect the numbers 1 to 50, each once and in this order.
+	log show_replies TPGC015 together
+
+	#: === 3 queries, and each byte in a packet of its own ===
+	#: Expect the numbers 1 to 3.
+	log show_replies TPGC015 pieces
+
+	#: === Queries that are larger than 8 KiB, between small ones, sent together ===
+	#: Expect 1, a string of 20000 characters, 2, a string of 50000 characters, and 3.
+	log show_replies TPGC015 large
+
+	#: === A client reads its rows slowly, and cancels the query while the server waits to send more ===
+	#: The signal that cancels the query interrupts rocto while it sends.
+	#: Expect all rows up to there, and then a ReadyForQuery.
+	#: Wrong: rows are lost, or the connection ends with an error.
+	log show_replies TPGC015 cancel
+
+	rm -f $GOPATH/bin/TPGC015
+	verify_output TPGC015 output.txt nodebug noinfo
+}
+
+@test "TPGC016 : OCTO1238 : Rocto finds each message with TLS too, and rejects a login that is sent before TLS starts" {
+	if [[ @YDB_TLS_AVAILABLE@ -ne 1 ]]; then
+		skip "Octo was built without the YottaDB TLS plugin"
+	fi
+	stop_rocto
+	init_tls
+	test_port=$(start_rocto 1337 --readwrite)
+	build_go TPGC015
+	chmod -R +w go/pkg
+
+	#: The first four cases are those of TPGC015, with TLS.
+
+	#: === 50 queries sent together: SELECT 1 up to SELECT 50 ===
+	#: Expect the numbers 1 to 50, each once and in this order.
+	log $GOPATH/bin/TPGC015 $test_port ydb hello together require
+
+	#: === 3 queries, and each byte sent on its own ===
+	#: Expect the numbers 1 to 3.
+	log $GOPATH/bin/TPGC015 $test_port ydb hello pieces require
+
+	#: === Queries that are larger than 8 KiB, between small ones, sent together ===
+	#: Expect 1, a string of 20000 characters, 2, a string of 50000 characters, and 3.
+	log $GOPATH/bin/TPGC015 $test_port ydb hello large require
+
+	#: === A client reads its rows slowly, and cancels the query while rocto waits to send more ===
+	#: The signal that cancels the query interrupts rocto while it sends.
+	#: Expect all rows up to there, and then a ReadyForQuery.
+	#: Wrong: rows are lost, or the connection ends with an error.
+	log $GOPATH/bin/TPGC015 $test_port ydb hello cancel require
+
+	#: === A client asks for TLS, and sends its login without TLS in the same packet ===
+	#: Someone between the client and rocto could have added such a login. So it must not be used.
+	#: Expect rocto to accept TLS (S), and then to end the connection, as the login is not a valid start of TLS.
+	#: Wrong: rocto keeps the login for later, and waits for the start of TLS.
+	log $GOPATH/bin/TPGC015 $test_port ydb hello early
+
+	rm -f $GOPATH/bin/TPGC015
+	verify_output TPGC016 output.txt nodebug noinfo
+}
+
+@test "TPGC021 : OCTO1238 : Rocto and PostgreSQL return the same values over TLS" {
+	if [[ @YDB_TLS_AVAILABLE@ -ne 1 ]]; then
+		skip "Octo was built without the YottaDB TLS plugin"
+	fi
+	if [[ $(psql names -Atc "SHOW ssl") != "on" ]]; then
+		skip "PostgreSQL runs without TLS"
+	fi
+	stop_rocto
+	init_tls
+	test_port=$(start_rocto 1337 --readwrite)
+	build_go TPGC015
+	chmod -R +w go/pkg
+
+	#: These are the cases of TPGC015. Here, the connections to rocto and to PostgreSQL both use TLS.
+	#: The client connects with sslmode=require, so it fails if the server does not use TLS.
+
+	#: === 50 queries sent together: SELECT 1 up to SELECT 50 ===
+	#: Expect the numbers 1 to 50, each once and in this order.
+	log show_replies TPGC015 together require
+
+	#: === 3 queries, and each byte sent on its own ===
+	#: Expect the numbers 1 to 3.
+	log show_replies TPGC015 pieces require
+
+	#: === Queries that are larger than 8 KiB, between small ones, sent together ===
+	#: Expect 1, a string of 20000 characters, 2, a string of 50000 characters, and 3.
+	log show_replies TPGC015 large require
+
+	#: === A client reads its rows slowly, and cancels the query while the server waits to send more ===
+	#: Expect all rows up to there, and then a ReadyForQuery.
+	#: Wrong: rows are lost, or the connection ends with an error.
+	log show_replies TPGC015 cancel require
+
+	rm -f $GOPATH/bin/TPGC015
+	verify_output TPGC021 output.txt nodebug noinfo
+}
+
+@test "TPGC017 : OCTO1238 : Rocto closes a prepared statement or a portal, and replies with CloseComplete" {
+	build_go TPGC012
+	chmod -R +w go/pkg
+
+	#: Each case below shows the messages that a client sends, and the types of all replies of rocto.
+	#: PostgreSQL gets the same messages, and must send the same replies.
+	#: Wrong in all cases: there is no CloseComplete. A client that waits for it would then hang.
+
+	#: === Close a prepared statement, and use its name again ===
+	#: Expect a CloseComplete, then an ErrorResponse for the Bind, as the statement is gone.
+	#: Expect the new statement with the same name to work.
+	log show_replies TPGC012 closestatement
+
+	#: === Close a portal, and bind the statement again ===
+	#: Expect a CloseComplete, then an ErrorResponse for the first Execute, as the portal is gone.
+	#: Expect the statement to work with a new portal.
+	log show_replies TPGC012 closeportal
+
+	#: === Close a portal, and describe it ===
+	#: Expect a CloseComplete, then an ErrorResponse for the Describe. Wrong: no ErrorResponse, which looks like success.
+	log show_replies TPGC012 closedescribe
+
+	#: === Close a prepared statement before its portal is executed ===
+	#: Expect a CloseComplete, and then the row, as the portal is still there.
+	log show_replies TPGC012 closeparent
+
+	#: === Close a statement and a portal that do not exist ===
+	#: Expect two CloseComplete messages, and no error.
+	log show_replies TPGC012 closeunknown
+
+	#: === A Close after an error ===
+	#: Expect only the ErrorResponse, as rocto skips all messages up to the Sync.
+	log show_replies TPGC012 closeskipped
+
+	rm -f $GOPATH/bin/TPGC012
+	verify_output TPGC017 output.txt nodebug noinfo
+}
+
+@test "TPGC018 : OCTO1226 : A portal that is executed with a row limit can be executed again for its next rows" {
+	build_go TPGC012
+	chmod -R +w go/pkg
+	log_source_data "SELECT id FROM names;"
+
+	#: Each case below shows the messages that a client sends, and all replies of rocto, with the value of each row.
+	#: The table has the ids 0 to 5. PostgreSQL gets the same messages, and must send the same replies.
+
+	#: === Read the rows in three batches, each with its own Sync, in a transaction. JDBC does so with setFetchSize() ===
+	#: Expect rows 0 to 3, then row 4, each with a PortalSuspended. Then expect row 5 with a CommandComplete.
+	#: Wrong: a CommandComplete after row 3. The client then takes these 4 rows to be all.
+	log show_replies TPGC012 rowssync
+
+	#: === A query with a LIMIT of its own ===
+	#: Expect rows 0 and 1, then row 2 and the end.
+	log show_replies TPGC012 rowslimit
+
+	#: === As many rows as the row limit ===
+	#: Expect a PortalSuspended after the 6 rows. The next Execute returns no rows and a CommandComplete.
+	log show_replies TPGC012 rowsexact
+
+	#: === Read the rest with no row limit, and execute the portal once more ===
+	#: Expect rows 0 to 3, then rows 4 and 5, then no rows.
+	log show_replies TPGC012 rowsrest
+
+	#: === Two portals, executed in turn ===
+	#: Expect each portal to continue after its own last row.
+	log show_replies TPGC012 rowstwo
+
+	#: === Close a suspended portal, and bind it again ===
+	#: Expect the new portal to start with row 0.
+	log show_replies TPGC012 rowsbind
+
+	#: === End a transaction while portals are suspended, first with a simple query, then with an extended one ===
+	#: Expect no error.
+	log show_replies TPGC012 rowscommit
+
+	#: === Execute a suspended portal again after the transaction has ended ===
+	#: Expect rows 0 and 1, and then an ErrorResponse, as the portal ends with its transaction.
+	#: Wrong: rows 2 and 3. If they came from a second run of the query, a row could be lost, or come twice.
+	log show_replies TPGC012 rowsaftercommit
+
+	#: === The same without a BEGIN, first for a portal with a name, and then for one without ===
+	#: Expect rows 0 and 1 each time, and then an ErrorResponse. Without a BEGIN, the Sync ends the transaction.
+	#: Wrong: rows 2 and 3. Rocto would then keep the rows of each such portal in memory until the client disconnects.
+	log show_replies TPGC012 rowsnobegin
+
+	#: === The same with a simple query instead of the Sync ===
+	#: Expect rows 0 and 1, then the 7, and then an ErrorResponse.
+	log show_replies TPGC012 rowsquery
+
+	#: === Prepare BEGIN and COMMIT once, and execute them for each transaction. JDBC does so for prepared statements ===
+	#: Expect rows 0 and 1, and then rows 2 and 3, in both transactions. Expect an ErrorResponse between them.
+	#: Wrong: an ErrorResponse in place of rows 2 and 3. Rocto then has not started a transaction for the BEGIN.
+	log show_replies TPGC012 rowsprepared
+
+	#: === A UNION whose last parameter is not a LIMIT ===
+	#: Expect rows 4 and 5. Wrong: other rows, because the row limit replaced the 3 in the query.
+	log show_replies TPGC012 rowsunion
+
+	#: === End a transaction while three portals are suspended, one of them with a long name ===
+	#: Expect no error.
+	log show_replies TPGC012 rowslongname
+
+	#: === Rows are deleted while two portals are suspended, one with a name and one without ===
+	#: Expect rows 0 to 3 from each portal, and then rows 4 and 5 from the named portal, although they are deleted by then.
+	#: Expect no more rows from the unnamed portal. Rocto only computed the first 4 rows for it, so its query runs again.
+	#: PostgreSQL does not get these messages, as they would change its database. Both of its portals would send rows 4
+	#: and 5, as they do not see later changes.
+	log $GOPATH/bin/TPGC012 $test_port ydb hello rowsdeleted
+
+	rm -f $GOPATH/bin/TPGC012
+	verify_output TPGC018 output.txt nodebug noinfo
+}
+
+@test "TPGC019 : OCTO1238 : Rocto checks the length of a message before it uses it" {
+	build_go TPGC012
+	chmod -R +w go/pkg
+
+	# Show the errors in the log of rocto since the last call
+	# Leave out that the client disconnected. Whether rocto logs that as an error depends on the timing.
+	show_log() {
+		sleep .5	# The process may still be writing its last lines
+		tail -n +$((log_lines + 1)) rocto.log > new.log
+		log_lines=$(wc -l < rocto.log)
+		grep -aoE "ERR_[A-Z_]+: .*|KILLBYSIG[A-Z0-9]*" new.log | grep -v CLIENT_DISCONNECT | sed 's/^/  rocto log: /'
+	}
+	log_lines=$(wc -l < rocto.log)
+
+	#: Each case below shows what a client sends, the replies of rocto, and the errors in the log of rocto.
+
+	#: === Close and Describe messages that end before they say what to close or describe ===
+	#: Expect an ErrorResponse, and in the log that the item is missing.
+	#: Wrong: an invalid item value in the log.
+	log show_replies TPGC012 closeempty
+	show_log >> output.txt
+	log show_replies TPGC012 describeempty
+	show_log >> output.txt
+
+	#: === Lengths that no message can have ===
+	#: Expect the end of the connection, and the invalid length in the log.
+	#: Wrong: no invalid length in the log.
+	log show_replies TPGC012 toolong
+	show_log >> output.txt
+	log show_replies TPGC012 tooshort
+	show_log >> output.txt
+
+	#: === The same before the client has logged in ===
+	#: Expect the same, with a lower limit, as in PostgreSQL.
+	#: Wrong: no invalid length in the log.
+	for case in loginpassword loginstartup loginnegative; do
+		log $GOPATH/bin/TPGC012 $test_port ydb hello $case
+		show_log >> output.txt
+	done
+
+	rm -f $GOPATH/bin/TPGC012
+	verify_output TPGC019 output.txt nodebug noinfo
+}

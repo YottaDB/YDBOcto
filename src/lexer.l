@@ -481,9 +481,13 @@ int quote_line, quote_column;
 		/* else: skip a newline which is not part of a string */
 	}
 
+	/* Take at most 256 bytes of a quoted string at once, here and in the rules for the other two quotes below. YY_INPUT gives
+	 * the scanner one byte at a time, and at each one it scans the text that it has not taken yet again from its start. So
+	 * without a limit, the time grows with the square of the length of the string.
+	 */
 \' { copied_so_far = 0; START_QUOTED_TOKEN; BEGIN(SINGLE_STRING); }
 <SINGLE_STRING>\'\' { char *yptr = yytext + 1; COPY_STRING((&lex_buffer), yptr, copied_so_far); }
-<SINGLE_STRING>[^\']* { char *yptr = yytext; COPY_STRING((&lex_buffer), yptr, copied_so_far); }
+<SINGLE_STRING>[^\']{1,256} { char *yptr = yytext; COPY_STRING((&lex_buffer), yptr, copied_so_far); }
 <SINGLE_STRING>\' {
 		int	retval;
 
@@ -513,7 +517,7 @@ int quote_line, quote_column;
 
 \" { copied_so_far = 0; START_QUOTED_TOKEN; BEGIN(STRING); }
 <STRING>\"\" { char *yptr = yytext + 1; COPY_STRING((&lex_buffer), yptr, copied_so_far); }
-<STRING>[^\"]* { char *yptr = yytext; COPY_STRING((&lex_buffer), yptr, copied_so_far); }
+<STRING>[^\"]{1,256} { char *yptr = yytext; COPY_STRING((&lex_buffer), yptr, copied_so_far); }
 <STRING>\" {
 
 		SQL_VALUE_MALLOC_STATEMENT(*yylval, STRING_LITERAL, copied_so_far);
@@ -532,7 +536,7 @@ int quote_line, quote_column;
             }
 
 ` { copied_so_far = 0; START_QUOTED_TOKEN; BEGIN(IDENTIFIER); }
-<IDENTIFIER>[^`]* { char *yptr = yytext; COPY_STRING((&lex_buffer), yptr, copied_so_far); }
+<IDENTIFIER>[^`]{1,256} { char *yptr = yytext; COPY_STRING((&lex_buffer), yptr, copied_so_far); }
 <IDENTIFIER>` {
 		BEGIN(INITIAL);
 		SQL_VALUE_MALLOC_STATEMENT(*yylval, COLUMN_REFERENCE, copied_so_far);

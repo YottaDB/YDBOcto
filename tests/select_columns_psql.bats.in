@@ -251,3 +251,35 @@ teardown() {
 	log_octo_fixture TSCP30_empty_string.sql
 	verify_output TSCP30 output.txt noinfo nodebug
 }
+
+@test "TSCP31 : OCTO1244 : Quoted strings around the length that the lexer takes at once" {
+	# Print character $1, $2 times
+	repeat() {
+		printf "%${2}s" "" | tr ' ' "$1"
+	}
+
+	#: The lexer takes at most 256 bytes of a quoted string at once. Run queries with strings of around that length, and
+	#: of around twice that length, in Octo and PostgreSQL. In some, a quote inside the string is around byte 256.
+	#: The test fails unless each returns the same rows in both.
+	for len in 1 255 256 257 511 512 513; do
+		echo "select '$(repeat a $len)';"
+		echo "select '$(repeat a $len)''b';"
+		echo "select '$(repeat a $len)''''$(repeat b 256)''';"
+	done > TSCP31.sql
+	run_query_in_octo_and_postgres_and_crosscheck_multiple_queries names TSCP31.sql
+
+	#: An error is reported at the right place, also if the lexer took a string in several pieces. For each kind of quote
+	#: and each length, the first query has an error at the string, and the second one at the number after it. Octo shows
+	#: only the part of a long line that is around the error.
+	for quote in "'" '"' '`'; do
+		for len in 256 257 600; do
+			string="$quote$(repeat a $len)$quote"
+			echo "select 1 from names where id = 1 $string;" > string.sql
+			echo "select $string 5 from names;" > number.sql
+			log echo "Quote: $quote Length: $len"
+			octo -f string.sql >> output.txt 2>&1 || true
+			octo -f number.sql >> output.txt 2>&1 || true
+		done
+	done
+	verify_output TSCP31 output.txt noinfo nodebug
+}

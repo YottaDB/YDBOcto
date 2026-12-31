@@ -1,0 +1,72 @@
+# TSCP31 : OCTO1244 : Quoted strings around the length that the lexer takes at once
+
+# The lexer takes at most 256 bytes of a quoted string at once. Run queries with strings of around that length, and
+# of around twice that length, in Octo and PostgreSQL. In some, a quote inside the string is around byte 256.
+# The test fails unless each returns the same rows in both.
+
+# An error is reported at the right place, also if the lexer took a string in several pieces. For each kind of quote
+# and each length, the first query has an error at the string, and the second one at the number after it. Octo shows
+# only the part of a long line that is around the error.
+Quote: ' Length: 256
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected LITERAL, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
+LINE 1:1: ...'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected LITERAL, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
+LINE 1:1: ...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' 5 from names;
+                                                               ^
+Quote: ' Length: 257
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected LITERAL, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
+LINE 1:1: ...'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected LITERAL, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
+LINE 1:1: ...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' 5 from names;
+                                                               ^
+Quote: ' Length: 600
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected LITERAL, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
+LINE 1:1: ...'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected LITERAL, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
+LINE 1:1: ...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' 5 from names;
+                                                               ^
+Quote: " Length: 256
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected DOUBLE_QUOTE_LITERAL, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
+LINE 1:1: ..."aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ERROR]: ERR_IDENT_LENGTH: Identifier length 256 exceeds max (63)
+LINE 1:1: ..."aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Quote: " Length: 257
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected DOUBLE_QUOTE_LITERAL, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
+LINE 1:1: ..."aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ERROR]: ERR_IDENT_LENGTH: Identifier length 257 exceeds max (63)
+LINE 1:1: ..."aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Quote: " Length: 600
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected DOUBLE_QUOTE_LITERAL, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
+LINE 1:1: ..."aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ERROR]: ERR_IDENT_LENGTH: Identifier length 600 exceeds max (63)
+LINE 1:1: ..."aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Quote: ` Length: 256
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected IDENTIFIER_BACK_TICK, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
+LINE 1:1: ...`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ERROR]: ERR_IDENT_LENGTH: Identifier length 256 exceeds max (63)
+LINE 1:1: ...`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Quote: ` Length: 257
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected IDENTIFIER_BACK_TICK, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
+LINE 1:1: ...`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ERROR]: ERR_IDENT_LENGTH: Identifier length 257 exceeds max (63)
+LINE 1:1: ...`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Quote: ` Length: 600
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected IDENTIFIER_BACK_TICK, expecting EXCEPT or UNION or SEMICOLON or ENDOFFILE
+LINE 1:1: ...`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+[ERROR]: ERR_IDENT_LENGTH: Identifier length 600 exceeds max (63)
+LINE 1:1: ...`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

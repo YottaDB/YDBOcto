@@ -35,7 +35,7 @@ int rocto_main_loop(RoctoSession *session) {
 	ReadyForQuery *ready_for_query;
 	char	      *buffer;
 	int32_t	       result;
-	int32_t	       buffer_size = OCTO_INIT_BUFFER_LEN; // Null terminator
+	int32_t	       buffer_size = INIT_MESSAGE_BUFFER_LEN;
 	boolean_t      extended_query_error = FALSE;
 	boolean_t      terminated = FALSE;
 	/* TRUE if the next message starts a new request (a Query, or the first message of an extended query exchange). The loop

@@ -21,7 +21,6 @@
 # Wrong: no invalid length in the log.
   sent:     the start of a message of type 'Q' with the length 2147483647
   received: (end of the connection)
-  PostgreSQL: the same replies
   rocto log: ERR_ROCTO_INVALID_MESSAGE_LENGTH: Message: invalid length 2147483647: must be from 4 to 1073741822
   sent:     the start of a message of type 'Q' with the length 3
   received: (end of the connection)

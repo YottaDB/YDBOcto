@@ -84,6 +84,14 @@
 #define MAX_LOGIN_MESSAGE_LENGTH 10000
 #define MAX_MESSAGE_LENGTH	 0x3ffffffe
 
+/* The most bytes that are read of a message before its length is known: the two integers that start e.g. a StartupMessage */
+#define MESSAGE_START_LENGTH ((int32_t)(2 * sizeof(int32_t)))
+
+/* The initial size of a buffer for the messages of a client. "read_message()" enlarges the buffer for a longer message, but
+ * the start of a message must always fit, even if OCTO_INIT_BUFFER_LEN is tiny, as in some pipeline jobs.
+ */
+#define INIT_MESSAGE_BUFFER_LEN ((OCTO_INIT_BUFFER_LEN > MESSAGE_START_LENGTH) ? OCTO_INIT_BUFFER_LEN : MESSAGE_START_LENGTH)
+
 // Define column format codes for use when returning row data.
 // For the derivation of these values, see the `Bind` entry at https://www.postgresql.org/docs/11/protocol-message-formats.html
 #define TEXT_FORMAT   0

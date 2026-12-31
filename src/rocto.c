@@ -68,7 +68,7 @@ int main(int argc, char **argv) {
 	StartupMessageParm	   message_parm;
 	char			  *buffer;
 	char			   host_buf[NI_MAXHOST], serv_buf[NI_MAXSERV];
-	int32_t			   buffer_size = OCTO_INIT_BUFFER_LEN;
+	int32_t			   buffer_size = INIT_MESSAGE_BUFFER_LEN;
 	int32_t			   cur_parm = 0;
 	int32_t			   sfd, cfd, opt, status = 0;
 	int64_t			   mem_usage;

@@ -261,7 +261,8 @@ load rocto_protocol_helpers
 	#: === Lengths that no message can have ===
 	#: Expect the end of the connection, and the invalid length in the log.
 	#: Wrong: no invalid length in the log.
-	log show_replies TPGC012 toolong
+	# Do not compare this case with PostgreSQL. Before version 14 it has no upper limit, and waits for the rest of the message.
+	log $GOPATH/bin/TPGC012 $test_port ydb hello toolong
 	show_log >> output.txt
 	log show_replies TPGC012 tooshort
 	show_log >> output.txt

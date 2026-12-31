@@ -13,8 +13,7 @@ select n1.firstname from names n1 limit 2;
 --Test that the \d tablename without semicolon works fine
 \d names;
 
--- Test that the \d command without semicolon issues error which is evident when the keyword 'select'
--- from the following query ("select 1;") gets treated as the table name and gets a confused parse output.
+-- Test that a newline ends the \d command, so the query after it ("select 1;") runs
 \d
 
 select 1;
@@ -124,8 +123,6 @@ lastname|VARCHAR(30)|||
 Indexes:
     "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
 OCTO> \d
-
-select 
 Schema|Name|Type|Owner
 public|information_schema.tables|table|octo
 public|names|table|octo
@@ -196,10 +193,10 @@ public|pg_trigger|table|octo
 public|pg_type|table|octo
 public|pg_user|table|octo
 (68 rows)
-[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected LITERAL
-LINE 16:1: 1;
-           ^
-OCTO> 1;
+OCTO> select 1;
+???
+1
+(1 row)
 OCTO> \d
 Schema|Name|Type|Owner
 public|information_schema.tables|table|octo

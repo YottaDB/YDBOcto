@@ -293,6 +293,7 @@ extern void yyerror(YYLTYPE *llocp, yyscan_t scan, SqlStatement **out, int *plan
 %token INVALID_TOKEN
 
 %token ENDOFFILE
+%token END_OF_LINE
 %token EXIT
 %token QUIT
 %token HISTORY
@@ -414,6 +415,7 @@ sql_statement
       YYACCEPT;
     }
   | error semicolon_or_eof { *out = NULL; YYABORT; }
+  | error END_OF_LINE { *out = NULL; YYABORT; }	/* A syntax error in a backslash command, which a newline ends */
   | sql_dynamic_statement {
       parse_context->command_tag = dynamic_sql_STATEMENT;
       SQL_STATEMENT(*out, dynamic_sql_STATEMENT);
@@ -434,12 +436,12 @@ sql_statement
       eof_hit = EOF_EXIT;
       YYACCEPT;
   }
-  | history_command {
+  | history_command end_of_backslash_command {
       SQL_STATEMENT(*out, history_STATEMENT);
       print_history();
       YYACCEPT;
   }
-  | display_relation_command {
+  | display_relation_command end_of_backslash_command {
       *out = $display_relation_command;
       YYACCEPT;
   }
@@ -448,6 +450,14 @@ sql_statement
 semicolon_or_eof
   : SEMICOLON { if ('\0' != input_buffer_combined[cur_input_index]) cur_input_index--; } // The lexer will read one past the SEMICOLON if there is a character there so back up one character
   | ENDOFFILE { assert((EOF_CTRLD == eof_hit) || IS_EOF_CANCEL(eof_hit)); } // The lexer should have set eof_hit at this point and this should always be true
+  ;
+
+/* The lexer returns END_OF_LINE only for a newline that ends a backslash command, e.g. `\d`. It is not part of
+ * "semicolon_or_eof" as syntax errors in all other queries would then list it as an expected token.
+ */
+end_of_backslash_command
+  : semicolon_or_eof
+  | END_OF_LINE
   ;
 
 exit_command

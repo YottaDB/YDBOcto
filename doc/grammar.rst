@@ -3618,7 +3618,7 @@ Useful Commands at OCTO>
 
     .. note::
 
-      :code:`\\d` , :code:`\\dv` , :code:`\\d tablename` and :code:`\\d viewname` require a semi-colon to terminate the query. Newlines will *not* terminate :code:`\\d` queries.
+      A newline terminates each of these commands, so no semi-colon is needed. A semi-colon is also accepted.
 
     Relation shown will be similar to the following:
 

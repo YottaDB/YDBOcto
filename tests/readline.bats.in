@@ -361,3 +361,14 @@ teardown() {
 	(expect -d -f @PROJECT_SOURCE_DIR@/tests/fixtures/TR30.exp > expect.out) &> expect.dbg
 	verify_output TR30 expect.out noinfo nodebug
 }
+
+@test "TR31 : OCTO900 : \s ends at the Enter, and extra text after it is a syntax error" {
+	#: Make a history of one query
+	log eval 'echo "SELECT 1;" > octo_history; cat octo_history'
+	#: Expect \s to list the history, with or without a semicolon
+	run_expect_test '\s' '\s;' '\q'
+	#: With extra text. Expect a syntax error, and no history. Then expect the SELECT to run. Without the fix, \s listed the
+	#: history, and then names was the start of a query, so everything up to the next semicolon was skipped.
+	run_expect_test '\s names' 'SELECT 2;' '\q'
+	verify_output TR31 output.txt noinfo nodebug
+}

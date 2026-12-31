@@ -1,0 +1,36 @@
+# TR31 : OCTO900 : \s ends at the Enter, and extra text after it is a syntax error
+
+# Make a history of one query
+SELECT 1;
+
+# Expect \s to list the history, with or without a semicolon
+# Input (typed):
+#     \s<Enter>
+#     \s;<Enter>
+#     \q<Enter>
+# Terminal:
+OCTO> \s
+SELECT 1;
+OCTO> \s;
+SELECT 1;
+\s
+OCTO> \q
+(octo exited)
+
+# With extra text. Expect a syntax error, and no history. Then expect the SELECT to run. Without the fix, \s listed the
+# history, and then names was the start of a query, so everything up to the next semicolon was skipped.
+# Input (typed):
+#     \s names<Enter>
+#     SELECT 2;<Enter>
+#     \q<Enter>
+# Terminal:
+OCTO> \s names
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected IDENTIFIER_ALONE, expecting SEMICOLON or ENDOFFILE or END_OF_LINE
+LINE 1:1: \s names
+             ^^^^^
+OCTO> SELECT 2;
+???
+2
+(1 row)
+OCTO> \q
+(octo exited)

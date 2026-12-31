@@ -109,12 +109,10 @@ x
 LINE 22:1: create table a.b.c (id integer);
                            ^
 OCTO> create table a.b.c (id integer);
-OCTO> \d a.b.
-[ERROR]: ERR_UNKNOWN_TABLE_OR_VIEW: Unknown table or view: a.b
-[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected IDENTIFIER_ALONE
-LINE 23:1: c;
-           ^
-OCTO> c;
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected PERIOD, expecting SEMICOLON or ENDOFFILE or END_OF_LINE
+LINE 23:1: \d a.b.c;
+                 ^
+OCTO> \d a.b.c;
 [ERROR]: ERR_PARSE_FAILED: syntax error, unexpected PERIOD, expecting SEMICOLON or ENDOFFILE
 LINE 25:1: truncate x.y.z; -- Error: x.y.z format not accepted for TRUNCATE
                        ^

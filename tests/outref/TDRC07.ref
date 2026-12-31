@@ -1,0 +1,184 @@
+# TDRC07 : OCTO900 : In a file, \d, \d tablename and \dv end at the newline, so the query on the next line runs
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make a view, so that \dv has something to list
+OCTO> CREATE VIEW names_view AS SELECT id FROM names;
+CREATE VIEW
+OCTO> 
+
+# Expect the list of relations, and then the row of the SELECT.
+# Without the fix, SELECT was taken as part of the \d command, and the rest of the query gave a syntax error.
+# Input (file):
+#     \d
+#     SELECT firstname FROM names WHERE id = 1;
+# Output:
+OCTO> \d
+Schema|Name|Type|Owner
+public|names|table|octo
+public|names_view|view|octo
+public|nameswithages|table|octo
+(69 rows)
+OCTO> SELECT firstname FROM names WHERE id = 1;
+firstname
+Acid
+(1 row)
+OCTO> 
+
+# Expect the description of names, and then the row of the SELECT
+# Input (file):
+#     \d names
+#     SELECT firstname FROM names WHERE id = 1;
+# Output:
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> SELECT firstname FROM names WHERE id = 1;
+firstname
+Acid
+(1 row)
+OCTO> 
+
+# Expect names_view, and then the row of the SELECT
+# Input (file):
+#     \dv
+#     SELECT firstname FROM names WHERE id = 1;
+# Output:
+OCTO> \dv
+Schema|Name|Type|Owner
+public|names_view|view|octo
+(1 row)
+OCTO> SELECT firstname FROM names WHERE id = 1;
+firstname
+Acid
+(1 row)
+OCTO> 
+
+# A query on the same line, right after the semicolon. Expect the description of names, and then the row of the SELECT.
+# Without the fix, the S of the SELECT was lost.
+# Input (file):
+#     \d names;SELECT firstname FROM names WHERE id = 1;
+# Output:
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> SELECT firstname FROM names WHERE id = 1;
+firstname
+Acid
+(1 row)
+OCTO> 
+
+# A comment before the newline. Expect the description of names, and then the row of the SELECT.
+# Input (file):
+#     \d names -- comment
+#     SELECT firstname FROM names WHERE id = 1;
+# Output:
+OCTO> \d names -- comment
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> SELECT firstname FROM names WHERE id = 1;
+firstname
+Acid
+(1 row)
+OCTO> 
+
+# A newline inside a C-style comment. Expect it not to end the command, so names is described.
+# Input (file):
+#     \d /* comment
+#     */ names
+# Output:
+OCTO> \d /* comment
+*/ names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+
+# A newline inside a quoted name. Expect it to be part of the name in the error.
+# Input (file):
+#     \d "no
+#     such"
+# Output:
+OCTO> \d "no
+such"
+[ERROR]: ERR_UNKNOWN_TABLE_OR_VIEW: Unknown table or view: no
+such
+
+# A command with a syntax error. Expect one error, and then the row of the SELECT.
+# Input (file):
+#     \d names.
+#     SELECT firstname FROM names WHERE id = 1;
+# Output:
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected END_OF_LINE
+LINE 1:1: \d names.
+                   ^
+OCTO> \d names.
+OCTO> SELECT firstname FROM names WHERE id = 1;
+firstname
+Acid
+(1 row)
+OCTO> 
+
+# The table name on the next line. Expect the list of relations, and then a syntax error for names, as in psql.
+# Input (file):
+#     \d
+#     names;
+# Output:
+OCTO> \d
+Schema|Name|Type|Owner
+public|names|table|octo
+public|names_view|view|octo
+public|nameswithages|table|octo
+(69 rows)
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected IDENTIFIER_ALONE
+LINE 2:1: names;
+          ^^^^^
+OCTO> names;
+OCTO> 
+
+# An error in the third line. Expect it to say LINE 3.
+# Input (file):
+#     \d names
+#     \dv
+#     SELECT * FROM nosuchtable;
+# Output:
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> \dv
+Schema|Name|Type|Owner
+public|names_view|view|octo
+(1 row)
+[ERROR]: ERR_UNKNOWN_TABLE_OR_VIEW: Unknown table or view: nosuchtable
+LINE 3:1: SELECT * FROM nosuchtable;
+                        ^^^^^^^^^^^
+OCTO> SELECT * FROM nosuchtable;
+OCTO> 

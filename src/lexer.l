@@ -20,7 +20,22 @@
 #include "parser.h"
 #include "memory_chunk.h"
 
-#define YY_INPUT(buf, result, max_size)	result = get_input(buf, max_size)	/* reads 1 byte of input per invocation */
+/* Reads 1 byte of input per invocation.
+ *
+ * The scanner always reads one character past the token it matches. A newline that ends a backslash command, e.g. `\d` (see
+ * END_BACKSLASH_COMMAND) must not wait for the user to enter another line, so report the end of input there instead. That only
+ * ends the match of the newline: "eof_hit" stays unset. A newline inside a quoted name or a C-style comment does not end the
+ * command, hence the check of the start condition.
+ *
+ * "yyextra" is TRUE once the scanner has matched a backslash command other than `\q`. "yylex_init()" clears it before each query.
+ */
+#define YY_INPUT(buf, result, max_size)								\
+	if (yyextra && ((INITIAL == YY_START) || (COMMENT == YY_START))				\
+	    && ('\n' == input_buffer_combined[cur_input_index - 1])) {				\
+		result = 0;									\
+	} else {										\
+		result = get_input(buf, max_size);						\
+	}
 
 #define YY_USER_ACTION							\
 	yylloc->first_line = yylloc->last_line;				\
@@ -120,6 +135,21 @@
 	}							\
 	return ENDOFFILE;
 
+/* End a backslash command, e.g. `\d`, at the newline that was just matched.
+ *
+ * Leave the newline in the input, uncounted, as is the case for the newline after a query that ends with a semicolon.
+ *
+ * If the newline is the last character of a file (or pipe), skip it instead. The scanner then returns ENDOFFILE, which ends
+ * the command too. Otherwise the caller would go on to run (and print, with "octo -p") an empty query after the command.
+ * Do not check for this at the OCTO> prompt, as that would wait for the user to enter another line.
+ */
+#define	END_BACKSLASH_COMMAND										\
+	if (config->is_tty || ('\0' != input_buffer_combined[cur_input_index]) || (0 != cur_input_more())) {	\
+		cur_input_index--;									\
+		cur_input_line_num--;									\
+		return END_OF_LINE;									\
+	}
+
 #define YYSTYPE SqlStatement *
 
 int copied_so_far;
@@ -137,6 +167,9 @@ int quote_line, quote_column;
 %option noyy_push_state
 %option noinput
 %option nounput
+
+/* The type of "yyextra", the one variable flex lets a caller keep in the scanner (the default is "void *"). See YY_INPUT above. */
+%option extra-type="boolean_t"
 
 %x STRING
 %x SINGLE_STRING
@@ -332,10 +365,10 @@ int quote_line, quote_column;
 \[ { return LEFT_BRACKET; }
 \] { return RIGHT_BRACKET; }
 \: { return COLON; }
-\\q { return QUIT; }
-\\s { return HISTORY; }
-\\d { return DISPLAY; }
-\\dv { return DISPLAY_VIEW; }
+\\q { return QUIT; }	/* exits at once, whatever follows it, so it does not need a newline to end it */
+\\s { yyextra = TRUE; return HISTORY; }
+\\d { yyextra = TRUE; return DISPLAY; }
+\\dv { yyextra = TRUE; return DISPLAY_VIEW; }
 
 ^[ \t\r\n]  {
 		BEGIN(LEADING_SPACE);
@@ -440,7 +473,13 @@ int quote_line, quote_column;
 # { BEGIN(COMMENT); }
 "/*" { BEGIN(COMMENT_CSTYLE); }
 
-[ \t\r\n]      ;  /* skip whitespace which is not part of a string */
+[ \t\r]      ;  /* skip whitespace which is not part of a string */
+\n {
+		if (yyextra) {
+			END_BACKSLASH_COMMAND;
+		}
+		/* else: skip a newline which is not part of a string */
+	}
 
 \' { copied_so_far = 0; START_QUOTED_TOKEN; BEGIN(SINGLE_STRING); }
 <SINGLE_STRING>\'\' { char *yptr = yytext + 1; COPY_STRING((&lex_buffer), yptr, copied_so_far); }
@@ -507,7 +546,12 @@ int quote_line, quote_column;
                 return IDENTIFIER_BACK_TICK;
               }
 
-<COMMENT>[\n\r] { BEGIN(INITIAL); }
+<COMMENT>[\n\r] {
+		BEGIN(INITIAL);
+		if (yyextra && ('\n' == yytext[0])) {
+			END_BACKSLASH_COMMAND;
+		}
+	}
 <COMMENT>.* { /* Ignore comments */ }
 
 <COMMENT_CSTYLE>"*/" { BEGIN(INITIAL); }

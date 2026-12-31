@@ -1,0 +1,150 @@
+# TDRC08 : OCTO900 : At the OCTO> prompt, one Enter runs \d, \d tablename and \dv, without waiting for more input
+# Source data: ^names
+^names(0)="Zero|Cool"
+^names(1)="Acid|Burn"
+^names(2)="Cereal|Killer"
+^names(3)="Lord|Nikon"
+^names(4)="Joey|"
+^names(5)="Zero|Cool"
+
+# Make a view, so that \dv has something to list
+OCTO> CREATE VIEW names_view AS SELECT id FROM names;
+CREATE VIEW
+OCTO> 
+
+# Expect the output of each command right below it. Without the fix, \d and \d names showed only a new OCTO> prompt,
+# and waited for more input.
+# Input (typed):
+#     \d<Enter>
+#     \d names<Enter>
+#     \dv<Enter>
+#     \q<Enter>
+# Terminal:
+OCTO> \d
+Schema|Name|Type|Owner
+public|names|table|octo
+public|names_view|view|octo
+public|nameswithages|table|octo
+(69 rows)
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> \dv
+Schema|Name|Type|Owner
+public|names_view|view|octo
+(1 row)
+OCTO> \q
+(octo exited)
+
+# With a semicolon. Expect the same.
+# Input (typed):
+#     \d names;<Enter>
+#     \dv;<Enter>
+#     \q<Enter>
+# Terminal:
+OCTO> \d names;
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> \dv;
+Schema|Name|Type|Owner
+public|names_view|view|octo
+(1 row)
+OCTO> \q
+(octo exited)
+
+# With extra text. Expect one syntax error each. Then expect the SELECT to run, i.e. the prompt is not stuck.
+# Input (typed):
+#     \d names names<Enter>
+#     \dv names<Enter>
+#     SELECT firstname FROM names WHERE id = 1;<Enter>
+#     \q<Enter>
+# Terminal:
+OCTO> \d names names
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected IDENTIFIER_ALONE, expecting SEMICOLON or ENDOFFILE or END_OF_LINE
+LINE 1:1: \d names names
+                   ^^^^^
+OCTO> \dv names
+[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected IDENTIFIER_ALONE, expecting SEMICOLON or ENDOFFILE or END_OF_LINE
+LINE 1:1: \dv names
+              ^^^^^
+OCTO> SELECT firstname FROM names WHERE id = 1;
+firstname
+Acid
+(1 row)
+OCTO> \q
+(octo exited)
+
+# With a comment before the Enter. Expect the description of names at once, as without the comment.
+# Input (typed):
+#     \d names -- comment<Enter>
+#     \q<Enter>
+# Terminal:
+OCTO> \d names -- comment
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> \q
+(octo exited)
+
+# With an Enter inside a C-style comment, and inside a quoted name. Expect each to wait for the rest on the next line.
+# Input (typed):
+#     \d /* comment<Enter>
+#     */ names<Enter>
+#     \d "no<Enter>
+#     such"<Enter>
+#     \q<Enter>
+# Terminal:
+OCTO> \d /* comment
+OCTO> */ names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> \d "no
+OCTO> such"
+[ERROR]: ERR_UNKNOWN_TABLE_OR_VIEW: Unknown table or view: no
+such
+OCTO> \q
+(octo exited)
+
+# A query over three lines, after a \d names. Expect Enter not to end the query. Only its semicolon does.
+# Input (typed):
+#     \d names<Enter>
+#     SELECT firstname<Enter>
+#     FROM names<Enter>
+#     WHERE id = 1;<Enter>
+#     \q<Enter>
+# Terminal:
+OCTO> \d names
+Table "names" stored in Global: ^names(id) : Type = READWRITE
+Column|Type|Collation|Nullable|Default
+id|INTEGER||NOT NULL|
+firstname|VARCHAR(30)|||
+lastname|VARCHAR(30)|||
+Indexes:
+    "names_pkey" PRIMARY KEY CONSTRAINT, Column(s) (id), Global: ^names(id)
+OCTO> SELECT firstname
+OCTO> FROM names
+OCTO> WHERE id = 1;
+firstname
+Acid
+(1 row)
+OCTO> \q
+(octo exited)

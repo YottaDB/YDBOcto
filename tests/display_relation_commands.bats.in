@@ -77,3 +77,97 @@ teardown() {
 	load_fixture TDRC06.sql subtest novv
 	verify_output TDRC06 output.txt
 }
+
+# Drops the catalog tables from a list of relations, to keep it short. The row count below the list still includes them.
+drop_catalog_tables() {
+	grep -vE '^public\|(pg_|information_schema|octoonerowtable)'
+}
+
+@test "TDRC07 : OCTO900 : In a file, \d, \d tablename and \dv end at the newline, so the query on the next line runs" {
+	log_output_filter=drop_catalog_tables
+	log_source_data ^names
+	#: Make a view, so that \dv has something to list
+	log octo -p <<-OCTO
+		CREATE VIEW names_view AS SELECT id FROM names;
+	OCTO
+
+	#: Expect the list of relations, and then the row of the SELECT.
+	#: Without the fix, SELECT was taken as part of the \d command, and the rest of the query gave a syntax error.
+	log_octo_input <<-OCTO
+		\d
+		SELECT firstname FROM names WHERE id = 1;
+	OCTO
+	#: Expect the description of names, and then the row of the SELECT
+	log_octo_input <<-OCTO
+		\d names
+		SELECT firstname FROM names WHERE id = 1;
+	OCTO
+	#: Expect names_view, and then the row of the SELECT
+	log_octo_input <<-OCTO
+		\dv
+		SELECT firstname FROM names WHERE id = 1;
+	OCTO
+
+	#: A query on the same line, right after the semicolon. Expect the description of names, and then the row of the SELECT.
+	#: Without the fix, the S of the SELECT was lost.
+	log_octo_input <<-OCTO
+		\d names;SELECT firstname FROM names WHERE id = 1;
+	OCTO
+	#: A comment before the newline. Expect the description of names, and then the row of the SELECT.
+	log_octo_input <<-OCTO
+		\d names -- comment
+		SELECT firstname FROM names WHERE id = 1;
+	OCTO
+	#: A newline inside a C-style comment. Expect it not to end the command, so names is described.
+	log_octo_input <<-OCTO
+		\d /* comment
+		*/ names
+	OCTO
+	#: A newline inside a quoted name. Expect it to be part of the name in the error.
+	log_octo_input <<-OCTO
+		\d "no
+		such"
+	OCTO
+
+	#: A command with a syntax error. Expect one error, and then the row of the SELECT.
+	log_octo_input <<-OCTO
+		\d names.
+		SELECT firstname FROM names WHERE id = 1;
+	OCTO
+	#: The table name on the next line. Expect the list of relations, and then a syntax error for names, as in psql.
+	log_octo_input <<-OCTO
+		\d
+		names;
+	OCTO
+	#: An error in the third line. Expect it to say LINE 3.
+	log_octo_input <<-OCTO
+		\d names
+		\dv
+		SELECT * FROM nosuchtable;
+	OCTO
+	verify_output TDRC07 output.txt noinfo nodebug
+}
+
+@test "TDRC08 : OCTO900 : At the OCTO> prompt, one Enter runs \d, \d tablename and \dv, without waiting for more input" {
+	log_output_filter=drop_catalog_tables
+	log_source_data ^names
+	#: Make a view, so that \dv has something to list
+	log octo -p <<-OCTO
+		CREATE VIEW names_view AS SELECT id FROM names;
+	OCTO
+
+	#: Expect the output of each command right below it. Without the fix, \d and \d names showed only a new OCTO> prompt,
+	#: and waited for more input.
+	run_expect_test '\d' '\d names' '\dv' '\q'
+	#: With a semicolon. Expect the same.
+	run_expect_test '\d names;' '\dv;' '\q'
+	#: With extra text. Expect one syntax error each. Then expect the SELECT to run, i.e. the prompt is not stuck.
+	run_expect_test '\d names names' '\dv names' 'SELECT firstname FROM names WHERE id = 1;' '\q'
+	#: With a comment before the Enter. Expect the description of names at once, as without the comment.
+	run_expect_test '\d names -- comment' '\q'
+	#: With an Enter inside a C-style comment, and inside a quoted name. Expect each to wait for the rest on the next line.
+	run_expect_test '\d /* comment' '*/ names' '\d "no' 'such"' '\q'
+	#: A query over three lines, after a \d names. Expect Enter not to end the query. Only its semicolon does.
+	run_expect_test '\d names' 'SELECT firstname' 'FROM names' 'WHERE id = 1;' '\q'
+	verify_output TDRC08 output.txt noinfo nodebug
+}

@@ -110,3 +110,13 @@ select * from names
 OCTO
   verify_output TE010 output.txt noinfo nodebug
 }
+
+@test "TE011 : OCTO900 : \q exits at the Enter, whatever follows it" {
+	#: Expect octo to exit
+	run_expect_test '\q'
+	#: With a semicolon. Expect octo to exit.
+	run_expect_test '\q;'
+	#: With extra text. Expect octo to exit too, as psql does.
+	run_expect_test '\q names'
+	verify_output TE011 output.txt noinfo nodebug
+}

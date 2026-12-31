@@ -1058,6 +1058,29 @@ log() {
 	"$@" 2>&1 | tee -a output.txt
 }
 
+# Runs stdin through "octo -p", and logs it as "# Input (file):" with its output below, after the "#:" comments before it.
+# Use it instead of "log octo -p" if the reference file has to show the exact input, e.g. where its lines end.
+# If the test sets log_output_filter, the output goes through that command first.
+log_octo_input() {
+	local input
+	input=$(cat)
+	log
+	printf '# Input (file):\n%s\n# Output:\n' "$(sed 's/^/#     /' <<< "$input")" >> output.txt
+	octo -p <<< "$input" 2>&1 | ${log_output_filter:-cat} | tee -a output.txt
+}
+
+# Uses "expect" to start octo in a terminal, and types each argument at the OCTO> prompt, followed by one Enter. Logs them
+# as "# Input (typed):", one per line, with what the terminal shows below it, after the "#:" comments before it. It also uses
+# log_output_filter.
+run_expect_test() {
+	log
+	printf '# Input (typed):\n' >> output.txt
+	printf '#     %s<Enter>\n' "$@" >> output.txt
+	printf '# Terminal:\n' >> output.txt
+	expect -d -f @PROJECT_SOURCE_DIR@/tests/fixtures/type_at_prompt.exp -- "$@" 2>> expect.dbg | tr -d '\r' \
+		| ${log_output_filter:-cat} | tee -a output.txt
+}
+
 # Logs "<ref> exists: true" if the global reference "$1" has a value or descendants, else "<ref> exists: false", after
 # the "#:" comments before it. For example: log_exists '^%ydbAIMOctoCache("names","firstname")'
 # Unlike a ZWRITE, it issues no GVUNDEF when nothing is there. As it logs, do not call it from a helper that is itself

@@ -1,0 +1,37 @@
+#!/usr/bin/expect
+#################################################################
+#								#
+# Copyright (c) 2026 YottaDB LLC and/or its subsidiaries.	#
+# All rights reserved.						#
+#								#
+#	This source code contains the intellectual property	#
+#	of its copyright holder(s), and is made available	#
+#	under a license.  If you do not know the terms of	#
+#	the license, please stop and do not read further.	#
+#								#
+#################################################################
+
+# Types each argument at the OCTO> prompt, followed by one Enter. The terminal session goes to stdout.
+set timeout 60
+# Enable long lines to prevent wrapping
+set stty_init "columns 4096"
+# Keep readline from sending terminal control sequences
+set env(TERM) dumb
+
+spawn -noecho octo
+# This needs to be done after the spawn. Else it watches the stdin of this script, and ends each "expect" at once if that is
+# empty, e.g. /dev/null.
+expect_after {
+	timeout { puts "\nTIMEOUT : octo did not respond within $timeout seconds"; exit 1 }
+}
+
+expect "OCTO> "
+foreach command $argv {
+	send -- "$command\r"
+	# Wait for the next prompt, or for octo to exit in the case of \q
+	expect {
+		"OCTO> " {}
+		eof { puts "(octo exited)"; exit 0 }
+	}
+}
+puts "\nWRONG : octo did not exit"

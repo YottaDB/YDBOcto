@@ -138,7 +138,7 @@ count(*)
 6
 3
 (2 rows)
-OCTO> \d; 
+OCTO> \d;
 Schema|Name|Type|Owner
 public|information_schema.tables|table|octo
 public|names|table|octo
@@ -210,7 +210,7 @@ public|pg_type|table|octo
 public|pg_user|table|octo
 (68 rows)
 OCTO> -- Test "case DISPLAY_ALL_RELATION"
-\d names; 
+\d names;
 Table "names" stored in Global: ^names(id) : Type = READWRITE
 Column|Type|Collation|Nullable|Default
 id|INTEGER||NOT NULL|

@@ -160,9 +160,9 @@ public|pg_trigger|table|octo
 public|pg_type|table|octo
 public|pg_user|table|octo
 (68 rows)
-[ERROR]: ERR_PARSE_FAILED: syntax error, unexpected LITERAL
-LINE 31:1: 1;
-           ^
+???
+1
+(1 row)
 Schema|Name|Type|Owner
 public|information_schema.tables|table|octo
 public|names|table|octo

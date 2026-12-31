@@ -1,0 +1,22 @@
+# TE011 : OCTO900 : \q exits at the Enter, whatever follows it
+
+# Expect octo to exit
+# Input (typed):
+#     \q<Enter>
+# Terminal:
+OCTO> \q
+(octo exited)
+
+# With a semicolon. Expect octo to exit.
+# Input (typed):
+#     \q;<Enter>
+# Terminal:
+OCTO> \q;
+(octo exited)
+
+# With extra text. Expect octo to exit too, as psql does.
+# Input (typed):
+#     \q names<Enter>
+# Terminal:
+OCTO> \q names
+(octo exited)

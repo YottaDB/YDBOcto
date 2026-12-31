@@ -1,6 +1,6 @@
 #################################################################
 #								#
-# Copyright (c) 2024 YottaDB LLC and/or its subsidiaries.	#
+# Copyright (c) 2024-2026 YottaDB LLC and/or its subsidiaries.	#
 # All rights reserved.						#
 #								#
 #	This source code contains the intellectual property	#
@@ -25,3 +25,17 @@ select replace('sql ASaDsql ASD sql','sql','lqs');
 select replace('roger cat hello cat asdfasdfcatasdf','cat',' ');
 select replace('abca','c','');
 select replace('ABCA','C','');
+
+-- A match that starts inside a partial match
+select replace('ababac','abac','x');
+select replace('aaab','aab','x');
+select replace('aaaab aab ab','aab','<>');
+select replace('mississippi','issip','ISSIP');
+select replace('äöäöäü','äöäü','ß');
+
+-- Matches that touch each other or the ends of the string, and that overlap
+select replace('ababab','ab','x');
+select replace('aaaaa','aa','b');
+select replace('abcab','ab','');
+select replace('abcab','ab','abab');
+select replace('ab','abc','x');

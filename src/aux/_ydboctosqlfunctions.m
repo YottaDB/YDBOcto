@@ -29,37 +29,28 @@ MOD(a,b)
 ; Empty string can be passed as any argument
 ;
 REPLACE(src,from,to)
+	; Implements the SQL REPLACE function: returns `src` with each occurrence of `from` replaced by `to`
+	;
+	; The search is from left to right, and goes on after the end of each occurrence, as in PostgreSQL.
+	;
 	; If `src` is NULL return NULL
 	QUIT:$ZYISSQLNULL(src) $ZYSQLNULL
-	NEW i,j,k,len,n,res,ch,end,kstr,ich
-	; If `from` is NULL treat it as empty string
-	SET:$ZYISSQLNULL(from) from=""
+	; If `from` is NULL treat it as empty string, which occurs nowhere
+	QUIT:$ZYISSQLNULL(from)!(""=from) src
 	; If `to` is NULL treat it as empty string
 	SET:$ZYISSQLNULL(to) to=""
-	; length of src
-	SET len=$length(src)
-	; length of from
-	SET n=$length(from)
-	; j is used to iterate `from`
-	SET j=1
-	; i is used to iterate `src`
-	SET i=1
+	NEW start,next,fromlen,res
+	; Search by bytes and not by characters. In UTF-8 mode, $FIND and $EXTRACT count the characters from the start of `src`
+	; in each call, which takes long if `src` is long. As no UTF-8 character contains another one, both find the same.
+	SET fromlen=$ZLENGTH(from)
 	; res holds the final value to be returned
 	SET res=""
-	for  do  QUIT:(i>len)
-	. set ch=$extract(src,i)
-	. if (ch=$extract(from,j)) do
-	. . if n=1 set res=res_to,i=i+1 QUIT
-	. . set end=0,k=1 ; k is used to iterate over `from`, `end` is set where there is no match to exit loop
-	. . set kstr=ch
-	. . for  do  QUIT:(end=1)!(k=n)
-	. . . set ich=$extract(src,i+k)
-	. . . if '(ich=$extract(from,j+k)) set end=1
-	. . . else  set k=k+1,kstr=kstr_ich
-	. . if (1'=end) set res=res_to,i=i+n ; for iterate over entire `from` so replace it
-	. . else  set res=res_kstr,i=i+k
-	. else  set res=res_ch,i=i+1 ; no matching char, copy current value to `res`
-	QUIT res
+	; `start` is where the rest of `src` begins, and `next` is the byte after the next occurrence of `from` (0 if none)
+	SET start=1
+	FOR  SET next=$ZFIND(src,from,start)  QUIT:0=next  DO
+	. SET res=res_$ZEXTRACT(src,start,next-fromlen-1)_to
+	. SET start=next
+	QUIT res_$ZEXTRACT(src,start,$ZLENGTH(src))
 
 ROUND(num,precision)
 	; Implements the SQL ROUND function (rounds to a set number of digits)
